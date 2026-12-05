@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階1b-1: 型置換とフィールド参照（2026-12-05）
+
+- Lunet.behavior.mpsにRecordType.memberType／argumentForを追加（ユーザーがMPSで作った呼び出し例の保存形式を使用）。
+- recordフィールド参照の型を受け手の型引数で置換。recordのフィールド型での型パラメータを診断対象から除外。
+- 未対応（1b-2）: 構築引数の型置換、型引数の個数・境界の診断、コピー更新・安全アクセスの置換、Sandbox例。
+- MPSでの生成・コンパイル・型推論はユーザー確認待ち。
+
 ## generic型 段階1a: record Box<T>（2026-12-05）
 
 - 構造: RecordDeclaration.typeParameters、RecordType.typeArguments。Editorと、record型パラメータを候補に含めるscopeを追加。
