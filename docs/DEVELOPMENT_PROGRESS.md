@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 呼出し規則の型置換の集約 1/3（2026-12-05）
+
+- GenericFunctionCall.substituteをbehaviorに追加し、typeof_GenericFunctionCallの戻り値型・引数型の置換ループを呼出しへ置き換えた。record型引数内の型パラメータも置換する。T?へnullableを指定した場合の二重nullableは畳む。
+- 型パラメータの位置検査にRecordTypeの型引数を追加。Sandboxにphase3Unboxed=41を追加。
+- 置換ループ内にあった「Type parameter does not belong to the generic function」「Missing nested signature type」の診断はこの規則から無くなった（所属はscopeとtypeof_TypeParameterTypeで制約）。
+- 未対応: 型引数を推論する2規則（型変数を扱うためbehaviorでのコピーが安全か未確認）。推論呼出しではBox<T>の引数を使えない。
+- Javaテストと CLI は成功。MPSのモデル検査エラー0件をユーザーが確認。
+
 ## generic型 段階1c: コピー更新・安全アクセス・境界診断（2026-12-05）
 
 - コピー更新の値と安全フィールドアクセスの結果を受け手の型引数で置換。型引数が宣言の上限境界を満たすことを不等式で検査（check_RecordType_argument_bounds）。

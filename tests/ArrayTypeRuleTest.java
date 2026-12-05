@@ -106,6 +106,7 @@ public final class ArrayTypeRuleTest {
             require((Boolean) xpath.evaluate(directParameterConstraint
                     + "/ancestor::node[@concept='3clFbJ']/node[@role='3clFbw']//ref[@to='3ktp:7cY1JcMvA03']",
                     model, XPathConstants.BOOLEAN), "Contextual inference preserves explicit lambda annotations: " + name);
+            if (name.equals("typeof_GenericFunctionCall")) continue;
             require((Boolean) xpath.evaluate("/model/node[property[@value='" + name
                     + "']]//node[@concept='2c44tf']//node[@role='11zVei']",
                     model, XPathConstants.BOOLEAN), "Substitute function inputs in generic calls: " + name);
@@ -160,20 +161,22 @@ public final class ArrayTypeRuleTest {
         require(!(Boolean) xpath.evaluate("/model/node[property[@value='typeof_FunctionCall_inferred']]//ref[@to='3ktp:6p3Gt000023']",
                 model, XPathConstants.BOOLEAN), "Ordinary calls do not access a GenericFunctionCall-only link");
         var genericCall = xpath.evaluate("/model/node[property[@value='typeof_GenericFunctionCall']]", model, XPathConstants.NODE);
-        require((Boolean) xpath.evaluate("count(.//node[@concept='2$JKZl']) >= 4",
-                genericCall, XPathConstants.BOOLEAN), "Composite substitution walks down and rebuilds each signature");
-        for (String wrapper : new String[] {"7cY1JcMvG31", "e1JcMvNUL00"}) {
-            require((Boolean) xpath.evaluate(".//node[@concept='2c44tf']/node[@concept='" + (wrapper.equals("7cY1JcMvG31") ? "11Ho$y" : "11E3zj") + "']",
-                    genericCall, XPathConstants.BOOLEAN), "Rebuild composite type: " + wrapper);
+        require((Boolean) xpath.evaluate("count(.//ref[@to='bh1b:6prSu000074']) >= 2",
+                genericCall, XPathConstants.BOOLEAN), "Return and parameter types use the shared substitution");
+        var behavior = factory.newDocumentBuilder().parse(Path.of("languages/Lunet/models/Lunet.behavior.mps").toFile());
+        String substitute = "//node[@id='6prSu000074']";
+        for (String target : new String[] {"6p3Gt000010"}) {
+            require((Boolean) xpath.evaluate(substitute + "//ref[@to='3ktp:" + target + "']",
+                    behavior, XPathConstants.BOOLEAN), "Substitution replaces type parameters: " + target);
         }
         require((Boolean) xpath.evaluate("/model/node[property[@value='typeof_TypeParameterType']]//node[@concept='2$JKZl']",
                 model, XPathConstants.BOOLEAN), "Type parameter position accepts array/nullable ancestors");
-        for (String target : new String[] {"6p3Gt000011", "6p3Gt000021", "6p3Gt000022", "6p3Gt000023", "6p3Gt000030"}) {
+        for (String target : new String[] {"6p3Gt000021", "6p3Gt000022", "6p3Gt000023", "6p3Gt000030"}) {
             require((Boolean) xpath.evaluate(".//ref[@to='3ktp:" + target + "']",
                     genericCall, XPathConstants.BOOLEAN), "Generic substitution by declaration identity: " + target);
         }
         for (String message : new String[] {"Generic type argument count mismatch", "Generic value argument count mismatch",
-                "Generic function must belong to the same File", "Type parameter does not belong to the generic function"}) {
+                "Generic function must belong to the same File"}) {
             require((Boolean) xpath.evaluate(".//property[@value='" + message + "']",
                     genericCall, XPathConstants.BOOLEAN), "Generic diagnostic: " + message);
         }

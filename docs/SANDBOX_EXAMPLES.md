@@ -435,3 +435,4 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase3UpdatedBoxValue | `Box<Int>`を`with { value = 7 }`で更新して+1 | 8 |
 | phase3SafeBoxValue | `Box<Int>?`の`?.value` | 41 |
 | phase3NumberBoxValue | `NumberBox<N: Int>(5).amount + 1` | 6 |
+| phase3Unboxed | `phase3Unbox<Int>(phase3IntBox)`（`Box<T>`を引数に取るgeneric関数） | 41 |
