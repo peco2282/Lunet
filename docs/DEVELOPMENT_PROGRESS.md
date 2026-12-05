@@ -2,6 +2,20 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階2g: generic interfaceの型規則（2026-12-05）
+
+- behavior: InterfaceType.memberTypeを追加。ClassTypeは実装interfaceの型パラメータもたどる。部分型規則は置換後のinterfaceを返す。
+- 型規則: interfaceメソッドの呼出し／安全呼出しの置換、InterfaceTypeの型引数の個数・境界診断。
+- Sandbox: Source<E>／Holder<X>の例（phase3HolderRead=5、phase3SourceRead=4、phase3SafeSourceRead=4）。
+- 検証: 構造チェック、全20テスト、Sandbox実行は成功。MPSで一時的に3箇所に部分型の赤線が出たが、再読込後に消えたことをユーザーが確認（原因は特定していない）。切り分け用の一時例は削除済み。Check Modelはエラーなしをユーザーが確認。
+
+## generic型 段階2f: generic interface（構造・実行、2026-12-05）
+
+- structure／Editor／scope: InterfaceDeclaration.typeParameters、InterfaceType.typeArguments、interface内の型パラメータ。
+- Interpreter: 実装interfaceの型引数への対応表、override署名・フィールド／メソッド型の置換、部分型、is、型引数推論。interfaceを実装するgeneric classにも対応。
+- 検証: 構造チェックと全20テスト成功（GenericClassRuntimeTest 38 assertions）。MPSのRebuildはユーザーがエラーなしを確認。表示は未確認。
+- 未対応: MPSの型規則、型引数の個数・境界診断、Sandbox例（段階2g）。generic fun interface。
+
 ## generic型 段階2e: 継承越しの型置換（MPS、2026-12-05）
 
 - behavior: ClassType.argumentForが祖先の型パラメータをsuperTypeをたどって置換する（inheritedArgument、訪問済みclassで停止）。部分型規則は置換後のsuperTypeを返す。

@@ -8261,6 +8261,79 @@
               </node>
             </node>
           </node>
+          <node concept="3cpWs8" id="6pDif00004b" role="3cqZAp">
+            <node concept="3cpWsn" id="6pDif00004c" role="3cpWs9">
+              <property role="TrG5h" value="genericInterface" />
+              <node concept="3Tqbb2" id="6pDif00004d" role="1tU5fm" />
+              <node concept="2OqwBi" id="6pDif00004e" role="33vP2m">
+                <node concept="2rP1CM" id="6pDif00004f" role="2Oq$k0" />
+                <node concept="2Xjw5R" id="6pDif000050" role="2OqNvi">
+                  <node concept="1xMEDy" id="6pDif000051" role="1xVPHs">
+                    <node concept="chp4Y" id="6pDif000052" role="ri$Ld">
+                      <ref role="cht4Q" to="3ktp:e1JcMvOOIF0" resolve="InterfaceDeclaration" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
+          </node>
+          <node concept="3clFbJ" id="6pDif000053" role="3cqZAp">
+            <node concept="3y3z36" id="6pDif000054" role="3clFbw">
+              <node concept="37vLTw" id="6pDif000055" role="3uHU7B">
+                <ref role="3cqZAo" node="6pDif00004c" resolve="file" />
+              </node>
+              <node concept="10Nm6u" id="6pDif000056" role="3uHU7w" />
+            </node>
+            <node concept="3clFbS" id="6pDif000057" role="3clFbx">
+              <node concept="1DcWWT" id="6pDif000058" role="3cqZAp">
+                <node concept="3cpWsn" id="6pDif000059" role="1Duv9x">
+                  <property role="TrG5h" value="statement" />
+                  <node concept="3Tqbb2" id="6pDif00005a" role="1tU5fm" />
+                </node>
+                <node concept="2OqwBi" id="6pDif00005b" role="1DdaDG">
+                  <node concept="1PxgMI" id="6pDif00005c" role="2Oq$k0">
+                    <node concept="37vLTw" id="6pDif00005d" role="1m5AlR">
+                      <ref role="3cqZAo" node="6pDif00004c" resolve="file" />
+                    </node>
+                    <node concept="chp4Y" id="6pDif00005e" role="3oSUPX">
+                      <ref role="cht4Q" to="3ktp:e1JcMvOOIF0" resolve="InterfaceDeclaration" />
+                    </node>
+                  </node>
+                  <node concept="3Tsc0h" id="6pDif00005f" role="2OqNvi">
+                    <ref role="3TtcxE" to="3ktp:6pDifLink01" resolve="typeParameters" />
+                  </node>
+                </node>
+                <node concept="3clFbS" id="6pDif000060" role="2LFqv$">
+                  <node concept="3clFbJ" id="6pDif000061" role="3cqZAp">
+                    <node concept="2OqwBi" id="6pDif000062" role="3clFbw">
+                      <node concept="37vLTw" id="6pDif000063" role="2Oq$k0">
+                        <ref role="3cqZAo" node="6pDif000059" />
+                      </node>
+                      <node concept="1mIQ4w" id="6pDif000064" role="2OqNvi">
+                        <node concept="chp4Y" id="6pDif000065" role="cj9EA">
+                          <ref role="cht4Q" to="3ktp:6p3Gt000000" resolve="TypeParameter" />
+                        </node>
+                      </node>
+                    </node>
+                    <node concept="3clFbS" id="6pDif000066" role="3clFbx">
+                      <node concept="3clFbF" id="6pDif000067" role="3cqZAp">
+                        <node concept="2OqwBi" id="6pDif000068" role="3clFbG">
+                          <node concept="37vLTw" id="6pDif000069" role="2Oq$k0">
+                            <ref role="3cqZAo" node="6p3Ge000069" resolve="functions" />
+                          </node>
+                          <node concept="TSZUe" id="6pDif00006a" role="2OqNvi">
+                            <node concept="37vLTw" id="6pDif00006b" role="25WWJ7">
+                              <ref role="3cqZAo" node="6pDif000059" />
+                            </node>
+                          </node>
+                        </node>
+                      </node>
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
+          </node>
           <node concept="3clFbF" id="6p3Ge000090" role="3cqZAp">
             <node concept="2ShNRf" id="6p3Ge000091" role="3clFbG">
               <node concept="YeOm9" id="6p3Ge000092" role="2ShVmc">

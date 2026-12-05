@@ -118,9 +118,47 @@ public final class GenericClassRuntimeTest {
         error("signature mismatch",()->run(cell,wrong));
         N raw=n("ClassDeclaration").p("name","Raw").c("superType",ct(cell));
         error("count mismatch",()->run(cell,raw));
-        N face=n("InterfaceDeclaration").p("name","Face");
-        N faced=n("ClassDeclaration").p("name","Faced").c("typeParameters",tp("X")).c("interfaces",type("InterfaceType",face));
-        error("do not support interfaces",()->run(face,faced));
+        // generic interfaces: implementation, substitution, subtyping, and inference
+        N e=tp("E");
+        N read=n("AbstractMethodDeclaration").p("name","read").c("returnType",var0(e));
+        N echoParam=n("Parameter").p("name","e").c("typeAnnotation",var0(e));
+        N echo=n("MethodDeclaration").p("name","echo").c("params",echoParam).c("returnType",var0(e)).c("expressionBody",ref(echoParam));
+        N source=n("InterfaceDeclaration").p("name","Source").c("typeParameters",e).c("methods",read,echo);
+        N it=type("InterfaceType",source).c("typeArguments",n("IntType"));
+        N st=type("InterfaceType",source).c("typeArguments",n("StringType"));
+        N x=tp("X");
+        N held=n("RecordField").p("name","held").c("typeAnnotation",var0(x));
+        N readImpl=n("MethodDeclaration").p("name","read").c("returnType",var0(x));
+        readImpl.t(read);
+        N holder=n("ClassDeclaration").p("name","Holder").c("typeParameters",x).c("fields",held).c("methods",readImpl)
+                .c("interfaces",type("InterfaceType",source).c("typeArguments",var0(x)));
+        readImpl.c("expressionBody",field(n("ThisExpression").c("type",ct(holder,var0(x))),held));
+        N h=var("h",make(ct(holder,n("IntType")),i(4)));
+        N asSource=var("s",ref(h)).c("typeAnnotation",it);
+        eq(run(source,holder,h,var("r",call(ref(h),read))).get("r"),"4");
+        eq(run(source,holder,h,asSource,var("r",call(ref(asSource),read))).get("r"),"4");
+        eq(run(source,holder,h,var("r",call(ref(h),echo,i(8)))).get("r"),"8");
+        eq(run(source,holder,h,var("r",is(ref(h),it))).get("r"),"true");
+        eq(run(source,holder,h,var("r",is(ref(h),st))).get("r"),"false");
+        error("Type mismatch",()->run(source,holder,h,var("r",call(ref(h),echo,s("no")))));
+        error("Type mismatch",()->run(source,holder,h,var("r",ref(h)).c("typeAnnotation",st)));
+        N y=tp("Y");
+        N from=n("Parameter").p("name","from").c("typeAnnotation",type("InterfaceType",source).c("typeArguments",var0(y)));
+        N pull=n("FunctionDeclaration").p("name","pull").c("typeParameters",y).c("params",from).c("returnType",var0(y))
+                .c("expressionBody",call(ref(from),read));
+        eq(run(source,holder,pull,h,var("r",n("FunctionCall").t(pull).c("arguments",ref(h)))).get("r"),"4");
+        N intRead=n("MethodDeclaration").p("name","read").c("returnType",n("IntType")).c("expressionBody",i(6));
+        intRead.t(read);
+        N six=n("RecordDeclaration").p("name","Six").c("methods",intRead).c("interfaces",it);
+        N bad=n("ClassDeclaration").p("name","Bad").c("methods",intRead).c("interfaces",st);
+        error("signature mismatch",()->run(source,bad));
+        N raw2=n("ClassDeclaration").p("name","Raw2").c("methods",intRead).c("interfaces",type("InterfaceType",source));
+        error("count mismatch",()->run(source,raw2));
+        N plain=n("ClassDeclaration").p("name","Plain").c("methods",intRead).c("interfaces",it);
+        N pv=var("p",make(type("ClassType",plain)));
+        eq(run(source,plain,pv,var("r",call(ref(pv),read))).get("r"),"6");
+        N twice=n("ClassDeclaration").p("name","Twice").c("superType",ct(plain)).c("interfaces",st);
+        error("Conflicting interface",()->run(source,plain,twice,var("t",make(type("ClassType",twice)))));
         System.out.println("PASS: "+assertions+" generic class assertions");
     }
 }

@@ -33,7 +33,7 @@ final class ObjectSupport {
         Collections.reverse(result);
         return result;
     }
-    /** Type parameters of the class and its ancestors bound to closed arguments; checks counts and bounds. */
+    /** Type parameters of a type, its ancestors, and their interfaces bound to closed arguments; checks counts and bounds. */
     static Map<Node, Node> bindings(Node declaration, List<Node> arguments) {
         lineage(declaration);
         Environment environment = new Environment(null);
@@ -41,11 +41,20 @@ final class ObjectSupport {
         while (true) {
             result.putAll(TypeArguments.recordBindings(declaration, arguments, environment));
             environment.bindTypes(result);
+            for (Node type : declaration.children("interfaces")) {
+                if (!isInterface(type.target())) throw new RuntimeError("Invalid interface type");
+                TypeArguments.recordBindings(type.target(), type.children("typeArguments"), environment)
+                        .forEach((parameter, argument) -> bindOnce(result, parameter, argument));
+            }
             Node parent = declaration.child("superType");
             if (parent == null) return result;
             declaration = parent.target();
             arguments = parent.children("typeArguments");
         }
+    }
+    private static void bindOnce(Map<Node, Node> bindings, Node parameter, Node argument) {
+        Node previous = bindings.put(parameter, argument);
+        if (previous != null && !sameType(previous, argument)) throw new RuntimeError("Conflicting interface type arguments");
     }
     /** The arguments an instantiation of declaration gives to one of its ancestors. */
     static List<Node> argumentsFor(Node declaration, List<Node> arguments, Node ancestor) {
@@ -59,14 +68,20 @@ final class ObjectSupport {
         Map<Node, Node> result = new IdentityHashMap<>();
         for (Node parameter : declaration.children("typeParameters")) result.put(parameter, new OpenParameter(parameter));
         environment.bindTypes(result);
-        for (Node parent = declaration.child("superType"); parent != null; parent = parent.target().child("superType")) {
-            List<Node> parameters = parent.target().children("typeParameters");
-            List<Node> arguments = parent.children("typeArguments");
-            if (parameters.size() != arguments.size()) throw new RuntimeError("Superclass type argument count mismatch");
-            List<Node> resolved = arguments.stream().map(environment::resolveType).toList();
-            for (int i = 0; i < parameters.size(); i++) result.put(parameters.get(i), resolved.get(i));
+        for (Node owner = declaration; owner != null; ) {
+            for (Node type : owner.children("interfaces")) openParent(type, environment, result);
+            Node parent = owner.child("superType");
+            if (parent != null) openParent(parent, environment, result);
+            owner = parent == null ? null : parent.target();
         }
         return environment;
+    }
+    private static void openParent(Node parent, Environment environment, Map<Node, Node> result) {
+            List<Node> parameters = parent.target().children("typeParameters");
+            List<Node> arguments = parent.children("typeArguments");
+            if (parameters.size() != arguments.size()) throw new RuntimeError("Supertype argument count mismatch");
+            List<Node> resolved = arguments.stream().map(environment::resolveType).toList();
+            for (int i = 0; i < parameters.size(); i++) bindOnce(result, parameters.get(i), resolved.get(i));
     }
     private record OpenParameter(Node target) implements Node {
         public String kind() { return "TypeParameterType"; }
@@ -161,8 +176,7 @@ final class ObjectSupport {
         if (a == null || b == null || depth > 128 || !a.kind().equals(b.kind())) return false;
         return switch (a.kind()) {
             case "TypeParameterType" -> a.target() != null && a.target() == b.target();
-            case "InterfaceType" -> a.target() != null && a.target() == b.target();
-            case "ClassType", "RecordType" -> a.target() != null && a.target() == b.target() && sameTypes(a.children("typeArguments"), b.children("typeArguments"));
+            case "ClassType", "RecordType", "InterfaceType" -> a.target() != null && a.target() == b.target() && sameTypes(a.children("typeArguments"), b.children("typeArguments"));
             case "FunctionType" -> {
                 List<Node> left = a.children("parameterTypes"), right = b.children("parameterTypes");
                 boolean equal = left.size() == right.size();
@@ -185,7 +199,12 @@ final class ObjectSupport {
         if ("InterfaceType".equals(type.kind()) && value instanceof Value.LambdaValue lambda) return lambda.declaration == type.target();
         Node owner = declaration(value);
         if (owner == null) return false;
-        if (!"ClassType".equals(type.kind())) return interfaces(owner).contains(type.target());
+        if (!"ClassType".equals(type.kind())) {
+            if (!interfaces(owner).contains(type.target())) return false;
+            if (type.target().children("typeParameters").isEmpty()) return true;
+            List<Node> own = value instanceof Value.ObjectValue object ? object.typeArguments : List.of();
+            return sameTypes(argumentsFor(owner, own, type.target()), type.children("typeArguments"));
+        }
         if (!type.target().children("typeParameters").isEmpty()) {
             // Type arguments stay invariant after being lifted to the expected ancestor.
             return value instanceof Value.ObjectValue object && lineage(owner).contains(type.target())
@@ -203,12 +222,8 @@ final class ObjectSupport {
     }
     static void validate(Set<Node> declarations) {
         for (Node owner : declarations) {
-            if (isClass(owner)) {
-                for (Node ancestor : lineage(owner)) {
-                    if (!ancestor.children("typeParameters").isEmpty() && !ancestor.children("interfaces").isEmpty()) {
-                        throw new RuntimeError("Generic classes do not support interfaces yet");
-                    }
-                }
+            if ("FunctionalInterfaceDeclaration".equals(owner.kind()) && !owner.children("typeParameters").isEmpty()) {
+                throw new RuntimeError("Generic functional interfaces are not supported");
             }
             for (Node ancestor : lineage(owner)) if (!declarations.contains(ancestor)) throw new RuntimeError("Out-of-file superclass");
             for (Node iface : interfaces(owner)) if (!declarations.contains(iface)) throw new RuntimeError("Out-of-file interface");

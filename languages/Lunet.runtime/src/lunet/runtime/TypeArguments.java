@@ -21,7 +21,8 @@ final class TypeArguments {
             for (Node parameter : type.children("parameterTypes")) parameters.add(resolve(parameter, environment, depth + 1));
             return FunctionTypes.of(parameters, resolve(type.child("returnType"), environment, depth + 1));
         }
-        if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind())) && !type.children("typeArguments").isEmpty()) {
+        if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind()) || "InterfaceType".equals(type.kind()))
+                && !type.children("typeArguments").isEmpty()) {
             java.util.ArrayList<Node> arguments = new java.util.ArrayList<>();
             boolean changed = false;
             for (Node argument : type.children("typeArguments")) {
@@ -132,12 +133,10 @@ final class TypeArguments {
                     default -> "RecordDeclaration".equals(type.target().kind());
                 };
                 if (!valid) throw new RuntimeError("Invalid nominal type argument target");
-                if (!"InterfaceType".equals(type.kind())) {
-                    if (type.target().children("typeParameters").size() != type.children("typeArguments").size()) {
-                        throw new RuntimeError("Type argument count mismatch");
-                    }
-                    for (Node argument : type.children("typeArguments")) requireClosed(argument, depth + 1);
+                if (type.target().children("typeParameters").size() != type.children("typeArguments").size()) {
+                    throw new RuntimeError("Type argument count mismatch");
                 }
+                for (Node argument : type.children("typeArguments")) requireClosed(argument, depth + 1);
             }
             case "IntType", "StringType", "BoolType", "AnyType", "IntRangeType", "ResultType", "TaskType" -> { }
             default -> throw new RuntimeError("Unsupported type argument: " + type.kind());

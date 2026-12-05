@@ -28,7 +28,10 @@ final class TypeRelations {
         }
         if (("ClassType".equals(actual.kind()) || "RecordType".equals(actual.kind()))
                 && "InterfaceType".equals(expected.kind())) {
-            return ObjectSupport.interfaces(actual.target()).contains(expected.target());
+            if (!ObjectSupport.interfaces(actual.target()).contains(expected.target())) return false;
+            return expected.target().children("typeParameters").isEmpty() || ObjectSupport.sameTypes(
+                    ObjectSupport.argumentsFor(actual.target(), actual.children("typeArguments"), expected.target()),
+                    expected.children("typeArguments"));
         }
         if ("FunctionType".equals(actual.kind()) && "FunctionType".equals(expected.kind())) {
             var inputs = actual.children("parameterTypes");

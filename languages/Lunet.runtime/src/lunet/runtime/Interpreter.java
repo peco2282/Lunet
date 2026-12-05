@@ -890,7 +890,7 @@ public final class Interpreter {
             };
             if (!belongs) throw new RuntimeError("Method does not belong to nullable receiver");
             Node resultType = require(contract.child("returnType"), "method return type");
-            if ("ClassType".equals(base.kind())) resultType = memberType(declaration, base.children("typeArguments"), resultType);
+            resultType = memberType(declaration, base.children("typeArguments"), resultType);
             validateTypeShape(resultType, 0);
             return new Value.NullValue("NullableType".equals(resultType.kind()) ? resultType.child("baseType") : resultType);
         }
@@ -914,7 +914,9 @@ public final class Interpreter {
         if (params.size() != args.size()) throw new RuntimeError("Method argument count mismatch");
         Environment instance = new Environment(null);
         Map<Node, Node> classBindings = receiver instanceof Value.ObjectValue object
-                ? ObjectSupport.bindings(object.declaration, object.typeArguments) : Map.of();
+                ? ObjectSupport.bindings(object.declaration, object.typeArguments)
+                : receiver instanceof Value.RecordValue record
+                ? ObjectSupport.bindings(record.declaration(), record.typeArguments()) : Map.of();
         instance.bindTypes(classBindings);
         List<Value> supplied = new ArrayList<>();
         for (int i = 0; i < args.size(); i++) {
@@ -1535,7 +1537,7 @@ public final class Interpreter {
         if (depth >= 128) throw new RuntimeError("Type nesting limit exceeded");
         return switch (type.kind()) {
             case "TypeParameterType" -> true;
-            case "RecordType", "ClassType" -> type.children("typeArguments").stream().anyMatch(t -> containsTypeParameter(t, depth + 1));
+            case "RecordType", "ClassType", "InterfaceType" -> type.children("typeArguments").stream().anyMatch(t -> containsTypeParameter(t, depth + 1));
             case "FunctionType" -> type.children("parameterTypes").stream().anyMatch(t -> containsTypeParameter(t, depth + 1))
                     || containsTypeParameter(type.child("returnType"), depth + 1);
             case "ArrayType" -> containsTypeParameter(typeChild(type), depth + 1);
@@ -1608,7 +1610,8 @@ public final class Interpreter {
             validateTypeShape(base, depth + 1);
         } else if ("ArrayType".equals(type.kind())) {
             validateTypeShape(typeChild(type), depth + 1);
-        } else if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind())) && type.target() != null) {
+        } else if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind()) || "InterfaceType".equals(type.kind()))
+                && type.target() != null) {
             if (type.target().children("typeParameters").size() != type.children("typeArguments").size()) {
                 throw new RuntimeError("Type argument count mismatch");
             }
@@ -1627,8 +1630,7 @@ public final class Interpreter {
             case "IntType", "IntRangeType", "StringType", "BoolType", "AnyType" -> true;
             case "TaskType", "ResultType" -> true;
             case "FunctionType" -> ObjectSupport.sameType(left, right);
-            case "InterfaceType" -> left.target() != null && left.target() == right.target();
-            case "ClassType", "RecordType" -> ObjectSupport.sameType(left, right);
+            case "ClassType", "RecordType", "InterfaceType" -> ObjectSupport.sameType(left, right);
             case "ArrayType" -> sameType(typeChild(left), typeChild(right));
             case "NullableType" -> sameType(left.child("baseType"), right.child("baseType"));
             default -> false;

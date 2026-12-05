@@ -143,11 +143,11 @@
         <child id="8304082404514300802" name="arguments" index="11ASlL" />
         <child id="8304082404514300801" name="type" index="11ASlM" />
       </concept>
-      <concept id="8304082404514300700" name="Lunet.structure.InterfaceType" flags="ng" index="11ASnJ">
+      <concept id="8304082404514300700" name="Lunet.structure.InterfaceType" flags="ng" index="11ASnJ"><child id="8304082404515700002" name="typeArguments" index="sb_InterfaceType_typeArguments" />
         <reference id="8304082404514300701" name="target" index="11ASnI" />
       </concept>
       <concept id="8304082404514300100" name="Lunet.structure.FunctionalInterfaceDeclaration" flags="ng" index="11ASoR" />
-      <concept id="8304082404514300000" name="Lunet.structure.InterfaceDeclaration" flags="ng" index="11ASqj">
+      <concept id="8304082404514300000" name="Lunet.structure.InterfaceDeclaration" flags="ng" index="11ASqj"><child id="8304082404515700001" name="typeParameters" index="sb_InterfaceDeclaration_typeParameters" />
         <property id="8304082404514300001" name="name" index="11ASqi" />
         <child id="8304082404514300002" name="methods" index="11ASqh" />
       </concept>
@@ -155,7 +155,7 @@
         <reference id="8304082404514300401" name="target" index="11ASs2" />
       </concept>
       <concept id="8304082404514300300" name="Lunet.structure.AbstractClassDeclaration" flags="ng" index="11AStZ" />
-      <concept id="8304082404514300200" name="Lunet.structure.ClassDeclaration" flags="ng" index="11ASvr"><child id="8304082404515600001" name="typeParameters" index="sbClass_typeParameters" />
+      <concept id="8304082404514300200" name="Lunet.structure.ClassDeclaration" flags="ng" index="11ASvr"><child id="8304082404514300204" name="interfaces" index="sb_ClassDeclaration_interfaces" /><child id="8304082404515600001" name="typeParameters" index="sbClass_typeParameters" />
         <property id="8304082404514300201" name="name" index="11ASvq" />
         <child id="8304082404514300203" name="methods" index="11ASvo" />
         <child id="8304082404514300202" name="fields" index="11ASvp" />
@@ -6222,6 +6222,139 @@
         </node>
       </node>
       <node concept="11JIui" id="6pCvs00002c" role="11J6VL" />
+    </node>
+    <node concept="11ASqj" id="6pGsb000004" role="11gBsf">
+      <property role="11ASqi" value="Source" />
+      <node concept="11$MtN" id="6pGsb000001" role="sb_InterfaceDeclaration_typeParameters">
+        <property role="11$MtM" value="E" />
+      </node>
+      <node concept="11ASiB" id="6pGsb000003" role="11ASqh">
+        <property role="11Juxk" value="read" />
+        <node concept="11$MtT" id="6pGsb000002" role="11Juxq">
+          <ref role="11$MtS" node="6pGsb000001" />
+        </node>
+      </node>
+    </node>
+    <node concept="11ASvr" id="6pGsb000008" role="11gBsf">
+      <property role="11ASvq" value="Holder" />
+      <node concept="11$MtN" id="6pGsb000005" role="sbClass_typeParameters">
+        <property role="11$MtM" value="X" />
+      </node>
+      <node concept="11G9JT" id="6pGsb000007" role="11ASvp">
+        <property role="11G9JS" value="held" />
+        <node concept="11$MtT" id="6pGsb000006" role="11G9JZ">
+          <ref role="11$MtS" node="6pGsb000005" />
+        </node>
+      </node>
+      <node concept="11ASs3" id="6pGsb00000e" role="11ASvo">
+        <property role="11Juxk" value="read" />
+        <ref role="11ASs2" node="6pGsb000003" />
+        <node concept="11$MtT" id="6pGsb00000d" role="11Juxq">
+          <ref role="11$MtS" node="6pGsb000005" />
+        </node>
+        <node concept="11G9Jr" id="6pGsb00000c" role="11Juxt">
+          <ref role="11G9Jp" node="6pGsb000007" />
+          <node concept="11AS9v" id="6pGsb00000b" role="11G9Jq">
+            <node concept="11AShb" id="6pGsb00000a" role="11AS9u">
+              <ref role="11ASha" node="6pGsb000008" />
+              <node concept="11$MtT" id="6pGsb000009" role="sbClass_typeArguments">
+                <ref role="11$MtS" node="6pGsb000005" />
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="11ASnJ" id="6pGsb000010" role="sb_ClassDeclaration_interfaces">
+        <ref role="11ASnI" node="6pGsb000004" />
+        <node concept="11$MtT" id="6pGsb00000f" role="sb_InterfaceType_typeArguments">
+          <ref role="11$MtS" node="6pGsb000005" />
+        </node>
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pGsb000017" role="11gBsf">
+      <property role="11Juxk" value="phase3ReadInt" />
+      <node concept="11Juxi" id="6pGsb000013" role="11Juxr">
+        <property role="11Juxh" value="from" />
+        <node concept="11ASnJ" id="6pGsb000012" role="11Juxg">
+          <ref role="11ASnI" node="6pGsb000004" />
+          <node concept="11JIui" id="6pGsb000011" role="sb_InterfaceType_typeArguments" />
+        </node>
+      </node>
+      <node concept="11JIui" id="6pGsb000014" role="11Juxq" />
+      <node concept="11ASkn" id="6pGsb000016" role="11Juxt">
+        <ref role="11ASkl" node="6pGsb000003" />
+        <node concept="11glKN" id="6pGsb000015" role="11ASkm">
+          <ref role="11glKM" node="6pGsb000013" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pGsb00001c" role="11gBsf">
+      <property role="11gNPh" value="phase3Holder" />
+      <node concept="11ASlN" id="6pGsb00001b" role="11gBjV">
+        <node concept="11AShb" id="6pGsb000019" role="11ASlM">
+          <ref role="11ASha" node="6pGsb000008" />
+          <node concept="11JIui" id="6pGsb000018" role="sbClass_typeArguments" />
+        </node>
+        <node concept="11gBjS" id="6pGsb00001a" role="11ASlL">
+          <property role="11gBjX" value="4" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pGsb00002a" role="11gBsf">
+      <property role="11gNPh" value="phase3HolderRead" />
+      <node concept="11gXbn" id="6pGsb000029" role="11gBjV">
+        <property role="11gXbl" value="+" />
+        <node concept="11IfOj" id="6pGsb000027" role="11gXbm">
+          <ref role="11IfOi" node="6pGsb000017" />
+          <node concept="11glKN" id="6pGsb000026" role="11IfOh">
+            <ref role="11glKM" node="6pGsb00001c" />
+          </node>
+        </node>
+        <node concept="11gBjS" id="6pGsb000028" role="11gXbk">
+          <property role="11gBjX" value="1" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pGsb000020" role="11gBsf">
+      <property role="11gNPh" value="phase3AsSource" />
+      <node concept="11glKN" id="6pGsb00001d" role="11gBjV">
+        <ref role="11glKM" node="6pGsb00001c" />
+      </node>
+      <node concept="11ASnJ" id="6pGsb00001f" role="11J6VL">
+        <ref role="11ASnI" node="6pGsb000004" />
+        <node concept="11JIui" id="6pGsb00001e" role="sb_InterfaceType_typeArguments" />
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pGsb00002e" role="11gBsf">
+      <property role="11gNPh" value="phase3SourceRead" />
+      <node concept="11ASkn" id="6pGsb00002c" role="11gBjV">
+        <ref role="11ASkl" node="6pGsb000003" />
+        <node concept="11glKN" id="6pGsb00002b" role="11ASkm">
+          <ref role="11glKM" node="6pGsb000020" />
+        </node>
+      </node>
+      <node concept="11JIui" id="6pGsb00002d" role="11J6VL" />
+    </node>
+    <node concept="11gBjP" id="6pGsb000025" role="11gBsf">
+      <property role="11gNPh" value="phase3MaybeSource" />
+      <node concept="11glKN" id="6pGsb000021" role="11gBjV">
+        <ref role="11glKM" node="6pGsb00001c" />
+      </node>
+      <node concept="11E3zj" id="6pGsb000024" role="11J6VL">
+        <node concept="11ASnJ" id="6pGsb000023" role="11E3zi">
+          <ref role="11ASnI" node="6pGsb000004" />
+          <node concept="11JIui" id="6pGsb000022" role="sb_InterfaceType_typeArguments" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pGsb000031" role="11gBsf">
+      <property role="11gNPh" value="phase3SafeSourceRead" />
+      <node concept="11yGhj" id="6pGsb000030" role="11gBjV">
+        <ref role="11yGhh" node="6pGsb000003" />
+        <node concept="11glKN" id="6pGsb00002f" role="11yGhi">
+          <ref role="11glKM" node="6pGsb000025" />
+        </node>
+      </node>
     </node>
   </node>
 </model>

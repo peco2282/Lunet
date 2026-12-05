@@ -186,7 +186,9 @@ final class TypeInference {
         } else if ("ArrayType".equals(pattern.kind()) && "ArrayType".equals(actual.kind())) {
             match(pattern.child("elementType"), actual.child("elementType"), parameters, inferred, caller, depth + 1);
         } else if (("RecordType".equals(pattern.kind()) || "ClassType".equals(pattern.kind())) && pattern.kind().equals(actual.kind())
-                && actual.target() != null && ObjectSupport.lineage(actual.target()).contains(pattern.target())) {
+                && actual.target() != null && ObjectSupport.lineage(actual.target()).contains(pattern.target())
+                || "InterfaceType".equals(pattern.kind()) && actual.target() != null
+                && (actual.target() == pattern.target() || ObjectSupport.interfaces(actual.target()).contains(pattern.target()))) {
             List<Node> formalArguments = pattern.children("typeArguments"), actualArguments = actual.children("typeArguments");
             if (actual.target() != pattern.target()) {
                 actualArguments = ObjectSupport.argumentsFor(actual.target(),
@@ -322,12 +324,15 @@ final class TypeInference {
     private Node memberType(Node access, Node declared, Environment caller, int depth) {
         if (access.child("receiver") == null) return declared;
         Node record = parents.get(access.target());
-        if (record == null || !("RecordDeclaration".equals(record.kind()) || "ClassDeclaration".equals(record.kind()))
+        if (record == null || !("RecordDeclaration".equals(record.kind()) || "ClassDeclaration".equals(record.kind())
+                || "InterfaceDeclaration".equals(record.kind()))
                 || record.children("typeParameters").isEmpty()) return declared;
         Node receiver = caller.resolveType(expression(access.child("receiver"), caller, depth + 1));
         if (receiver != null && "NullableType".equals(receiver.kind())) receiver = receiver.child("baseType");
-        if (receiver == null || !("RecordType".equals(receiver.kind()) || "ClassType".equals(receiver.kind())) || receiver.target() == null
-                || !ObjectSupport.lineage(receiver.target()).contains(record)) {
+        if (receiver == null || !("RecordType".equals(receiver.kind()) || "ClassType".equals(receiver.kind())
+                || "InterfaceType".equals(receiver.kind())) || receiver.target() == null
+                || !ObjectSupport.lineage(receiver.target()).contains(record)
+                && !ObjectSupport.interfaces(receiver.target()).contains(record)) {
             throw new RuntimeError("Cannot infer generic record field type; provide explicit type arguments");
         }
         Environment instantiated = new Environment(caller);
