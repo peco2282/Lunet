@@ -2,6 +2,16 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階2b: generic classの型規則（2026-12-05）
+
+- ClassType.memberTypeをbehaviorに追加。generic classのフィールド参照・代入、メソッド呼出しの引数と戻り値を受け手の型引数で置換。
+- 構築引数の型検査（check_GenericClassConstruction_arguments。非genericのclassは従来どおり実行時検査）、型引数の個数・境界の診断を追加。
+- Sandboxにgeneric class Cellの例（phase3CellResult=6、phase3CellText=Lunet）を追加。
+- 未対応: 安全フィールド／安全メソッド呼出しと??=の型置換、generic class／interfaceの継承。
+- Javaテストと CLI は成功。MPSのモデル検査エラー0件をユーザーが確認。
+
+- 修正: Sandboxのregistryでclassとrecordの役割が同じ短縮indexになり、MPSで「役割がConceptに属さない」等の9エラー。class側のindexを分離。以後Sandbox編集後はindex重複と役割の所属も確認する。
+
 ## generic型 段階2a: generic class（2026-12-05）
 
 - ClassDeclaration.typeParameters／ClassType.typeArguments、Editor、型パラメータのscope、位置検査を追加。

@@ -96,7 +96,7 @@
         <child id="8304082404514301203" name="value" index="11ASfw" />
         <child id="8304082404514301201" name="receiver" index="11ASfy" />
       </concept>
-      <concept id="8304082404514300600" name="Lunet.structure.ClassType" flags="ng" index="11AShb">
+      <concept id="8304082404514300600" name="Lunet.structure.ClassType" flags="ng" index="11AShb"><child id="8304082404515600002" name="typeArguments" index="sbClass_typeArguments" />
         <reference id="8304082404514300601" name="target" index="11ASha" />
       </concept>
       <concept id="8304082404514300500" name="Lunet.structure.AbstractMethodDeclaration" flags="ng" index="11ASiB" />
@@ -121,7 +121,7 @@
         <reference id="8304082404514300401" name="target" index="11ASs2" />
       </concept>
       <concept id="8304082404514300300" name="Lunet.structure.AbstractClassDeclaration" flags="ng" index="11AStZ" />
-      <concept id="8304082404514300200" name="Lunet.structure.ClassDeclaration" flags="ng" index="11ASvr">
+      <concept id="8304082404514300200" name="Lunet.structure.ClassDeclaration" flags="ng" index="11ASvr"><child id="8304082404515600001" name="typeParameters" index="sbClass_typeParameters" />
         <property id="8304082404514300201" name="name" index="11ASvq" />
         <child id="8304082404514300203" name="methods" index="11ASvo" />
         <child id="8304082404514300202" name="fields" index="11ASvp" />
@@ -5628,6 +5628,101 @@
           <node concept="11glKN" id="6pvSb000008" role="11IfOh">
             <ref role="11glKM" node="6poSb000009" />
           </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11ASvr" id="6pzSb000004" role="11gBsf">
+      <property role="11ASvq" value="Cell" />
+      <node concept="11$MtN" id="6pzSb000001" role="sbClass_typeParameters">
+        <property role="11$MtM" value="T" />
+      </node>
+      <node concept="11ASe7" id="6pzSb000003" role="11ASvp">
+        <property role="11G9JS" value="current" />
+        <node concept="11$MtT" id="6pzSb000002" role="11G9JZ">
+          <ref role="11$MtS" node="6pzSb000001" />
+        </node>
+      </node>
+      <node concept="11ASs3" id="6pzSb00000a" role="11ASvo">
+        <property role="11Juxk" value="get" />
+        <node concept="11$MtT" id="6pzSb000008" role="11Juxq">
+          <ref role="11$MtS" node="6pzSb000001" />
+        </node>
+        <node concept="11G9Jr" id="6pzSb000009" role="11Juxt">
+          <ref role="11G9Jp" node="6pzSb000003" />
+          <node concept="11AS9v" id="6pzSb000007" role="11G9Jq">
+            <node concept="11AShb" id="6pzSb000006" role="11AS9u">
+              <ref role="11ASha" node="6pzSb000004" />
+              <node concept="11$MtT" id="6pzSb000005" role="sbClass_typeArguments">
+                <ref role="11$MtS" node="6pzSb000001" />
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pzSb00000f" role="11gBsf">
+      <property role="11gNPh" value="phase3IntCell" />
+      <node concept="11ASlN" id="6pzSb00000e" role="11gBjV">
+        <node concept="11AShb" id="6pzSb00000c" role="11ASlM">
+          <ref role="11ASha" node="6pzSb000004" />
+          <node concept="11JIui" id="6pzSb00000b" role="sbClass_typeArguments" />
+        </node>
+        <node concept="11gBjS" id="6pzSb00000d" role="11ASlL">
+          <property role="11gBjX" value="1" />
+        </node>
+      </node>
+    </node>
+    <node concept="11ASfz" id="6pzSb000017" role="11gBsf">
+      <ref role="11ASfx" node="6pzSb000003" />
+      <node concept="11glKN" id="6pzSb000015" role="11ASfy">
+        <ref role="11glKM" node="6pzSb00000f" />
+      </node>
+      <node concept="11gBjS" id="6pzSb000016" role="11ASfw">
+        <property role="11gBjX" value="5" />
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pzSb00001c" role="11gBsf">
+      <property role="11gNPh" value="phase3CellResult" />
+      <node concept="11gXbn" id="6pzSb00001b" role="11gBjV">
+        <property role="11gXbl" value="+" />
+        <node concept="11ASkn" id="6pzSb000019" role="11gXbm">
+          <ref role="11ASkl" node="6pzSb00000a" />
+          <node concept="11glKN" id="6pzSb000018" role="11ASkm">
+            <ref role="11glKM" node="6pzSb00000f" />
+          </node>
+        </node>
+        <node concept="11gBjS" id="6pzSb00001a" role="11gXbk">
+          <property role="11gBjX" value="1" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pzSb000014" role="11gBsf">
+      <property role="11gNPh" value="phase3TextCell" />
+      <node concept="11ASlN" id="6pzSb000013" role="11gBjV">
+        <node concept="11AShb" id="6pzSb000011" role="11ASlM">
+          <ref role="11ASha" node="6pzSb000004" />
+          <node concept="11JIuh" id="6pzSb000010" role="sbClass_typeArguments" />
+        </node>
+        <node concept="11gXbj" id="6pzSb000012" role="11ASlL">
+          <property role="11gXbi" value="Lunet" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pzSb00001f" role="11gBsf">
+      <property role="11gNPh" value="phase3CellText" />
+      <node concept="11ASkn" id="6pzSb00001e" role="11gBjV">
+        <ref role="11ASkl" node="6pzSb00000a" />
+        <node concept="11glKN" id="6pzSb00001d" role="11ASkm">
+          <ref role="11glKM" node="6pzSb000014" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pzSb000022" role="11gBsf">
+      <property role="11gNPh" value="phase3CellField" />
+      <node concept="11G9Jr" id="6pzSb000021" role="11gBjV">
+        <ref role="11G9Jp" node="6pzSb000003" />
+        <node concept="11glKN" id="6pzSb000020" role="11G9Jq">
+          <ref role="11glKM" node="6pzSb000014" />
         </node>
       </node>
     </node>
