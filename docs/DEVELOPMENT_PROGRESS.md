@@ -2,6 +2,15 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 配列の高階操作 1: map／filter（2026-12-05）
+
+- 修正: MPSで5つのラムダに「Cannot infer lambda parameter type」。ラムダの型規則が期待型なしの注釈省略をgeneric呼出しだけに許していたため、ArrayMap／ArrayFilterを追加（5箇所）。修正後にエラーが消えたことをユーザーが確認。
+
+- ArrayMap／ArrayFilter（`xs.map(f)`、`xs.filter(f)`）を追加。ラムダの引数は配列の要素型から推論する。元の配列は変更せず、要素順に適用する。
+- Sandboxにphase4Mapped=[10, 20, 30, 40]、phase4Filtered=[3, 4]、phase4Chained=[9, 16]、phase4Labelsを追加。
+- Javaテスト（ArrayHigherOrderRuntimeTest 11件）とCLIは成功。MPSでの型推論はユーザー確認待ち。
+- 次: fold／any／all／find（map／filterの推論をMPSで確認した後）。
+
 ## 文字列テンプレート（2026-12-05）
 
 - StringTemplate（表示`$"..."`）とTemplateText／TemplateExpression（`${ }`）を追加。結果はString。値はprintと同じ形式で左から一度ずつ評価し、1,000,000文字を上限とする。

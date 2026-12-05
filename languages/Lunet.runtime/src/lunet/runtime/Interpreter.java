@@ -364,6 +364,7 @@ public final class Interpreter {
                 case "ArrayAccess" -> arrayAccess(node, env);
                 case "ArrayReduction" -> reduceArray(node, env);
                 case "ArrayReverse" -> reverseArray(node, env);
+                case "ArrayMap", "ArrayFilter" -> transformArray(node, env);
                 case "StringTrim", "StringLowercase", "StringUppercase", "StringLength",
                         "StringIsBlank", "IntAbsolute", "IntSign", "ToStringExpression" -> utility(node, env);
                 case "ArrayDistinct" -> distinctArray(node, env);
@@ -1383,6 +1384,42 @@ public final class Interpreter {
             case "StringIsBlank" -> new Value.BoolValue(text.isBlank());
             default -> throw new RuntimeError("Unknown utility");
         };
+    }
+
+    /** Evaluates the array, then the function once, then applies it to each element in order. */
+    private Value transformArray(Node node, Environment env) {
+        Value.ArrayValue array = array(evaluateExpression(node.child("array"), env));
+        Value value = evaluateExpression(node.child("function"), env);
+        if (!(value instanceof Value.FunctionValue function)) throw new RuntimeError("Expected function value");
+        boolean filter = "ArrayFilter".equals(node.kind());
+        List<Value> results = new ArrayList<>();
+        for (Value element : array.values()) {
+            tick();
+            Value result = applyFunction(function, element);
+            if (!filter) results.add(result);
+            else if (bool(result)) results.add(element);
+        }
+        return new Value.ArrayValue(results);
+    }
+
+    private Value applyFunction(Value.FunctionValue function, Value argument) {
+        List<Node> params = function.implementation.children("params");
+        if (params.size() != 1) throw new RuntimeError("Array operation requires a function with one parameter");
+        checkType(function.type.children("parameterTypes").get(0), argument, true);
+        Environment local = new Environment(function.captured);
+        local.define(params.get(0), argument);
+        Value result;
+        try {
+            Node expression = function.implementation.child("expressionBody");
+            if (expression != null) result = evaluateExpression(expression, local);
+            else {
+                executeBlock(function.implementation.child("body"), local);
+                throw new RuntimeError("Function lambda completed without return");
+            }
+        } catch (ReturnSignal signal) { result = signal.value; }
+        catch (LoopSignal signal) { throw new RuntimeError("Loop control outside function lambda"); }
+        checkType(function.type.child("returnType"), result, true);
+        return result;
     }
 
     private Value reverseArray(Node node, Environment env) {

@@ -451,3 +451,12 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | 宣言 | 内容 | 結果 |
 | --- | --- | --- |
 | phase4Greeting | `$"Hello, ${phase4Name}! 1 + 2 = ${1 + 2}"` | Hello, Lunet! 1 + 2 = 3 |
+
+## 配列の高階操作
+
+| 宣言 | 内容 | 結果 |
+| --- | --- | --- |
+| phase4Mapped | 各要素を10倍 | [10, 20, 30, 40] |
+| phase4Filtered | 2より大きい要素 | [3, 4] |
+| phase4Chained | filterしてから2乗 | [9, 16] |
+| phase4Labels | mapで文字列テンプレートへ変換 | [No.1, No.2, No.3, No.4] |

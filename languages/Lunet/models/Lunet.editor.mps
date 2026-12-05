@@ -3266,5 +3266,41 @@
       <node concept="l2Vlx" id="6pCtm000017" role="2iSdaV" />
     </node>
   </node>
+  <node concept="24kQdi" id="6pDhoE000001">
+    <ref role="1XX52x" to="3ktp:6pDhoCon001" resolve="ArrayMap" />
+    <node concept="3EZMnI" id="6pDhoE000002" role="2wV5jI">
+      <node concept="3F1sOY" id="6pDhoE000003" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pDhoMem001" resolve="array" />
+      </node>
+      <node concept="3F0ifn" id="6pDhoE000004" role="3EZMnx">
+        <property role="3F0ifm" value=".map(" />
+      </node>
+      <node concept="3F1sOY" id="6pDhoE000006" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pDhoMem002" resolve="function" />
+      </node>
+      <node concept="3F0ifn" id="6pDhoE000007" role="3EZMnx">
+        <property role="3F0ifm" value=")" />
+      </node>
+      <node concept="l2Vlx" id="6pDhoE000005" role="2iSdaV" />
+    </node>
+  </node>
+  <node concept="24kQdi" id="6pDhoE000008">
+    <ref role="1XX52x" to="3ktp:6pDhoCon002" resolve="ArrayFilter" />
+    <node concept="3EZMnI" id="6pDhoE000009" role="2wV5jI">
+      <node concept="3F1sOY" id="6pDhoE00000a" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pDhoMem003" resolve="array" />
+      </node>
+      <node concept="3F0ifn" id="6pDhoE00000b" role="3EZMnx">
+        <property role="3F0ifm" value=".filter(" />
+      </node>
+      <node concept="3F1sOY" id="6pDhoE00000d" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pDhoMem004" resolve="function" />
+      </node>
+      <node concept="3F0ifn" id="6pDhoE00000e" role="3EZMnx">
+        <property role="3F0ifm" value=")" />
+      </node>
+      <node concept="l2Vlx" id="6pDhoE00000c" role="2iSdaV" />
+    </node>
+  </node>
 </model>
 

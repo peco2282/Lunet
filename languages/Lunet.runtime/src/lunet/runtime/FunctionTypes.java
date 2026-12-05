@@ -92,6 +92,15 @@ final class FunctionTypes {
             int index = parent.children("arguments").indexOf(lambda);
             if (function != null && "FunctionType".equals(function.kind()) && index >= 0
                     && index < function.children("parameterTypes").size()) type = function.children("parameterTypes").get(index);
+        } else if (Set.of("ArrayMap", "ArrayFilter").contains(parent.kind()) && parent.child("function") == lambda) {
+            Node array = env.resolveType(TypeInference.typeOf(parent.child("array"), env, parents, depth + 1));
+            Node element = array == null ? null : array.child("elementType");
+            if (element != null) {
+                // map infers its result from the body; filter requires Bool
+                Node result = "ArrayFilter".equals(parent.kind()) ? TypeInference.named("BoolType")
+                        : TypeInference.nullableAny();
+                return of(List.of(env.resolveType(element)), result);
+            }
         } else if ("ReturnStatement".equals(parent.kind())) {
             for (Node owner = parents.get(parent); owner != null; owner = parents.get(owner)) {
                 if (ObjectSupport.callable(owner)) { type = owner.child("returnType"); break; }

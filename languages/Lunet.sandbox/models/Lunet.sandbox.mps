@@ -7,6 +7,14 @@
   <imports />
   <registry>
     <language id="0e7af343-d0a5-43e1-97c9-6f714d8802f4" name="Lunet">
+      <concept id="8304082404515800010" name="Lunet.structure.ArrayFilter" flags="ng" index="sbH_ArrayFilter">
+        <child id="8304082404515800011" name="array" index="sbH_ArrayFilter_array" />
+        <child id="8304082404515800012" name="function" index="sbH_ArrayFilter_function" />
+      </concept>
+      <concept id="8304082404515800000" name="Lunet.structure.ArrayMap" flags="ng" index="sbH_ArrayMap">
+        <child id="8304082404515800001" name="array" index="sbH_ArrayMap_array" />
+        <child id="8304082404515800002" name="function" index="sbH_ArrayMap_function" />
+      </concept>
       <concept id="8304082404515700030" name="Lunet.structure.StringTemplate" flags="ng" index="sbT_StringTemplate">
         <child id="8304082404515700031" name="parts" index="sbT_StringTemplate_parts" />
       </concept>
@@ -5844,6 +5852,138 @@
         </node>
       </node>
       <node concept="11JIuh" id="6pCSb00000c" role="11J6VL" />
+    </node>
+    <node concept="11gBjP" id="6pDSb000006" role="11gBsf">
+      <property role="11gNPh" value="phase4Numbers" />
+      <node concept="11Ho$N" id="6pDSb000005" role="11gBjV">
+        <node concept="11gBjS" id="6pDSb000001" role="11Ho$M">
+          <property role="11gBjX" value="1" />
+        </node>
+        <node concept="11gBjS" id="6pDSb000002" role="11Ho$M">
+          <property role="11gBjX" value="2" />
+        </node>
+        <node concept="11gBjS" id="6pDSb000003" role="11Ho$M">
+          <property role="11gBjX" value="3" />
+        </node>
+        <node concept="11gBjS" id="6pDSb000004" role="11Ho$M">
+          <property role="11gBjX" value="4" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pDSb00000f" role="11gBsf">
+      <property role="11gNPh" value="phase4Mapped" />
+      <node concept="sbH_ArrayMap" id="6pDSb00000e" role="11gBjV">
+        <node concept="11glKN" id="6pDSb000007" role="sbH_ArrayMap_array">
+          <ref role="11glKM" node="6pDSb000006" />
+        </node>
+        <node concept="11zVep" id="6pDSb00000d" role="sbH_ArrayMap_function">
+          <node concept="11AS3f" id="6pDSb00000c" role="11zVev">
+            <node concept="11Juxi" id="6pDSb000008" role="11Juxr">
+              <property role="11Juxh" value="x" />
+            </node>
+            <node concept="11gXbn" id="6pDSb00000b" role="11Juxt">
+              <property role="11gXbl" value="*" />
+              <node concept="11glKN" id="6pDSb000009" role="11gXbm">
+                <ref role="11glKM" node="6pDSb000008" />
+              </node>
+              <node concept="11gBjS" id="6pDSb00000a" role="11gXbk">
+                <property role="11gBjX" value="10" />
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pDSb000018" role="11gBsf">
+      <property role="11gNPh" value="phase4Filtered" />
+      <node concept="sbH_ArrayFilter" id="6pDSb000017" role="11gBjV">
+        <node concept="11glKN" id="6pDSb000010" role="sbH_ArrayFilter_array">
+          <ref role="11glKM" node="6pDSb000006" />
+        </node>
+        <node concept="11zVep" id="6pDSb000016" role="sbH_ArrayFilter_function">
+          <node concept="11AS3f" id="6pDSb000015" role="11zVev">
+            <node concept="11Juxi" id="6pDSb000011" role="11Juxr">
+              <property role="11Juxh" value="y" />
+            </node>
+            <node concept="11IReN" id="6pDSb000014" role="11Juxt">
+              <property role="11IReL" value="&gt;" />
+              <node concept="11glKN" id="6pDSb000012" role="11IReM">
+                <ref role="11glKM" node="6pDSb000011" />
+              </node>
+              <node concept="11gBjS" id="6pDSb000013" role="11IReK">
+                <property role="11gBjX" value="2" />
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pDSb000028" role="11gBsf">
+      <property role="11gNPh" value="phase4Chained" />
+      <node concept="sbH_ArrayMap" id="6pDSb000027" role="11gBjV">
+        <node concept="sbH_ArrayFilter" id="6pDSb000020" role="sbH_ArrayMap_array">
+          <node concept="11glKN" id="6pDSb000019" role="sbH_ArrayFilter_array">
+            <ref role="11glKM" node="6pDSb000006" />
+          </node>
+          <node concept="11zVep" id="6pDSb00001f" role="sbH_ArrayFilter_function">
+            <node concept="11AS3f" id="6pDSb00001e" role="11zVev">
+              <node concept="11Juxi" id="6pDSb00001a" role="11Juxr">
+                <property role="11Juxh" value="a" />
+              </node>
+              <node concept="11IReN" id="6pDSb00001d" role="11Juxt">
+                <property role="11IReL" value="&gt;" />
+                <node concept="11glKN" id="6pDSb00001b" role="11IReM">
+                  <ref role="11glKM" node="6pDSb00001a" />
+                </node>
+                <node concept="11gBjS" id="6pDSb00001c" role="11IReK">
+                  <property role="11gBjX" value="2" />
+                </node>
+              </node>
+            </node>
+          </node>
+        </node>
+        <node concept="11zVep" id="6pDSb000026" role="sbH_ArrayMap_function">
+          <node concept="11AS3f" id="6pDSb000025" role="11zVev">
+            <node concept="11Juxi" id="6pDSb000021" role="11Juxr">
+              <property role="11Juxh" value="b" />
+            </node>
+            <node concept="11gXbn" id="6pDSb000024" role="11Juxt">
+              <property role="11gXbl" value="*" />
+              <node concept="11glKN" id="6pDSb000022" role="11gXbm">
+                <ref role="11glKM" node="6pDSb000021" />
+              </node>
+              <node concept="11glKN" id="6pDSb000023" role="11gXbk">
+                <ref role="11glKM" node="6pDSb000021" />
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pDSb000032" role="11gBsf">
+      <property role="11gNPh" value="phase4Labels" />
+      <node concept="sbH_ArrayMap" id="6pDSb000031" role="11gBjV">
+        <node concept="11glKN" id="6pDSb000029" role="sbH_ArrayMap_array">
+          <ref role="11glKM" node="6pDSb000006" />
+        </node>
+        <node concept="11zVep" id="6pDSb000030" role="sbH_ArrayMap_function">
+          <node concept="11AS3f" id="6pDSb00002f" role="11zVev">
+            <node concept="11Juxi" id="6pDSb00002a" role="11Juxr">
+              <property role="11Juxh" value="m" />
+            </node>
+            <node concept="sbT_StringTemplate" id="6pDSb00002e" role="11Juxt">
+              <node concept="sbT_TemplateText" id="6pDSb00002b" role="sbT_StringTemplate_parts">
+                <property role="sbT_TemplateText_value" value="No." />
+              </node>
+              <node concept="sbT_TemplateExpression" id="6pDSb00002d" role="sbT_StringTemplate_parts">
+                <node concept="11glKN" id="6pDSb00002c" role="sbT_TemplateExpression_expression">
+                  <ref role="11glKM" node="6pDSb00002a" />
+                </node>
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
     </node>
   </node>
 </model>

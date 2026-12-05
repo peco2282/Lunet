@@ -14,6 +14,8 @@ final class TypeInference {
         }
     }
     private static Node scalar(String kind) { return new Type(kind, null, null, null); }
+    static Node named(String kind) { return scalar(kind); }
+    static Node nullableAny() { return wrapper("NullableType", "baseType", scalar("AnyType")); }
     private static Node wrapper(String kind, String role, Node nested) {
         return new Type(kind, role, nested, null);
     }
@@ -262,7 +264,11 @@ final class TypeInference {
             case "StringTrim", "StringLowercase", "StringUppercase", "ToStringExpression",
                  "StringConcatenation", "StringRemovePrefix", "StringRemoveSuffix" -> scalar("StringType");
             case "StringIsBlank", "StringStartsWith", "StringEndsWith", "StringContains" -> scalar("BoolType");
-            case "ArrayReverse", "ArrayDistinct", "ArraySorted" -> expression(operand(expression), caller, depth + 1);
+            case "ArrayMap" -> {
+                Node function = FunctionTypes.signature(expression.child("function"), caller, parents, depth + 1);
+                yield wrapper("ArrayType", "elementType", function.child("returnType"));
+            }
+            case "ArrayReverse", "ArrayDistinct", "ArraySorted", "ArrayFilter" -> expression(operand(expression), caller, depth + 1);
             case "ArrayAccess" -> {
                 Node array = caller.resolveType(expression(operand(expression), caller, depth + 1));
                 if (!"ArrayType".equals(array.kind())) throw new RuntimeError("Expected array during type inference");
