@@ -7,6 +7,15 @@
   <imports />
   <registry>
     <language id="0e7af343-d0a5-43e1-97c9-6f714d8802f4" name="Lunet">
+      <concept id="8304082404515700030" name="Lunet.structure.StringTemplate" flags="ng" index="sbT_StringTemplate">
+        <child id="8304082404515700031" name="parts" index="sbT_StringTemplate_parts" />
+      </concept>
+      <concept id="8304082404515700020" name="Lunet.structure.TemplateExpression" flags="ng" index="sbT_TemplateExpression">
+        <child id="8304082404515700021" name="expression" index="sbT_TemplateExpression_expression" />
+      </concept>
+      <concept id="8304082404515700010" name="Lunet.structure.TemplateText" flags="ng" index="sbT_TemplateText">
+        <property id="8304082404515700011" name="value" index="sbT_TemplateText_value" />
+      </concept>
       <concept id="8304082404511800000" name="Lunet.structure.VariableReference" flags="ng" index="11glKN">
         <reference id="8304082404511800001" name="target" index="11glKM" />
       </concept>
@@ -5801,6 +5810,40 @@
           <ref role="11glKM" node="6pBSb000017" />
         </node>
       </node>
+    </node>
+    <node concept="11gBjP" id="6pCSb000002" role="11gBsf">
+      <property role="11gNPh" value="phase4Name" />
+      <node concept="11gXbj" id="6pCSb000001" role="11gBjV">
+        <property role="11gXbi" value="Lunet" />
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pCSb00000d" role="11gBsf">
+      <property role="11gNPh" value="phase4Greeting" />
+      <node concept="sbT_StringTemplate" id="6pCSb00000b" role="11gBjV">
+        <node concept="sbT_TemplateText" id="6pCSb000006" role="sbT_StringTemplate_parts">
+          <property role="sbT_TemplateText_value" value="Hello, " />
+        </node>
+        <node concept="sbT_TemplateExpression" id="6pCSb000008" role="sbT_StringTemplate_parts">
+          <node concept="11glKN" id="6pCSb000007" role="sbT_TemplateExpression_expression">
+            <ref role="11glKM" node="6pCSb000002" />
+          </node>
+        </node>
+        <node concept="sbT_TemplateText" id="6pCSb000009" role="sbT_StringTemplate_parts">
+          <property role="sbT_TemplateText_value" value="! 1 + 2 = " />
+        </node>
+        <node concept="sbT_TemplateExpression" id="6pCSb00000a" role="sbT_StringTemplate_parts">
+          <node concept="11gXbn" id="6pCSb000005" role="sbT_TemplateExpression_expression">
+            <property role="11gXbl" value="+" />
+            <node concept="11gBjS" id="6pCSb000003" role="11gXbm">
+              <property role="11gBjX" value="1" />
+            </node>
+            <node concept="11gBjS" id="6pCSb000004" role="11gXbk">
+              <property role="11gBjX" value="2" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="11JIuh" id="6pCSb00000c" role="11J6VL" />
     </node>
   </node>
 </model>

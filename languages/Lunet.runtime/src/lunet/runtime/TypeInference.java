@@ -197,7 +197,7 @@ final class TypeInference {
         if (expression == null) throw new RuntimeError("Missing expression for type inference");
         return switch (expression.kind()) {
             case "IntLiteral" -> scalar("IntType");
-            case "StringLiteral" -> scalar("StringType");
+            case "StringLiteral", "StringTemplate" -> scalar("StringType");
             case "BoolLiteral", "ComparisonExpression", "StringComparisonExpression", "BoolComparisonExpression",
                  "LogicalBinaryExpression", "LogicalNotExpression", "TypeTestExpression", "InExpression" -> scalar("BoolType");
             case "VariableReference" -> {

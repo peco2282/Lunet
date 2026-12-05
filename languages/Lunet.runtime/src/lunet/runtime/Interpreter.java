@@ -148,7 +148,7 @@ public final class Interpreter {
                 "condition", "value", "typeAnnotation", "left", "right", "operand", "arguments", "function", "parameterTypes",
                 "elements", "array", "index", "iterable", "in", "start", "end", "defaultValue", "variable",
                 "target", "fields", "receiver", "branches", "type", "trueValue", "falseValue", "baseType", "resultType",
-                "updates", "successHandler", "failureHandler", "methods", "interfaces", "superType", "implementation")) {
+                "updates", "parts", "expression", "successHandler", "failureHandler", "methods", "interfaces", "superType", "implementation")) {
             for (Node child : node.children(role)) index(child, node, nesting + 1);
         }
     }
@@ -346,6 +346,7 @@ public final class Interpreter {
                     }
                 }
                 case "StringLiteral" -> new Value.StringValue(node.property("value"));
+                case "StringTemplate" -> evaluateTemplate(node, env);
                 case "BoolLiteral" -> {
                     String value = node.property("value");
                     if (!"true".equals(value) && !"false".equals(value)) {
@@ -674,6 +675,22 @@ public final class Interpreter {
         Environment instantiated = new Environment(null);
         instantiated.bindTypes(TypeArguments.recordBindings(declaration, typeArguments, instantiated));
         return instantiated.resolveType(type);
+    }
+
+    /** Parts are evaluated left to right; values are shown the same way print shows them. */
+    private Value evaluateTemplate(Node node, Environment env) {
+        StringBuilder text = new StringBuilder();
+        for (Node part : node.children("parts")) {
+            tick();
+            String piece = switch (part.kind()) {
+                case "TemplateText" -> part.property("value") == null ? "" : part.property("value");
+                case "TemplateExpression" -> Value.display(evaluateExpression(part.child("expression"), env));
+                default -> throw new RuntimeError("Unsupported template part: " + part.kind());
+            };
+            if (text.length() + (long) piece.length() > 1_000_000) throw new RuntimeError("String template is too long");
+            text.append(piece);
+        }
+        return new Value.StringValue(text.toString());
     }
 
     private Value safeField(Node node, Environment env) {

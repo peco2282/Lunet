@@ -2,6 +2,12 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 文字列テンプレート（2026-12-05）
+
+- StringTemplate（表示`$"..."`）とTemplateText／TemplateExpression（`${ }`）を追加。結果はString。値はprintと同じ形式で左から一度ずつ評価し、1,000,000文字を上限とする。
+- Sandboxにphase4Greetingを追加。Javaテスト（StringTemplateRuntimeTest 10件）とCLIは成功。MPSで表示と入力に問題がないことをユーザーが確認。
+- 次: 配列の高階操作（filter／map等）。
+
 ## generic型 段階2c: classの安全呼出しと??=（2026-12-05）
 
 - generic classの安全フィールドアクセス、安全メソッド呼出し（引数と戻り値）、field ??=の型を受け手の型引数で置換。所属・可変性の検査は従来どおり。

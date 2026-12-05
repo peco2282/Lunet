@@ -445,3 +445,9 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase3SafeCellField | `Cell<Int>?`の`?.current` | 5 |
 | phase3SafeCellGet | `Cell<Int>?`の`?.get()` | 5 |
 | phase3SlotItem | `Slot<Int>`の`item ??= 9` | 9 |
+
+## 文字列テンプレート
+
+| 宣言 | 内容 | 結果 |
+| --- | --- | --- |
+| phase4Greeting | `$"Hello, ${phase4Name}! 1 + 2 = ${1 + 2}"` | Hello, Lunet! 1 + 2 = 3 |

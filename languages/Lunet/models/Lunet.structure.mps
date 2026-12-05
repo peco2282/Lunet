@@ -1907,5 +1907,48 @@
       <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
     </node>
   </node>
+  <node concept="1TIwiD" id="6pCtmCon001">
+    <property role="EcuMT" value="8304082404515700000" />
+    <property role="TrG5h" value="TemplatePart" />
+    <property role="R5$K7" value="true" />
+    <ref role="1TJDcQ" to="tpck:gw2VY9q" />
+  </node>
+  <node concept="1TIwiD" id="6pCtmCon002">
+    <property role="EcuMT" value="8304082404515700010" />
+    <property role="TrG5h" value="TemplateText" />
+    <property role="34LRSv" value="text" />
+    <ref role="1TJDcQ" node="6pCtmCon001" />
+    <node concept="1TJgyi" id="6pCtmMem001" role="1TKVEl">
+      <property role="IQ2nx" value="8304082404515700011" />
+      <property role="TrG5h" value="value" />
+      <ref role="AX2Wp" to="tpck:fKAOsGN" resolve="string" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pCtmCon003">
+    <property role="EcuMT" value="8304082404515700020" />
+    <property role="TrG5h" value="TemplateExpression" />
+    <property role="34LRSv" value="${" />
+    <ref role="1TJDcQ" node="6pCtmCon001" />
+    <node concept="1TJgyj" id="6pCtmMem002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515700021" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="expression" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pCtmCon004">
+    <property role="EcuMT" value="8304082404515700030" />
+    <property role="TrG5h" value="StringTemplate" />
+    <property role="34LRSv" value="$&quot;" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" />
+    <node concept="1TJgyj" id="6pCtmMem003" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515700031" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="parts" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="6pCtmCon001" />
+    </node>
+  </node>
 </model>
 

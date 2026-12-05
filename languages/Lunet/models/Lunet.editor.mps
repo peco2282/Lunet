@@ -3205,5 +3205,66 @@
       <node concept="l2Vlx" id="6pcNf00000e" role="2iSdaV" />
     </node>
   </node>
+  <node concept="24kQdi" id="6pCtm000004">
+    <ref role="1XX52x" to="3ktp:6pCtmCon002" resolve="TemplateText" />
+    <node concept="3EZMnI" id="6pCtm000006" role="2wV5jI">
+      <node concept="3F0A7n" id="6pCtm000001" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pCtmMem001" resolve="value" />
+        <node concept="11L4FC" id="6pCtm000002" role="3F10Kt">
+          <property role="VOm3f" value="true" />
+        </node>
+        <node concept="11LMrY" id="6pCtm000003" role="3F10Kt">
+          <property role="VOm3f" value="true" />
+        </node>
+      </node>
+      <node concept="l2Vlx" id="6pCtm000005" role="2iSdaV" />
+    </node>
+  </node>
+  <node concept="24kQdi" id="6pCtm00000d">
+    <ref role="1XX52x" to="3ktp:6pCtmCon003" resolve="TemplateExpression" />
+    <node concept="3EZMnI" id="6pCtm00000f" role="2wV5jI">
+      <node concept="3F0ifn" id="6pCtm000008" role="3EZMnx">
+        <property role="3F0ifm" value="${" />
+        <node concept="11L4FC" id="6pCtm000009" role="3F10Kt">
+          <property role="VOm3f" value="true" />
+        </node>
+        <node concept="11LMrY" id="6pCtm00000a" role="3F10Kt">
+          <property role="VOm3f" value="true" />
+        </node>
+      </node>
+      <node concept="3F1sOY" id="6pCtm000007" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pCtmMem002" resolve="expression" />
+      </node>
+      <node concept="3F0ifn" id="6pCtm00000b" role="3EZMnx">
+        <property role="3F0ifm" value="}" />
+        <node concept="11L4FC" id="6pCtm00000c" role="3F10Kt">
+          <property role="VOm3f" value="true" />
+        </node>
+      </node>
+      <node concept="l2Vlx" id="6pCtm00000e" role="2iSdaV" />
+    </node>
+  </node>
+  <node concept="24kQdi" id="6pCtm000016">
+    <ref role="1XX52x" to="3ktp:6pCtmCon004" resolve="StringTemplate" />
+    <node concept="3EZMnI" id="6pCtm000018" role="2wV5jI">
+      <node concept="3F0ifn" id="6pCtm000012" role="3EZMnx">
+        <property role="3F0ifm" value="$&quot;" />
+        <node concept="11LMrY" id="6pCtm000013" role="3F10Kt">
+          <property role="VOm3f" value="true" />
+        </node>
+      </node>
+      <node concept="3F2HdR" id="6pCtm000010" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pCtmMem003" resolve="parts" />
+        <node concept="l2Vlx" id="6pCtm000011" role="2czzBx" />
+      </node>
+      <node concept="3F0ifn" id="6pCtm000014" role="3EZMnx">
+        <property role="3F0ifm" value="&quot;" />
+        <node concept="11L4FC" id="6pCtm000015" role="3F10Kt">
+          <property role="VOm3f" value="true" />
+        </node>
+      </node>
+      <node concept="l2Vlx" id="6pCtm000017" role="2iSdaV" />
+    </node>
+  </node>
 </model>
 

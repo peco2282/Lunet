@@ -61354,5 +61354,30 @@
       </node>
     </node>
   </node>
+  <node concept="1YbPZF" id="6pCtm000019">
+    <property role="TrG5h" value="typeof_StringTemplate" />
+    <node concept="3clFbS" id="6pCtm00001a" role="18ibNy">
+      <node concept="1Z5TYs" id="6pCtm00001b" role="3cqZAp">
+        <node concept="mw_s8" id="6pCtm00001c" role="1ZfhK$">
+          <node concept="1Z2H0r" id="6pCtm00001d" role="mwGJk">
+            <node concept="1YBJjd" id="6pCtm00001e" role="1Z2MuG">
+              <ref role="1YBMHb" node="6pCtm000022" resolve="literal" />
+            </node>
+          </node>
+        </node>
+        <node concept="mw_s8" id="6pCtm00001f" role="1ZfhKB">
+          <node concept="2pJPEk" id="6pCtm000020" role="mwGJk">
+            <node concept="2pJPED" id="6pCtm000021" role="2pJPEn">
+              <ref role="2pJxaS" to="3ktp:7cY1JcMvw02" resolve="StringType" />
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="1YaCAy" id="6pCtm000022" role="1YuTPh">
+      <property role="TrG5h" value="literal" />
+      <ref role="1YaFvo" to="3ktp:6pCtmCon004" />
+    </node>
+  </node>
 </model>
 
