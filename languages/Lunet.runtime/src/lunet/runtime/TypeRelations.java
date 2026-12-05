@@ -20,9 +20,11 @@ final class TypeRelations {
         if ("NullableType".equals(actual.kind())) return false;
         if ("AnyType".equals(expected.kind())) return true;
         if (ObjectSupport.sameType(actual, expected)) return true;
-        if ("ClassType".equals(actual.kind()) && "ClassType".equals(expected.kind())
-                && expected.target().children("typeParameters").isEmpty()) {
-            return ObjectSupport.lineage(actual.target()).contains(expected.target());
+        if ("ClassType".equals(actual.kind()) && "ClassType".equals(expected.kind())) {
+            if (!ObjectSupport.lineage(actual.target()).contains(expected.target())) return false;
+            return expected.target().children("typeParameters").isEmpty() || ObjectSupport.sameTypes(
+                    ObjectSupport.argumentsFor(actual.target(), actual.children("typeArguments"), expected.target()),
+                    expected.children("typeArguments"));
         }
         if (("ClassType".equals(actual.kind()) || "RecordType".equals(actual.kind()))
                 && "InterfaceType".equals(expected.kind())) {

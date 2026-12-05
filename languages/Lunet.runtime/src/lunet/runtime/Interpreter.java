@@ -673,10 +673,14 @@ public final class Interpreter {
 
     /** Declared field type with the record's type arguments substituted. */
     private static Node fieldType(Node declaration, List<Node> typeArguments, Node field) {
-        Node type = field.child("typeAnnotation");
-        if (declaration.children("typeParameters").isEmpty()) return type;
+        return memberType(declaration, typeArguments, field.child("typeAnnotation"));
+    }
+
+    private static Node memberType(Node declaration, List<Node> typeArguments, Node type) {
+        Map<Node, Node> bindings = ObjectSupport.bindings(declaration, typeArguments);
+        if (bindings.isEmpty()) return type;
         Environment instantiated = new Environment(null);
-        instantiated.bindTypes(TypeArguments.recordBindings(declaration, typeArguments, instantiated));
+        instantiated.bindTypes(bindings);
         return instantiated.resolveType(type);
     }
 
@@ -706,9 +710,7 @@ public final class Interpreter {
                     || !ObjectSupport.fields(base.target()).contains(field)) {
                 throw new RuntimeError("Field does not belong to nullable record or class");
             }
-            if ("RecordType".equals(base.kind()) || "ClassType".equals(base.kind()) && !base.children("typeArguments").isEmpty()) {
-                resultType = fieldType(base.target(), base.children("typeArguments"), field);
-            }
+            resultType = fieldType(base.target(), base.children("typeArguments"), field);
             validateTypeShape(resultType, 0);
             return new Value.NullValue("NullableType".equals(resultType.kind()) ? resultType.child("baseType") : resultType);
         }
@@ -758,6 +760,7 @@ public final class Interpreter {
         TypeArguments.recordBindings(declaration, typeArguments, env);
         object.typeArguments = typeArguments.stream().map(env::resolveType).toList();
         object.typeArguments.forEach(argument -> TypeArguments.requireClosed(argument, 0));
+        ObjectSupport.bindings(declaration, object.typeArguments);
         for (int i = 0; i < fields.size(); i++) {
             Node expected = fieldType(declaration, object.typeArguments, fields.get(i));
             Value value = evaluateArgument(arguments.get(i), expected, env);
@@ -887,6 +890,7 @@ public final class Interpreter {
             };
             if (!belongs) throw new RuntimeError("Method does not belong to nullable receiver");
             Node resultType = require(contract.child("returnType"), "method return type");
+            if ("ClassType".equals(base.kind())) resultType = memberType(declaration, base.children("typeArguments"), resultType);
             validateTypeShape(resultType, 0);
             return new Value.NullValue("NullableType".equals(resultType.kind()) ? resultType.child("baseType") : resultType);
         }
@@ -909,9 +913,9 @@ public final class Interpreter {
         List<Node> args = node.children("arguments");
         if (params.size() != args.size()) throw new RuntimeError("Method argument count mismatch");
         Environment instance = new Environment(null);
-        if (receiver instanceof Value.ObjectValue object && !object.declaration.children("typeParameters").isEmpty()) {
-            instance.bindTypes(TypeArguments.recordBindings(object.declaration, object.typeArguments, instance));
-        }
+        Map<Node, Node> classBindings = receiver instanceof Value.ObjectValue object
+                ? ObjectSupport.bindings(object.declaration, object.typeArguments) : Map.of();
+        instance.bindTypes(classBindings);
         List<Value> supplied = new ArrayList<>();
         for (int i = 0; i < args.size(); i++) {
             Node expected = resolveDeclaredType(contract.children("params").get(i).child("typeAnnotation"), instance);
@@ -922,9 +926,7 @@ public final class Interpreter {
             supplied.add(value);
         }
         Environment local = new Environment(parent);
-        if (receiver instanceof Value.ObjectValue object && !object.declaration.children("typeParameters").isEmpty()) {
-            local.bindTypes(TypeArguments.recordBindings(object.declaration, object.typeArguments, instance));
-        }
+        local.bindTypes(classBindings);
         // A lambda keeps the lexical receiver captured in its parent environment.
         if (!(receiver instanceof Value.LambdaValue) || implementation == contract) local.bindReceiver(receiver);
         for (int i = 0; i < params.size(); i++) local.define(params.get(i), supplied.get(i));

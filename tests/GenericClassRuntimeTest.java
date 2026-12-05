@@ -90,8 +90,37 @@ public final class GenericClassRuntimeTest {
         N open=n("FunctionDeclaration").p("name","open").c("typeParameters",w).c("params",q).c("returnType",var0(w))
             .c("expressionBody",field(ref(q),current));
         eq(run(cell,open,c,var("r",n("FunctionCall").t(open).c("arguments",ref(c)))).get("r"),"1");
+        // inheritance: a fixed argument, a forwarded parameter, and lifting to the ancestor
         N sub=n("ClassDeclaration").p("name","Sub").c("superType",ct(cell,n("IntType")));
-        error("do not support inheritance",()->run(cell,sub));
+        N sv=var("c",make(ct(sub),i(3)));
+        eq(run(cell,sub,sv,var("r",call(ref(sv),get))).get("r"),"3");
+        eq(run(cell,sub,sv,var("r",field(ref(sv),current))).get("r"),"3");
+        eq(run(cell,sub,sv,var("r",is(ref(sv),ct(cell,n("IntType"))))).get("r"),"true");
+        eq(run(cell,sub,sv,var("r",is(ref(sv),ct(cell,n("StringType"))))).get("r"),"false");
+        eq(run(cell,sub,open,sv,var("r",n("FunctionCall").t(open).c("arguments",ref(sv)))).get("r"),"3");
+        error("Type mismatch",()->run(cell,sub,var("x",make(ct(sub),s("no")))));
+        error("Type mismatch",()->run(cell,sub,sv,var("x",call(ref(sv),swap,s("no")))));
+        error("Type mismatch",()->run(cell,sub,sv,assign(ref(sv),current,s("no"))));
+        N v=tp("V");
+        N label=n("RecordField").p("name","label").c("typeAnnotation",n("StringType"));
+        N named=n("ClassDeclaration").p("name","Named").c("typeParameters",v).c("superType",ct(cell,var0(v))).c("fields",label);
+        N nv=var("c",make(ct(named,n("StringType")),s("a"),s("tag")));
+        eq(run(cell,named,nv,var("r",call(ref(nv),swap,s("b")))).get("r"),"b");
+        eq(run(cell,named,nv,var("r",is(ref(nv),ct(cell,n("StringType"))))).get("r"),"true");
+        eq(run(cell,named,nv,var("r",is(ref(nv),ct(named,n("IntType"))))).get("r"),"false");
+        error("Type mismatch",()->run(cell,named,nv,var("x",call(ref(nv),swap,i(1)))));
+        // overrides are compared after substituting the superclass arguments
+        N fixed=n("MethodDeclaration").p("name","get").c("returnType",n("IntType")).c("expressionBody",i(7));
+        fixed.t(get);
+        N override=n("ClassDeclaration").p("name","Fixed").c("superType",ct(cell,n("IntType"))).c("methods",fixed);
+        eq(run(cell,override,var("r",call(make(ct(override),i(1)),get))).get("r"),"7");
+        N wrong=n("ClassDeclaration").p("name","Wrong").c("superType",ct(cell,n("StringType"))).c("methods",fixed);
+        error("signature mismatch",()->run(cell,wrong));
+        N raw=n("ClassDeclaration").p("name","Raw").c("superType",ct(cell));
+        error("count mismatch",()->run(cell,raw));
+        N face=n("InterfaceDeclaration").p("name","Face");
+        N faced=n("ClassDeclaration").p("name","Faced").c("typeParameters",tp("X")).c("interfaces",type("InterfaceType",face));
+        error("do not support interfaces",()->run(face,faced));
         System.out.println("PASS: "+assertions+" generic class assertions");
     }
 }

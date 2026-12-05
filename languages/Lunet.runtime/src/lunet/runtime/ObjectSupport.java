@@ -33,6 +33,46 @@ final class ObjectSupport {
         Collections.reverse(result);
         return result;
     }
+    /** Type parameters of the class and its ancestors bound to closed arguments; checks counts and bounds. */
+    static Map<Node, Node> bindings(Node declaration, List<Node> arguments) {
+        lineage(declaration);
+        Environment environment = new Environment(null);
+        Map<Node, Node> result = new IdentityHashMap<>();
+        while (true) {
+            result.putAll(TypeArguments.recordBindings(declaration, arguments, environment));
+            environment.bindTypes(result);
+            Node parent = declaration.child("superType");
+            if (parent == null) return result;
+            declaration = parent.target();
+            arguments = parent.children("typeArguments");
+        }
+    }
+    /** The arguments an instantiation of declaration gives to one of its ancestors. */
+    static List<Node> argumentsFor(Node declaration, List<Node> arguments, Node ancestor) {
+        Map<Node, Node> bound = bindings(declaration, arguments);
+        return ancestor.children("typeParameters").stream().map(bound::get).toList();
+    }
+    /** Ancestor parameters expressed in the class's own parameters, for declaration checks. */
+    private static Environment open(Node declaration) {
+        lineage(declaration);
+        Environment environment = new Environment(null);
+        Map<Node, Node> result = new IdentityHashMap<>();
+        for (Node parameter : declaration.children("typeParameters")) result.put(parameter, new OpenParameter(parameter));
+        environment.bindTypes(result);
+        for (Node parent = declaration.child("superType"); parent != null; parent = parent.target().child("superType")) {
+            List<Node> parameters = parent.target().children("typeParameters");
+            List<Node> arguments = parent.children("typeArguments");
+            if (parameters.size() != arguments.size()) throw new RuntimeError("Superclass type argument count mismatch");
+            List<Node> resolved = arguments.stream().map(environment::resolveType).toList();
+            for (int i = 0; i < parameters.size(); i++) result.put(parameters.get(i), resolved.get(i));
+        }
+        return environment;
+    }
+    private record OpenParameter(Node target) implements Node {
+        public String kind() { return "TypeParameterType"; }
+        public String property(String name) { return null; }
+        public List<Node> children(String name) { return List.of(); }
+    }
     static List<Node> fields(Node owner) {
         List<Node> fields = new ArrayList<>();
         for (Node declaration : lineage(owner)) fields.addAll(declaration.children("fields"));
@@ -60,6 +100,7 @@ final class ObjectSupport {
     static Map<Node, Node> methods(Node owner) {
         Map<Node, Node> slots = new IdentityHashMap<>();
         Set<Node> accessible = Collections.newSetFromMap(new IdentityHashMap<>());
+        Environment environment = open(owner);
         for (Node declaration : lineage(owner)) {
             for (Node type : declaration.children("interfaces")) {
                 Node iface = type.target();
@@ -73,7 +114,7 @@ final class ObjectSupport {
                 if (method.target() != null) {
                     if (!accessible.contains(method.target())) throw new RuntimeError("Override target is not inherited");
                     if (!Objects.equals(method.property("name"), method.target().property("name"))
-                            || !signature(method, method.target())) throw new RuntimeError("Override signature mismatch");
+                            || !signature(method, method.target(), environment)) throw new RuntimeError("Override signature mismatch");
                 }
                 slots.put(slot(method), method);
                 accessible.add(method);
@@ -85,12 +126,13 @@ final class ObjectSupport {
         }
         return slots;
     }
-    static boolean signature(Node a, Node b) {
-        if (!sameType(a.child("returnType"), b.child("returnType"))) return false;
+    static boolean signature(Node a, Node b, Environment environment) {
+        if (!sameType(environment.resolveType(a.child("returnType")), environment.resolveType(b.child("returnType")))) return false;
         List<Node> ap = a.children("params"), bp = b.children("params");
         if (ap.size() != bp.size()) return false;
         for (int i = 0; i < ap.size(); i++) {
-            if (!sameType(ap.get(i).child("typeAnnotation"), bp.get(i).child("typeAnnotation"))) return false;
+            if (!sameType(environment.resolveType(ap.get(i).child("typeAnnotation")),
+                    environment.resolveType(bp.get(i).child("typeAnnotation")))) return false;
         }
         return true;
     }
@@ -118,6 +160,7 @@ final class ObjectSupport {
     private static boolean sameType(Node a, Node b, int depth) {
         if (a == null || b == null || depth > 128 || !a.kind().equals(b.kind())) return false;
         return switch (a.kind()) {
+            case "TypeParameterType" -> a.target() != null && a.target() == b.target();
             case "InterfaceType" -> a.target() != null && a.target() == b.target();
             case "ClassType", "RecordType" -> a.target() != null && a.target() == b.target() && sameTypes(a.children("typeArguments"), b.children("typeArguments"));
             case "FunctionType" -> {
@@ -144,9 +187,9 @@ final class ObjectSupport {
         if (owner == null) return false;
         if (!"ClassType".equals(type.kind())) return interfaces(owner).contains(type.target());
         if (!type.target().children("typeParameters").isEmpty()) {
-            // Generic classes are invariant and cannot yet take part in inheritance.
-            return value instanceof Value.ObjectValue object && owner == type.target()
-                    && sameTypes(object.typeArguments, type.children("typeArguments"));
+            // Type arguments stay invariant after being lifted to the expected ancestor.
+            return value instanceof Value.ObjectValue object && lineage(owner).contains(type.target())
+                    && sameTypes(argumentsFor(owner, object.typeArguments, type.target()), type.children("typeArguments"));
         }
         return isClass(owner) && lineage(owner).contains(type.target());
     }
@@ -162,9 +205,8 @@ final class ObjectSupport {
         for (Node owner : declarations) {
             if (isClass(owner)) {
                 for (Node ancestor : lineage(owner)) {
-                    if (!ancestor.children("typeParameters").isEmpty()
-                            && (ancestor != owner || owner.child("superType") != null || !owner.children("interfaces").isEmpty())) {
-                        throw new RuntimeError("Generic classes do not support inheritance or interfaces yet");
+                    if (!ancestor.children("typeParameters").isEmpty() && !ancestor.children("interfaces").isEmpty()) {
+                        throw new RuntimeError("Generic classes do not support interfaces yet");
                     }
                 }
             }

@@ -2,6 +2,19 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階2e: 継承越しの型置換（MPS、2026-12-05）
+
+- behavior: ClassType.argumentForが祖先の型パラメータをsuperTypeをたどって置換する（inheritedArgument、訪問済みclassで停止）。部分型規則は置換後のsuperTypeを返す。
+- 継承するclassの構築引数の型検査はMPSでは行わない（実行時に検査）。
+- Sandbox: IntCell、NamedCell<V>の例（phase3SubField=4、phase3SubMethod=5、phase3NamedText=Lunet、phase3ParentValue=3）。
+- 検証: 構造チェック、全20テスト、Sandbox実行は成功。MPSのRebuild、赤線、Check Modelはユーザーが問題なしと確認。
+
+## generic型 段階2d: genericクラスの継承（実行のみ、2026-12-05）
+
+- Interpreter: `extends Base<Int>`と`extends Base<V>`に対応。祖先の型引数への対応表を作り、フィールド、メソッド引数・戻り値、override署名、is／代入、型引数推論、安全アクセスで置換する。
+- 検証: 全20テスト成功（GenericClassRuntimeTest 27 assertions）。
+- 未対応: MPSの型規則（継承越しの置換）とSandbox例（段階2e）、generic interface、interfaceを実装するgeneric class。MPSでの確認は未実施。
+
 ## 記号まわりの空白の整理（2026-12-05）
 
 - 全Editorで、定数セルの前後の余分な空白を除き、`.`／括弧／`[ ]`／`< >`／カンマ／nullableの`?`に間隔指定を追加。文字列とテンプレート本文は対象外。

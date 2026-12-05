@@ -185,8 +185,13 @@ final class TypeInference {
                     parameters, inferred, caller, depth + 1);
         } else if ("ArrayType".equals(pattern.kind()) && "ArrayType".equals(actual.kind())) {
             match(pattern.child("elementType"), actual.child("elementType"), parameters, inferred, caller, depth + 1);
-        } else if (("RecordType".equals(pattern.kind()) || "ClassType".equals(pattern.kind())) && pattern.kind().equals(actual.kind()) && pattern.target() == actual.target()) {
+        } else if (("RecordType".equals(pattern.kind()) || "ClassType".equals(pattern.kind())) && pattern.kind().equals(actual.kind())
+                && actual.target() != null && ObjectSupport.lineage(actual.target()).contains(pattern.target())) {
             List<Node> formalArguments = pattern.children("typeArguments"), actualArguments = actual.children("typeArguments");
+            if (actual.target() != pattern.target()) {
+                actualArguments = ObjectSupport.argumentsFor(actual.target(),
+                        actualArguments.stream().map(caller::resolveType).toList(), pattern.target());
+            }
             for (int i = 0; i < Math.min(formalArguments.size(), actualArguments.size()); i++) {
                 match(formalArguments.get(i), actualArguments.get(i), parameters, inferred, caller, depth + 1);
             }
@@ -230,7 +235,7 @@ final class TypeInference {
             }
             case "SafeMethodCall" -> {
                 if (expression.target() == null) throw new RuntimeError("Unresolved safe method call");
-                Node result = caller.resolveType(expression.target().child("returnType"));
+                Node result = caller.resolveType(memberType(expression, expression.target().child("returnType"), caller, depth));
                 yield result != null && !"NullableType".equals(result.kind())
                         ? wrapper("NullableType", "baseType", result) : result;
             }
@@ -321,11 +326,13 @@ final class TypeInference {
                 || record.children("typeParameters").isEmpty()) return declared;
         Node receiver = caller.resolveType(expression(access.child("receiver"), caller, depth + 1));
         if (receiver != null && "NullableType".equals(receiver.kind())) receiver = receiver.child("baseType");
-        if (receiver == null || !("RecordType".equals(receiver.kind()) || "ClassType".equals(receiver.kind())) || receiver.target() != record) {
+        if (receiver == null || !("RecordType".equals(receiver.kind()) || "ClassType".equals(receiver.kind())) || receiver.target() == null
+                || !ObjectSupport.lineage(receiver.target()).contains(record)) {
             throw new RuntimeError("Cannot infer generic record field type; provide explicit type arguments");
         }
         Environment instantiated = new Environment(caller);
-        instantiated.bindTypes(TypeArguments.recordBindings(record, receiver.children("typeArguments"), caller));
+        instantiated.bindTypes(ObjectSupport.bindings(receiver.target(),
+                receiver.children("typeArguments").stream().map(caller::resolveType).toList()));
         return instantiated.resolveType(declared);
     }
 

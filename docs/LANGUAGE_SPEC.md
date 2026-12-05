@@ -206,7 +206,9 @@ Editorは型パラメータ／型引数リストと宣言名参照を持つ。�
 
 ## generic class（段階2a、実行のみ）
 
-`class Cell<T>(var current: T)`を`Cell<Int>(1)`で構築する。型引数は不変。継承・interface実装を持たないclassに限る。MPSの型規則は未実装。
+`class Cell<T>(var current: T)`を`Cell<Int>(1)`で構築する。型引数は不変。interface実装を持つgeneric classは未対応。
+
+継承（段階2d、実行のみ）: `extends Cell<Int>`のように型引数を固定するか、子の型引数を`extends Cell<V>`のように渡す。親の型引数の個数と境界を検査し、フィールド、メソッドの引数・戻り値、override署名は型引数を置換して照合する。親の型への代入・`is`・型引数推論は、置換後の型引数が一致する場合だけ認める（不変）。MPSの型規則も祖先の型引数を置換し、親の型への部分型を置換後の型で判定する（段階2e）。継承するgeneric classの構築引数は、MPSでは検査せず実行時に検査する。
 
 ## 配列の高階操作
 
