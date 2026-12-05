@@ -2,6 +2,12 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階2c: classの安全呼出しと??=（2026-12-05）
+
+- generic classの安全フィールドアクセス、安全メソッド呼出し（引数と戻り値）、field ??=の型を受け手の型引数で置換。所属・可変性の検査は従来どおり。
+- Sandboxにphase3SafeCellField=5、phase3SafeCellGet=5、phase3SlotItem=9を追加。Sandboxの役割の所属とregistry indexの重複を確認。
+- Javaテストと CLI は成功。Interpreterの変更なし。MPSのモデル検査エラー0件をユーザーが確認。
+
 ## generic型 段階2b: generic classの型規則（2026-12-05）
 
 - ClassType.memberTypeをbehaviorに追加。generic classのフィールド参照・代入、メソッド呼出しの引数と戻り値を受け手の型引数で置換。

@@ -442,3 +442,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase3CellResult | `Cell<Int>`のcurrentを5にして`get() + 1` | 6 |
 | phase3CellText | `Cell<String>("Lunet").get()` | Lunet |
 | phase3CellField | 同じCellのfield参照 | Lunet |
+| phase3SafeCellField | `Cell<Int>?`の`?.current` | 5 |
+| phase3SafeCellGet | `Cell<Int>?`の`?.get()` | 5 |
+| phase3SlotItem | `Slot<Int>`の`item ??= 9` | 9 |
