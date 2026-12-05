@@ -1,0 +1,118 @@
+package lunet.runtime;
+
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Explicit function instantiation. Declaration nodes are never rewritten. */
+final class TypeArguments {
+    private TypeArguments() {}
+
+    /** Rebuild only changed wrappers, retaining nominal declaration identity. */
+    static Node resolve(Node type, Environment environment, int depth) {
+        if (type == null) return null;
+        if (depth >= 128) throw new RuntimeError("Type substitution nesting limit exceeded");
+        if ("TypeParameterType".equals(type.kind())) return environment.resolveTypeParameter(type);
+        if ("FunctionType".equals(type.kind())) {
+            java.util.ArrayList<Node> parameters = new java.util.ArrayList<>();
+            for (Node parameter : type.children("parameterTypes")) parameters.add(resolve(parameter, environment, depth + 1));
+            return FunctionTypes.of(parameters, resolve(type.child("returnType"), environment, depth + 1));
+        }
+        String role = switch (type.kind()) {
+            case "ArrayType" -> "elementType";
+            case "NullableType" -> "baseType";
+            default -> null;
+        };
+        if (role == null) return type;
+        Node child = type.child(role);
+        if (child == null) throw new RuntimeError("Missing type argument");
+        if ("NullableType".equals(type.kind()) && "NullableType".equals(child.kind())) {
+            throw new RuntimeError("Repeated nullable wrapper is not supported");
+        }
+        Node resolved = resolve(child, environment, depth + 1);
+        // T? instantiated with U? means U?, without changing the source signature.
+        if ("NullableType".equals(type.kind()) && "NullableType".equals(resolved.kind())) return resolved;
+        return child == resolved ? type : new Wrapper(type.kind(), role, resolved);
+    }
+
+    private record Wrapper(String kind, String role, Node nested) implements Node {
+        public String property(String name) { return null; }
+        public List<Node> children(String name) { return role.equals(name) ? List.of(nested) : List.of(); }
+        public Node target() { return null; }
+    }
+
+    static Map<Node, Node> bind(List<Node> parameters, List<Node> arguments, Environment caller) {
+        if (parameters.isEmpty() || parameters.size() != arguments.size()) {
+            throw new RuntimeError("Generic type argument count mismatch");
+        }
+        Map<Node, Node> result = new IdentityHashMap<>();
+        Set<String> names = new HashSet<>();
+        for (int i = 0; i < parameters.size(); i++) {
+            Node parameter = parameters.get(i);
+            String name = parameter.property("name");
+            if (!"TypeParameter".equals(parameter.kind()) || name == null || name.isBlank()
+                    || !names.add(name) || result.containsKey(parameter)) {
+                throw new RuntimeError("Missing or duplicate type parameter");
+            }
+            Node actual = caller.resolveType(arguments.get(i));
+            requireClosed(actual, 0);
+            checkBound(parameter.child("upperBound"), actual);
+            if (parameter.child("upperBound") != null && !unrestricted(parameter.child("upperBound"))
+                    && "TypeParameterType".equals(arguments.get(i).kind())) {
+                Node forwarded = arguments.get(i).target();
+                if (forwarded == null || forwarded.child("upperBound") == null
+                        || !TypeRelations.subtype(forwarded.child("upperBound"), parameter.child("upperBound"))) {
+                    throw new RuntimeError("Forwarded type parameter does not guarantee the required bound");
+                }
+            }
+            result.put(parameter, actual);
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    private static boolean unrestricted(Node bound) {
+        return "NullableType".equals(bound.kind()) && bound.child("baseType") != null
+                && "AnyType".equals(bound.child("baseType").kind());
+    }
+
+    /** Compare declared types before evaluating any value arguments. */
+    private static void checkBound(Node bound, Node actual) {
+        if (bound == null) return;
+        if (!TypeRelations.subtype(actual, bound)) {
+            if ("AnyType".equals(bound.kind())) throw new RuntimeError("Type argument violates non-null Any bound");
+            throw new RuntimeError("Type argument violates upper bound");
+        }
+    }
+
+    static void requireClosed(Node type, int depth) {
+        if (type == null) throw new RuntimeError("Missing type argument");
+        if (depth >= 128) throw new RuntimeError("Type argument nesting limit exceeded");
+        switch (type.kind()) {
+            case "TypeParameterType" -> throw new RuntimeError("Unresolved type parameter after substitution");
+            case "FunctionType" -> {
+                for (Node parameter : type.children("parameterTypes")) requireClosed(parameter, depth + 1);
+                requireClosed(type.child("returnType"), depth + 1);
+            }
+            case "ArrayType" -> requireClosed(type.child("elementType"), depth + 1);
+            case "NullableType" -> {
+                Node base = type.child("baseType");
+                if (base != null && "NullableType".equals(base.kind())) throw new RuntimeError("Repeated nullable wrapper is not supported");
+                requireClosed(base, depth + 1);
+            }
+            case "RecordType", "ClassType", "InterfaceType" -> {
+                if (type.target() == null) throw new RuntimeError("Unresolved type argument");
+                boolean valid = switch (type.kind()) {
+                    case "ClassType" -> ObjectSupport.isClass(type.target());
+                    case "InterfaceType" -> ObjectSupport.isInterface(type.target());
+                    default -> "RecordDeclaration".equals(type.target().kind());
+                };
+                if (!valid) throw new RuntimeError("Invalid nominal type argument target");
+            }
+            case "IntType", "StringType", "BoolType", "AnyType", "IntRangeType", "ResultType", "TaskType" -> { }
+            default -> throw new RuntimeError("Unsupported type argument: " + type.kind());
+        }
+    }
+}

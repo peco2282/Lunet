@@ -1,0 +1,185 @@
+package lunet.runtime;
+
+import java.util.*;
+
+/** Nominal declarations and explicit override links; never resolves a call by name. */
+final class ObjectSupport {
+    static boolean isClass(Node n) {
+        return n != null && Set.of("ClassDeclaration", "AbstractClassDeclaration").contains(n.kind());
+    }
+    static boolean isInterface(Node n) {
+        return n != null && Set.of("InterfaceDeclaration", "FunctionalInterfaceDeclaration").contains(n.kind());
+    }
+    static boolean callable(Node n) {
+        return n != null && Set.of("FunctionDeclaration", "LambdaBody", "MethodDeclaration", "AbstractMethodDeclaration").contains(n.kind());
+    }
+    static boolean concrete(Node method) {
+        return !"AbstractMethodDeclaration".equals(method.kind())
+                && (method.child("body") != null || method.child("expressionBody") != null);
+    }
+    static List<Node> lineage(Node owner) {
+        List<Node> result = new ArrayList<>();
+        Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (owner != null) {
+            if (!seen.add(owner) || result.size() >= 128) throw new RuntimeError("Cyclic or too deep class inheritance");
+            result.add(owner);
+            Node parent = owner.child("superType");
+            if (parent == null) break;
+            if (!isClass(owner) || !"ClassType".equals(parent.kind()) || !isClass(parent.target())) {
+                throw new RuntimeError("Invalid superclass");
+            }
+            owner = parent.target();
+        }
+        Collections.reverse(result);
+        return result;
+    }
+    static List<Node> fields(Node owner) {
+        List<Node> fields = new ArrayList<>();
+        for (Node declaration : lineage(owner)) fields.addAll(declaration.children("fields"));
+        return fields;
+    }
+    static List<Node> interfaces(Node owner) {
+        List<Node> result = new ArrayList<>();
+        for (Node declaration : lineage(owner)) {
+            for (Node type : declaration.children("interfaces")) {
+                if (!"InterfaceType".equals(type.kind()) || !isInterface(type.target())) throw new RuntimeError("Invalid interface type");
+                if (!result.contains(type.target())) result.add(type.target());
+            }
+        }
+        return result;
+    }
+    static Node slot(Node method) {
+        Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (method == null) throw new RuntimeError("Missing method target");
+        while (method.target() != null) {
+            if (!seen.add(method) || seen.size() > 128) throw new RuntimeError("Cyclic override link");
+            method = method.target();
+        }
+        return method;
+    }
+    static Map<Node, Node> methods(Node owner) {
+        Map<Node, Node> slots = new IdentityHashMap<>();
+        Set<Node> accessible = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Node declaration : lineage(owner)) {
+            for (Node type : declaration.children("interfaces")) {
+                Node iface = type.target();
+                if (!isInterface(iface)) throw new RuntimeError("Invalid interface type");
+                for (Node method : iface.children("methods")) {
+                    slots.putIfAbsent(method, method);
+                    accessible.add(method);
+                }
+            }
+            for (Node method : declaration.children("methods")) {
+                if (method.target() != null) {
+                    if (!accessible.contains(method.target())) throw new RuntimeError("Override target is not inherited");
+                    if (!Objects.equals(method.property("name"), method.target().property("name"))
+                            || !signature(method, method.target())) throw new RuntimeError("Override signature mismatch");
+                }
+                slots.put(slot(method), method);
+                accessible.add(method);
+            }
+        }
+        Set<String> names = new HashSet<>();
+        for (Node method : slots.values()) {
+            if (!names.add(method.property("name"))) throw new RuntimeError("Ambiguous method name; explicit override required");
+        }
+        return slots;
+    }
+    static boolean signature(Node a, Node b) {
+        if (!sameType(a.child("returnType"), b.child("returnType"))) return false;
+        List<Node> ap = a.children("params"), bp = b.children("params");
+        if (ap.size() != bp.size()) return false;
+        for (int i = 0; i < ap.size(); i++) {
+            if (!sameType(ap.get(i).child("typeAnnotation"), bp.get(i).child("typeAnnotation"))) return false;
+        }
+        return true;
+    }
+    /** A SAM supplies omitted annotations; explicit annotations remain invariant. */
+    static boolean lambdaSignature(Node contract, Node implementation) {
+        if (contract.child("returnType") == null) return false;
+        if (implementation.child("returnType") != null
+                && !sameType(contract.child("returnType"), implementation.child("returnType"))) return false;
+        List<Node> expected = contract.children("params"), actual = implementation.children("params");
+        if (expected.size() != actual.size()) return false;
+        for (int i = 0; i < expected.size(); i++) {
+            Node type = expected.get(i).child("typeAnnotation");
+            if (type == null || (actual.get(i).child("typeAnnotation") != null
+                    && !sameType(type, actual.get(i).child("typeAnnotation")))) return false;
+        }
+        return true;
+    }
+    static boolean sameType(Node a, Node b) { return sameType(a, b, 0); }
+    private static boolean sameType(Node a, Node b, int depth) {
+        if (a == null || b == null || depth > 128 || !a.kind().equals(b.kind())) return false;
+        return switch (a.kind()) {
+            case "ClassType", "InterfaceType", "RecordType" -> a.target() != null && a.target() == b.target();
+            case "FunctionType" -> {
+                List<Node> left = a.children("parameterTypes"), right = b.children("parameterTypes");
+                boolean equal = left.size() == right.size();
+                for (int i = 0; equal && i < left.size(); i++) equal = sameType(left.get(i), right.get(i), depth + 1);
+                yield equal && sameType(a.child("returnType"), b.child("returnType"), depth + 1);
+            }
+            case "ArrayType" -> sameType(a.child("elementType"), b.child("elementType"), depth + 1);
+            case "NullableType" -> sameType(a.child("baseType"), b.child("baseType"), depth + 1);
+            case "AnyType", "IntType", "IntRangeType", "StringType", "BoolType", "TaskType", "ResultType" -> true;
+            default -> false;
+        };
+    }
+    static Node declaration(Value value) {
+        if (value instanceof Value.ObjectValue object) return object.declaration;
+        if (value instanceof Value.RecordValue record) return record.declaration();
+        return null;
+    }
+    static boolean matches(Node type, Value value) {
+        if (type.target() == null) return false;
+        if ("InterfaceType".equals(type.kind()) && value instanceof Value.LambdaValue lambda) return lambda.declaration == type.target();
+        Node owner = declaration(value);
+        if (owner == null) return false;
+        return "ClassType".equals(type.kind()) ? isClass(owner) && lineage(owner).contains(type.target())
+                : interfaces(owner).contains(type.target());
+    }
+    static Node sam(Node declaration) {
+        if (declaration == null || !"FunctionalInterfaceDeclaration".equals(declaration.kind())) {
+            throw new RuntimeError("Lambda requires functional interface");
+        }
+        List<Node> abstractMethods = declaration.children("methods").stream().filter(m -> !concrete(m)).toList();
+        if (abstractMethods.size() != 1) throw new RuntimeError("Functional interface requires one abstract method");
+        return abstractMethods.get(0);
+    }
+    static void validate(Set<Node> declarations) {
+        for (Node owner : declarations) {
+            for (Node ancestor : lineage(owner)) if (!declarations.contains(ancestor)) throw new RuntimeError("Out-of-file superclass");
+            for (Node iface : interfaces(owner)) if (!declarations.contains(iface)) throw new RuntimeError("Out-of-file interface");
+            if (isInterface(owner) && (owner.child("superType") != null || !owner.children("fields").isEmpty())) {
+                throw new RuntimeError("Interface cannot have constructor fields or superclass");
+            }
+            Set<String> fields = new HashSet<>();
+            for (Node field : fields(owner)) {
+                if (!Set.of("RecordField", "MutableField").contains(field.kind()) || field.property("name") == null
+                        || !fields.add(field.property("name")) || field.child("typeAnnotation") == null) throw new RuntimeError("Invalid or duplicate field");
+                if ("RecordDeclaration".equals(owner.kind()) && "MutableField".equals(field.kind())) throw new RuntimeError("Record fields must be immutable");
+            }
+            Set<String> names = new HashSet<>();
+            for (Node method : owner.children("methods")) {
+                if (!Set.of("MethodDeclaration", "AbstractMethodDeclaration").contains(method.kind())
+                        || method.property("name") == null || method.property("name").isEmpty()
+                        || !names.add(method.property("name"))) throw new RuntimeError("Invalid or duplicate method");
+                if (method.child("returnType") == null) throw new RuntimeError("Missing method return type");
+                if ("AbstractMethodDeclaration".equals(method.kind()) && (method.child("body") != null || method.child("expressionBody") != null)) {
+                    throw new RuntimeError("Abstract method cannot have a body");
+                }
+                if (method.child("body") != null && method.child("expressionBody") != null) throw new RuntimeError("Multiple method bodies");
+                for (Node param : method.children("params")) {
+                    if (!"Parameter".equals(param.kind()) || param.child("typeAnnotation") == null || param.child("defaultValue") != null) {
+                        throw new RuntimeError("Method parameters require types and do not support defaults");
+                    }
+                }
+            }
+            Map<Node, Node> methods = methods(owner);
+            if (!isInterface(owner) && !"AbstractClassDeclaration".equals(owner.kind()) && methods.values().stream().anyMatch(m -> !concrete(m))) {
+                throw new RuntimeError("Unimplemented abstract method");
+            }
+            if ("FunctionalInterfaceDeclaration".equals(owner.kind())) sam(owner);
+        }
+    }
+}

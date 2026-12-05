@@ -1,0 +1,103 @@
+import java.util.*;
+import lunet.runtime.*;
+
+public final class SmartCastRuntimeTest {
+    private static int assertions;
+    private static final class N implements Node {
+        final String kind;
+        final Map<String, String> props = new HashMap<>();
+        final Map<String, List<Node>> children = new HashMap<>();
+        Node target;
+        N(String kind) { this.kind = kind; }
+        N p(String key, String value) { props.put(key, value); return this; }
+        N c(String key, Node... values) { children.put(key, List.of(values)); return this; }
+        N t(Node value) { target = value; return this; }
+        public String kind() { return kind; }
+        public String property(String key) { return props.get(key); }
+        public List<Node> children(String key) { return children.getOrDefault(key, List.of()); }
+        public Node target() { return target; }
+    }
+    private static N n(String kind) { return new N(kind); }
+    private static N i(int v) { return n("IntLiteral").p("value", "" + v); }
+    private static N s(String v) { return n("StringLiteral").p("value", v); }
+    private static N ref(Node v) { return n("VariableReference").t(v); }
+    private static N var(String name, Node value) { return n("VariableDeclaration").p("name", name).c("value", value); }
+    private static N block(Node... nodes) { return n("Block").c("statements", nodes); }
+    private static N type(String kind, Node target) { return n(kind).t(target); }
+    private static N param(String name) { return n("Parameter").p("name", name).c("typeAnnotation", n("IntType")); }
+    private static N method(String name, Node expr, Node... params) {
+        N result = n(expr == null ? "AbstractMethodDeclaration" : "MethodDeclaration").p("name", name)
+                .c("params", params).c("returnType", n("IntType"));
+        if (expr != null) result.c("expressionBody", expr);
+        return result;
+    }
+    private static N call(Node receiver, Node method, Node... args) {
+        return n("MethodCall").t(method).c("receiver", receiver).c("arguments", args);
+    }
+    private static N construct(Node declaration, Node... args) {
+        return n("ClassConstruction").c("type", type("ClassType", declaration)).c("arguments", args);
+    }
+    private static N self(Node declaration) { return n("ThisExpression").c("type", type("ClassType", declaration)); }
+    private static N field(Node receiver, Node field) { return n("RecordFieldAccess").t(field).c("receiver", receiver); }
+    private static N assign(Node receiver, Node field, Node value) { return n("FieldAssignment").t(field).c("receiver", receiver).c("value", value); }
+    private static N add(Node a, Node b) { return n("BinaryExpression").p("operator", "+").c("left", a).c("right", b); }
+    private static Map<String, Value> run(Node... nodes) { return new Interpreter().executeFile(n("File").c("statements", nodes)); }
+    private static void eq(Object actual, Object expected) {
+        assertions++;
+        if (actual instanceof Value value) actual = Value.display(value);
+        if (!Objects.equals(actual, expected)) throw new AssertionError("Expected " + expected + ", got " + actual);
+    }
+    private static void error(String message, Runnable task) {
+        assertions++;
+        try { task.run(); }
+        catch (RuntimeError e) { if (!e.getMessage().contains(message)) throw new AssertionError(e); return; }
+        throw new AssertionError("Expected: " + message);
+    }
+    private static N is(Node v,String t){return n("TypeTestExpression").c("operand",ref(v)).c("type",n(t));}
+    private static N ret(Node v){return n("ReturnStatement").c("value",v);}
+    private static N iff(Node c,Node then,Node other){N r=n("IfStatement").c("condition",c).c("body",then);if(other!=null)r.c("elseBody",other);return r;}
+    private static N branch(Node c,Node body){return n("WhenBranch").c("condition",c).c("body",body);}
+    private static N not(Node v){return n("LogicalNotExpression").c("operand",v);}
+    private static N tp(){return n("TypeParameter").p("name","T").c("upperBound",n("IntType"));}
+    // twice<T: Int>(value) is only inferable when the argument's static type is narrowed from Any to Int.
+    private static String probe(java.util.function.Function<Node,List<Node>> make, boolean mutable, boolean reassign){
+        N t=tp(); N tt=type("TypeParameterType",t);
+        N x=n("Parameter").p("name","x").c("typeAnnotation",tt);
+        N twice=n("FunctionDeclaration").p("name","twice").c("typeParameters",t).c("params",x).c("returnType",n("IntType")).c("expressionBody",add(ref(x),ref(x)));
+        N value=n(mutable?"MutableVariableDeclaration":"VariableDeclaration").p("name","value").c("typeAnnotation",n("AnyType")).c("value",i(21));
+        Node use=n("GenericFunctionCall").t(twice).c("arguments",ref(value));
+        List<Node> body=new ArrayList<>(); body.add(value);
+        if(reassign) body.add(n("AssignmentStatement").c("target",ref(value)).c("value",i(22)));
+        body.addAll(make.apply(new Pair(value,use)));
+        body.add(ret(i(0)));
+        N main=n("FunctionDeclaration").p("name","main").c("returnType",n("IntType")).c("body",block(body.toArray(Node[]::new)));
+        return Value.display(run(twice,main,var("r",n("FunctionCall").t(main))).get("r"));
+    }
+    private record Pair(Node value, Node use) implements Node {
+        public String kind(){return "";} public String property(String n){return null;}
+        public List<Node> children(String r){return List.of();} public Node target(){return null;}
+    }
+    private static Node v(Node p){return ((Pair)p).value();}
+    private static Node u(Node p){return ((Pair)p).use();}
+    public static void main(String[] args) throws Exception {
+        java.util.function.Function<Node,List<Node>> inWhen=p->List.of(n("WhenStatement")
+            .c("branches",branch(is(v(p),"IntType"),block(ret(u(p))))).c("elseBody",block()));
+        java.util.function.Function<Node,List<Node>> whenElse=p->List.of(n("WhenStatement")
+            .c("branches",branch(not(is(v(p),"IntType")),block())).c("elseBody",block(ret(u(p)))));
+        java.util.function.Function<Node,List<Node>> laterBranch=p->List.of(n("WhenStatement")
+            .c("branches",branch(not(is(v(p),"IntType")),block()),branch(n("BoolLiteral").p("value","true"),block(ret(u(p))))).c("elseBody",block()));
+        java.util.function.Function<Node,List<Node>> nested=p->List.of(
+            iff(not(is(v(p),"IntType")),block(iff(n("BoolLiteral").p("value","true"),block(ret(i(1))),block(ret(i(2))))),null), ret(u(p)));
+        java.util.function.Function<Node,List<Node>> nestedWhen=p->List.of(
+            iff(not(is(v(p),"IntType")),block(n("WhenStatement").c("branches",branch(n("BoolLiteral").p("value","true"),block(ret(i(1))))).c("elseBody",block(ret(i(2))))),null), ret(u(p)));
+        java.util.function.Function<Node,List<Node>> fallsThrough=p->List.of(
+            iff(not(is(v(p),"IntType")),block(iff(n("BoolLiteral").p("value","false"),block(ret(i(1))),null)),null), ret(u(p)));
+        for(var make:List.of(inWhen,whenElse,laterBranch,nested,nestedWhen)) eq(probe(make,false,false),"42");
+        error("",()->probe(fallsThrough,false,false));
+        eq(probe(inWhen,true,false),"42");
+        error("",()->probe(inWhen,true,true));
+        if(args.length>0){var saved=new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]),"main"));
+            eq(saved.get("phase2WhenSmart"),"22");eq(saved.get("phase2NestedExitSmart"),"32");eq(saved.get("phase2VarSmart"),"42");}
+        System.out.println("PASS: "+assertions+" smart cast assertions");
+    }
+}

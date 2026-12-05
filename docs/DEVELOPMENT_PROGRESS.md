@@ -1,0 +1,208 @@
+# Lunet 継続開発の再開点
+
+更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
+
+## MPSモデル検査エラー0件を確認（2026-12-05）
+
+- ユーザーのMPS 262で生成前モデル検査のエラーが0件になったことを確認（InfoとWarningは未対応）。
+- 未確認: 未確定の配列要素型／ラムダ引数型の診断が出ること、2.14〜2.17の補完・負例診断・UI操作。generic型の実装は設計の承認待ち。
+
+## モデル検査エラーの修正 第3段（2026-12-05）
+
+- 第2段後は10エラー（ユーザー確認）。すべてRuntimeTypeVariableへの参照が原因（言語の未importとscope外）。
+- 未確定型の判定を「計算された型がLunetのTypeではない」に変更し、追加したtpd4のimportを削除。
+- Javaテスト成功。MPSでの再検査と、未確定の配列要素型／ラムダ引数型の診断が出ることはユーザー確認待ち。
+
+## モデル検査エラーの修正 第2段（2026-12-05）
+
+- 第1段後の再検査で322→38エラー（ユーザー確認）。生成後のログに例外なし。
+- 型指定のないノードを受ける9変数の型指定を外した。検査ルール2つのtypeofを`.type`へ、isRuntimeTypeVarを`isInstanceOf(RuntimeTypeVariable)`へ変更。FunctionLambdaExpression.typeがNullableTypeかを調べる到達不能な分岐を削除。
+- Javaテスト成功。MPSでの再検査・Rebuildと、未確定の配列要素型／ラムダ引数型の診断が出ることはユーザー確認待ち。
+
+## モデル検査エラーの修正 第1段（2026-12-05）
+
+- モデル検査は322エラー。うちfinal不足264、括弧10、候補scopeの未キャスト10を対象に修正。
+- whenConcrete内で使う変数10個をfinal化し、再代入する5個は直前にfinalの複製を置いて参照させた。否定5か所に括弧を追加。5つのscopeでcontextNodeをasキャスト。
+- 未対応: node<Type>への型不一致22、検査ルール内のtypeof 10、比較不能6。
+- Javaテストは成功。MPSでの再検査・Rebuildはユーザー確認待ち。
+
+## forの境界型エラーと残りのレイアウト（2026-12-05）
+
+- Quotation置換後のMPS Rebuildは成功し、ログにコンパイルエラーと型規則の例外は無かった。
+- forの反復対象をArray<E>と等置していたため、`T: Array<Int>`の受け手が型不一致になった。部分型の不等式へ変更。
+- cellLayout未指定だった14のEditor（forなど）にインデントレイアウトを指定。
+- MPSの保存でモデル内の短縮index・一部の長いノードID・constraintsのimport indexが正規化されたため、ArrayTypeRuleTestの参照を追随。`.build/`の過去の編集スクリプトは古いIDを前提とするので再実行しない。
+- 修正後のMPS Rebuild／表示確認はユーザー確認待ち。
+
+## 型規則のNodeCastException修正（2026-12-05）
+
+- Rebuild後のログで、型変数を含むArray／nullable／関数型をNodeBuilderで構築する規則がNodeCastException（RuntimeTypeVariableをLunetのTypeへキャスト不可）で失敗することを確認。ラムダ引数の推論エラーはこの例外を伴っていた。
+- 子を持つNodeBuilder 37か所（17規則）をQuotation＋Antiquotation／ListAntiquotationへ置換。子を持たないNodeBuilderは維持。型方程式・不等式・診断の数は不変。
+- 型変数を含む型は今後もQuotationで構築する。ArrayTypeRuleTestに子付きNodeBuilderを禁止するチェックを追加し、既存の構造チェックを新形式へ更新。
+- 検証: 全Javaテスト、構造チェック90481成功。MPSでの生成・コンパイル・型推論はユーザー確認待ち。例外とラムダの赤線が消えるかは未確認。
+
+## MPS Makeのコンパイルエラー修正（2026-12-05）
+
+- ユーザーのRebuild（MPS 262）でtypeof_SafeMethodCall_InferenceRuleがコンパイル失敗し、言語が読み込まれなかった（新Conceptが汎用表示、Editor変更も未反映）。
+- 原因は2.14で追加した境界解決の2文が、変数safeMethodReceiverのスコープ外にあったこと。宣言と同じ文リスト内へ移動した。
+- 生成済みsource_genのコピーに同等の修正を当て、MPS同梱javacで言語全体がコンパイルできることを確認。修正後のMPS Rebuild／Check Modelはユーザー確認待ち。
+- 2.14〜2.17のJavaテスト・構造チェック成功は、この不具合を検出できなかった。
+
+## Phase 2.17: generic呼出しの名前付き引数（2026-12-05）
+
+- 型引数を省略した通常のFunctionCallで、generic関数への名前付き引数に対応（型規則とInterpreter）。引数は参照先Parameterと照合し、評価順は記述順のまま。
+- check_NamedArgument_compatibleは、generic関数のParameterについて型の直接照合を呼出し側の規則に任せる。
+- 未対応: 型引数を明示するGenericFunctionCallの名前付き引数、名前付き引数に置いた型注釈省略ラムダ、既定引数（generic宣言では禁止のまま）、戻り値の期待型からの推論、共通上位型探索。
+- 検証: Javaテスト774 assertions（GenericNamedArgumentRuntimeTest 6を追加）、構造チェック90519、Sandbox CLI成功。MPS Make／Check Model／UI操作は未実施。
+- MPS確認事項: Make、phase2NamedGenericResultがInt型で表示されること、引数の重複と型違いの診断。
+
+## Phase 2.16: 境界型からのメンバー解決（2026-12-05）
+
+- record／classを上限境界に持つ型パラメータの受け手について、フィールド参照・recordコピー更新・安全フィールドアクセスの型規則が境界を解決する。非安全アクセスではnullableな境界を引き続き拒否する。
+- フィールド（通常・安全）の補完が境界を解決する。通常のMethodCallの補完はSafeMethodCallと同じ受け手型による絞り込みに置き換えた。
+- Java Interpreterは変更なし。
+- 検証: Javaテスト768 assertions（BoundedMemberRuntimeTest 5を追加）、構造チェック90379、Sandbox CLI成功。MPS Make／Check Model／UI操作は未実施。
+- MPS確認事項: Make、phase2BoundedField／phase2BoundedSafeField／phase2BoundedMethodに型エラーがなく補完候補がAnimal系になること、境界外のfieldが診断されること。
+- 残り: 依存境界・複数境界（構文と規則の設計が必要）。interface境界へのフィールドはない。
+
+## Phase 2.15: Smart Castの拡張（2026-12-05）
+
+- when: 枝の本体ではその条件を真、後続の枝とelseでは先行条件を偽として扱う。
+- 終了判定: 先行ifの枝は、末尾がreturn、またはelse付きif／whenの全経路がreturnで終わる場合に「戻る枝」と判定する。
+- var: 同じFile内で一度も代入（`=`／`??=`）されないvarはvalと同様に絞り込む。1か所でも代入があれば絞り込まない。
+- MPSの型規則とInterpreterの型引数推論を同じ条件に変更。MPS側はdescendantsクエリを使用（Concept IDは.build/mps-referenceで確認）。終了判定の旧ロジックのノードは置き換えた。
+- 検証: Javaテスト763 assertions（SmartCastRuntimeTest 11を追加）、構造チェック89780、Sandbox CLI成功。MPS Make／Check Model／UI操作は未実施。
+- MPS確認事項: Make、phase2WhenNarrow／phase2NestedExit／phase2VarNarrowに型エラーがないこと、phase2StableVarへの代入を一時的に追加すると絞り込みが外れて型エラーになること。
+- 残り: 先行whenの後続への伝播、代入位置を考慮したvarのフロー解析、break／continueによる脱出。
+
+## Phase 2.14: 安全メソッド補完とfieldへの??=（2026-12-05）
+
+- SafeMethodCallの補完候補を、明示型から分かる受け手（class・祖先・interface、record、型パラメータの上限境界）のメソッドへ限定。型が分からない場合は従来の同File候補を表示する。通常のMethodCallの補完は変更していない。
+- SafeMethodCallの型規則が、上限境界を持つ型パラメータの受け手を解決するようにした。
+- NullCoalescingFieldAssignment（`receiver.field ??= value`）の構造・Editor・補完scope・型規則・Interpreterを追加。既存Conceptと既存ノードは変更していない。
+- 検証: JDK 21（--release 17）でJavaテスト752 assertions（NullCoalescingFieldRuntimeTest 12を追加）、構造チェック87794、Sandbox CLI成功。MPS Make／Check Model／UI操作は未実施。
+- MPS確認事項: Make、phase2SpeakBoundedの型と補完候補、phase2Profileの`??=`の表示・入力・補完・参照移動・名前変更追従、不変field・非nullable field・型違いの診断。
+- 残り: 添字への??=は配列が不変のため仕様の決定が必要。推論型（注釈のない式）に基づく補完の絞り込み。
+
+## ラムダ診断の部分再検査対策（2026-11-14）
+
+ユーザー報告: phase2FunctionIncrement／phase2FunctionMapped／phase2FunctionMappedString／phase2SafeFunctionLambdaで「Cannot infer lambda parameter type; add annotations or explicit type arguments」が時々出る。入力完了後・Check Model後にも残るかは未確認。
+
+Parameterの非型システム診断は、そのParameter単体のtypeofを直接検査していた。期待型を供給する包含ラムダ（引数の場合は親の呼出し式）のtypeofを先に問い合わせ、文脈の推論と依存関係を取得してから未確定判定するよう変更。推論規則・エラー条件・Parameterへの診断位置は維持し、Sandboxに注釈を足して回避していない。型推論順序が間欠的診断の原因か、MPS上で解消するかは未検証。
+
+構造回帰には文脈問い合わせが診断より前に存在することと、診断を保持することを追加。元モデルのXML／参照監査も実施。Java Interpreterは変更なし。MPS Make／Check Modelと4例の編集後再検査はユーザー確認待ち。
+
+## MPS報告に対する修正（2026-11-08）
+
+SafeMethodCall未認識と早期return例のAny→Intエラーの報告を受け、元の型規則を確認。then／else末尾用のローカル宣言が同じ名前lastBranchStatementで同一スコープにあり、実際の生成Javaにも重複宣言があることを確認した。元モデルの宣言名をlastThenBranchStatement／lastElseBranchStatementへ変更し、IDと参照は保持。生成物は編集していない。
+
+SafeMethodCallの元Concept ID、Expression継承、Sandbox registry、生成descriptorは一致している。重複宣言によるコンパイル失敗で言語が更新されていない可能性があるが、MPS内のロード状態は未確認。修正後のMake／Check Modelで両診断の解消を確認する必要がある。Sandboxへのcastや型注釈による回避は行っていない。
+
+同一StatementList内のローカル名重複を検出する回帰チェックを追加した。過去のJava Interpreter／XMLチェック成功を、MPS生成Javaのコンパイル成功の根拠とはしない。
+
+## 現在のフェーズ
+
+Phase 1はコード実装完了。Phase 2は2.13（安全メソッド・早期return・配列型境界）まで実装を進めたが、**全体未完了**。
+ユーザーの依頼はPhase 2全体の完了であり、再承認は不要。MPS確認待ちを残りのコード実装の停止理由にしない。
+
+## 最新の不具合修正: generic呼出しのラムダ引数型
+
+ユーザーのMPS確認でphase2FunctionMapped／phase2FunctionMappedStringのラムダ引数に「Cannot infer lambda parameter type; add annotations or explicit type arguments」を確認。Java実行成功だけではMPS推論を保証できなかった。
+
+通常FunctionCall／明示型引数／省略型引数の3規則で、置換済みFunctionTypeの入力型を、注釈省略したラムダParameterのtypeofへ直接制約する処理を追加した。ラムダ全体のwhenConcreteを待つ前に入力の制約を登録し、明示注釈と既存の最終診断は維持する。Sandboxへ回避用の型注釈は追加していない。
+
+今回の検証: 型規則構造83053チェック、FunctionValueRuntimeTest 38、SafeFunctionRuntimeTest 18成功（保存Sandboxを含む）。元モデル8ファイルの整合性検査成功。Javaランタイムは変更していない。**修正後のMPS Make／Check Modelと赤線解消はユーザー確認待ち**。対象2結果は25／function inference、ラムダ引数はIntになることを確認する。
+
+## 今回の実装（2.13）
+
+- SafeMethodCall Concept／Editor／Constraints／型規則／Interpreterを追加。`receiver?.method(args)`。受け手を一度だけ評価し、null時は引数と本体を評価せずnullable結果を返す。class継承・record実装・interface契約の所属をidentityで検査し、非nullではoverrideを呼ぶ。
+- メソッド引数の構造的ラムダへ期待型を渡す。安全呼出しの補完scopeは既存MethodCall同様にFile内の候補を表示し、受け手との所属は型規則で検査する。推論型による候補絞り込みは残る。
+- 不変val／Parameterの早期return後のSmart Castを追加。同じBlockの先行ifで、then／elseの最後の直接Statementがreturnの場合に、残る経路の条件事実を利用する。落下する枝・後続guardからは絞らない。when／varの書込み解析や再帰的な全経路終了判定は未実装。
+- 上限境界が配列の型パラメータについて、length／集約／reverse／distinct／sortedの入力制約、配列演算・for・inの受け手検査を拡張。既存の配列不変性は維持。
+- Sandboxに安全メソッドのpresent／missing、早期returnの成功／fallback、配列境界のfor例を追加。既存main・元ノード・参照を保持。
+- SafeMethodRuntimeTestを追加、InferredGenericRuntimeTest／GenericLocalTypeRuntimeTest／ArrayTypeRuleTestを拡張。
+
+## 前回の実装（2.10b）
+
+
+- 既存SafeFieldAccessをclassへ拡張。新Concept／Editorは不要で`object?.field`を維持する。親classのフィールドも宣言identityで検査する。
+- 型規則と補完scopeは親classをたどり、訪問済み宣言を検査して継承循環による無限ループを避ける。superType欠損をガードする。
+- 型注釈・構築式・cast・型付きnull等からClassTypeが分かる場合、補完候補をそのclassと祖先のフィールドに限定する。任意の式の型推論をscopeから呼ぶ汎用補完は未実装。
+- Interpreterはnull受け手の基底ClassTypeでも所属を確認し、非nullではオブジェクトのidentityキーで読む。結果のnullable正規化と受け手一度評価を維持する。
+- SafeClassFieldRuntimeTest 13件を追加。既存SandboxのDog／Animal.nameを再利用し、phase2SafeClassPresent=Pochi、phase2SafeClassMissing=null。
+- 初回のSandbox検証で新規例がfieldでなく既存methodへリンクしていたため失敗。追加例のリンクのみ修正し、影響した全テストとCLIを再実行して成功した。
+- Make／Check Model／UIは未実施。classの安全アクセス、祖先フィールド補完、無関係な同名fieldの診断をユーザーが確認する。
+
+## 前回の実装（2.10a）
+
+ユーザー指定により安全呼出しのEditor表記を`callback?(value)`へ変更した。Concept・ノードID・実行仕様は維持し、既存Sandboxも同じ新表記で表示される。表示変更後のMPS UI確認は未実施。
+
+- SafeFunctionValueCallを追加。構文はcallback?(args)。受け手がnullなら引数と関数本体を評価せずnullを返す。受け手は一度だけ評価する。
+- 結果はTならT?、T?ならT?。受け手・個数・引数型を静的検査し、安全呼出しのラムダ引数にも期待型を伝播する。
+- structure／editor／typesystem、Interpreter／TypeInference／FunctionTypesを変更。参照ターゲットを持たないため既存の式スコープを再利用する。
+- SafeFunctionRuntimeTestと構造契約、Sandboxのphase2SafeFunctionPresent／Missing／Lambdaを追加。
+- 既存の関数呼出し・SAM・generic・型境界を含む9群の回帰を実行。
+
+## 実装済みの主な機能
+
+- 型引数省略: GenericFunctionCallと通常FunctionCall。呼出しごとのfresh型変数、引数の宣言型からの推論、推論後の境界検査。型の推論中に値を評価しない。
+- Smart Cast: 不変val／Parameterのis。then・else、否定、ANDが真／ORが偽の分岐、短絡右辺で同一宣言を絞る。
+- ローカルT注釈、is T、as T、型付きnull。Array／Nullable／FunctionType内部のTを置換する。ラムダ内から外側の型パラメータを参照できるscopeを追加。
+- nullable内部の部分型伝播。型付きnullの基底型も部分型関係で照合。配列境界Tの添字アクセス。
+- FunctionType、FunctionLambdaExpression、FunctionValueCallと各Editor。関数引数は反変、戻り値は共変。配列の不変性は維持。
+- 期待型付きラムダ、型注釈付きラムダの式戻り値推論、関数値の呼出し、lexical capture、非同期用snapshotの関数値対応。
+- 高階generic関数の型置換／推論。別の値引数からラムダの入力型を決め、式戻り値から残る型引数を推論。関数型を上限境界に持つTの呼出し。
+- 既存Sandbox mainを保持し、型引数省略・分岐・ローカルT・関数値の例を追加。
+
+## 検証
+
+- JDK 17互換コンパイル成功。
+- RuntimeTest 412、OopRuntimeTest 35、Phase2RuntimeTest 40、GenericRuntimeTest 58、TypeBoundRuntimeTest 44、InferredGenericRuntimeTest 44、GenericLocalTypeRuntimeTest 23、FunctionValueRuntimeTest 38、SafeFunctionRuntimeTest 18、SafeClassFieldRuntimeTest 13、SafeMethodRuntimeTest 15。計740 assertions成功。
+- ArrayTypeRuleTest: 86022構造チェック成功。これはMPS型推論エンジンの実行ではない。
+- 保存Sandbox CLI成功。安全classフィールドの追加結果はPochi、null。安全関数値は43、null、12。関数値関連の既存結果も維持。
+- 元モデル8ファイルのXML、ノードID、registry/imports、参照を検査。以前のroot IDと既存Sandboxノード・プロパティ・参照を保持。
+- MPS Make／Check Model／Editor操作は今回未実施。以前のユーザー確認報告を新規変更へ流用しない。
+
+## 残りと再開順序
+
+1. 安全メソッド呼出しのコードは追加済み。型境界由来の受け手解決と推論型による候補絞り込みは残る。
+2. generic class／record／methodと宣言側in/out variance。現在はFile直下のgeneric関数と関数型の反変／共変のみ。名義型の型引数、所属、メンバー型置換を一体で実装する必要がある。
+3. 境界型からの一般のメンバー解決、メンバー解決。配列演算／for／inは今回拡張済み。
+4. Smart Castのwhen、安定したvarの書込み解析、入れ子分岐の終了判定。直接returnのある先行ifは今回対応済み。
+5. 推論の拡張: 名前付き／既定引数、戻り値の期待型だけから決まる型引数、暗黙の共通上位型探索、generic呼出しに渡す戻り値注釈なしBlockラムダ。曖昧なケースは明示型引数／注釈が必要。
+6. ??=の添字対応（配列が不変のため仕様確認が先。fieldは2.14で対応）、依存／複数境界。既存の変数対象と閉じた単一境界は維持。
+
+Phase 2の10項目にコードが存在するかだけで完了にしない。関数型varianceの追加を、未実装の宣言側varianceの完了と扱わない。
+
+## ユーザーのMPS確認事項
+
+- Make／Check Model: fresh型変数、FunctionTypeのlist子構築、部分型置換規則、ラムダ期待型の生成・型検査。
+- Sandboxのphase2SafeFunctionPresent／Missing／Lambdaの表示・型と実行結果（43／null／12）。phase2Inferred／phase2Smart／phase2Local／phase2Function例も維持。既存mainの配列、nullable、SAMも確認。
+- FunctionTypeの表示・入力・削除、ラムダ引数の注釈省略、通常関数の型注釈必須、GenericFunctionCallの型引数省略。
+- 参照補完・移動・rename追従。ラムダ内の外側Tを候補に含み、別関数のTは拒否すること。
+- 一時モデルで推論矛盾、未確定型、境界違反、関数型の逆向き代入、引数個数不一致、欠損ノードを確認。負例を通常Sandboxに残さない。
+
+## 技術的注意
+
+- 実装ファイル: 元のstructure/editor/typesystem/constraintsモデル、Sandbox、RuntimeのTypeInference／FunctionTypes／TypeArguments／TypeRelations／Interpreter／Environment／Value／ObjectSupport。
+- FunctionType等の新Concept prefixは6p7Ft、安全呼出しは6p8Sf。既存Concept ID・root IDは維持。型置換は子構造を反復走査しArray／Nullable／FunctionTypeを組み直す。
+- 外部MPSのInequationReplacementRule、collections RemoveFirst／RemoveLast、quotationのlist子初期化は配布ソースで確認。XMLが妥当でもMPSの動作保証とはしない。
+- .build/p27_*、p29_*、p210_*は一度限りの編集補助。再実行は重複追加／古いsnapshot上書きの危険がある。最新ソースを直接読むこと。
+- 生成物・モジュール設定を変更せず、コミットは行っていない。
+
+## Phase 1の完了根拠
+
+| 対象 | 実装 |
+| --- | --- |
+| ArrayLiteral / ArrayType | 共通型変数でArray<T>を構築、型注釈・引数・戻り値から制約。推論終了後の未確定要素型には注釈要求診断 |
+| ArrayAccess | Array<結果型>とInt添字を要求。欠損ガード、実行時境界検査 |
+| 配列演算 | 左Array<Int>・右IntまたはArray<Int>。直接リテラルの長さ不一致を静的診断、動的長さは実行時検査 |
+| 配列操作 | length/reverse/distinctはArray<T>、集約はArray<Int>、sortedはInt/String |
+| for / in | 配列またはIntRange。要素型伝播、nullable変数注釈、初期値推論除外、body限定scope |
+| record | 自己型、構築引数の個数・型、宣言／field重複、型参照とfieldのidentity所属、コピー更新の型・所属・重複診断 |
+| nullable | 宣言・再代入・各引数・return／式本体・構築・更新・for注釈でT→T?を許可。逆方向は拒否 |
+| Elvis / 型付きnull | 左基底型と右を整合、右は非nullable。型付きnullの基底型一致、短絡評価 |
+| 矛盾解消 | nullable配列の値／null混在とmembershipを実行時にも許可。不正な受け手、未確定配列、多重nullableを診断 |
+
+Concept／EditorはPhase 1では既存を再利用し、IntRangeTypeとそのEditorのみ追加済み。Constraintsには明示型由来のrecord候補絞り込みを実装。元のIDとユーザーのSandbox構成を保持した。
+

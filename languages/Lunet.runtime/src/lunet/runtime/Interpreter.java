@@ -1,0 +1,1520 @@
+package lunet.runtime;
+
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.ArrayList;
+import java.util.Set;
+import java.util.Objects;
+import java.util.function.Consumer;
+
+/** 一回の実行専用。共有状態やMPS repositoryを保持しません。 */
+public final class Interpreter {
+    private final Map<Node, Node> parents = new IdentityHashMap<>();
+    private final Set<Node> functions = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Node> records = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final int maxSteps;
+    private final int maxDepth;
+    private final Consumer<String> output;
+    private int steps;
+    private int depth;
+    private Node file;
+    private Environment globals;
+    private java.util.concurrent.ExecutorService executor;
+    private final List<Value.TaskValue> tasks = new ArrayList<>();
+    private java.util.concurrent.atomic.AtomicBoolean cancellation;
+    private int cleanupDepth;
+    private final Set<Node> objectDeclarations = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final List<YieldFrame> yieldFrames = new ArrayList<>();
+
+    public Interpreter() {
+        this(100_000, 128, System.out::println);
+    }
+
+    public Interpreter(int maxSteps, int maxDepth) {
+        this(maxSteps, maxDepth, System.out::println);
+    }
+
+    public Interpreter(Consumer<String> output) {
+        this(100_000, 128, output);
+    }
+
+    public Interpreter(int maxSteps, int maxDepth, Consumer<String> output) {
+        if (maxSteps < 1 || maxDepth < 1 || maxDepth > 128) {
+            throw new IllegalArgumentException("Positive limits required; maxDepth <= 128");
+        }
+        this.maxSteps = maxSteps;
+        this.maxDepth = maxDepth;
+        this.output = Objects.requireNonNull(output, "output");
+    }
+
+    public Map<String, Value> executeFile(Node root) {
+        tasks.clear();
+        executor = java.util.concurrent.Executors.newFixedThreadPool(4);
+        Map<String, Value> result = null;
+        RuntimeException pending = null;
+        try { result = executeFileBody(root); }
+        catch (RuntimeException failure) {
+            pending = failure;
+            for (Value.TaskValue task : tasks) task.cancelled.set(true);
+        } finally {
+            executor.shutdown();
+            for (Value.TaskValue task : tasks) {
+                boolean observed = task.observed;
+                try { task.join(); }
+                catch (RuntimeException failure) {
+                    if (!observed && !task.cancelled.get()) {
+                        if (pending == null) pending = failure;
+                        else if (pending != failure) pending.addSuppressed(failure);
+                    }
+                }
+            }
+        }
+        if (pending != null) throw pending;
+        return result;
+    }
+
+    private Map<String, Value> executeFileBody(Node root) {
+        parents.clear();
+        functions.clear();
+        records.clear();
+        objectDeclarations.clear();
+        steps = 0;
+        depth = 0;
+        file = require(root, "File");
+        if (!"File".equals(file.kind())) throw new RuntimeError("Expected File");
+        index(file, null, 0);
+        globals = new Environment(null);
+        Set<String> recordNames = new HashSet<>();
+        for (Node statement : file.children("statements")) {
+            if ("FunctionDeclaration".equals(statement.kind())) functions.add(statement);
+            if ("RecordDeclaration".equals(statement.kind())) {
+                String name = statement.property("name");
+                if (name == null || name.isEmpty() || !recordNames.add(name)) {
+                    throw new RuntimeError("Missing or duplicate record name: " + name);
+                }
+                records.add(statement);
+            }
+        }
+        Set<String> objectNames = new HashSet<>();
+        for (Node declaration : file.children("statements")) {
+            if (ObjectSupport.isClass(declaration) || ObjectSupport.isInterface(declaration) || "RecordDeclaration".equals(declaration.kind())) {
+                String name = declaration.property("name");
+                if (name == null || name.isEmpty() || !objectNames.add(name)) throw new RuntimeError("Missing or duplicate type name");
+                objectDeclarations.add(declaration);
+            }
+        }
+        ObjectSupport.validate(objectDeclarations);
+        Map<String, Value> result = new LinkedHashMap<>();
+        try {
+            for (Node statement : file.children("statements")) {
+                executeStatement(statement, globals);
+                if ("VariableDeclaration".equals(statement.kind())
+                        || "MutableVariableDeclaration".equals(statement.kind())) {
+                    String name = statement.property("name");
+                    if (name == null || name.isEmpty() || result.containsKey(name)) {
+                        throw new RuntimeError("Missing or duplicate variable name: " + name);
+                    }
+                    result.put(name, globals.get(statement));
+                }
+            }
+            for (Node statement : file.children("statements")) {
+                if ("MutableVariableDeclaration".equals(statement.kind())) {
+                    result.put(statement.property("name"), globals.get(statement));
+                }
+            }
+        } catch (ReturnSignal signal) {
+            throw new RuntimeError("Return outside function");
+        } catch (LoopSignal signal) {
+            throw new RuntimeError("Loop control outside loop");
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    private void index(Node node, Node parent, int nesting) {
+        require(node, "AST node");
+        if (nesting > 128) throw new RuntimeError("AST nesting limit exceeded");
+        if (parents.containsKey(node)) throw new RuntimeError("Cyclic or shared containment");
+        parents.put(node, parent);
+        if ("File".equals(node.kind()) || "Block".equals(node.kind())) {
+            checkNames(node.children("statements"), "VariableDeclaration");
+        }
+        if (ObjectSupport.callable(node)) checkNames(node.children("params"), "Parameter");
+        if ("RecordDeclaration".equals(node.kind())) checkNames(node.children("fields"), "RecordField");
+        for (String role : List.of("statements", "params", "typeParameters", "typeArguments", "upperBound", "returnType", "body", "expressionBody", "elseBody",
+                "condition", "value", "typeAnnotation", "left", "right", "operand", "arguments", "function", "parameterTypes",
+                "elements", "array", "index", "iterable", "in", "start", "end", "defaultValue", "variable",
+                "target", "fields", "receiver", "branches", "type", "trueValue", "falseValue", "baseType", "resultType",
+                "updates", "successHandler", "failureHandler", "methods", "interfaces", "superType", "implementation")) {
+            for (Node child : node.children(role)) index(child, node, nesting + 1);
+        }
+    }
+
+    private static void checkNames(List<Node> declarations, String kind) {
+        Set<String> names = new HashSet<>();
+        for (Node declaration : declarations) {
+            require(declaration, "declaration");
+            if (!kind.equals(declaration.kind())
+                    && !("VariableDeclaration".equals(kind) && "MutableVariableDeclaration".equals(declaration.kind()))) {
+                continue;
+            }
+            String name = declaration.property("name");
+            if (name == null || name.isEmpty() || !names.add(name)) {
+                throw new RuntimeError("Missing or duplicate declaration name: " + name);
+            }
+        }
+    }
+
+    private void tick() {
+        if (cancellation != null && cancellation.get() && cleanupDepth == 0) throw new RuntimeError("Task cancelled");
+        if (++steps > maxSteps) throw new RuntimeError("Execution step limit exceeded");
+    }
+
+    private void executeStatement(Node node, Environment env) {
+        tick();
+        require(node, "statement");
+        switch (node.kind()) {
+            case "VariableDeclaration" -> {
+                Value value = evaluateExpression(node.child("value"), env);
+                checkType(resolveDeclaredType(node.child("typeAnnotation"), env), value, false);
+                env.define(node, value);
+            }
+            case "MutableVariableDeclaration" -> {
+                Value value = evaluateExpression(node.child("value"), env);
+                checkType(resolveDeclaredType(node.child("typeAnnotation"), env), value, false);
+                env.define(node, value);
+            }
+            case "AssignmentStatement", "NullCoalescingAssignment" -> {
+                Node target = node.child("target");
+                if (target == null || !"VariableReference".equals(target.kind()) || target.target() == null) {
+                    throw new RuntimeError("Assignment target is unresolved");
+                }
+                Node declaration = target.target();
+                if (!"MutableVariableDeclaration".equals(declaration.kind())) {
+                    throw new RuntimeError("Cannot assign to immutable variable");
+                }
+                if (!visible(target, declaration)) throw new RuntimeError("Assignment target is outside lexical scope");
+                if ("NullCoalescingAssignment".equals(node.kind())) {
+                    Node annotation = resolveDeclaredType(declaration.child("typeAnnotation"), env);
+                    if (annotation != null && !"NullableType".equals(annotation.kind())) throw new RuntimeError("??= requires a nullable variable");
+                    if (!(env.get(declaration) instanceof Value.NullValue)) break;
+                }
+                Value value = evaluateExpression(node.child("value"), env);
+                if ("NullCoalescingAssignment".equals(node.kind()) && value instanceof Value.NullValue) {
+                    throw new RuntimeError("??= fallback must be non-null");
+                }
+                if ("NullCoalescingAssignment".equals(node.kind()) && env.get(declaration) instanceof Value.NullValue oldNull) {
+                    Node annotation = resolveDeclaredType(declaration.child("typeAnnotation"), env);
+                    if (annotation != null || !hasBroadElementType(declaration.child("value"), env, 0)) {
+                        checkType(annotation != null ? annotation.child("baseType") : oldNull.baseType(), value, true);
+                    }
+                }
+                checkType(resolveDeclaredType(declaration.child("typeAnnotation"), env), value, false);
+                env.assign(declaration, value);
+            }
+            case "FunctionDeclaration" -> {
+                if (!functions.contains(node)) throw new RuntimeError("Nested functions are not callable yet");
+            }
+            case "RecordDeclaration" -> {
+                if (!records.contains(node)) throw new RuntimeError("Nested records are not supported");
+            }
+            case "ClassDeclaration", "AbstractClassDeclaration", "InterfaceDeclaration", "FunctionalInterfaceDeclaration" -> {
+                if (!objectDeclarations.contains(node)) throw new RuntimeError("Nested type declaration");
+            }
+            case "FieldAssignment" -> assignField(node, env);
+            case "NullCoalescingFieldAssignment" -> assignFieldIfNull(node, env);
+            case "Block" -> executeBlock(node, env);
+            case "ReturnStatement" -> throw new ReturnSignal(evaluateExpression(node.child("value"), env));
+            case "PrintStatement" -> {
+                String message = Value.display(evaluateExpression(node.child("value"), env));
+                synchronized (output) { output.accept(message); }
+            }
+            case "CancelStatement" -> task(evaluateExpression(node.child("operand"), env)).cancelled.set(true);
+            case "AssertStatement" -> {
+                if (!bool(evaluateExpression(node.child("condition"), env))) {
+                    throw new RuntimeError("Assertion failed");
+                }
+            }
+            case "BreakStatement" -> throw new LoopSignal(true);
+            case "YieldStatement" -> emitYield(node, env);
+            case "DeferStatement" -> throw new RuntimeError("defer requires a containing Block");
+            case "ContinueStatement" -> throw new LoopSignal(false);
+            case "IfStatement" -> {
+                boolean condition = bool(evaluateExpression(node.child("condition"), env));
+                Node branch = node.child(condition ? "body" : "elseBody");
+                if (condition) require(branch, "if body");
+                if (branch != null) executeBlock(branch, env);
+            }
+            case "WhenStatement" -> {
+                Node elseBody = require(node.child("elseBody"), "when else body");
+                boolean matched = false;
+                for (Node branch : node.children("branches")) {
+                    if (!"WhenBranch".equals(branch.kind())) throw new RuntimeError("Expected when branch");
+                    if (bool(evaluateExpression(branch.child("condition"), env))) {
+                        executeBlock(branch.child("body"), env);
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched) executeBlock(elseBody, env);
+            }
+            case "ForStatement" -> executeFor(node, env);
+            case "WhileStatement" -> executeWhile(node, env);
+            case "DoWhileStatement" -> {
+                Node body = require(node.child("body"), "do body");
+                Node condition = require(node.child("condition"), "do condition");
+                do {
+                    tick();
+                    try { executeBlock(body, env); }
+                    catch (LoopSignal signal) { if (signal.breaking) break; }
+                } while (bool(evaluateExpression(condition, env)));
+            }
+            default -> throw new RuntimeError("Unsupported statement: " + node.kind());
+        }
+    }
+
+    private void executeWhile(Node node, Environment env) {
+        Node condition = node.child("condition");
+        Node body = node.child("body");
+        require(condition, "while condition");
+        require(body, "while body");
+        while (bool(evaluateExpression(condition, env))) {
+            tick();
+            try {
+                executeBlock(body, env);
+            } catch (LoopSignal signal) {
+                if (signal.breaking) break;
+            }
+        }
+    }
+
+    private void executeBlock(Node block, Environment parent) {
+        require(block, "Block");
+        if (!"Block".equals(block.kind())) throw new RuntimeError("Expected Block");
+        Environment local = new Environment(parent);
+        List<Node> deferred = new ArrayList<>();
+        RuntimeException pending = null;
+        try {
+            for (Node statement : block.children("statements")) {
+                if ("DeferStatement".equals(statement.kind())) {
+                    tick();
+                    deferred.add(require(statement.child("body"), "defer body"));
+                } else {
+                    executeStatement(statement, local);
+                }
+            }
+        } catch (RuntimeException failure) {
+            pending = failure;
+        }
+        for (int i = deferred.size() - 1; i >= 0; i--) {
+            cleanupDepth++;
+            try {
+                executeBlock(deferred.get(i), local);
+            } catch (RuntimeException failure) {
+                if (failure instanceof ReturnSignal || failure instanceof LoopSignal || failure instanceof YieldSignal) {
+                    failure = new RuntimeError("Control flow cannot escape defer");
+                }
+                if (pending == null || pending instanceof ReturnSignal || pending instanceof LoopSignal || pending instanceof YieldSignal) {
+                    pending = failure;
+                } else {
+                    pending.addSuppressed(failure);
+                }
+            } finally {
+                cleanupDepth--;
+            }
+        }
+        if (pending != null) throw pending;
+    }
+
+    private Value evaluateExpression(Node node, Environment env) {
+        tick();
+        require(node, "expression");
+        if (++depth > maxDepth) {
+            depth--;
+            throw new RuntimeError("Evaluation depth limit exceeded");
+        }
+        try {
+            return switch (node.kind()) {
+                case "IntLiteral" -> {
+                    try {
+                        yield new Value.IntValue(Integer.parseInt(node.property("value")));
+                    } catch (NumberFormatException error) {
+                        throw new RuntimeError("Invalid Int literal");
+                    }
+                }
+                case "StringLiteral" -> new Value.StringValue(node.property("value"));
+                case "BoolLiteral" -> {
+                    String value = node.property("value");
+                    if (!"true".equals(value) && !"false".equals(value)) {
+                        throw new RuntimeError("Invalid Bool literal");
+                    }
+                    yield new Value.BoolValue(Boolean.parseBoolean(value));
+                }
+                case "NullLiteral" -> {
+                    Node type = require(resolveDeclaredType(node.child("type"), env), "null type");
+                    if (!"NullableType".equals(type.kind())) throw new RuntimeError("Null type must be nullable");
+                    validateTypeShape(type, 0);
+                    yield new Value.NullValue(require(type.child("baseType"), "null base type"));
+                }
+                case "ArrayLiteral" -> arrayLiteral(node, env);
+                case "ArrayAccess" -> arrayAccess(node, env);
+                case "ArrayReduction" -> reduceArray(node, env);
+                case "ArrayReverse" -> reverseArray(node, env);
+                case "StringTrim", "StringLowercase", "StringUppercase", "StringLength",
+                        "StringIsBlank", "IntAbsolute", "IntSign", "ToStringExpression" -> utility(node, env);
+                case "ArrayDistinct" -> distinctArray(node, env);
+                case "ArraySorted" -> sortedArray(node, env);
+                case "ArrayLength", "ArraySize" -> {
+                    Value.ArrayValue array = array(evaluateExpression(firstChild(node, "array", "operand"), env));
+                    yield new Value.IntValue(array.values().size());
+                }
+                case "RangeExpression", "IntRange" -> {
+                    int start = integer(evaluateExpression(node.child("start"), env));
+                    int end = integer(evaluateExpression(node.child("end"), env));
+                    yield new Value.RangeValue(start, end);
+                }
+                case "VariableReference" -> {
+                    if (!visible(node, node.target())) throw new RuntimeError("Variable target is outside lexical scope");
+                    yield env.get(node.target());
+                }
+                case "BinaryExpression" -> arithmetic(node, env);
+                case "StringConcatenation" -> concatenate(node, env);
+                case "AsyncExpression" -> startTask(node, env);
+                case "SuccessExpression" -> new Value.ResultValue(true, evaluateExpression(node.child("value"), env));
+                case "FailureExpression" -> new Value.ResultValue(false, evaluateExpression(node.child("value"), env));
+                case "ResultMatchExpression" -> matchResult(node, env);
+                case "RecordUpdateExpression" -> updateRecord(node, env);
+                case "CollectExpression", "TaskScopeExpression" -> evaluateYieldScope(node, env);
+                case "PipelineCall" -> {
+                    if (node.children("arguments").isEmpty()) throw new RuntimeError("Pipeline requires an input");
+                    yield executeFunction(node, env);
+                }
+                case "AwaitExpression" -> {
+                    Value value = task(evaluateExpression(node.child("operand"), env)).await();
+                    checkType(node.child("resultType"), value, true);
+                    yield value;
+                }
+                case "StringStartsWith", "StringEndsWith", "StringContains",
+                        "StringRemovePrefix", "StringRemoveSuffix", "RemainderExpression" -> textOperation(node, env);
+                case "ComparisonExpression" -> comparison(node, env);
+                case "TypeTestExpression" -> typeTest(node, env);
+                case "ConditionalExpression", "IfExpression" -> {
+                    boolean condition = bool(evaluateExpression(node.child("condition"), env));
+                    yield evaluateExpression(node.child(condition ? "trueValue" : "falseValue"), env);
+                }
+                case "ElvisExpression" -> {
+                    Value left = evaluateExpression(node.child("left"), env);
+                    if (left instanceof Value.NullValue nullValue) {
+                        Value fallback = evaluateExpression(node.child("right"), env);
+                        if (fallback instanceof Value.NullValue) throw new RuntimeError("Elvis fallback must be non-null");
+                        checkType(nullValue.baseType(), fallback, true);
+                        yield fallback;
+                    }
+                    yield left;
+                }
+                case "InExpression" -> contains(node, env);
+                case "LogicalNotExpression" -> new Value.BoolValue(!bool(evaluateExpression(node.child("operand"), env)));
+                case "LogicalBinaryExpression" -> {
+                    boolean left = bool(evaluateExpression(node.child("left"), env));
+                    yield new Value.BoolValue(switch (operator(node)) {
+                        case "&&" -> left && bool(evaluateExpression(node.child("right"), env));
+                        case "||" -> left || bool(evaluateExpression(node.child("right"), env));
+                        default -> throw new RuntimeError("Unknown logical operator");
+                    });
+                }
+                case "FunctionCall", "GenericFunctionCall" -> executeFunction(node, env);
+                case "RecordConstruction" -> constructRecord(node, env);
+                case "ClassConstruction" -> constructObject(node, env);
+                case "MethodCall" -> callMethod(node, env);
+                case "SafeMethodCall" -> callMethod(node, env);
+                case "LambdaExpression" -> createLambda(node, env);
+                case "FunctionLambdaExpression" -> createFunctionLambda(node, env);
+                case "FunctionValueCall" -> callFunctionValue(node, env);
+                case "SafeFunctionValueCall" -> callFunctionValue(node, env);
+                case "ThisExpression" -> {
+                    Value receiver = env.receiver();
+                    checkType(node.child("type"), receiver, true);
+                    yield receiver;
+                }
+                case "CheckedCastExpression" -> {
+                    Value value = evaluateExpression(node.child("operand"), env);
+                    checkType(resolveDeclaredType(node.child("type"), env), value, true);
+                    yield value;
+                }
+                case "RecordFieldAccess" -> accessRecordField(node, env);
+                case "SafeFieldAccess" -> safeField(node, env);
+                default -> throw new RuntimeError("Unsupported expression: " + node.kind());
+            };
+        } finally {
+            depth--;
+        }
+    }
+
+    private static final class YieldFrame {
+        final Node owner;
+        final Node type;
+        final boolean collecting;
+        final List<Value> values = new ArrayList<>();
+        YieldFrame(Node owner, Node type, boolean collecting) {
+            this.owner = owner; this.type = type; this.collecting = collecting;
+        }
+    }
+
+    private static final class YieldSignal extends RuntimeException {
+        final YieldFrame frame;
+        YieldSignal(YieldFrame frame) { super(null, null, false, false); this.frame = frame; }
+    }
+
+    private void emitYield(Node node, Environment env) {
+        Node owner = parents.get(node);
+        while (owner != null && !List.of("CollectExpression", "TaskScopeExpression").contains(owner.kind()) && !ObjectSupport.callable(owner)) {
+            owner = parents.get(owner);
+        }
+        if (yieldFrames.isEmpty() || yieldFrames.get(yieldFrames.size() - 1).owner != owner) {
+            throw new RuntimeError("yield outside its lexical collect/taskScope");
+        }
+        YieldFrame frame = yieldFrames.get(yieldFrames.size() - 1);
+        Value value = evaluateExpression(node.child("value"), env);
+        checkType(frame.type, value, true);
+        frame.values.add(value);
+        if (!frame.collecting) throw new YieldSignal(frame);
+    }
+
+    private Value evaluateYieldScope(Node node, Environment env) {
+        boolean collecting = "CollectExpression".equals(node.kind());
+        Node annotation = require(node.child("resultType"), "scope result type");
+        if (collecting && !"ArrayType".equals(annotation.kind())) throw new RuntimeError("collect requires Array result type");
+        YieldFrame frame = new YieldFrame(node, collecting ? typeChild(annotation) : annotation, collecting);
+        int firstTask = tasks.size();
+        RuntimeException pending = null;
+        yieldFrames.add(frame);
+        try {
+            executeBlock(node.child("body"), env);
+            if (!collecting) pending = new RuntimeError("taskScope completed without yield");
+        } catch (YieldSignal signal) {
+            if (signal.frame != frame) pending = signal;
+        } catch (RuntimeException failure) {
+            pending = failure;
+        } finally {
+            yieldFrames.remove(yieldFrames.size() - 1);
+        }
+        if (!collecting) {
+            if (pending != null) for (int i = firstTask; i < tasks.size(); i++) tasks.get(i).cancelled.set(true);
+            for (int i = firstTask; i < tasks.size(); i++) {
+                Value.TaskValue task = tasks.get(i);
+                boolean observed = task.observed;
+                try { task.join(); }
+                catch (RuntimeException failure) {
+                    if (!observed && !task.cancelled.get()) {
+                        if (pending == null) pending = failure;
+                        else if (pending != failure) pending.addSuppressed(failure);
+                        for (int j = i + 1; j < tasks.size(); j++) tasks.get(j).cancelled.set(true);
+                    }
+                }
+            }
+        }
+        if (pending != null) throw pending;
+        return collecting ? new Value.ArrayValue(frame.values) : frame.values.get(0);
+    }
+
+    private Value updateRecord(Node node, Environment env) {
+        Value value = evaluateExpression(node.child("receiver"), env);
+        if (!(value instanceof Value.RecordValue record)) throw new RuntimeError("Expected record receiver");
+        List<Value> fields = new ArrayList<>(record.fields());
+        Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Node update : node.children("updates")) {
+            tick();
+            if (!"RecordFieldUpdate".equals(update.kind())) throw new RuntimeError("Expected field update");
+            Node field = update.target();
+            int index = identityIndex(record.declaration().children("fields"), field);
+            if (index < 0) throw new RuntimeError("Field does not belong to record");
+            if (!seen.add(field)) throw new RuntimeError("Duplicate field update");
+            Value replacement = evaluateExpression(update.child("value"), env);
+            checkType(field.child("typeAnnotation"), replacement, true);
+            fields.set(index, replacement);
+        }
+        return new Value.RecordValue(record.declaration(), fields);
+    }
+
+    private Value matchResult(Node node, Environment env) {
+        Value value = evaluateExpression(node.child("value"), env);
+        if (!(value instanceof Value.ResultValue result)) throw new RuntimeError("match requires Result");
+        Node handler = require(node.child(result.success() ? "successHandler" : "failureHandler"), "match handler");
+        if (!"FunctionDeclaration".equals(handler.kind()) || handler.children("params").size() != 1) {
+            throw new RuntimeError("Match handler requires one parameter");
+        }
+        Node parameter = handler.children("params").get(0);
+        checkType(parameter.child("typeAnnotation"), result.value(), true);
+        Environment local = new Environment(env);
+        local.define(parameter, result.value());
+        Value answer;
+        try {
+            if (handler.child("expressionBody") != null) answer = evaluateExpression(handler.child("expressionBody"), local);
+            else { executeBlock(handler.child("body"), local); throw new RuntimeError("Match handler completed without return"); }
+        } catch (ReturnSignal returned) { answer = returned.value; }
+        catch (LoopSignal control) { throw new RuntimeError("Loop control outside loop"); }
+        checkType(handler.child("returnType"), answer, true);
+        checkType(node.child("resultType"), answer, true);
+        return answer;
+    }
+
+    private static Value.TaskValue task(Value value) {
+        if (value instanceof Value.TaskValue task) return task;
+        throw new RuntimeError("Expected Task");
+    }
+
+    private Value startTask(Node node, Environment env) {
+        if (cancellation != null) throw new RuntimeError("Nested async is not supported");
+        if (tasks.size() >= 32) throw new RuntimeError("Task limit exceeded (32)");
+        Node expression = require(node.child("operand"), "async operand");
+        Interpreter worker = new Interpreter(maxSteps, maxDepth, output);
+        worker.parents.putAll(parents);
+        worker.functions.addAll(functions);
+        worker.records.addAll(records);
+        worker.objectDeclarations.addAll(objectDeclarations);
+        worker.file = file;
+        IdentityHashMap<Environment, Environment> copies = new IdentityHashMap<>();
+        IdentityHashMap<Value, Value> copiedValues = new IdentityHashMap<>();
+        worker.globals = globals.snapshot(copies, copiedValues);
+        Environment captured = env.snapshot(copies, copiedValues);
+        Value.TaskValue task = new Value.TaskValue();
+        worker.cancellation = task.cancelled;
+        task.future = executor.submit(() -> worker.evaluateExpression(expression, captured));
+        tasks.add(task);
+        return task;
+    }
+
+    private Value textOperation(Node node, Environment env) {
+        Value left = evaluateExpression(node.child("left"), env);
+        Value right = evaluateExpression(node.child("right"), env);
+        if ("RemainderExpression".equals(node.kind())) {
+            int dividend = integer(left);
+            int divisor = integer(right);
+            if (divisor == 0) throw new RuntimeError("Remainder by zero");
+            return new Value.IntValue(dividend % divisor);
+        }
+        if (!(left instanceof Value.StringValue a) || !(right instanceof Value.StringValue b)) {
+            throw new RuntimeError("String operation requires String operands");
+        }
+        String text = a.value(), part = b.value();
+        return switch (node.kind()) {
+            case "StringStartsWith" -> new Value.BoolValue(text.startsWith(part));
+            case "StringEndsWith" -> new Value.BoolValue(text.endsWith(part));
+            case "StringContains" -> new Value.BoolValue(text.contains(part));
+            case "StringRemovePrefix" -> new Value.StringValue(text.startsWith(part) ? text.substring(part.length()) : text);
+            case "StringRemoveSuffix" -> new Value.StringValue(text.endsWith(part) ? text.substring(0, text.length() - part.length()) : text);
+            default -> throw new RuntimeError("Unknown string operation");
+        };
+    }
+
+    private Value concatenate(Node node, Environment env) {
+        Value left = evaluateExpression(node.child("left"), env);
+        Value right = evaluateExpression(node.child("right"), env);
+        if (!(left instanceof Value.StringValue a) || !(right instanceof Value.StringValue b)) {
+            throw new RuntimeError("String concatenation requires String operands");
+        }
+        return new Value.StringValue(a.value() + b.value());
+    }
+
+    private Value typeTest(Node node, Environment env) {
+        Value value = evaluateExpression(node.child("operand"), env);
+        Node type = require(resolveDeclaredType(node.child("type"), env), "type test type");
+        if ("RecordType".equals(type.kind()) && !records.contains(type.target())) {
+            throw new RuntimeError("Unresolved or out-of-file record target");
+        }
+        if (List.of("ClassType", "InterfaceType").contains(type.kind()) && !objectDeclarations.contains(type.target())) {
+            throw new RuntimeError("Unresolved or out-of-file type target");
+        }
+        if (!List.of("AnyType", "IntType", "IntRangeType", "StringType", "BoolType", "ArrayType", "RecordType", "NullableType", "ClassType", "InterfaceType")
+                .contains(type.kind())) {
+            throw new RuntimeError("Unsupported type test: " + type.kind());
+        }
+        return new Value.BoolValue(matchesType(type, value));
+    }
+
+    private Value constructRecord(Node node, Environment env) {
+        Node type = node.child("type");
+        if (type == null || !"RecordType".equals(type.kind())) throw new RuntimeError("Missing record type");
+        Node declaration = type.target();
+        if (!records.contains(declaration)) throw new RuntimeError("Unresolved or out-of-file record target");
+        List<Node> fields = declaration.children("fields");
+        List<Node> arguments = node.children("arguments");
+        if (fields.size() != arguments.size()) throw new RuntimeError("Record argument count does not match field count");
+        List<Value> values = new ArrayList<>();
+        for (int i = 0; i < fields.size(); i++) {
+            Value value = evaluateExpression(arguments.get(i), env);
+            checkType(fields.get(i).child("typeAnnotation"), value, true);
+            values.add(value);
+        }
+        return new Value.RecordValue(declaration, values);
+    }
+
+    private Value safeField(Node node, Environment env) {
+        Node field = require(node.target(), "safe field target");
+        Node resultType = require(field.child("typeAnnotation"), "field type");
+        Value receiver = evaluateExpression(node.child("receiver"), env);
+        if (receiver instanceof Value.NullValue nullable) {
+            Node base = nullable.baseType();
+            if (!("RecordType".equals(base.kind()) || "ClassType".equals(base.kind())) || base.target() == null
+                    || !ObjectSupport.fields(base.target()).contains(field)) {
+                throw new RuntimeError("Field does not belong to nullable record or class");
+            }
+            validateTypeShape(resultType, 0);
+            return new Value.NullValue("NullableType".equals(resultType.kind()) ? resultType.child("baseType") : resultType);
+        }
+        if (receiver instanceof Value.ObjectValue object) {
+            if (!object.fields.containsKey(field)) throw new RuntimeError("Field does not belong to class");
+            return object.fields.get(field);
+        }
+        if (!(receiver instanceof Value.RecordValue record)) throw new RuntimeError("Safe field access requires a record or class");
+        int index = record.declaration().children("fields").indexOf(field);
+        if (index < 0) throw new RuntimeError("Field does not belong to record");
+        return record.fields().get(index);
+    }
+
+    private Value accessRecordField(Node node, Environment env) {
+        Value receiver = evaluateExpression(node.child("receiver"), env);
+        if (receiver instanceof Value.ObjectValue object) {
+            if (!object.fields.containsKey(node.target())) throw new RuntimeError("Field does not belong to class");
+            return object.fields.get(node.target());
+        }
+        if (!(receiver instanceof Value.RecordValue record)) throw new RuntimeError("Expected record receiver");
+        Node field = node.target();
+        List<Node> fields = record.declaration().children("fields");
+        int index = -1;
+        for (int i = 0; i < fields.size(); i++) {
+            if (fields.get(i) == field) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) throw new RuntimeError("Field does not belong to record");
+        return record.fields().get(index);
+    }
+
+    private Value constructObject(Node node, Environment env) {
+        Node type = require(node.child("type"), "class type");
+        Node declaration = type.target();
+        if (!"ClassType".equals(type.kind()) || !objectDeclarations.contains(declaration) || !ObjectSupport.isClass(declaration)) {
+            throw new RuntimeError("Unresolved or out-of-file class");
+        }
+        if ("AbstractClassDeclaration".equals(declaration.kind())) throw new RuntimeError("Cannot instantiate abstract class");
+        List<Node> fields = ObjectSupport.fields(declaration);
+        List<Node> arguments = node.children("arguments");
+        if (fields.size() != arguments.size()) throw new RuntimeError("Constructor argument count mismatch");
+        Value.ObjectValue object = new Value.ObjectValue(declaration);
+        for (int i = 0; i < fields.size(); i++) {
+            Value value = evaluateExpression(arguments.get(i), env);
+            checkType(fields.get(i).child("typeAnnotation"), value, true);
+            object.fields.put(fields.get(i), value);
+        }
+        return object;
+    }
+
+    private void assignField(Node node, Environment env) {
+        Value receiver = evaluateExpression(node.child("receiver"), env);
+        Node field = node.target();
+        if (!(receiver instanceof Value.ObjectValue object) || !object.fields.containsKey(field)) {
+            throw new RuntimeError("Field does not belong to class");
+        }
+        if (!"MutableField".equals(field.kind())) throw new RuntimeError("Cannot assign immutable field");
+        Value value = evaluateExpression(node.child("value"), env);
+        checkType(field.child("typeAnnotation"), value, true);
+        object.fields.put(field, value);
+    }
+
+    private void assignFieldIfNull(Node node, Environment env) {
+        Value receiver = evaluateExpression(node.child("receiver"), env);
+        Node field = node.target();
+        if (!(receiver instanceof Value.ObjectValue object) || !object.fields.containsKey(field)) {
+            throw new RuntimeError("Field does not belong to class");
+        }
+        if (!"MutableField".equals(field.kind())) throw new RuntimeError("??= requires a mutable field");
+        Node type = require(field.child("typeAnnotation"), "field type");
+        if (!"NullableType".equals(type.kind())) throw new RuntimeError("??= requires a nullable field");
+        if (!(object.fields.get(field) instanceof Value.NullValue)) return;
+        Value value = evaluateExpression(node.child("value"), env);
+        if (value instanceof Value.NullValue) throw new RuntimeError("??= fallback must be non-null");
+        checkType(type.child("baseType"), value, true);
+        object.fields.put(field, value);
+    }
+
+    private Value evaluateArgument(Node expression, Node expected, Environment caller) {
+        if (expression != null && "FunctionLambdaExpression".equals(expression.kind()) && expected != null) {
+            Environment contextual = new Environment(caller);
+            contextual.bindContextualTypes(Map.of(expression, expected));
+            return evaluateExpression(expression, contextual);
+        }
+        return evaluateExpression(expression, caller);
+    }
+
+    private Value createFunctionLambda(Node node, Environment env) {
+        Node implementation = require(node.child("implementation"), "function lambda implementation");
+        if (!"LambdaBody".equals(implementation.kind()) || !ObjectSupport.concrete(implementation)
+                || (implementation.child("body") != null && implementation.child("expressionBody") != null)) {
+            throw new RuntimeError("Invalid function lambda body");
+        }
+        if (!implementation.children("typeParameters").isEmpty()
+                || implementation.children("params").stream().anyMatch(p -> !"Parameter".equals(p.kind()) || p.child("defaultValue") != null)) {
+            throw new RuntimeError("Function lambda parameters do not support defaults or type parameters");
+        }
+        return new Value.FunctionValue(FunctionTypes.signature(node, env, parents, 0), implementation, env);
+    }
+
+    private Value callFunctionValue(Node node, Environment env) {
+        Value value = evaluateExpression(node.child("function"), env);
+        boolean safe = "SafeFunctionValueCall".equals(node.kind());
+        Node contract = env.resolveType(TypeInference.typeOf(node.child("function"), env, parents, 0));
+        if (safe && contract != null && "NullableType".equals(contract.kind())) contract = contract.child("baseType");
+        if (contract == null || !"FunctionType".equals(contract.kind())) throw new RuntimeError("Expected function type");
+        validateTypeShape(contract, 0);
+        if (safe && value instanceof Value.NullValue nullable) {
+            if (!TypeRelations.subtype(nullable.baseType(), contract)) throw new RuntimeError("Null function type mismatch");
+            Node resultType = contract.child("returnType");
+            return new Value.NullValue("NullableType".equals(resultType.kind()) ? resultType.child("baseType") : resultType);
+        }
+        if (!(value instanceof Value.FunctionValue function)) throw new RuntimeError("Expected function value");
+        List<Node> args = node.children("arguments"), params = function.implementation.children("params");
+        if (args.size() != params.size() || args.size() != contract.children("parameterTypes").size()) {
+            throw new RuntimeError("Function value argument count mismatch");
+        }
+        Environment local = new Environment(function.captured);
+        for (int i = 0; i < args.size(); i++) {
+            if ("NamedArgument".equals(args.get(i).kind())) throw new RuntimeError("Function values require positional arguments");
+            Value argument = evaluateArgument(args.get(i), contract.children("parameterTypes").get(i), env);
+            checkType(contract.children("parameterTypes").get(i), argument, true);
+            checkType(function.type.children("parameterTypes").get(i), argument, true);
+            local.define(params.get(i), argument);
+        }
+        Value result;
+        try {
+            Node expression = function.implementation.child("expressionBody");
+            if (expression != null) result = evaluateExpression(expression, local);
+            else {
+                executeBlock(function.implementation.child("body"), local);
+                throw new RuntimeError("Function lambda completed without return");
+            }
+        } catch (ReturnSignal signal) { result = signal.value; }
+        catch (LoopSignal signal) { throw new RuntimeError("Loop control outside function lambda"); }
+        checkType(function.type.child("returnType"), result, true);
+        checkType(contract.child("returnType"), result, true);
+        return result;
+    }
+
+    private Value createLambda(Node node, Environment env) {
+        Node type = require(node.child("type"), "lambda interface type");
+        if (!"InterfaceType".equals(type.kind()) || !objectDeclarations.contains(type.target())) throw new RuntimeError("Unresolved lambda interface");
+        Node contract = ObjectSupport.sam(type.target());
+        Node implementation = require(node.child("implementation"), "lambda implementation");
+        if (!Set.of("FunctionDeclaration", "LambdaBody").contains(implementation.kind()) || !ObjectSupport.concrete(implementation)
+                || !ObjectSupport.lambdaSignature(contract, implementation)) throw new RuntimeError("Lambda signature mismatch");
+        if (implementation.child("body") != null && implementation.child("expressionBody") != null) throw new RuntimeError("Multiple lambda bodies");
+        if (implementation.children("params").stream().anyMatch(p -> !"Parameter".equals(p.kind()) || p.child("defaultValue") != null)) {
+            throw new RuntimeError("Lambda parameters do not support defaults");
+        }
+        return new Value.LambdaValue(type.target(), implementation, env);
+    }
+
+    private Value callMethod(Node node, Environment env) {
+        Value receiver = evaluateExpression(node.child("receiver"), env);
+        Node contract = require(node.target(), "method target");
+        Node contractOwner = parents.get(contract);
+        if ("SafeMethodCall".equals(node.kind()) && receiver instanceof Value.NullValue nullable) {
+            Node base = nullable.baseType();
+            validateTypeShape(base, 0);
+            Node declaration = base.target();
+            boolean belongs = declaration != null && switch (base.kind()) {
+                case "ClassType", "RecordType" -> ObjectSupport.lineage(declaration).contains(contractOwner)
+                        || ObjectSupport.interfaces(declaration).contains(contractOwner);
+                case "InterfaceType" -> declaration == contractOwner;
+                default -> false;
+            };
+            if (!belongs) throw new RuntimeError("Method does not belong to nullable receiver");
+            Node resultType = require(contract.child("returnType"), "method return type");
+            validateTypeShape(resultType, 0);
+            return new Value.NullValue("NullableType".equals(resultType.kind()) ? resultType.child("baseType") : resultType);
+        }
+        Node implementation;
+        Environment parent = globals;
+        if (receiver instanceof Value.LambdaValue lambda) {
+            if (contractOwner != lambda.declaration) throw new RuntimeError("Method does not belong to receiver");
+            if (contract == ObjectSupport.sam(lambda.declaration)) {
+                implementation = lambda.implementation;
+                parent = lambda.captured;
+            } else implementation = contract;
+        } else {
+            Node declaration = ObjectSupport.declaration(receiver);
+            if (declaration == null || (!ObjectSupport.lineage(declaration).contains(contractOwner)
+                    && !ObjectSupport.interfaces(declaration).contains(contractOwner))) throw new RuntimeError("Method does not belong to receiver");
+            implementation = ObjectSupport.methods(declaration).get(ObjectSupport.slot(contract));
+        }
+        if (implementation == null || !ObjectSupport.concrete(implementation)) throw new RuntimeError("Unimplemented abstract method");
+        List<Node> params = implementation.children("params");
+        List<Node> args = node.children("arguments");
+        if (params.size() != args.size()) throw new RuntimeError("Method argument count mismatch");
+        List<Value> supplied = new ArrayList<>();
+        for (int i = 0; i < args.size(); i++) {
+            Value value = evaluateArgument(args.get(i), contract.children("params").get(i).child("typeAnnotation"), env);
+            checkType(contract.children("params").get(i).child("typeAnnotation"), value, true);
+            Node annotation = params.get(i).child("typeAnnotation");
+            if (annotation != null || !(receiver instanceof Value.LambdaValue)) checkType(annotation, value, true);
+            supplied.add(value);
+        }
+        Environment local = new Environment(parent);
+        // A lambda keeps the lexical receiver captured in its parent environment.
+        if (!(receiver instanceof Value.LambdaValue) || implementation == contract) local.bindReceiver(receiver);
+        for (int i = 0; i < params.size(); i++) local.define(params.get(i), supplied.get(i));
+        Value result;
+        try {
+            if (implementation.child("expressionBody") != null) result = evaluateExpression(implementation.child("expressionBody"), local);
+            else {
+                executeBlock(implementation.child("body"), local);
+                throw new RuntimeError("Method completed without return");
+            }
+        } catch (ReturnSignal signal) { result = signal.value; }
+        catch (LoopSignal signal) { throw new RuntimeError("Loop control outside method"); }
+        if (implementation.child("returnType") != null || !(receiver instanceof Value.LambdaValue)) {
+            checkType(implementation.child("returnType"), result, true);
+        }
+        checkType(contract.child("returnType"), result, true);
+        return result;
+    }
+
+    private Value executeFunction(Node call, Environment caller) {
+        Node function = call.target();
+        if (!functions.contains(function)) throw new RuntimeError("Unresolved or out-of-file function target");
+        List<Node> params = function.children("params");
+        List<Node> args = call.children("arguments");
+        boolean generic = "GenericFunctionCall".equals(call.kind()) || !function.children("typeParameters").isEmpty();
+        Map<Node, Node> typeArguments = Map.of();
+        if (generic) {
+            typeArguments = TypeInference.arguments(call, caller, parents);
+            if ("GenericFunctionCall".equals(call.kind()) && args.stream().anyMatch(a -> "NamedArgument".equals(a.kind()))) {
+                throw new RuntimeError("Explicit generic calls currently require positional arguments");
+            }
+            if (params.stream().anyMatch(p -> p.child("defaultValue") != null)) {
+                throw new RuntimeError("Generic calls currently do not support defaults");
+            }
+        }
+        boolean hasNamed = args.stream().anyMatch(argument -> "NamedArgument".equals(argument.kind()));
+        boolean hasDefaults = params.stream().anyMatch(parameter -> parameter.child("defaultValue") != null);
+        if (!hasNamed && !hasDefaults && args.size() != params.size()) {
+            throw new RuntimeError("Function argument count does not match parameter count");
+        }
+        Map<Node, Node> supplied = new IdentityHashMap<>();
+        int next = 0;
+        boolean named = false;
+        for (Node argument : args) {
+            Node parameter = "NamedArgument".equals(argument.kind()) ? argument.target() : null;
+            Node valueNode = "NamedArgument".equals(argument.kind()) ? argument.child("value") : argument;
+            if (parameter != null) {
+                named = true;
+                if (!params.contains(parameter) || supplied.put(parameter, valueNode) != null) {
+                    throw new RuntimeError("Duplicate or unknown named argument");
+                }
+            } else {
+                if (named || next >= params.size()) throw new RuntimeError("Positional argument after named argument");
+                if (supplied.put(params.get(next++), valueNode) != null) throw new RuntimeError("Duplicate argument");
+            }
+        }
+        for (Node parameter : params) {
+            if (!supplied.containsKey(parameter) && parameter.child("defaultValue") == null) {
+                throw new RuntimeError("Missing required argument");
+            }
+        }
+        Environment parameters = new Environment(globals);
+        parameters.bindTypes(typeArguments);
+        for (Node parameter : params) {
+            Node expression = supplied.get(parameter);
+            if (expression == null) expression = parameter.child("defaultValue");
+            Node parameterType = parameters.resolveType(parameter.child("typeAnnotation"));
+            Value value = evaluateArgument(expression, parameterType, caller);
+            if (generic) TypeArguments.requireClosed(parameterType, 0);
+            checkType(parameterType, value, true);
+            parameters.define(parameter, value);
+        }
+        try {
+            Node expressionBody = function.child("expressionBody");
+            if (expressionBody != null) {
+                Value value = evaluateExpression(expressionBody, parameters);
+                checkType(parameters.resolveType(function.child("returnType")), value, true);
+                return value;
+            }
+            executeBlock(function.child("body"), parameters);
+        } catch (ReturnSignal signal) {
+            checkType(parameters.resolveType(function.child("returnType")), signal.value, true);
+            return signal.value;
+        } catch (LoopSignal signal) {
+            throw new RuntimeError("Loop control outside loop");
+        }
+        throw new RuntimeError("Function completed without return: " + function.property("name"));
+    }
+
+    private boolean visible(Node reference, Node target) {
+        if (target == null) return false;
+        String name = target.property("name");
+        if (name == null || name.isEmpty()) return false;
+        Node current = reference;
+        while (parents.get(current) != null) {
+            Node parent = parents.get(current);
+            if ("Block".equals(parent.kind()) || "File".equals(parent.kind())) {
+                List<Node> siblings = parent.children("statements");
+                for (int i = identityIndex(siblings, current) - 1; i >= 0; i--) {
+                    Node candidate = siblings.get(i);
+                    if (("VariableDeclaration".equals(candidate.kind())
+                            || "MutableVariableDeclaration".equals(candidate.kind()))
+                            && name.equals(candidate.property("name"))) {
+                        return candidate == target;
+                    }
+                }
+            }
+            if (ObjectSupport.callable(parent)) {
+                for (Node param : parent.children("params")) {
+                    if (name.equals(param.property("name"))) return param == target;
+                }
+            }
+            if ("ForStatement".equals(parent.kind()) && parent.child("variable") == target) {
+                return current == parent.child("body");
+            }
+            current = parent;
+        }
+        return false;
+    }
+
+    private static int identityIndex(List<Node> nodes, Node node) {
+        for (int i = 0; i < nodes.size(); i++) if (nodes.get(i) == node) return i;
+        return -1;
+    }
+
+    private Value arithmetic(Node node, Environment env) {
+        Value leftValue = evaluateExpression(node.child("left"), env);
+        Value rightValue = evaluateExpression(node.child("right"), env);
+        if (leftValue instanceof Value.ArrayValue left) return arrayArithmetic(left, rightValue, operator(node));
+        if (rightValue instanceof Value.ArrayValue) throw new RuntimeError("Array arithmetic requires an Int or Array<Int>");
+        int left = integer(leftValue);
+        int right = integer(rightValue);
+        try {
+            return new Value.IntValue(switch (operator(node)) {
+                case "+" -> Math.addExact(left, right);
+                case "-" -> Math.subtractExact(left, right);
+                case "*" -> Math.multiplyExact(left, right);
+                case "/" -> {
+                    if (right == 0) throw new RuntimeError("Division by zero");
+                    if (left == Integer.MIN_VALUE && right == -1) throw new ArithmeticException();
+                    yield left / right;
+                }
+                default -> throw new RuntimeError("Unknown arithmetic operator");
+            });
+        } catch (ArithmeticException error) {
+            throw new RuntimeError("Int overflow");
+        }
+    }
+
+    private Value arrayArithmetic(Value.ArrayValue left, Value right, String operator) {
+        List<Value> result = new ArrayList<>();
+        if (right instanceof Value.IntValue scalar) {
+            for (Value element : left.values()) result.add(intOperation(integer(element), scalar.value(), operator));
+        } else if (right instanceof Value.ArrayValue array) {
+            if (left.values().size() != array.values().size()) throw new RuntimeError("Array lengths differ");
+            for (int i = 0; i < left.values().size(); i++) {
+                result.add(intOperation(integer(left.values().get(i)), integer(array.values().get(i)), operator));
+            }
+        } else throw new RuntimeError("Array arithmetic requires an Int or Array<Int>");
+        return new Value.ArrayValue(result);
+    }
+
+    private static Value.IntValue intOperation(int left, int right, String operator) {
+        try {
+            return new Value.IntValue(switch (operator) {
+                case "+" -> Math.addExact(left, right);
+                case "-" -> Math.subtractExact(left, right);
+                case "*" -> Math.multiplyExact(left, right);
+                case "/" -> {
+                    if (right == 0) throw new RuntimeError("Division by zero");
+                    if (left == Integer.MIN_VALUE && right == -1) throw new ArithmeticException();
+                    yield left / right;
+                }
+                default -> throw new RuntimeError("Unknown arithmetic operator");
+            });
+        } catch (ArithmeticException error) { throw new RuntimeError("Int overflow"); }
+    }
+
+    private void executeFor(Node node, Environment parent) {
+        Node variable = require(node.child("variable"), "for variable");
+        Value iterable = evaluateExpression(firstChild(node, "iterable", "in"), parent);
+        Node body = require(node.child("body"), "for body");
+        if (iterable instanceof Value.ArrayValue array) {
+            for (Value value : array.values()) {
+                if (executeIteration(variable, body, value, parent)) break;
+            }
+        } else if (iterable instanceof Value.RangeValue range) {
+            for (int i = range.start(); i < range.end(); i++) {
+                if (executeIteration(variable, body, new Value.IntValue(i), parent)) break;
+            }
+        } else {
+            throw new RuntimeError("Expected Array or range");
+        }
+    }
+
+    private boolean executeIteration(Node variable, Node body, Value value, Environment parent) {
+        tick();
+        Environment iteration = new Environment(parent);
+        checkType(resolveDeclaredType(variable.child("typeAnnotation"), iteration), value, false);
+        iteration.define(variable, value);
+        try {
+            executeBlock(body, iteration);
+        } catch (LoopSignal signal) {
+            return signal.breaking;
+        }
+        return false;
+    }
+
+    private Value contains(Node node, Environment env) {
+        Value item = evaluateExpression(node.child("left"), env);
+        Value container = evaluateExpression(node.child("right"), env);
+        if (container instanceof Value.RangeValue range) {
+            int number = integer(item);
+            return new Value.BoolValue(number >= range.start() && number < range.end());
+        }
+        if (container instanceof Value.ArrayValue array) {
+            List<Value> values = array.values();
+            if (!values.isEmpty() && !hasBroadElementType(node.child("left"), env, 0)) {
+                List<Value> compared = new ArrayList<>(values);
+                compared.add(item);
+                try {
+                    checkArrayElementTypes(compared, 0);
+                } catch (RuntimeError error) {
+                    if ("Array elements have different types".equals(error.getMessage())) {
+                        throw new RuntimeError("Membership type mismatch");
+                    }
+                    throw error;
+                }
+            }
+            for (Value value : values) {
+                tick();
+                if (sameValue(value, item)) return new Value.BoolValue(true);
+            }
+            return new Value.BoolValue(false);
+        }
+        throw new RuntimeError("Membership requires Array or range");
+    }
+
+    private static boolean sameValue(Value left, Value right) {
+        if (left instanceof Value.NullValue a && right instanceof Value.NullValue b) {
+            return sameType(a.baseType(), b.baseType());
+        }
+        if (left instanceof Value.ArrayValue a && right instanceof Value.ArrayValue b) {
+            if (a.values().size() != b.values().size()) return false;
+            for (int i = 0; i < a.values().size(); i++) {
+                if (!sameValue(a.values().get(i), b.values().get(i))) return false;
+            }
+            return true;
+        }
+        if (left instanceof Value.RecordValue a && right instanceof Value.RecordValue b) {
+            if (a.declaration() != b.declaration() || a.fields().size() != b.fields().size()) return false;
+            for (int i = 0; i < a.fields().size(); i++) {
+                if (!sameValue(a.fields().get(i), b.fields().get(i))) return false;
+            }
+            return true;
+        }
+        return left.equals(right);
+    }
+
+    private Value arrayLiteral(Node node, Environment env) {
+        List<Node> elements = node.children("elements");
+        List<Value> values = new ArrayList<>();
+        for (Node element : elements) values.add(evaluateExpression(element, env));
+        if (!values.isEmpty() && values.stream().allMatch(v -> v instanceof Value.FunctionValue)
+                && !elements.stream().allMatch(e -> hasBroadElementType(e, env, 0))) {
+            Node first = env.resolveType(TypeInference.typeOf(elements.get(0), env, parents, 0));
+            for (Node element : elements) {
+                Node actual = env.resolveType(TypeInference.typeOf(element, env, parents, 0));
+                if (!ObjectSupport.sameType(first, actual)) throw new RuntimeError("Array elements have different function types");
+            }
+        } else if (elements.isEmpty() || !elements.stream().allMatch(e -> hasBroadElementType(e, env, 0))) {
+            checkArrayElementTypes(values, 0);
+        }
+        return new Value.ArrayValue(values);
+    }
+
+    private boolean hasBroadElementType(Node expression, Environment env, int nesting) {
+        if (expression == null || nesting >= 128) return false;
+        Node type = null;
+        if ("VariableReference".equals(expression.kind()) && expression.target() != null) {
+            Node declaration = expression.target();
+            type = declaration.child("typeAnnotation");
+            if (type == null && Set.of("VariableDeclaration", "MutableVariableDeclaration").contains(declaration.kind())
+                    && !"ForStatement".equals(parents.get(declaration) == null ? "" : parents.get(declaration).kind())) {
+                return hasBroadElementType(declaration.child("value"), env, nesting + 1);
+            }
+            if (type == null && "Parameter".equals(declaration.kind())) {
+                Node implementation = parents.get(declaration);
+                Node lambda = parents.get(implementation);
+                if (lambda != null && "LambdaExpression".equals(lambda.kind()) && lambda.child("type") != null) {
+                    Node contract = ObjectSupport.sam(lambda.child("type").target());
+                    int index = implementation.children("params").indexOf(declaration);
+                    if (index >= 0 && index < contract.children("params").size()) {
+                        type = contract.children("params").get(index).child("typeAnnotation");
+                    }
+                }
+            }
+        } else if (expression.target() != null && ("GenericFunctionCall".equals(expression.kind())
+                || (Set.of("FunctionCall", "PipelineCall").contains(expression.kind())
+                    && !expression.target().children("typeParameters").isEmpty()))) {
+            Node function = expression.target();
+            Environment instantiated = new Environment(null);
+            instantiated.bindTypes(TypeInference.arguments(expression, env, parents));
+            type = instantiated.resolveType(function.child("returnType"));
+        } else if (Set.of("FunctionCall", "MethodCall").contains(expression.kind()) && expression.target() != null) {
+            type = expression.target().child("returnType");
+        } else if ("CheckedCastExpression".equals(expression.kind()) || "NullLiteral".equals(expression.kind())) {
+            type = expression.child("type");
+        } else if (Set.of("RecordFieldAccess", "SafeFieldAccess").contains(expression.kind()) && expression.target() != null) {
+            type = expression.target().child("typeAnnotation");
+        }
+        type = env.resolveType(type);
+        if (type != null && "NullableType".equals(type.kind())) type = type.child("baseType");
+        return type != null && "AnyType".equals(type.kind());
+    }
+
+    private static void checkArrayElementTypes(List<Value> values, int depth) {
+        if (values.isEmpty()) return;
+        if (depth >= 128) throw new RuntimeError("Array type nesting limit exceeded");
+        // Null carries its declared base type; non-null values erase nullable annotations.
+        // Use that witness before comparing Java value classes (including nullable arrays).
+        Value.NullValue witness = null;
+        for (Value value : values) {
+            if (value instanceof Value.NullValue candidate) { witness = candidate; break; }
+        }
+        if (witness != null) {
+            for (Value value : values) {
+                boolean compatible = value instanceof Value.NullValue other
+                        ? sameType(witness.baseType(), other.baseType())
+                        : matchesType(witness.baseType(), value);
+                if (!compatible) throw new RuntimeError("Array elements have different types");
+            }
+            return;
+        }
+        Value first = values.get(0);
+        if (first instanceof Value.ArrayValue) {
+            // Empty rows carry no element type. Inspect all populated rows rather
+            // than allowing the first empty row to hide incompatible later rows.
+            List<Value> elements = new ArrayList<>();
+            for (Value value : values) {
+                if (!(value instanceof Value.ArrayValue row)) {
+                    throw new RuntimeError("Array elements have different types");
+                }
+                elements.addAll(row.values());
+            }
+            checkArrayElementTypes(elements, depth + 1);
+        } else if (values.stream().anyMatch(value -> !sameRuntimeType(first, value))) {
+            throw new RuntimeError("Array elements have different types");
+        }
+    }
+
+    private static boolean sameRuntimeType(Value left, Value right) {
+        if (left.getClass() != right.getClass()) return false;
+        if (left instanceof Value.ObjectValue a && right instanceof Value.ObjectValue b) return a.declaration == b.declaration;
+        if (left instanceof Value.LambdaValue a && right instanceof Value.LambdaValue b) return a.declaration == b.declaration;
+        if (left instanceof Value.FunctionValue a && right instanceof Value.FunctionValue b) return ObjectSupport.sameType(a.type, b.type);
+        if (left instanceof Value.RecordValue a && right instanceof Value.RecordValue b) {
+            return a.declaration() == b.declaration();
+        }
+        if (left instanceof Value.NullValue a && right instanceof Value.NullValue b) {
+            return sameType(a.baseType(), b.baseType());
+        }
+        if (left instanceof Value.ArrayValue a && right instanceof Value.ArrayValue b) {
+            return a.values().isEmpty() || b.values().isEmpty()
+                    || sameRuntimeType(a.values().get(0), b.values().get(0));
+        }
+        return true;
+    }
+
+    private Value arrayAccess(Node node, Environment env) {
+        Value.ArrayValue array = array(evaluateExpression(firstChild(node, "array", "operand"), env));
+        int index = integer(evaluateExpression(node.child("index"), env));
+        if (index < 0 || index >= array.values().size()) throw new RuntimeError("Array index out of bounds");
+        return array.values().get(index);
+    }
+
+    private Value reduceArray(Node node, Environment env) {
+        Value.ArrayValue array = array(evaluateExpression(node.child("array"), env));
+        String operation = node.property("operation");
+        if (!"sum".equals(operation) && !"min".equals(operation) && !"max".equals(operation)) {
+            throw new RuntimeError("Unknown array reduction");
+        }
+        if (array.values().isEmpty() && !"sum".equals(operation)) {
+            throw new RuntimeError("Cannot reduce empty array with " + operation);
+        }
+        int result = 0;
+        boolean first = true;
+        for (Value element : array.values()) {
+            tick();
+            int value = integer(element);
+            try {
+                result = switch (operation) {
+                    case "sum" -> Math.addExact(result, value);
+                    case "min" -> first ? value : Math.min(result, value);
+                    case "max" -> first ? value : Math.max(result, value);
+                    default -> throw new RuntimeError("Unknown array reduction");
+                };
+            } catch (ArithmeticException error) {
+                throw new RuntimeError("Integer overflow");
+            }
+            first = false;
+        }
+        return new Value.IntValue(result);
+    }
+
+    private Value distinctArray(Node node, Environment env) {
+        Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
+        List<Value> result = new ArrayList<>();
+        for (Value candidate : source.values()) {
+            tick();
+            boolean found = false;
+            for (Value existing : result) {
+                tick();
+                if (sameValue(candidate, existing)) { found = true; break; }
+            }
+            if (!found) result.add(candidate);
+        }
+        return new Value.ArrayValue(result);
+    }
+
+    private Value sortedArray(Node node, Environment env) {
+        Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
+        List<Value> result = new ArrayList<>(source.values());
+        for (Value value : result) {
+            tick();
+            if (!(value instanceof Value.IntValue) && !(value instanceof Value.StringValue)) {
+                throw new RuntimeError("sorted requires Int or String elements");
+            }
+        }
+        result.sort((left, right) -> {
+            tick();
+            if (left instanceof Value.IntValue a && right instanceof Value.IntValue b) {
+                return Integer.compare(a.value(), b.value());
+            }
+            if (left instanceof Value.StringValue a && right instanceof Value.StringValue b) {
+                return a.value().compareTo(b.value());
+            }
+            throw new RuntimeError("sorted requires matching element types");
+        });
+        return new Value.ArrayValue(result);
+    }
+
+    private Value utility(Node node, Environment env) {
+        Value value = evaluateExpression(node.child("operand"), env);
+        if ("ToStringExpression".equals(node.kind())) return new Value.StringValue(Value.display(value));
+        if ("IntAbsolute".equals(node.kind())) {
+            int number = integer(value);
+            if (number == Integer.MIN_VALUE) throw new RuntimeError("Integer overflow in abs");
+            return new Value.IntValue(Math.abs(number));
+        }
+        if ("IntSign".equals(node.kind())) return new Value.IntValue(Integer.signum(integer(value)));
+        if (!(value instanceof Value.StringValue string)) throw new RuntimeError("Expected String");
+        String text = string.value();
+        return switch (node.kind()) {
+            case "StringTrim" -> new Value.StringValue(text.strip());
+            case "StringLowercase" -> new Value.StringValue(text.toLowerCase(java.util.Locale.ROOT));
+            case "StringUppercase" -> new Value.StringValue(text.toUpperCase(java.util.Locale.ROOT));
+            case "StringLength" -> new Value.IntValue(text.codePointCount(0, text.length()));
+            case "StringIsBlank" -> new Value.BoolValue(text.isBlank());
+            default -> throw new RuntimeError("Unknown utility");
+        };
+    }
+
+    private Value reverseArray(Node node, Environment env) {
+        Value.ArrayValue array = array(evaluateExpression(node.child("array"), env));
+        List<Value> reversed = new ArrayList<>(array.values().size());
+        for (int i = array.values().size() - 1; i >= 0; i--) {
+            tick();
+            reversed.add(array.values().get(i));
+        }
+        return new Value.ArrayValue(reversed);
+    }
+
+    private static Node firstChild(Node node, String... roles) {
+        for (String role : roles) if (node.child(role) != null) return node.child(role);
+        throw new RuntimeError("Missing expression");
+    }
+
+    private static Value.ArrayValue array(Value value) {
+        if (value instanceof Value.ArrayValue array) return array;
+        throw new RuntimeError("Expected Array");
+    }
+
+    private Value comparison(Node node, Environment env) {
+        Value left = evaluateExpression(node.child("left"), env);
+        Value right = evaluateExpression(node.child("right"), env);
+        String operator = operator(node);
+        if (left instanceof Value.StringValue leftString && right instanceof Value.StringValue rightString) {
+            if (!operator.equals("==") && !operator.equals("!=")) {
+                throw new RuntimeError("String comparison supports only == and !=");
+            }
+            boolean equal = leftString.value().equals(rightString.value());
+            return new Value.BoolValue(operator.equals("==") == equal);
+        }
+        if (left instanceof Value.BoolValue leftBool && right instanceof Value.BoolValue rightBool) {
+            if (!operator.equals("==") && !operator.equals("!=")) {
+                throw new RuntimeError("Bool comparison supports only == and !=");
+            }
+            boolean equal = leftBool.value() == rightBool.value();
+            return new Value.BoolValue(operator.equals("==") == equal);
+        }
+        int leftInt = integer(left);
+        int rightInt = integer(right);
+        return new Value.BoolValue(switch (operator) {
+            case "==" -> leftInt == rightInt;
+            case "!=" -> leftInt != rightInt;
+            case "<" -> leftInt < rightInt;
+            case "<=" -> leftInt <= rightInt;
+            case ">" -> leftInt > rightInt;
+            case ">=" -> leftInt >= rightInt;
+            default -> throw new RuntimeError("Unknown comparison operator");
+        });
+    }
+
+    private static String operator(Node node) {
+        String operator = node.property("operator");
+        if (operator == null) throw new RuntimeError("Missing operator");
+        return operator;
+    }
+
+    private static int integer(Value value) {
+        if (value instanceof Value.IntValue integer) return integer.value();
+        throw new RuntimeError("Expected Int");
+    }
+
+    private static boolean bool(Value value) {
+        if (value instanceof Value.BoolValue bool) return bool.value();
+        throw new RuntimeError("Expected Bool");
+    }
+
+    private static Node resolveDeclaredType(Node type, Environment environment) {
+        if (type == null) return null;
+        validateTypeShape(type, 0);
+        return containsTypeParameter(type, 0) ? environment.resolveType(type) : type;
+    }
+
+    private static boolean containsTypeParameter(Node type, int depth) {
+        if (depth >= 128) throw new RuntimeError("Type nesting limit exceeded");
+        return switch (type.kind()) {
+            case "TypeParameterType" -> true;
+            case "FunctionType" -> type.children("parameterTypes").stream().anyMatch(t -> containsTypeParameter(t, depth + 1))
+                    || containsTypeParameter(type.child("returnType"), depth + 1);
+            case "ArrayType" -> containsTypeParameter(typeChild(type), depth + 1);
+            case "NullableType" -> containsTypeParameter(type.child("baseType"), depth + 1);
+            default -> false;
+        };
+    }
+
+    private static void checkType(Node type, Value value, boolean mandatory) {
+        if (type == null && !mandatory) return;
+        require(type, "type annotation");
+        validateTypeShape(type, 0);
+        boolean matches = switch (type.kind()) {
+            case "AnyType" -> !(value instanceof Value.NullValue);
+            case "FunctionType" -> value instanceof Value.FunctionValue function && TypeRelations.subtype(function.type, type);
+            case "ClassType", "InterfaceType" -> ObjectSupport.matches(type, value);
+            case "ResultType" -> value instanceof Value.ResultValue;
+            case "TaskType" -> value instanceof Value.TaskValue;
+            case "IntType" -> value instanceof Value.IntValue;
+            case "IntRangeType" -> value instanceof Value.RangeValue;
+            case "StringType" -> value instanceof Value.StringValue;
+            case "BoolType" -> value instanceof Value.BoolValue;
+            case "ArrayType" -> value instanceof Value.ArrayValue array && array.values().stream()
+                    .allMatch(element -> matchesType(typeChild(type), element));
+            case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target();
+            case "NullableType" -> value instanceof Value.NullValue nullValue
+                    ? "AnyType".equals(require(type.child("baseType"), "null base type").kind()) || TypeRelations.subtype(nullValue.baseType(), type.child("baseType"))
+                    : matchesType(require(type.child("baseType"), "nullable base type"), value);
+            default -> false;
+        };
+        if (!matches) throw new RuntimeError("Type mismatch: expected " + type.kind());
+    }
+
+    private static Node typeChild(Node type) {
+        if (type.child("elementType") != null) return type.child("elementType");
+        if (type.child("type") != null) return type.child("type");
+        throw new RuntimeError("Missing array element type");
+    }
+
+    private static boolean matchesType(Node type, Value value) {
+        validateTypeShape(type, 0);
+        return switch (type.kind()) {
+            case "AnyType" -> !(value instanceof Value.NullValue);
+            case "FunctionType" -> value instanceof Value.FunctionValue function && TypeRelations.subtype(function.type, type);
+            case "ClassType", "InterfaceType" -> ObjectSupport.matches(type, value);
+            case "ResultType" -> value instanceof Value.ResultValue;
+            case "TaskType" -> value instanceof Value.TaskValue;
+            case "IntType" -> value instanceof Value.IntValue;
+            case "IntRangeType" -> value instanceof Value.RangeValue;
+            case "StringType" -> value instanceof Value.StringValue;
+            case "BoolType" -> value instanceof Value.BoolValue;
+            case "ArrayType" -> value instanceof Value.ArrayValue array
+                    && array.values().stream().allMatch(element -> matchesType(typeChild(type), element));
+            case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target();
+            case "NullableType" -> value instanceof Value.NullValue nullValue
+                    ? "AnyType".equals(require(type.child("baseType"), "null base type").kind()) || TypeRelations.subtype(nullValue.baseType(), type.child("baseType"))
+                    : matchesType(require(type.child("baseType"), "nullable base type"), value);
+            default -> false;
+        };
+    }
+
+    private static void validateTypeShape(Node type, int depth) {
+        require(type, "type annotation");
+        if (depth >= 128) throw new RuntimeError("Type nesting limit exceeded");
+        if ("NullableType".equals(type.kind())) {
+            Node base = require(type.child("baseType"), "null base type");
+            if ("NullableType".equals(base.kind())) throw new RuntimeError("Repeated nullable wrapper is not supported");
+            validateTypeShape(base, depth + 1);
+        } else if ("ArrayType".equals(type.kind())) {
+            validateTypeShape(typeChild(type), depth + 1);
+        } else if ("FunctionType".equals(type.kind())) {
+            for (Node parameter : type.children("parameterTypes")) validateTypeShape(parameter, depth + 1);
+            validateTypeShape(type.child("returnType"), depth + 1);
+        }
+    }
+
+    private static boolean sameType(Node left, Node right) {
+        require(left, "nullable base type");
+        require(right, "null base type");
+        if (!left.kind().equals(right.kind())) return false;
+        return switch (left.kind()) {
+            case "IntType", "IntRangeType", "StringType", "BoolType", "AnyType" -> true;
+            case "TaskType", "ResultType" -> true;
+            case "FunctionType" -> ObjectSupport.sameType(left, right);
+            case "ClassType", "InterfaceType", "RecordType" -> left.target() != null && left.target() == right.target();
+            case "ArrayType" -> sameType(typeChild(left), typeChild(right));
+            case "NullableType" -> sameType(left.child("baseType"), right.child("baseType"));
+            default -> false;
+        };
+    }
+
+    private static Node require(Node node, String role) {
+        if (node == null) throw new RuntimeError("Missing " + role);
+        return node;
+    }
+
+    private static final class ReturnSignal extends RuntimeException {
+        private final Value value;
+
+        private ReturnSignal(Value value) {
+            super(null, null, false, false);
+            this.value = value;
+        }
+    }
+
+    private static final class LoopSignal extends RuntimeException {
+        private final boolean breaking;
+
+        private LoopSignal(boolean breaking) {
+            super(null, null, false, false);
+            this.breaking = breaking;
+        }
+    }
+}

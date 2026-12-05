@@ -1,0 +1,415 @@
+package lunet.runtime;
+
+import java.util.*;
+
+/** Call-local inference from declared expression types. Never evaluates an expression. */
+final class TypeInference {
+    private final Map<Node, Node> parents;
+    private TypeInference(Map<Node, Node> parents) { this.parents = parents; }
+
+    private record Type(String kind, String role, Node nested, Node target) implements Node {
+        public String property(String name) { return null; }
+        public List<Node> children(String name) {
+            return role != null && role.equals(name) && nested != null ? List.of(nested) : List.of();
+        }
+    }
+    private static Node scalar(String kind) { return new Type(kind, null, null, null); }
+    private static Node wrapper(String kind, String role, Node nested) {
+        return new Type(kind, role, nested, null);
+    }
+
+    static Map<Node, Node> arguments(Node call, Environment caller, Map<Node, Node> parents) {
+        return new TypeInference(parents).arguments(call, caller, 0);
+    }
+
+    static Node typeOf(Node expression, Environment caller, Map<Node, Node> parents, int depth) {
+        return new TypeInference(parents).expression(expression, caller, depth);
+    }
+
+    private Map<Node, Node> arguments(Node call, Environment caller, int depth) {
+        limit(depth);
+        Node function = call.target();
+        if (function == null) throw new RuntimeError("Unresolved generic function");
+        List<Node> parameters = function.children("typeParameters");
+        if (!call.children("typeArguments").isEmpty()) {
+            return TypeArguments.bind(parameters, call.children("typeArguments"), caller);
+        }
+        if (parameters.isEmpty()) throw new RuntimeError("Target has no type parameters");
+        List<Node> values = call.children("arguments"), formals = function.children("params");
+        if (formals.stream().anyMatch(p -> p.child("defaultValue") != null)) {
+            throw new RuntimeError("Generic calls currently do not support defaults");
+        }
+        if (values.size() != formals.size()) throw new RuntimeError("Generic value argument count mismatch");
+        if (values.stream().anyMatch(a -> "NamedArgument".equals(a.kind()))) {
+            if ("GenericFunctionCall".equals(call.kind())) {
+                throw new RuntimeError("Explicit generic calls currently require positional arguments");
+            }
+            values = inParameterOrder(values, formals);
+        }
+        Map<Node, Node> inferred = new IdentityHashMap<>();
+        List<Integer> postponed = new ArrayList<>();
+        for (int i = 0; i < values.size(); i++) {
+            Node value = values.get(i);
+            if ("FunctionLambdaExpression".equals(value.kind()) && value.child("type") == null
+                    && value.child("implementation") != null
+                    && value.child("implementation").children("params").stream().anyMatch(p -> p.child("typeAnnotation") == null)) {
+                postponed.add(i);
+            } else {
+                match(formals.get(i).child("typeAnnotation"), expression(value, caller, depth + 1),
+                        parameters, inferred, caller, depth + 1);
+            }
+        }
+        while (!postponed.isEmpty()) {
+            boolean progress = false;
+            for (var iterator = postponed.iterator(); iterator.hasNext();) {
+                int index = iterator.next();
+                Node lambda = values.get(index), pattern = formals.get(index).child("typeAnnotation");
+                Node context = lambdaContext(pattern, lambda, parameters, inferred, caller, depth + 1);
+                if (context == null) continue;
+                Environment argumentEnvironment = new Environment(caller);
+                argumentEnvironment.bindContextualTypes(Map.of(lambda, context));
+                match(pattern, FunctionTypes.signature(lambda, argumentEnvironment, parents, depth + 1),
+                        parameters, inferred, caller, depth + 1);
+                iterator.remove(); progress = true;
+            }
+            if (!progress) throw new RuntimeError("Cannot infer lambda parameter type; add annotations or explicit type arguments");
+        }
+        List<Node> actual = new ArrayList<>();
+        for (Node parameter : parameters) {
+            Node type = inferred.get(parameter);
+            if (type == null) throw new RuntimeError("Cannot infer type argument; provide explicit type arguments");
+            actual.add(type);
+        }
+        return TypeArguments.bind(parameters, actual, caller);
+    }
+
+    /** Reorders positional-then-named arguments to match the parameters, without evaluating them. */
+    private static List<Node> inParameterOrder(List<Node> arguments, List<Node> formals) {
+        Node[] ordered = new Node[formals.size()];
+        boolean named = false;
+        for (int i = 0; i < arguments.size(); i++) {
+            Node argument = arguments.get(i);
+            int position = i;
+            if ("NamedArgument".equals(argument.kind())) {
+                named = true;
+                position = formals.indexOf(argument.target());
+                argument = argument.child("value");
+            } else if (named) {
+                throw new RuntimeError("Positional argument after named argument");
+            }
+            if (position < 0 || argument == null || ordered[position] != null) {
+                throw new RuntimeError("Duplicate or unknown named argument");
+            }
+            ordered[position] = argument;
+        }
+        return List.of(ordered);
+    }
+
+    private static Node lambdaContext(Node pattern, Node lambda, List<Node> parameters,
+                                      Map<Node, Node> inferred, Environment caller, int depth) {
+        limit(depth);
+        if (pattern == null) return null;
+        if ("NullableType".equals(pattern.kind())) pattern = pattern.child("baseType");
+        if (pattern != null && "TypeParameterType".equals(pattern.kind())) pattern = partial(pattern, parameters, inferred, caller, depth + 1);
+        if (pattern == null || !"FunctionType".equals(pattern.kind())) return null;
+        Node implementation = lambda.child("implementation");
+        List<Node> inputs = new ArrayList<>(), formalInputs = pattern.children("parameterTypes");
+        if (formalInputs.size() != implementation.children("params").size()) throw new RuntimeError("Function lambda parameter count mismatch");
+        for (int i = 0; i < formalInputs.size(); i++) {
+            Node type = partial(formalInputs.get(i), parameters, inferred, caller, depth + 1);
+            if (type == null) type = caller.resolveType(implementation.children("params").get(i).child("typeAnnotation"));
+            if (type == null) return null;
+            inputs.add(type);
+        }
+        Node result = partial(pattern.child("returnType"), parameters, inferred, caller, depth + 1);
+        if (result == null) {
+            if (implementation.child("expressionBody") == null && implementation.child("returnType") == null) return null;
+            result = wrapper("NullableType", "baseType", scalar("AnyType"));
+        }
+        return FunctionTypes.of(inputs, result);
+    }
+
+    private static Node partial(Node type, List<Node> parameters, Map<Node, Node> inferred, Environment caller, int depth) {
+        limit(depth);
+        if (type == null) return null;
+        if ("TypeParameterType".equals(type.kind())) {
+            if (!parameters.contains(type.target())) throw new RuntimeError("Foreign type parameter in signature");
+            Node value = inferred.get(type.target());
+            return value == null ? null : caller.resolveType(value);
+        }
+        if ("ArrayType".equals(type.kind()) || "NullableType".equals(type.kind())) {
+            String role = "ArrayType".equals(type.kind()) ? "elementType" : "baseType";
+            Node child = partial(type.child(role), parameters, inferred, caller, depth + 1);
+            if (child == null) return null;
+            if ("NullableType".equals(type.kind()) && "NullableType".equals(child.kind())) return child;
+            return wrapper(type.kind(), role, child);
+        }
+        if ("FunctionType".equals(type.kind())) {
+            List<Node> inputs = new ArrayList<>();
+            for (Node input : type.children("parameterTypes")) {
+                Node child = partial(input, parameters, inferred, caller, depth + 1);
+                if (child == null) return null;
+                inputs.add(child);
+            }
+            Node result = partial(type.child("returnType"), parameters, inferred, caller, depth + 1);
+            return result == null ? null : FunctionTypes.of(inputs, result);
+        }
+        return type;
+    }
+
+    private static void match(Node pattern, Node actual, List<Node> parameters,
+                              Map<Node, Node> inferred, Environment caller, int depth) {
+        limit(depth);
+        if (pattern == null) throw new RuntimeError("Missing generic parameter type");
+        if (actual == null) return; // An empty array contributes no element constraint.
+        if ("TypeParameterType".equals(pattern.kind())) {
+            if (!parameters.contains(pattern.target())) throw new RuntimeError("Foreign type parameter in signature");
+            if (incomplete(actual, 0)) return;
+            Node previous = inferred.putIfAbsent(pattern.target(), actual);
+            if (previous != null && !ObjectSupport.sameType(caller.resolveType(previous), caller.resolveType(actual))) {
+                throw new RuntimeError("Conflicting inferred type arguments");
+            }
+            return;
+        }
+        if ("FunctionType".equals(pattern.kind()) && "FunctionType".equals(actual.kind())) {
+            List<Node> formalInputs = pattern.children("parameterTypes"), actualInputs = actual.children("parameterTypes");
+            if (formalInputs.size() != actualInputs.size()) throw new RuntimeError("Function type argument count mismatch");
+            for (int i = 0; i < formalInputs.size(); i++) {
+                match(formalInputs.get(i), actualInputs.get(i), parameters, inferred, caller, depth + 1);
+            }
+            match(pattern.child("returnType"), actual.child("returnType"), parameters, inferred, caller, depth + 1);
+        } else if ("NullableType".equals(pattern.kind())) {
+            match(pattern.child("baseType"), "NullableType".equals(actual.kind()) ? actual.child("baseType") : actual,
+                    parameters, inferred, caller, depth + 1);
+        } else if ("ArrayType".equals(pattern.kind()) && "ArrayType".equals(actual.kind())) {
+            match(pattern.child("elementType"), actual.child("elementType"), parameters, inferred, caller, depth + 1);
+        }
+        // Closed portions of the signature are checked by the normal call evaluator.
+    }
+
+    private Node expression(Node expression, Environment caller, int depth) {
+        limit(depth);
+        if (expression == null) throw new RuntimeError("Missing expression for type inference");
+        return switch (expression.kind()) {
+            case "IntLiteral" -> scalar("IntType");
+            case "StringLiteral" -> scalar("StringType");
+            case "BoolLiteral", "ComparisonExpression", "StringComparisonExpression", "BoolComparisonExpression",
+                 "LogicalBinaryExpression", "LogicalNotExpression", "TypeTestExpression", "InExpression" -> scalar("BoolType");
+            case "VariableReference" -> {
+                Node declaration = expression.target();
+                if (declaration == null) throw new RuntimeError("Unresolved variable in type inference");
+                Node narrowed = refinedType(expression);
+                Node annotation = narrowed != null ? narrowed : declaration.child("typeAnnotation");
+                if (annotation == null && "Parameter".equals(declaration.kind())) {
+                    annotation = FunctionTypes.parameterType(declaration, caller, parents, depth + 1);
+                }
+                yield annotation != null ? annotation : expression(declaration.child("value"), caller, depth + 1);
+            }
+            case "CheckedCastExpression", "NullLiteral", "ClassConstruction", "RecordConstruction", "LambdaExpression" -> expression.child("type");
+            case "FunctionCall", "PipelineCall", "MethodCall" -> {
+                if (expression.target() == null) throw new RuntimeError("Unresolved call in type inference");
+                if (!"MethodCall".equals(expression.kind()) && !expression.target().children("typeParameters").isEmpty()) {
+                    Environment instantiated = new Environment(caller);
+                    instantiated.bindTypes(arguments(expression, caller, depth + 1));
+                    yield instantiated.resolveType(expression.target().child("returnType"));
+                }
+                yield expression.target().child("returnType");
+            }
+            case "GenericFunctionCall" -> {
+                Environment instantiated = new Environment(caller);
+                instantiated.bindTypes(arguments(expression, caller, depth + 1));
+                yield instantiated.resolveType(expression.target().child("returnType"));
+            }
+            case "SafeMethodCall" -> {
+                if (expression.target() == null) throw new RuntimeError("Unresolved safe method call");
+                Node result = caller.resolveType(expression.target().child("returnType"));
+                yield result != null && !"NullableType".equals(result.kind())
+                        ? wrapper("NullableType", "baseType", result) : result;
+            }
+            case "FunctionLambdaExpression" -> FunctionTypes.signature(expression, caller, parents, depth + 1);
+            case "FunctionValueCall", "SafeFunctionValueCall" -> {
+                Node function = caller.resolveType(expression(expression.child("function"), caller, depth + 1));
+                boolean safe = "SafeFunctionValueCall".equals(expression.kind());
+                if (safe && function != null && "NullableType".equals(function.kind())) function = function.child("baseType");
+                if (function == null || !"FunctionType".equals(function.kind())) throw new RuntimeError("Expected function type");
+                Node result = function.child("returnType");
+                yield safe && result != null && !"NullableType".equals(result.kind())
+                        ? wrapper("NullableType", "baseType", result) : result;
+            }
+            case "ArrayLiteral" -> {
+                Node element = null;
+                for (Node value : expression.children("elements")) {
+                    Node next = expression(value, caller, depth + 1);
+                    if (element == null) element = next;
+                    else if (!ObjectSupport.sameType(caller.resolveType(element), caller.resolveType(next))) {
+                        throw new RuntimeError("Conflicting array element types during inference");
+                    }
+                }
+                yield wrapper("ArrayType", "elementType", element);
+            }
+            case "BinaryExpression" -> {
+                Node left = expression(expression.child("left"), caller, depth + 1);
+                yield "ArrayType".equals(caller.resolveType(left).kind()) ? left : scalar("IntType");
+            }
+            case "ArrayLength", "ArraySize", "ArrayReduction", "StringLength", "IntAbsolute", "IntSign",
+                 "RemainderExpression" -> scalar("IntType");
+            case "StringTrim", "StringLowercase", "StringUppercase", "ToStringExpression",
+                 "StringConcatenation", "StringRemovePrefix", "StringRemoveSuffix" -> scalar("StringType");
+            case "StringIsBlank", "StringStartsWith", "StringEndsWith", "StringContains" -> scalar("BoolType");
+            case "ArrayReverse", "ArrayDistinct", "ArraySorted" -> expression(operand(expression), caller, depth + 1);
+            case "ArrayAccess" -> {
+                Node array = caller.resolveType(expression(operand(expression), caller, depth + 1));
+                if (!"ArrayType".equals(array.kind())) throw new RuntimeError("Expected array during type inference");
+                yield array.child("elementType");
+            }
+            case "ConditionalExpression", "IfExpression" -> {
+                Node left = expression(expression.child("trueValue"), caller, depth + 1);
+                Node right = expression(expression.child("falseValue"), caller, depth + 1);
+                if (!ObjectSupport.sameType(caller.resolveType(left), caller.resolveType(right))) {
+                    throw new RuntimeError("Conflicting conditional result types during inference");
+                }
+                yield left;
+            }
+            case "AwaitExpression", "ResultMatchExpression", "CollectExpression", "TaskScopeExpression" -> expression.child("resultType");
+            case "RecordUpdateExpression" -> expression(expression.child("receiver"), caller, depth + 1);
+            case "ThisExpression" -> expression.child("type");
+            case "ElvisExpression" -> {
+                Node left = caller.resolveType(expression(expression.child("left"), caller, depth + 1));
+                if (left == null || !"NullableType".equals(left.kind())) throw new RuntimeError("Elvis requires nullable input");
+                yield left.child("baseType");
+            }
+            case "SuccessExpression", "FailureExpression" -> scalar("ResultType");
+            case "AsyncExpression" -> scalar("TaskType");
+            case "RangeExpression" -> scalar("IntRangeType");
+            case "RecordFieldAccess" -> {
+                if (expression.target() == null) throw new RuntimeError("Unresolved field in type inference");
+                yield expression.target().child("typeAnnotation");
+            }
+            case "SafeFieldAccess" -> {
+                if (expression.target() == null) throw new RuntimeError("Unresolved field in type inference");
+                Node field = expression.target().child("typeAnnotation");
+                yield field != null && "NullableType".equals(field.kind()) ? field : wrapper("NullableType", "baseType", field);
+            }
+            default -> throw new RuntimeError("Cannot infer expression type; provide explicit type arguments: " + expression.kind());
+        };
+    }
+
+    /** Same stable-declaration and branch facts as the MPS variable-reference rule. */
+    private Node refinedType(Node reference) {
+        Node target = reference.target();
+        if (target == null || !("VariableDeclaration".equals(target.kind()) || "Parameter".equals(target.kind())
+                || "MutableVariableDeclaration".equals(target.kind()) && !reassigned(target))) return null;
+        Node child = reference;
+        for (int depth = 0; depth < 128; depth++) {
+            Node owner = parents.get(child);
+            if (owner == null) return null;
+            Deque<Node> positive = new ArrayDeque<>(), negative = new ArrayDeque<>();
+            if ("Block".equals(owner.kind())) {
+                List<Node> statements = owner.children("statements");
+                int position = statements.indexOf(child);
+                for (int i = position - 1; i >= 0; i--) {
+                    Node previous = statements.get(i);
+                    if (!"IfStatement".equals(previous.kind())) continue;
+                    if (endsWithReturn(previous.child("body"))) enqueue(negative, previous.child("condition"));
+                    if (endsWithReturn(previous.child("elseBody"))) enqueue(positive, previous.child("condition"));
+                }
+            }
+            if ("WhenBranch".equals(owner.kind()) && child == owner.child("body")) enqueue(positive, owner.child("condition"));
+            if ("WhenStatement".equals(owner.kind())) {
+                List<Node> branches = owner.children("branches");
+                int position = branches.indexOf(child);
+                int excluded = position >= 0 ? position : child == owner.child("elseBody") ? branches.size() : 0;
+                for (int i = 0; i < excluded; i++) enqueue(negative, branches.get(i).child("condition"));
+            }
+            if ("IfStatement".equals(owner.kind())) {
+                if (child == owner.child("body")) enqueue(positive, owner.child("condition"));
+                if (child == owner.child("elseBody")) enqueue(negative, owner.child("condition"));
+            } else if ("LogicalBinaryExpression".equals(owner.kind()) && child == owner.child("right")) {
+                if ("&&".equals(owner.property("operator"))) enqueue(positive, owner.child("left"));
+                if ("||".equals(owner.property("operator"))) enqueue(negative, owner.child("left"));
+            }
+            while (!positive.isEmpty() || !negative.isEmpty()) {
+                boolean truth = !positive.isEmpty();
+                Node condition = (truth ? positive : negative).removeFirst();
+                if (truth && "TypeTestExpression".equals(condition.kind())) {
+                    Node operand = condition.child("operand");
+                    if (operand != null && "VariableReference".equals(operand.kind()) && operand.target() == target
+                            && condition.child("type") != null) return condition.child("type");
+                } else if ("LogicalNotExpression".equals(condition.kind())) {
+                    enqueue(truth ? negative : positive, condition.child("operand"));
+                } else if ("LogicalBinaryExpression".equals(condition.kind())
+                        && (truth ? "&&" : "||").equals(condition.property("operator"))) {
+                    enqueue(truth ? positive : negative, condition.child("left"));
+                    enqueue(truth ? positive : negative, condition.child("right"));
+                }
+            }
+            child = owner;
+        }
+        throw new RuntimeError("Flow type inference nesting limit exceeded");
+    }
+
+    private static void enqueue(Deque<Node> queue, Node node) {
+        if (node != null) queue.addLast(node);
+    }
+
+    /** Every path through the block ends in a return. Iterative to match the MPS rule. */
+    private static boolean endsWithReturn(Node block) {
+        Deque<Node> blocks = new ArrayDeque<>();
+        enqueue(blocks, block);
+        if (blocks.isEmpty()) return false;
+        for (int visited = 0; !blocks.isEmpty(); visited++) {
+            if (visited >= 10_000) throw new RuntimeError("Flow type inference nesting limit exceeded");
+            Node current = blocks.removeLast();
+            if (!"Block".equals(current.kind())) return false;
+            List<Node> statements = current.children("statements");
+            if (statements.isEmpty()) return false;
+            Node last = statements.get(statements.size() - 1);
+            if ("ReturnStatement".equals(last.kind())) continue;
+            List<Node> exits = new ArrayList<>();
+            if ("IfStatement".equals(last.kind())) {
+                exits.add(last.child("body"));
+                exits.add(last.child("elseBody"));
+            } else if ("WhenStatement".equals(last.kind())) {
+                exits.add(last.child("elseBody"));
+                for (Node branch : last.children("branches")) exits.add(branch.child("body"));
+            } else {
+                return false;
+            }
+            for (Node exit : exits) {
+                if (exit == null) return false;
+                blocks.addLast(exit);
+            }
+        }
+        return true;
+    }
+
+    private boolean reassigned(Node declaration) {
+        for (Node node : parents.keySet()) {
+            if (!"AssignmentStatement".equals(node.kind()) && !"NullCoalescingAssignment".equals(node.kind())) continue;
+            Node written = node.child("target");
+            if (written != null && written.target() == declaration) return true;
+        }
+        return false;
+    }
+
+    private static Node operand(Node expression) {
+        Node array = expression.child("array");
+        return array != null ? array : expression.child("operand");
+    }
+
+    static boolean incomplete(Node type, int depth) {
+        limit(depth);
+        if (type == null) return true;
+        return switch (type.kind()) {
+            case "FunctionType" -> type.children("parameterTypes").stream().anyMatch(t -> incomplete(t, depth + 1))
+                    || incomplete(type.child("returnType"), depth + 1);
+            case "ArrayType" -> incomplete(type.child("elementType"), depth + 1);
+            case "NullableType" -> incomplete(type.child("baseType"), depth + 1);
+            default -> false;
+        };
+    }
+
+    private static void limit(int depth) {
+        if (depth >= 128) throw new RuntimeError("Type inference nesting limit exceeded");
+    }
+}

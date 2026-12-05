@@ -1,0 +1,20 @@
+# MPS / Java の生成物
+source_gen/
+source_gen.caches/
+classes_gen/
+test_gen/
+test_gen.caches/
+*.class
+__pycache__/
+
+# 作業用の一時ファイル・バックアップ
+.build/
+*.log
+
+# IDE の個人設定
+.mps/workspace.xml
+.mps/shelf/
+.mps/discord.xml
+.mps/material_theme_project_new.xml
+.idea/workspace.xml
+.idea/shelf/

@@ -1,0 +1,42 @@
+package lunet.runtime;
+
+/** Relations between declared types, independent of the values in a call. */
+final class TypeRelations {
+    private TypeRelations() {}
+
+    static boolean subtype(Node actual, Node expected) {
+        TypeArguments.requireClosed(actual, 0);
+        TypeArguments.requireClosed(expected, 0);
+        return subtype(actual, expected, 0);
+    }
+
+    private static boolean subtype(Node actual, Node expected, int depth) {
+        if (depth >= 128) throw new RuntimeError("Type relation nesting limit exceeded");
+        if ("NullableType".equals(expected.kind())) {
+            Node base = expected.child("baseType");
+            return subtype("NullableType".equals(actual.kind()) ? actual.child("baseType") : actual,
+                    base, depth + 1);
+        }
+        if ("NullableType".equals(actual.kind())) return false;
+        if ("AnyType".equals(expected.kind())) return true;
+        if (ObjectSupport.sameType(actual, expected)) return true;
+        if ("ClassType".equals(actual.kind()) && "ClassType".equals(expected.kind())) {
+            return ObjectSupport.lineage(actual.target()).contains(expected.target());
+        }
+        if (("ClassType".equals(actual.kind()) || "RecordType".equals(actual.kind()))
+                && "InterfaceType".equals(expected.kind())) {
+            return ObjectSupport.interfaces(actual.target()).contains(expected.target());
+        }
+        if ("FunctionType".equals(actual.kind()) && "FunctionType".equals(expected.kind())) {
+            var inputs = actual.children("parameterTypes");
+            var accepted = expected.children("parameterTypes");
+            if (inputs.size() != accepted.size()) return false;
+            for (int i = 0; i < inputs.size(); i++) {
+                if (!subtype(accepted.get(i), inputs.get(i), depth + 1)) return false;
+            }
+            return subtype(actual.child("returnType"), expected.child("returnType"), depth + 1);
+        }
+        // Arrays remain invariant, including arrays whose element is Any.
+        return false;
+    }
+}
