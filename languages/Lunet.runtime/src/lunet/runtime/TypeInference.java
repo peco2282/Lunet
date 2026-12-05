@@ -183,6 +183,11 @@ final class TypeInference {
                     parameters, inferred, caller, depth + 1);
         } else if ("ArrayType".equals(pattern.kind()) && "ArrayType".equals(actual.kind())) {
             match(pattern.child("elementType"), actual.child("elementType"), parameters, inferred, caller, depth + 1);
+        } else if ("RecordType".equals(pattern.kind()) && "RecordType".equals(actual.kind()) && pattern.target() == actual.target()) {
+            List<Node> formalArguments = pattern.children("typeArguments"), actualArguments = actual.children("typeArguments");
+            for (int i = 0; i < Math.min(formalArguments.size(), actualArguments.size()); i++) {
+                match(formalArguments.get(i), actualArguments.get(i), parameters, inferred, caller, depth + 1);
+            }
         }
         // Closed portions of the signature are checked by the normal call evaluator.
     }

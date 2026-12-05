@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 呼出し規則の型置換の集約 2〜3/3（2026-12-05）
+
+- 実験: 推論規則の戻り値型をbehaviorで置換し、MPSで推論の例が正しく型付けされることをユーザーが確認（型変数のコピーで推論が保たれる）。
+- 推論する2規則の戻り値型・引数型の置換もbehavior呼出しに統一。型引数を決定する引数の探索にrecordの型引数を追加。InterpreterもRecordType同士の型引数を照合。
+- 各規則にあった置換ループ内の所属違い／欠落の診断は無くなった。
+- Sandboxにphase3InferredUnbox=41、phase3InferredUnboxText=Lunet、phase3InferredPlus=82を追加。
+- Javaテストと CLI は成功。推論の例がMPSで赤線なしであることをユーザーが確認。
+
 ## 呼出し規則の型置換の集約 1/3（2026-12-05）
 
 - GenericFunctionCall.substituteをbehaviorに追加し、typeof_GenericFunctionCallの戻り値型・引数型の置換ループを呼出しへ置き換えた。record型引数内の型パラメータも置換する。T?へnullableを指定した場合の二重nullableは畳む。

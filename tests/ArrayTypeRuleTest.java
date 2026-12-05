@@ -106,13 +106,9 @@ public final class ArrayTypeRuleTest {
             require((Boolean) xpath.evaluate(directParameterConstraint
                     + "/ancestor::node[@concept='3clFbJ']/node[@role='3clFbw']//ref[@to='3ktp:7cY1JcMvA03']",
                     model, XPathConstants.BOOLEAN), "Contextual inference preserves explicit lambda annotations: " + name);
-            if (name.equals("typeof_GenericFunctionCall")) continue;
             require((Boolean) xpath.evaluate("/model/node[property[@value='" + name
-                    + "']]//node[@concept='2c44tf']//node[@role='11zVei']",
-                    model, XPathConstants.BOOLEAN), "Substitute function inputs in generic calls: " + name);
-            require((Boolean) xpath.evaluate("/model/node[property[@value='" + name
-                    + "']]//node[@concept='2c44tf']//node[@role='11zVeh']",
-                    model, XPathConstants.BOOLEAN), "Substitute function output in generic calls: " + name);
+                    + "']]//ref[@role='37wK5l'][starts-with(@to,'bh1b:')]",
+                    model, XPathConstants.BOOLEAN), "Generic signatures use the shared substitution: " + name);
         }
         require(!(Boolean) xpath.evaluate("//node[@concept='arrayExpr']", model, XPathConstants.BOOLEAN),
                 "Types containing type variables must be built with quotations, not node builders");
