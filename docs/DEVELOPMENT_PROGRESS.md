@@ -2,6 +2,11 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 空のリストと余分な空白の整理（2026-12-05）
+
+- 空のリストの`<< ... >>`を、空白の編集セルに変更。型引数・型パラメータが空のときの余分な空白、型パラメータの上限が無いときの空白、`override name`と`fn`の間の余分なセルを除いた。
+- Editorのみの変更。MPSでの表示はユーザーが確認し、問題なし。
+
 ## generic型 段階2g: generic interfaceの型規則（2026-12-05）
 
 - behavior: InterfaceType.memberTypeを追加。ClassTypeは実装interfaceの型パラメータもたどる。部分型規則は置換後のinterfaceを返す。
