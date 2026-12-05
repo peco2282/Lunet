@@ -38,6 +38,7 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
     final class ObjectValue implements Value {
         final Node declaration;
         final java.util.Map<Node, Value> fields = new java.util.IdentityHashMap<>();
+        java.util.List<Node> typeArguments = java.util.List.of();
         ObjectValue(Node declaration) { this.declaration = declaration; }
     }
     final class LambdaValue implements Value {

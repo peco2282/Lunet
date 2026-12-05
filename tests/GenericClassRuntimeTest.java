@@ -1,0 +1,97 @@
+import java.util.*;
+import lunet.runtime.*;
+
+public final class GenericClassRuntimeTest {
+    private static int assertions;
+    private static final class N implements Node {
+        final String kind;
+        final Map<String, String> props = new HashMap<>();
+        final Map<String, List<Node>> children = new HashMap<>();
+        Node target;
+        N(String kind) { this.kind = kind; }
+        N p(String key, String value) { props.put(key, value); return this; }
+        N c(String key, Node... values) { children.put(key, List.of(values)); return this; }
+        N t(Node value) { target = value; return this; }
+        public String kind() { return kind; }
+        public String property(String key) { return props.get(key); }
+        public List<Node> children(String key) { return children.getOrDefault(key, List.of()); }
+        public Node target() { return target; }
+    }
+    private static N n(String kind) { return new N(kind); }
+    private static N i(int v) { return n("IntLiteral").p("value", "" + v); }
+    private static N s(String v) { return n("StringLiteral").p("value", v); }
+    private static N ref(Node v) { return n("VariableReference").t(v); }
+    private static N var(String name, Node value) { return n("VariableDeclaration").p("name", name).c("value", value); }
+    private static N block(Node... nodes) { return n("Block").c("statements", nodes); }
+    private static N type(String kind, Node target) { return n(kind).t(target); }
+    private static N param(String name) { return n("Parameter").p("name", name).c("typeAnnotation", n("IntType")); }
+    private static N method(String name, Node expr, Node... params) {
+        N result = n(expr == null ? "AbstractMethodDeclaration" : "MethodDeclaration").p("name", name)
+                .c("params", params).c("returnType", n("IntType"));
+        if (expr != null) result.c("expressionBody", expr);
+        return result;
+    }
+    private static N call(Node receiver, Node method, Node... args) {
+        return n("MethodCall").t(method).c("receiver", receiver).c("arguments", args);
+    }
+    private static N construct(Node declaration, Node... args) {
+        return n("ClassConstruction").c("type", type("ClassType", declaration)).c("arguments", args);
+    }
+    private static N self(Node declaration) { return n("ThisExpression").c("type", type("ClassType", declaration)); }
+    private static N field(Node receiver, Node field) { return n("RecordFieldAccess").t(field).c("receiver", receiver); }
+    private static N assign(Node receiver, Node field, Node value) { return n("FieldAssignment").t(field).c("receiver", receiver).c("value", value); }
+    private static N add(Node a, Node b) { return n("BinaryExpression").p("operator", "+").c("left", a).c("right", b); }
+    private static Map<String, Value> run(Node... nodes) { return new Interpreter().executeFile(n("File").c("statements", nodes)); }
+    private static void eq(Object actual, Object expected) {
+        assertions++;
+        if (actual instanceof Value value) actual = Value.display(value);
+        if (!Objects.equals(actual, expected)) throw new AssertionError("Expected " + expected + ", got " + actual);
+    }
+    private static void error(String message, Runnable task) {
+        assertions++;
+        try { task.run(); }
+        catch (RuntimeError e) { if (!e.getMessage().contains(message)) throw new AssertionError(e); return; }
+        throw new AssertionError("Expected: " + message);
+    }
+    private static N tp(String name){return n("TypeParameter").p("name",name);}
+    private static N var0(Node parameter){return type("TypeParameterType",parameter);}
+    private static N ct(Node declaration,Node... arguments){return type("ClassType",declaration).c("typeArguments",arguments);}
+    private static N make(Node type,Node... arguments){return n("ClassConstruction").c("type",type).c("arguments",arguments);}
+    private static N is(Node value,Node type){return n("TypeTestExpression").c("operand",value).c("type",type);}
+    public static void main(String[] args) throws Exception {
+        N t=tp("T");
+        N current=n("MutableField").p("name","current").c("typeAnnotation",var0(t));
+        N next=n("Parameter").p("name","next").c("typeAnnotation",var0(t));
+        N get=n("MethodDeclaration").p("name","get").c("returnType",var0(t));
+        N swap=n("MethodDeclaration").p("name","swap").c("params",next).c("returnType",var0(t));
+        N cell=n("ClassDeclaration").p("name","Cell").c("typeParameters",t).c("fields",current).c("methods",get,swap);
+        N self=n("ThisExpression").c("type",ct(cell,var0(t)));
+        get.c("expressionBody",field(self,current));
+        swap.c("body",block(assign(n("ThisExpression").c("type",ct(cell,var0(t))),current,ref(next)),
+                n("ReturnStatement").c("value",ref(next))));
+        N c=var("c",make(ct(cell,n("IntType")),i(1)));
+        eq(run(cell,c,var("r",call(ref(c),get))).get("r"),"1");
+        eq(run(cell,c,var("s",call(ref(c),swap,i(5))),var("r",field(ref(c),current))).get("r"),"5");
+        eq(run(cell,c,assign(ref(c),current,i(9)),var("r",add(call(ref(c),get),i(1)))).get("r"),"10");
+        eq(run(cell,c,var("r",is(ref(c),ct(cell,n("IntType"))))).get("r"),"true");
+        eq(run(cell,c,var("r",is(ref(c),ct(cell,n("StringType"))))).get("r"),"false");
+        error("Type mismatch",()->run(cell,var("x",make(ct(cell,n("IntType")),s("no")))));
+        error("Type mismatch",()->run(cell,c,var("x",call(ref(c),swap,s("no")))));
+        error("Type mismatch",()->run(cell,c,assign(ref(c),current,s("no"))));
+        error("count mismatch",()->run(cell,var("x",make(ct(cell),i(1)))));
+        // a method result drives inference of a generic function
+        N u=tp("U");
+        N p=n("Parameter").p("name","p").c("typeAnnotation",var0(u));
+        N same=n("FunctionDeclaration").p("name","same").c("typeParameters",u).c("params",p).c("returnType",var0(u)).c("expressionBody",ref(p));
+        eq(run(cell,same,c,var("r",n("FunctionCall").t(same).c("arguments",call(ref(c),get)))).get("r"),"1");
+        // a generic class may be inferred from a parameter of type Cell<U>
+        N w=tp("W");
+        N q=n("Parameter").p("name","q").c("typeAnnotation",ct(cell,var0(w)));
+        N open=n("FunctionDeclaration").p("name","open").c("typeParameters",w).c("params",q).c("returnType",var0(w))
+            .c("expressionBody",field(ref(q),current));
+        eq(run(cell,open,c,var("r",n("FunctionCall").t(open).c("arguments",ref(c)))).get("r"),"1");
+        N sub=n("ClassDeclaration").p("name","Sub").c("superType",ct(cell,n("IntType")));
+        error("do not support inheritance",()->run(cell,sub));
+        System.out.println("PASS: "+assertions+" generic class assertions");
+    }
+}

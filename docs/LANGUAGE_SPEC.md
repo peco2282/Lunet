@@ -204,6 +204,10 @@ Editorは型パラメータ／型引数リストと宣言名参照を持つ。�
 
 `record Box<T>(value: T)`を`Box<Int>(1)`のように型引数を明示して構築する。型引数の個数と境界は値引数の評価前に検査する。`Box<Int>`と`Box<String>`は別の型で不変。型引数なしの`Box`は拒否する。メソッドとinterface実装を持つgeneric recordは未対応。MPSの型規則は未実装。
 
+## generic class（段階2a、実行のみ）
+
+`class Cell<T>(var current: T)`を`Cell<Int>(1)`で構築する。型引数は不変。継承・interface実装を持たないclassに限る。MPSの型規則は未実装。
+
 ## 型パラメータの上限境界（Phase 2.6a／2.6b）
 
 ```text

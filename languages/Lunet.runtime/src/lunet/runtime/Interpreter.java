@@ -436,7 +436,7 @@ public final class Interpreter {
                 case "SafeFunctionValueCall" -> callFunctionValue(node, env);
                 case "ThisExpression" -> {
                     Value receiver = env.receiver();
-                    checkType(node.child("type"), receiver, true);
+                    checkType(resolveDeclaredType(node.child("type"), env), receiver, true);
                     yield receiver;
                 }
                 case "CheckedCastExpression" -> {
@@ -686,7 +686,9 @@ public final class Interpreter {
                     || !ObjectSupport.fields(base.target()).contains(field)) {
                 throw new RuntimeError("Field does not belong to nullable record or class");
             }
-            if ("RecordType".equals(base.kind())) resultType = fieldType(base.target(), base.children("typeArguments"), field);
+            if ("RecordType".equals(base.kind()) || "ClassType".equals(base.kind()) && !base.children("typeArguments").isEmpty()) {
+                resultType = fieldType(base.target(), base.children("typeArguments"), field);
+            }
             validateTypeShape(resultType, 0);
             return new Value.NullValue("NullableType".equals(resultType.kind()) ? resultType.child("baseType") : resultType);
         }
@@ -721,7 +723,7 @@ public final class Interpreter {
     }
 
     private Value constructObject(Node node, Environment env) {
-        Node type = require(node.child("type"), "class type");
+        Node type = env.resolveType(require(node.child("type"), "class type"));
         Node declaration = type.target();
         if (!"ClassType".equals(type.kind()) || !objectDeclarations.contains(declaration) || !ObjectSupport.isClass(declaration)) {
             throw new RuntimeError("Unresolved or out-of-file class");
@@ -731,9 +733,15 @@ public final class Interpreter {
         List<Node> arguments = node.children("arguments");
         if (fields.size() != arguments.size()) throw new RuntimeError("Constructor argument count mismatch");
         Value.ObjectValue object = new Value.ObjectValue(declaration);
+        List<Node> typeArguments = type.children("typeArguments");
+        // Type arguments and bounds are checked before any value argument is evaluated.
+        TypeArguments.recordBindings(declaration, typeArguments, env);
+        object.typeArguments = typeArguments.stream().map(env::resolveType).toList();
+        object.typeArguments.forEach(argument -> TypeArguments.requireClosed(argument, 0));
         for (int i = 0; i < fields.size(); i++) {
-            Value value = evaluateExpression(arguments.get(i), env);
-            checkType(fields.get(i).child("typeAnnotation"), value, true);
+            Node expected = fieldType(declaration, object.typeArguments, fields.get(i));
+            Value value = evaluateArgument(arguments.get(i), expected, env);
+            checkType(expected, value, true);
             object.fields.put(fields.get(i), value);
         }
         return object;
@@ -747,7 +755,7 @@ public final class Interpreter {
         }
         if (!"MutableField".equals(field.kind())) throw new RuntimeError("Cannot assign immutable field");
         Value value = evaluateExpression(node.child("value"), env);
-        checkType(field.child("typeAnnotation"), value, true);
+        checkType(fieldType(object.declaration, object.typeArguments, field), value, true);
         object.fields.put(field, value);
     }
 
@@ -758,7 +766,7 @@ public final class Interpreter {
             throw new RuntimeError("Field does not belong to class");
         }
         if (!"MutableField".equals(field.kind())) throw new RuntimeError("??= requires a mutable field");
-        Node type = require(field.child("typeAnnotation"), "field type");
+        Node type = require(fieldType(object.declaration, object.typeArguments, field), "field type");
         if (!"NullableType".equals(type.kind())) throw new RuntimeError("??= requires a nullable field");
         if (!(object.fields.get(field) instanceof Value.NullValue)) return;
         Value value = evaluateExpression(node.child("value"), env);
@@ -880,15 +888,23 @@ public final class Interpreter {
         List<Node> params = implementation.children("params");
         List<Node> args = node.children("arguments");
         if (params.size() != args.size()) throw new RuntimeError("Method argument count mismatch");
+        Environment instance = new Environment(null);
+        if (receiver instanceof Value.ObjectValue object && !object.declaration.children("typeParameters").isEmpty()) {
+            instance.bindTypes(TypeArguments.recordBindings(object.declaration, object.typeArguments, instance));
+        }
         List<Value> supplied = new ArrayList<>();
         for (int i = 0; i < args.size(); i++) {
-            Value value = evaluateArgument(args.get(i), contract.children("params").get(i).child("typeAnnotation"), env);
-            checkType(contract.children("params").get(i).child("typeAnnotation"), value, true);
-            Node annotation = params.get(i).child("typeAnnotation");
+            Node expected = resolveDeclaredType(contract.children("params").get(i).child("typeAnnotation"), instance);
+            Value value = evaluateArgument(args.get(i), expected, env);
+            checkType(expected, value, true);
+            Node annotation = resolveDeclaredType(params.get(i).child("typeAnnotation"), instance);
             if (annotation != null || !(receiver instanceof Value.LambdaValue)) checkType(annotation, value, true);
             supplied.add(value);
         }
         Environment local = new Environment(parent);
+        if (receiver instanceof Value.ObjectValue object && !object.declaration.children("typeParameters").isEmpty()) {
+            local.bindTypes(TypeArguments.recordBindings(object.declaration, object.typeArguments, instance));
+        }
         // A lambda keeps the lexical receiver captured in its parent environment.
         if (!(receiver instanceof Value.LambdaValue) || implementation == contract) local.bindReceiver(receiver);
         for (int i = 0; i < params.size(); i++) local.define(params.get(i), supplied.get(i));
@@ -902,9 +918,9 @@ public final class Interpreter {
         } catch (ReturnSignal signal) { result = signal.value; }
         catch (LoopSignal signal) { throw new RuntimeError("Loop control outside method"); }
         if (implementation.child("returnType") != null || !(receiver instanceof Value.LambdaValue)) {
-            checkType(implementation.child("returnType"), result, true);
+            checkType(resolveDeclaredType(implementation.child("returnType"), instance), result, true);
         }
-        checkType(contract.child("returnType"), result, true);
+        checkType(resolveDeclaredType(contract.child("returnType"), instance), result, true);
         return result;
     }
 
@@ -1429,7 +1445,7 @@ public final class Interpreter {
         if (depth >= 128) throw new RuntimeError("Type nesting limit exceeded");
         return switch (type.kind()) {
             case "TypeParameterType" -> true;
-            case "RecordType" -> type.children("typeArguments").stream().anyMatch(t -> containsTypeParameter(t, depth + 1));
+            case "RecordType", "ClassType" -> type.children("typeArguments").stream().anyMatch(t -> containsTypeParameter(t, depth + 1));
             case "FunctionType" -> type.children("parameterTypes").stream().anyMatch(t -> containsTypeParameter(t, depth + 1))
                     || containsTypeParameter(type.child("returnType"), depth + 1);
             case "ArrayType" -> containsTypeParameter(typeChild(type), depth + 1);
@@ -1502,9 +1518,9 @@ public final class Interpreter {
             validateTypeShape(base, depth + 1);
         } else if ("ArrayType".equals(type.kind())) {
             validateTypeShape(typeChild(type), depth + 1);
-        } else if ("RecordType".equals(type.kind()) && type.target() != null) {
+        } else if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind())) && type.target() != null) {
             if (type.target().children("typeParameters").size() != type.children("typeArguments").size()) {
-                throw new RuntimeError("Record type argument count mismatch");
+                throw new RuntimeError("Type argument count mismatch");
             }
             for (Node argument : type.children("typeArguments")) validateTypeShape(argument, depth + 1);
         } else if ("FunctionType".equals(type.kind())) {
@@ -1521,8 +1537,8 @@ public final class Interpreter {
             case "IntType", "IntRangeType", "StringType", "BoolType", "AnyType" -> true;
             case "TaskType", "ResultType" -> true;
             case "FunctionType" -> ObjectSupport.sameType(left, right);
-            case "ClassType", "InterfaceType" -> left.target() != null && left.target() == right.target();
-            case "RecordType" -> ObjectSupport.sameType(left, right);
+            case "InterfaceType" -> left.target() != null && left.target() == right.target();
+            case "ClassType", "RecordType" -> ObjectSupport.sameType(left, right);
             case "ArrayType" -> sameType(typeChild(left), typeChild(right));
             case "NullableType" -> sameType(left.child("baseType"), right.child("baseType"));
             default -> false;

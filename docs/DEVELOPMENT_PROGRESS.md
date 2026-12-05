@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階2a: generic class（2026-12-05）
+
+- ClassDeclaration.typeParameters／ClassType.typeArguments、Editor、型パラメータのscope、位置検査を追加。
+- Interpreter: 型引数を指定した構築、フィールドの読み書きとメソッドの引数・戻り値の型置換、is／代入の型引数一致（不変）、ClassTypeを含む型引数推論。
+- 制限: 継承とinterface実装を持たないclassのみ。generic classの継承・実装・派生は実行時に拒否。generic interfaceは未対応。
+- 未対応（次段階）: フィールド参照・構築・メソッド呼出しのMPS型規則、個数・境界の診断、Sandbox例。
+- Javaテスト（GenericClassRuntimeTest 12件を含む）成功。MPSのRebuildがエラーなしであることをユーザーが確認。
+
 ## 呼出し規則の型置換の集約 2〜3/3（2026-12-05）
 
 - 実験: 推論規則の戻り値型をbehaviorで置換し、MPSで推論の例が正しく型付けされることをユーザーが確認（型変数のコピーで推論が保たれる）。

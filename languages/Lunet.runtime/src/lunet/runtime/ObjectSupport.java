@@ -118,8 +118,8 @@ final class ObjectSupport {
     private static boolean sameType(Node a, Node b, int depth) {
         if (a == null || b == null || depth > 128 || !a.kind().equals(b.kind())) return false;
         return switch (a.kind()) {
-            case "ClassType", "InterfaceType" -> a.target() != null && a.target() == b.target();
-            case "RecordType" -> a.target() != null && a.target() == b.target() && sameTypes(a.children("typeArguments"), b.children("typeArguments"));
+            case "InterfaceType" -> a.target() != null && a.target() == b.target();
+            case "ClassType", "RecordType" -> a.target() != null && a.target() == b.target() && sameTypes(a.children("typeArguments"), b.children("typeArguments"));
             case "FunctionType" -> {
                 List<Node> left = a.children("parameterTypes"), right = b.children("parameterTypes");
                 boolean equal = left.size() == right.size();
@@ -142,8 +142,13 @@ final class ObjectSupport {
         if ("InterfaceType".equals(type.kind()) && value instanceof Value.LambdaValue lambda) return lambda.declaration == type.target();
         Node owner = declaration(value);
         if (owner == null) return false;
-        return "ClassType".equals(type.kind()) ? isClass(owner) && lineage(owner).contains(type.target())
-                : interfaces(owner).contains(type.target());
+        if (!"ClassType".equals(type.kind())) return interfaces(owner).contains(type.target());
+        if (!type.target().children("typeParameters").isEmpty()) {
+            // Generic classes are invariant and cannot yet take part in inheritance.
+            return value instanceof Value.ObjectValue object && owner == type.target()
+                    && sameTypes(object.typeArguments, type.children("typeArguments"));
+        }
+        return isClass(owner) && lineage(owner).contains(type.target());
     }
     static Node sam(Node declaration) {
         if (declaration == null || !"FunctionalInterfaceDeclaration".equals(declaration.kind())) {
@@ -155,6 +160,14 @@ final class ObjectSupport {
     }
     static void validate(Set<Node> declarations) {
         for (Node owner : declarations) {
+            if (isClass(owner)) {
+                for (Node ancestor : lineage(owner)) {
+                    if (!ancestor.children("typeParameters").isEmpty()
+                            && (ancestor != owner || owner.child("superType") != null || !owner.children("interfaces").isEmpty())) {
+                        throw new RuntimeError("Generic classes do not support inheritance or interfaces yet");
+                    }
+                }
+            }
             for (Node ancestor : lineage(owner)) if (!declarations.contains(ancestor)) throw new RuntimeError("Out-of-file superclass");
             for (Node iface : interfaces(owner)) if (!declarations.contains(iface)) throw new RuntimeError("Out-of-file interface");
             if (isInterface(owner) && (owner.child("superType") != null || !owner.children("fields").isEmpty())) {

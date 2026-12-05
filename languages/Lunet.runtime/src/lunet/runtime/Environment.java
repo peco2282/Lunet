@@ -28,6 +28,7 @@ public final class Environment {
         if (depth > 128) throw new RuntimeError("Snapshot nesting limit exceeded");
         if (value instanceof Value.ObjectValue object) {
             Value.ObjectValue copy = new Value.ObjectValue(object.declaration);
+            copy.typeArguments = object.typeArguments;
             copies.put(value, copy);
             object.fields.forEach((field, item) -> copy.fields.put(field, snapshotValue(item, envs, copies, depth + 1)));
             return copy;

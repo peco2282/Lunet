@@ -21,7 +21,7 @@ final class TypeArguments {
             for (Node parameter : type.children("parameterTypes")) parameters.add(resolve(parameter, environment, depth + 1));
             return FunctionTypes.of(parameters, resolve(type.child("returnType"), environment, depth + 1));
         }
-        if ("RecordType".equals(type.kind()) && !type.children("typeArguments").isEmpty()) {
+        if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind())) && !type.children("typeArguments").isEmpty()) {
             java.util.ArrayList<Node> arguments = new java.util.ArrayList<>();
             boolean changed = false;
             for (Node argument : type.children("typeArguments")) {
@@ -29,7 +29,7 @@ final class TypeArguments {
                 changed |= resolved != argument;
                 arguments.add(resolved);
             }
-            return changed ? new Instantiated(type.target(), List.copyOf(arguments)) : type;
+            return changed ? new Instantiated(type.kind(), type.target(), List.copyOf(arguments)) : type;
         }
         String role = switch (type.kind()) {
             case "ArrayType" -> "elementType";
@@ -54,8 +54,7 @@ final class TypeArguments {
         public Node target() { return null; }
     }
 
-    private record Instantiated(Node target, List<Node> arguments) implements Node {
-        public String kind() { return "RecordType"; }
+    private record Instantiated(String kind, Node target, List<Node> arguments) implements Node {
         public String property(String name) { return null; }
         public List<Node> children(String name) { return "typeArguments".equals(name) ? arguments : List.of(); }
     }
@@ -133,9 +132,9 @@ final class TypeArguments {
                     default -> "RecordDeclaration".equals(type.target().kind());
                 };
                 if (!valid) throw new RuntimeError("Invalid nominal type argument target");
-                if ("RecordType".equals(type.kind())) {
+                if (!"InterfaceType".equals(type.kind())) {
                     if (type.target().children("typeParameters").size() != type.children("typeArguments").size()) {
-                        throw new RuntimeError("Record type argument count mismatch");
+                        throw new RuntimeError("Type argument count mismatch");
                     }
                     for (Node argument : type.children("typeArguments")) requireClosed(argument, depth + 1);
                 }
