@@ -60,6 +60,9 @@ public final class ArrayHigherOrderRuntimeTest {
     private static N filter(Node array,Node fn){return n("ArrayFilter").c("array",array).c("function",fn);}
     private static N times(Node a,Node b){return n("BinaryExpression").p("operator","*").c("left",a).c("right",b);}
     private static N greater(Node a,Node b){return n("ComparisonExpression").p("operator",">").c("left",a).c("right",b);}
+    private static N lambda2(N a,N b,Node body){return n("FunctionLambdaExpression").c("implementation",n("LambdaBody").c("params",a,b).c("expressionBody",body));}
+    private static N op(String kind,Node array,Node fn){return n(kind).c("array",array).c("function",fn);}
+    private static N fold(Node array,Node initial,Node fn){return n("ArrayFold").c("array",array).c("initial",initial).c("function",fn);}
     public static void main(String[] args) throws Exception {
         N x=p("x");
         eq(run(var("r",map(array(i(1),i(2),i(3)),lambda(x,times(ref(x),i(10)))))).get("r"),"[10, 20, 30]");
@@ -79,8 +82,27 @@ public final class ArrayHigherOrderRuntimeTest {
         error("",()->run(var("r",filter(array(i(1)),lambda(bad,ref(bad))))));
         N q=p("q");
         error("",()->run(var("r",map(i(1),lambda(q,ref(q))))));
+        for(String[] row:new String[][]{{"ArrayAny","1","true"},{"ArrayAny","9","false"},{"ArrayAll","0","true"},{"ArrayAll","1","false"}}){
+            N v=p("v");
+            eq(run(var("r",op(row[0],array(i(1),i(2),i(3)),lambda(v,greater(ref(v),i(Integer.parseInt(row[1]))))))).get("r"),row[2]);
+        }
+        N e=p("e");
+        eq(run(var("r",op("ArrayFind",array(i(1),i(2),i(3)),lambda(e,greater(ref(e),i(1)))))).get("r"),"2");
+        N m=p("m");
+        eq(run(var("r",op("ArrayFind",array(i(1)),lambda(m,greater(ref(m),i(5)))))).get("r"),"null");
+        N acc=p("acc"),item=p("item");
+        eq(run(var("r",fold(array(i(1),i(2),i(3)),i(0),lambda2(acc,item,add(ref(acc),ref(item)))))).get("r"),"6");
+        N text=p("text"),num=p("num");
+        eq(run(var("r",fold(array(i(1),i(2)),s(">"),lambda2(text,num,
+            n("StringTemplate").c("parts",n("TemplateExpression").c("expression",ref(text)),n("TemplateExpression").c("expression",ref(num))))))).get("r"),">12");
+        N one=p("one");
+        error("parameter count",()->run(var("r",fold(array(i(1)),i(0),lambda(one,ref(one))))));
+        // any stops at the first match: the division by zero for later elements is never evaluated
+        N d=p("d");
+        eq(run(var("r",op("ArrayAny",array(i(1),i(0)),lambda(d,greater(n("BinaryExpression").p("operator","/").c("left",i(1)).c("right",ref(d)),i(0)))))).get("r"),"true");
         if(args.length>0){var saved=new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]),"main"));
-            eq(saved.get("phase4Mapped"),"[10, 20, 30, 40]");eq(saved.get("phase4Filtered"),"[3, 4]");eq(saved.get("phase4Chained"),"[9, 16]");}
+            eq(saved.get("phase4Mapped"),"[10, 20, 30, 40]");eq(saved.get("phase4Filtered"),"[3, 4]");eq(saved.get("phase4Chained"),"[9, 16]");
+            eq(saved.get("phase4Any"),"true");eq(saved.get("phase4All"),"false");eq(saved.get("phase4Found"),"3");eq(saved.get("phase4Sum"),"10");}
         System.out.println("PASS: "+assertions+" array higher-order assertions");
     }
 }

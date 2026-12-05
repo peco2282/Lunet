@@ -1990,5 +1990,92 @@
       <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
     </node>
   </node>
+  <node concept="1TIwiD" id="6pFhoCon001">
+    <property role="EcuMT" value="8304082404515800020" />
+    <property role="TrG5h" value="ArrayAny" />
+    <property role="34LRSv" value="any" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pFhoM01001" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515800021" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="array" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pFhoM01002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515800022" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="function" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pFhoCon002">
+    <property role="EcuMT" value="8304082404515800030" />
+    <property role="TrG5h" value="ArrayAll" />
+    <property role="34LRSv" value="all" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pFhoM02001" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515800031" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="array" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pFhoM02002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515800032" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="function" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pFhoCon003">
+    <property role="EcuMT" value="8304082404515800040" />
+    <property role="TrG5h" value="ArrayFind" />
+    <property role="34LRSv" value="find" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pFhoM03001" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515800041" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="array" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pFhoM03002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515800042" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="function" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pFhoCon004">
+    <property role="EcuMT" value="8304082404515800050" />
+    <property role="TrG5h" value="ArrayFold" />
+    <property role="34LRSv" value="fold" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pFhoM04001" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515800051" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="array" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pFhoM04002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515800052" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="initial" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pFhoM04003" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404515800053" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="function" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
 </model>
 

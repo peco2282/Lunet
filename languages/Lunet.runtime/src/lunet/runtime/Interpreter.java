@@ -148,7 +148,7 @@ public final class Interpreter {
                 "condition", "value", "typeAnnotation", "left", "right", "operand", "arguments", "function", "parameterTypes",
                 "elements", "array", "index", "iterable", "in", "start", "end", "defaultValue", "variable",
                 "target", "fields", "receiver", "branches", "type", "trueValue", "falseValue", "baseType", "resultType",
-                "updates", "parts", "expression", "successHandler", "failureHandler", "methods", "interfaces", "superType", "implementation")) {
+                "updates", "parts", "expression", "initial", "successHandler", "failureHandler", "methods", "interfaces", "superType", "implementation")) {
             for (Node child : node.children(role)) index(child, node, nesting + 1);
         }
     }
@@ -365,6 +365,8 @@ public final class Interpreter {
                 case "ArrayReduction" -> reduceArray(node, env);
                 case "ArrayReverse" -> reverseArray(node, env);
                 case "ArrayMap", "ArrayFilter" -> transformArray(node, env);
+                case "ArrayAny", "ArrayAll", "ArrayFind" -> searchArray(node, env);
+                case "ArrayFold" -> foldArray(node, env);
                 case "StringTrim", "StringLowercase", "StringUppercase", "StringLength",
                         "StringIsBlank", "IntAbsolute", "IntSign", "ToStringExpression" -> utility(node, env);
                 case "ArrayDistinct" -> distinctArray(node, env);
@@ -1402,12 +1404,44 @@ public final class Interpreter {
         return new Value.ArrayValue(results);
     }
 
-    private Value applyFunction(Value.FunctionValue function, Value argument) {
+    /** any / all / find stop at the first element that decides the answer. */
+    private Value searchArray(Node node, Environment env) {
+        Value.ArrayValue array = array(evaluateExpression(node.child("array"), env));
+        Value.FunctionValue function = functionValue(evaluateExpression(node.child("function"), env));
+        boolean all = "ArrayAll".equals(node.kind()), find = "ArrayFind".equals(node.kind());
+        for (Value element : array.values()) {
+            tick();
+            if (bool(applyFunction(function, element)) != all) return find ? element : new Value.BoolValue(!all);
+        }
+        if (!find) return new Value.BoolValue(all);
+        Node type = function.type.children("parameterTypes").get(0);
+        return new Value.NullValue("NullableType".equals(type.kind()) ? type.child("baseType") : type);
+    }
+
+    private Value foldArray(Node node, Environment env) {
+        Value.ArrayValue array = array(evaluateExpression(node.child("array"), env));
+        Value accumulator = evaluateExpression(node.child("initial"), env);
+        Value.FunctionValue function = functionValue(evaluateExpression(node.child("function"), env));
+        for (Value element : array.values()) {
+            tick();
+            accumulator = applyFunction(function, accumulator, element);
+        }
+        return accumulator;
+    }
+
+    private static Value.FunctionValue functionValue(Value value) {
+        if (value instanceof Value.FunctionValue function) return function;
+        throw new RuntimeError("Expected function value");
+    }
+
+    private Value applyFunction(Value.FunctionValue function, Value... arguments) {
         List<Node> params = function.implementation.children("params");
-        if (params.size() != 1) throw new RuntimeError("Array operation requires a function with one parameter");
-        checkType(function.type.children("parameterTypes").get(0), argument, true);
+        if (params.size() != arguments.length) throw new RuntimeError("Array operation function parameter count mismatch");
         Environment local = new Environment(function.captured);
-        local.define(params.get(0), argument);
+        for (int i = 0; i < arguments.length; i++) {
+            checkType(function.type.children("parameterTypes").get(i), arguments[i], true);
+            local.define(params.get(i), arguments[i]);
+        }
         Value result;
         try {
             Node expression = function.implementation.child("expressionBody");

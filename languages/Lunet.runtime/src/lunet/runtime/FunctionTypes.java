@@ -92,13 +92,17 @@ final class FunctionTypes {
             int index = parent.children("arguments").indexOf(lambda);
             if (function != null && "FunctionType".equals(function.kind()) && index >= 0
                     && index < function.children("parameterTypes").size()) type = function.children("parameterTypes").get(index);
-        } else if (Set.of("ArrayMap", "ArrayFilter").contains(parent.kind()) && parent.child("function") == lambda) {
+        } else if (Set.of("ArrayMap", "ArrayFilter", "ArrayAny", "ArrayAll", "ArrayFind", "ArrayFold").contains(parent.kind())
+                && parent.child("function") == lambda) {
             Node array = env.resolveType(TypeInference.typeOf(parent.child("array"), env, parents, depth + 1));
             Node element = array == null ? null : array.child("elementType");
             if (element != null) {
-                // map infers its result from the body; filter requires Bool
-                Node result = "ArrayFilter".equals(parent.kind()) ? TypeInference.named("BoolType")
-                        : TypeInference.nullableAny();
+                if ("ArrayFold".equals(parent.kind())) {
+                    Node accumulator = env.resolveType(TypeInference.typeOf(parent.child("initial"), env, parents, depth + 1));
+                    return of(List.of(accumulator, env.resolveType(element)), accumulator);
+                }
+                // map infers its result from the body; the others require Bool
+                Node result = "ArrayMap".equals(parent.kind()) ? TypeInference.nullableAny() : TypeInference.named("BoolType");
                 return of(List.of(env.resolveType(element)), result);
             }
         } else if ("ReturnStatement".equals(parent.kind())) {

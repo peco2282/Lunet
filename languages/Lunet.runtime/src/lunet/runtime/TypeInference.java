@@ -268,6 +268,13 @@ final class TypeInference {
                 Node function = FunctionTypes.signature(expression.child("function"), caller, parents, depth + 1);
                 yield wrapper("ArrayType", "elementType", function.child("returnType"));
             }
+            case "ArrayAny", "ArrayAll" -> scalar("BoolType");
+            case "ArrayFold" -> expression(expression.child("initial"), caller, depth + 1);
+            case "ArrayFind" -> {
+                Node array = caller.resolveType(expression(expression.child("array"), caller, depth + 1));
+                Node element = array.child("elementType");
+                yield element != null && "NullableType".equals(element.kind()) ? element : wrapper("NullableType", "baseType", element);
+            }
             case "ArrayReverse", "ArrayDistinct", "ArraySorted", "ArrayFilter" -> expression(operand(expression), caller, depth + 1);
             case "ArrayAccess" -> {
                 Node array = caller.resolveType(expression(operand(expression), caller, depth + 1));

@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 配列の高階操作 2: fold／any／all／find（2026-12-05）
+
+- ArrayFold（`xs.fold(初期値, f)`）、ArrayAny／ArrayAll、ArrayFind（結果はT?）を追加。any／all／findは結果が決まった要素で打ち切る。
+- ラムダの型規則の注釈省略許可に4つの親を追加（map／filterの漏れを踏まえ、5箇所すべてを確認）。
+- Sandboxにphase4Any=true、phase4All=false、phase4Found=3、phase4Sum=10を追加。
+- Javaテスト（ArrayHigherOrderRuntimeTest 25件）とCLIは成功。MPSで赤線がないことをユーザーが確認。
+
 ## 配列の高階操作 1: map／filter（2026-12-05）
 
 - 修正: MPSで5つのラムダに「Cannot infer lambda parameter type」。ラムダの型規則が期待型なしの注釈省略をgeneric呼出しだけに許していたため、ArrayMap／ArrayFilterを追加（5箇所）。修正後にエラーが消えたことをユーザーが確認。

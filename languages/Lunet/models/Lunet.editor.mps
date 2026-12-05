@@ -3302,5 +3302,83 @@
       <node concept="l2Vlx" id="6pDhoE00000c" role="2iSdaV" />
     </node>
   </node>
+  <node concept="24kQdi" id="6pFhoE000001">
+    <ref role="1XX52x" to="3ktp:6pFhoCon001" resolve="ArrayAny" />
+    <node concept="3EZMnI" id="6pFhoE000002" role="2wV5jI">
+      <node concept="3F1sOY" id="6pFhoE000003" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pFhoM01001" resolve="array" />
+      </node>
+      <node concept="3F0ifn" id="6pFhoE000004" role="3EZMnx">
+        <property role="3F0ifm" value=".any(" />
+      </node>
+      <node concept="3F1sOY" id="6pFhoE000006" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pFhoM01002" resolve="function" />
+      </node>
+      <node concept="3F0ifn" id="6pFhoE000007" role="3EZMnx">
+        <property role="3F0ifm" value=")" />
+      </node>
+      <node concept="l2Vlx" id="6pFhoE000005" role="2iSdaV" />
+    </node>
+  </node>
+  <node concept="24kQdi" id="6pFhoE000008">
+    <ref role="1XX52x" to="3ktp:6pFhoCon002" resolve="ArrayAll" />
+    <node concept="3EZMnI" id="6pFhoE000009" role="2wV5jI">
+      <node concept="3F1sOY" id="6pFhoE00000a" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pFhoM02001" resolve="array" />
+      </node>
+      <node concept="3F0ifn" id="6pFhoE00000b" role="3EZMnx">
+        <property role="3F0ifm" value=".all(" />
+      </node>
+      <node concept="3F1sOY" id="6pFhoE00000d" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pFhoM02002" resolve="function" />
+      </node>
+      <node concept="3F0ifn" id="6pFhoE00000e" role="3EZMnx">
+        <property role="3F0ifm" value=")" />
+      </node>
+      <node concept="l2Vlx" id="6pFhoE00000c" role="2iSdaV" />
+    </node>
+  </node>
+  <node concept="24kQdi" id="6pFhoE00000f">
+    <ref role="1XX52x" to="3ktp:6pFhoCon003" resolve="ArrayFind" />
+    <node concept="3EZMnI" id="6pFhoE000010" role="2wV5jI">
+      <node concept="3F1sOY" id="6pFhoE000011" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pFhoM03001" resolve="array" />
+      </node>
+      <node concept="3F0ifn" id="6pFhoE000012" role="3EZMnx">
+        <property role="3F0ifm" value=".find(" />
+      </node>
+      <node concept="3F1sOY" id="6pFhoE000014" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pFhoM03002" resolve="function" />
+      </node>
+      <node concept="3F0ifn" id="6pFhoE000015" role="3EZMnx">
+        <property role="3F0ifm" value=")" />
+      </node>
+      <node concept="l2Vlx" id="6pFhoE000013" role="2iSdaV" />
+    </node>
+  </node>
+  <node concept="24kQdi" id="6pFhoE000016">
+    <ref role="1XX52x" to="3ktp:6pFhoCon004" resolve="ArrayFold" />
+    <node concept="3EZMnI" id="6pFhoE000017" role="2wV5jI">
+      <node concept="3F1sOY" id="6pFhoE000018" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pFhoM04001" resolve="array" />
+      </node>
+      <node concept="3F0ifn" id="6pFhoE000019" role="3EZMnx">
+        <property role="3F0ifm" value=".fold(" />
+      </node>
+      <node concept="3F1sOY" id="6pFhoE00001b" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pFhoM04002" resolve="initial" />
+      </node>
+      <node concept="3F0ifn" id="6pFhoE00001c" role="3EZMnx">
+        <property role="3F0ifm" value="," />
+      </node>
+      <node concept="3F1sOY" id="6pFhoE00001d" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pFhoM04003" resolve="function" />
+      </node>
+      <node concept="3F0ifn" id="6pFhoE00001e" role="3EZMnx">
+        <property role="3F0ifm" value=")" />
+      </node>
+      <node concept="l2Vlx" id="6pFhoE00001a" role="2iSdaV" />
+    </node>
+  </node>
 </model>
 

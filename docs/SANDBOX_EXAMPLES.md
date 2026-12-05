@@ -460,3 +460,7 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase4Filtered | 2より大きい要素 | [3, 4] |
 | phase4Chained | filterしてから2乗 | [9, 16] |
 | phase4Labels | mapで文字列テンプレートへ変換 | [No.1, No.2, No.3, No.4] |
+| phase4Any | 3より大きい要素があるか | true |
+| phase4All | すべて1より大きいか | false |
+| phase4Found | 2より大きい最初の要素 | 3 |
+| phase4Sum | foldで合計 | 10 |
