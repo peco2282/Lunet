@@ -2,12 +2,19 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階1c: コピー更新・安全アクセス・境界診断（2026-12-05）
+
+- コピー更新の値と安全フィールドアクセスの結果を受け手の型引数で置換。型引数が宣言の上限境界を満たすことを不等式で検査（check_RecordType_argument_bounds）。
+- Sandboxにphase3UpdatedBoxValue=8、phase3SafeBoxValue=41、phase3NumberBoxValue=6を追加。
+- 持ち越し: Box<T>を引数に取るgeneric関数（型引数の推論・明示指定ともMPSの呼出し規則が型置換できない）。呼出し規則の置換をbehaviorへ集約する作業が先に必要。
+- Javaテストと CLI は成功。MPSのモデル検査エラー0件をユーザーが確認（負例の診断は未報告）。
+
 ## generic型 段階1b-2: 構築の型検査とSandbox例（2026-12-05）
 
 - record構築の引数をRecordType.memberTypeで置換した型で検査。型引数の個数不一致を診断（check_RecordType_type_arguments）。
 - Sandboxにgeneric record Boxの例を追加。phase3IntBoxValue=42、phase3StringBoxValue=Lunet。
 - 未対応: 型引数の境界の静的診断（実行時は検査する）、コピー更新と安全アクセスの型置換、Box<T>型の引数からの型引数推論。
-- Javaテストと CLI は成功。MPSでの生成・型検査はユーザー確認待ち。
+- Javaテストと CLI は成功。MPSでBoxの例がエラーなしであることをユーザーが確認（型違い・個数不一致の負例は未報告）。
 
 ## generic型 段階1b-1: 型置換とフィールド参照（2026-12-05）
 

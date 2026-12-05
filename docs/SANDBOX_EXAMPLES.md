@@ -432,3 +432,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | --- | --- | --- |
 | phase3IntBoxValue | `Box<Int>(41).value + 1` | 42 |
 | phase3StringBoxValue | `Box<String>("Lunet").value` | Lunet |
+| phase3UpdatedBoxValue | `Box<Int>`を`with { value = 7 }`で更新して+1 | 8 |
+| phase3SafeBoxValue | `Box<Int>?`の`?.value` | 41 |
+| phase3NumberBoxValue | `NumberBox<N: Int>(5).amount + 1` | 6 |
