@@ -291,14 +291,14 @@
         <reference id="8304082404512800042" name="target" index="11G9Jp" />
         <child id="8304082404512800041" name="receiver" index="11G9Jq" />
       </concept>
-      <concept id="8304082404512800020" name="Lunet.structure.RecordType" flags="ng" index="11G9JB">
+      <concept id="8304082404512800020" name="Lunet.structure.RecordType" flags="ng" index="11G9JB"><child id="8304082404515500002" name="typeArguments" index="sb_typeArguments" />
         <reference id="8304082404512800021" name="target" index="11G9JA" />
       </concept>
       <concept id="8304082404512800030" name="Lunet.structure.RecordConstruction" flags="ng" index="11G9JH">
         <child id="8304082404512800032" name="arguments" index="11G9Jj" />
         <child id="8304082404512800031" name="type" index="11G9JG" />
       </concept>
-      <concept id="8304082404512800000" name="Lunet.structure.RecordDeclaration" flags="ng" index="11G9JN">
+      <concept id="8304082404512800000" name="Lunet.structure.RecordDeclaration" flags="ng" index="11G9JN"><child id="8304082404515500001" name="typeParameters" index="sb_typeParameters" />
         <property id="8304082404512800001" name="name" index="11G9JM" />
         <child id="8304082404514309002" name="methods" index="11AUlT" />
         <child id="8304082404514309001" name="interfaces" index="11AUlU" />
@@ -5407,6 +5407,70 @@
           <node concept="11gXbj" id="6pgSb00005b" role="11Ho$W">
             <property role="11gXbi" value="label" />
           </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11G9JN" id="6poSb000004" role="11gBsf">
+      <property role="11G9JM" value="Box" />
+      <node concept="11$MtN" id="6poSb000001" role="sb_typeParameters">
+        <property role="11$MtM" value="T" />
+      </node>
+      <node concept="11G9JT" id="6poSb000003" role="11G9JL">
+        <property role="11G9JS" value="value" />
+        <node concept="11$MtT" id="6poSb000002" role="11G9JZ">
+          <ref role="11$MtS" node="6poSb000001" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6poSb000009" role="11gBsf">
+      <property role="11gNPh" value="phase3IntBox" />
+      <node concept="11G9JH" id="6poSb000008" role="11gBjV">
+        <node concept="11G9JB" id="6poSb000006" role="11G9JG">
+          <ref role="11G9JA" node="6poSb000004" />
+          <node concept="11JIui" id="6poSb000005" role="sb_typeArguments" />
+        </node>
+        <node concept="11gBjS" id="6poSb000007" role="11G9Jj">
+          <property role="11gBjX" value="41" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6poSb000015" role="11gBsf">
+      <property role="11gNPh" value="phase3IntBoxValue" />
+      <node concept="11gXbn" id="6poSb000014" role="11gBjV">
+        <property role="11gXbl" value="+" />
+        <node concept="11G9Jr" id="6poSb000012" role="11gXbm">
+          <ref role="11G9Jp" node="6poSb000003" />
+          <node concept="11glKN" id="6poSb000011" role="11G9Jq">
+            <ref role="11glKM" node="6poSb000009" />
+          </node>
+        </node>
+        <node concept="11gBjS" id="6poSb000013" role="11gXbk">
+          <property role="11gBjX" value="1" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6poSb000010" role="11gBsf">
+      <property role="11gNPh" value="phase3StringBox" />
+      <node concept="11G9JH" id="6poSb00000d" role="11gBjV">
+        <node concept="11G9JB" id="6poSb00000b" role="11G9JG">
+          <ref role="11G9JA" node="6poSb000004" />
+          <node concept="11JIuh" id="6poSb00000a" role="sb_typeArguments" />
+        </node>
+        <node concept="11gXbj" id="6poSb00000c" role="11G9Jj">
+          <property role="11gXbi" value="Lunet" />
+        </node>
+      </node>
+      <node concept="11G9JB" id="6poSb00000f" role="11J6VL">
+        <ref role="11G9JA" node="6poSb000004" />
+        <node concept="11JIuh" id="6poSb00000e" role="sb_typeArguments" />
+      </node>
+    </node>
+    <node concept="11gBjP" id="6poSb000018" role="11gBsf">
+      <property role="11gNPh" value="phase3StringBoxValue" />
+      <node concept="11G9Jr" id="6poSb000017" role="11gBjV">
+        <ref role="11G9Jp" node="6poSb000003" />
+        <node concept="11glKN" id="6poSb000016" role="11G9Jq">
+          <ref role="11glKM" node="6poSb000010" />
         </node>
       </node>
     </node>

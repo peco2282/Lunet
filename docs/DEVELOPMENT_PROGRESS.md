@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階1b-2: 構築の型検査とSandbox例（2026-12-05）
+
+- record構築の引数をRecordType.memberTypeで置換した型で検査。型引数の個数不一致を診断（check_RecordType_type_arguments）。
+- Sandboxにgeneric record Boxの例を追加。phase3IntBoxValue=42、phase3StringBoxValue=Lunet。
+- 未対応: 型引数の境界の静的診断（実行時は検査する）、コピー更新と安全アクセスの型置換、Box<T>型の引数からの型引数推論。
+- Javaテストと CLI は成功。MPSでの生成・型検査はユーザー確認待ち。
+
 ## generic型 段階1b-1: 型置換とフィールド参照（2026-12-05）
 
 - Lunet.behavior.mpsにRecordType.memberType／argumentForを追加（ユーザーがMPSで作った呼び出し例の保存形式を使用）。

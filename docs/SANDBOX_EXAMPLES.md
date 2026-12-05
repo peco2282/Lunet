@@ -425,3 +425,10 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase2WhenLaterNarrowResult | whenの後続の枝で絞り込み | 21 |
 | phase2NestedWhenExitResult | 入れ子whenが全経路returnする後の絞り込み | 31 |
 | phase2MixedGenericResult | 位置引数と名前付き引数の併用 | 8 |
+
+## generic型 段階1
+
+| 宣言 | 内容 | 結果 |
+| --- | --- | --- |
+| phase3IntBoxValue | `Box<Int>(41).value + 1` | 42 |
+| phase3StringBoxValue | `Box<String>("Lunet").value` | Lunet |
