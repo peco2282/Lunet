@@ -46,7 +46,7 @@ public final class Environment {
         }
         Value copy = value;
         if (value instanceof Value.ArrayValue array) copy = new Value.ArrayValue(array.values().stream().map(v -> snapshotValue(v, envs, copies, depth + 1)).toList());
-        if (value instanceof Value.RecordValue record) copy = new Value.RecordValue(record.declaration(), record.fields().stream().map(v -> snapshotValue(v, envs, copies, depth + 1)).toList());
+        if (value instanceof Value.RecordValue record) copy = new Value.RecordValue(record.declaration(), record.typeArguments(), record.fields().stream().map(v -> snapshotValue(v, envs, copies, depth + 1)).toList());
         if (value instanceof Value.ResultValue result) copy = new Value.ResultValue(result.success(), snapshotValue(result.value(), envs, copies, depth + 1));
         copies.put(value, copy);
         return copy;

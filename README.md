@@ -8,7 +8,7 @@ Phase 1はコード実装完了、Phase 2は全体未完了です。今回は`ob
 
 generic class／record／method、宣言側in/out variance、境界由来の汎用メンバー解決等が残っています。関数型varianceを宣言側varianceの完了とは扱いません。既存Sandboxを保持し、新しい関数値・推論例を末尾に追加しています。
 
-Java実行テストは15群・計774 assertions成功。90519構造チェック（2026-12-05再実行）とSandbox CLIも成功しています。MPS Make／Check Model／UI操作・MPS型推論エンジンでの検証は今回未実施です。
+Java実行テストは16群・計789 assertions成功。90519構造チェック（2026-12-05再実行）とSandbox CLIも成功しています。MPS Make／Check Model／UI操作・MPS型推論エンジンでの検証は今回未実施です。
 
 MPSで報告されたgeneric呼出しのラムダ引数型推論エラーに対し、期待型を引数へ直接伝える型規則を修正しました。修正後のMPS確認は未実施です。
 
@@ -423,6 +423,7 @@ java -cp .build/runtime-tests SafeMethodRuntimeTest languages/Lunet.sandbox/mode
 java -cp .build/runtime-tests SmartCastRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
 java -cp .build/runtime-tests BoundedMemberRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
 java -cp .build/runtime-tests GenericNamedArgumentRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests GenericRecordRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
 ```
 
 Pythonのテストファイルは削除しました。以前の保存型規則の限定評価テストは現在の構成にはありません。JavaテストはMPSのMake・型検査を代替しません。`run.py`は保存モデルを実行するランチャーとして保持しています。

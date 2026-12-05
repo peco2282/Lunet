@@ -108,11 +108,18 @@ final class ObjectSupport {
         }
         return true;
     }
+    static boolean sameTypes(java.util.List<Node> a, java.util.List<Node> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) if (!sameType(a.get(i), b.get(i))) return false;
+        return true;
+    }
+
     static boolean sameType(Node a, Node b) { return sameType(a, b, 0); }
     private static boolean sameType(Node a, Node b, int depth) {
         if (a == null || b == null || depth > 128 || !a.kind().equals(b.kind())) return false;
         return switch (a.kind()) {
-            case "ClassType", "InterfaceType", "RecordType" -> a.target() != null && a.target() == b.target();
+            case "ClassType", "InterfaceType" -> a.target() != null && a.target() == b.target();
+            case "RecordType" -> a.target() != null && a.target() == b.target() && sameTypes(a.children("typeArguments"), b.children("typeArguments"));
             case "FunctionType" -> {
                 List<Node> left = a.children("parameterTypes"), right = b.children("parameterTypes");
                 boolean equal = left.size() == right.size();

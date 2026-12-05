@@ -283,15 +283,30 @@ final class TypeInference {
             case "RangeExpression" -> scalar("IntRangeType");
             case "RecordFieldAccess" -> {
                 if (expression.target() == null) throw new RuntimeError("Unresolved field in type inference");
-                yield expression.target().child("typeAnnotation");
+                yield memberType(expression, expression.target().child("typeAnnotation"), caller, depth);
             }
             case "SafeFieldAccess" -> {
                 if (expression.target() == null) throw new RuntimeError("Unresolved field in type inference");
-                Node field = expression.target().child("typeAnnotation");
+                Node field = memberType(expression, expression.target().child("typeAnnotation"), caller, depth);
                 yield field != null && "NullableType".equals(field.kind()) ? field : wrapper("NullableType", "baseType", field);
             }
             default -> throw new RuntimeError("Cannot infer expression type; provide explicit type arguments: " + expression.kind());
         };
+    }
+
+    /** Substitutes a generic record's type arguments, taken from the receiver's declared type, into a field type. */
+    private Node memberType(Node access, Node declared, Environment caller, int depth) {
+        if (access.child("receiver") == null) return declared;
+        Node record = parents.get(access.target());
+        if (record == null || !"RecordDeclaration".equals(record.kind()) || record.children("typeParameters").isEmpty()) return declared;
+        Node receiver = caller.resolveType(expression(access.child("receiver"), caller, depth + 1));
+        if (receiver != null && "NullableType".equals(receiver.kind())) receiver = receiver.child("baseType");
+        if (receiver == null || !"RecordType".equals(receiver.kind()) || receiver.target() != record) {
+            throw new RuntimeError("Cannot infer generic record field type; provide explicit type arguments");
+        }
+        Environment instantiated = new Environment(caller);
+        instantiated.bindTypes(TypeArguments.recordBindings(record, receiver.children("typeArguments"), caller));
+        return instantiated.resolveType(declared);
     }
 
     /** Same stable-declaration and branch facts as the MPS variable-reference rule. */

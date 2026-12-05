@@ -1,6 +1,6 @@
-# generic型の設計案（未承認・未実装）
+# generic型の設計（承認済み・段階1aまで実装）
 
-作成日: 2026-12-05。Phase 2の残項目「generic class／record／methodと宣言側in/out variance」の設計です。コードは変更していません。
+作成日: 2026-12-05。Phase 2の残項目「generic class／record／methodと宣言側in/out variance」の設計です。段階1は、構造・Editor・scope・Java実行（1a）と、型規則・Sandbox例（1b）に分けて実装します。
 
 ## 目標と範囲
 

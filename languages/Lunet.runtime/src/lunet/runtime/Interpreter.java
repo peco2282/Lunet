@@ -533,10 +533,10 @@ public final class Interpreter {
             if (index < 0) throw new RuntimeError("Field does not belong to record");
             if (!seen.add(field)) throw new RuntimeError("Duplicate field update");
             Value replacement = evaluateExpression(update.child("value"), env);
-            checkType(field.child("typeAnnotation"), replacement, true);
+            checkType(fieldType(record.declaration(), record.typeArguments(), field), replacement, true);
             fields.set(index, replacement);
         }
-        return new Value.RecordValue(record.declaration(), fields);
+        return new Value.RecordValue(record.declaration(), record.typeArguments(), fields);
     }
 
     private Value matchResult(Node node, Environment env) {
@@ -638,18 +638,42 @@ public final class Interpreter {
     private Value constructRecord(Node node, Environment env) {
         Node type = node.child("type");
         if (type == null || !"RecordType".equals(type.kind())) throw new RuntimeError("Missing record type");
+        type = env.resolveType(type);
         Node declaration = type.target();
         if (!records.contains(declaration)) throw new RuntimeError("Unresolved or out-of-file record target");
         List<Node> fields = declaration.children("fields");
         List<Node> arguments = node.children("arguments");
         if (fields.size() != arguments.size()) throw new RuntimeError("Record argument count does not match field count");
+        List<Node> typeArguments = type.children("typeArguments");
+        checkGenericRecord(declaration);
+        // Type arguments and bounds are checked before any value argument is evaluated.
+        TypeArguments.recordBindings(declaration, typeArguments, env);
+        typeArguments = typeArguments.stream().map(env::resolveType).toList();
+        typeArguments.forEach(argument -> TypeArguments.requireClosed(argument, 0));
         List<Value> values = new ArrayList<>();
         for (int i = 0; i < fields.size(); i++) {
-            Value value = evaluateExpression(arguments.get(i), env);
-            checkType(fields.get(i).child("typeAnnotation"), value, true);
+            Node expected = fieldType(declaration, typeArguments, fields.get(i));
+            Value value = evaluateArgument(arguments.get(i), expected, env);
+            checkType(expected, value, true);
             values.add(value);
         }
-        return new Value.RecordValue(declaration, values);
+        return new Value.RecordValue(declaration, typeArguments, values);
+    }
+
+    private static void checkGenericRecord(Node declaration) {
+        if (!declaration.children("typeParameters").isEmpty()
+                && (!declaration.children("methods").isEmpty() || !declaration.children("interfaces").isEmpty())) {
+            throw new RuntimeError("Generic records do not support methods or interfaces yet");
+        }
+    }
+
+    /** Declared field type with the record's type arguments substituted. */
+    private static Node fieldType(Node declaration, List<Node> typeArguments, Node field) {
+        Node type = field.child("typeAnnotation");
+        if (declaration.children("typeParameters").isEmpty()) return type;
+        Environment instantiated = new Environment(null);
+        instantiated.bindTypes(TypeArguments.recordBindings(declaration, typeArguments, instantiated));
+        return instantiated.resolveType(type);
     }
 
     private Value safeField(Node node, Environment env) {
@@ -662,6 +686,7 @@ public final class Interpreter {
                     || !ObjectSupport.fields(base.target()).contains(field)) {
                 throw new RuntimeError("Field does not belong to nullable record or class");
             }
+            if ("RecordType".equals(base.kind())) resultType = fieldType(base.target(), base.children("typeArguments"), field);
             validateTypeShape(resultType, 0);
             return new Value.NullValue("NullableType".equals(resultType.kind()) ? resultType.child("baseType") : resultType);
         }
@@ -1404,6 +1429,7 @@ public final class Interpreter {
         if (depth >= 128) throw new RuntimeError("Type nesting limit exceeded");
         return switch (type.kind()) {
             case "TypeParameterType" -> true;
+            case "RecordType" -> type.children("typeArguments").stream().anyMatch(t -> containsTypeParameter(t, depth + 1));
             case "FunctionType" -> type.children("parameterTypes").stream().anyMatch(t -> containsTypeParameter(t, depth + 1))
                     || containsTypeParameter(type.child("returnType"), depth + 1);
             case "ArrayType" -> containsTypeParameter(typeChild(type), depth + 1);
@@ -1428,7 +1454,8 @@ public final class Interpreter {
             case "BoolType" -> value instanceof Value.BoolValue;
             case "ArrayType" -> value instanceof Value.ArrayValue array && array.values().stream()
                     .allMatch(element -> matchesType(typeChild(type), element));
-            case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target();
+            case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
+                    && ObjectSupport.sameTypes(record.typeArguments(), type.children("typeArguments"));
             case "NullableType" -> value instanceof Value.NullValue nullValue
                     ? "AnyType".equals(require(type.child("baseType"), "null base type").kind()) || TypeRelations.subtype(nullValue.baseType(), type.child("baseType"))
                     : matchesType(require(type.child("baseType"), "nullable base type"), value);
@@ -1457,7 +1484,8 @@ public final class Interpreter {
             case "BoolType" -> value instanceof Value.BoolValue;
             case "ArrayType" -> value instanceof Value.ArrayValue array
                     && array.values().stream().allMatch(element -> matchesType(typeChild(type), element));
-            case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target();
+            case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
+                    && ObjectSupport.sameTypes(record.typeArguments(), type.children("typeArguments"));
             case "NullableType" -> value instanceof Value.NullValue nullValue
                     ? "AnyType".equals(require(type.child("baseType"), "null base type").kind()) || TypeRelations.subtype(nullValue.baseType(), type.child("baseType"))
                     : matchesType(require(type.child("baseType"), "nullable base type"), value);
@@ -1474,6 +1502,11 @@ public final class Interpreter {
             validateTypeShape(base, depth + 1);
         } else if ("ArrayType".equals(type.kind())) {
             validateTypeShape(typeChild(type), depth + 1);
+        } else if ("RecordType".equals(type.kind()) && type.target() != null) {
+            if (type.target().children("typeParameters").size() != type.children("typeArguments").size()) {
+                throw new RuntimeError("Record type argument count mismatch");
+            }
+            for (Node argument : type.children("typeArguments")) validateTypeShape(argument, depth + 1);
         } else if ("FunctionType".equals(type.kind())) {
             for (Node parameter : type.children("parameterTypes")) validateTypeShape(parameter, depth + 1);
             validateTypeShape(type.child("returnType"), depth + 1);
@@ -1488,7 +1521,8 @@ public final class Interpreter {
             case "IntType", "IntRangeType", "StringType", "BoolType", "AnyType" -> true;
             case "TaskType", "ResultType" -> true;
             case "FunctionType" -> ObjectSupport.sameType(left, right);
-            case "ClassType", "InterfaceType", "RecordType" -> left.target() != null && left.target() == right.target();
+            case "ClassType", "InterfaceType" -> left.target() != null && left.target() == right.target();
+            case "RecordType" -> ObjectSupport.sameType(left, right);
             case "ArrayType" -> sameType(typeChild(left), typeChild(right));
             case "NullableType" -> sameType(left.child("baseType"), right.child("baseType"));
             default -> false;

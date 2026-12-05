@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階1a: record Box<T>（2026-12-05）
+
+- 構造: RecordDeclaration.typeParameters、RecordType.typeArguments。Editorと、record型パラメータを候補に含めるscopeを追加。
+- Interpreter: 明示型引数での構築、境界検査、フィールドの型置換、is／代入での型引数の一致（不変）、コピー更新、安全アクセス、generic関数内での型引数の転送。
+- 未対応: record の型規則（1b）、Sandbox例（1b）、generic recordのメソッド／interface実装、`Box<T>`型の引数からの型引数推論、class／interface。
+- 検証: Javaテスト789 assertions（GenericRecordRuntimeTest 15を追加）と構造チェック成功。MPS Rebuild／表示は未確認。型規則が未対応なので、MPSでgeneric recordを書くと診断が出る。
+
 ## MPSモデル検査エラー0件を確認（2026-12-05）
 
 - ユーザーのMPS 262で生成前モデル検査のエラーが0件になったことを確認（InfoとWarningは未対応）。

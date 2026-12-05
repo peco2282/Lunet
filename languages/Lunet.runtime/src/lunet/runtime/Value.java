@@ -108,8 +108,9 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
 
     record RangeValue(int start, int end) implements Value {}
 
-    record RecordValue(Node declaration, List<Value> fields) implements Value {
+    record RecordValue(Node declaration, List<Node> typeArguments, List<Value> fields) implements Value {
         public RecordValue {
+            typeArguments = List.copyOf(typeArguments);
             if (declaration == null || fields == null || fields.stream().anyMatch(value -> value == null)) {
                 throw new RuntimeError("Invalid record value");
             }

@@ -21,6 +21,16 @@ final class TypeArguments {
             for (Node parameter : type.children("parameterTypes")) parameters.add(resolve(parameter, environment, depth + 1));
             return FunctionTypes.of(parameters, resolve(type.child("returnType"), environment, depth + 1));
         }
+        if ("RecordType".equals(type.kind()) && !type.children("typeArguments").isEmpty()) {
+            java.util.ArrayList<Node> arguments = new java.util.ArrayList<>();
+            boolean changed = false;
+            for (Node argument : type.children("typeArguments")) {
+                Node resolved = resolve(argument, environment, depth + 1);
+                changed |= resolved != argument;
+                arguments.add(resolved);
+            }
+            return changed ? new Instantiated(type.target(), List.copyOf(arguments)) : type;
+        }
         String role = switch (type.kind()) {
             case "ArrayType" -> "elementType";
             case "NullableType" -> "baseType";
@@ -42,6 +52,19 @@ final class TypeArguments {
         public String property(String name) { return null; }
         public List<Node> children(String name) { return role.equals(name) ? List.of(nested) : List.of(); }
         public Node target() { return null; }
+    }
+
+    private record Instantiated(Node target, List<Node> arguments) implements Node {
+        public String kind() { return "RecordType"; }
+        public String property(String name) { return null; }
+        public List<Node> children(String name) { return "typeArguments".equals(name) ? arguments : List.of(); }
+    }
+
+    /** Type parameter bindings of a record instantiation; empty for an ordinary record. */
+    static Map<Node, Node> recordBindings(Node declaration, List<Node> arguments, Environment environment) {
+        List<Node> parameters = declaration.children("typeParameters");
+        if (parameters.size() != arguments.size()) throw new RuntimeError("Record type argument count mismatch");
+        return parameters.isEmpty() ? Map.of() : bind(parameters, arguments, environment);
     }
 
     static Map<Node, Node> bind(List<Node> parameters, List<Node> arguments, Environment caller) {
@@ -110,6 +133,12 @@ final class TypeArguments {
                     default -> "RecordDeclaration".equals(type.target().kind());
                 };
                 if (!valid) throw new RuntimeError("Invalid nominal type argument target");
+                if ("RecordType".equals(type.kind())) {
+                    if (type.target().children("typeParameters").size() != type.children("typeArguments").size()) {
+                        throw new RuntimeError("Record type argument count mismatch");
+                    }
+                    for (Node argument : type.children("typeArguments")) requireClosed(argument, depth + 1);
+                }
             }
             case "IntType", "StringType", "BoolType", "AnyType", "IntRangeType", "ResultType", "TaskType" -> { }
             default -> throw new RuntimeError("Unsupported type argument: " + type.kind());
