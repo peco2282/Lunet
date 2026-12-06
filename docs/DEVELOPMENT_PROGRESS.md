@@ -2,6 +2,11 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階3c: genericメソッド呼出しの境界診断（2026-12-06、MPS未確認）
+
+- `Lunet.typesystem.mps`に`check_MethodCall_type_bounds`と`check_SafeMethodCall_type_bounds`を追加しました。明示した型引数を、対応する型パラメータの上限境界と不等式で比較します（`check_ClassType_argument_bounds`と同じ方式）。型引数を省略した呼出し（推論）は対象外で、実行時に検査します。
+- 未確認: MPSでのRebuild・Check Model。既存のgenericメソッド例に赤線が出ないか確認が必要です。未コミットです。
+
 ## generic型 段階2h: 継承するclassの構築引数のMPS検査（2026-12-06、MPS未確認）
 
 - `Lunet.typesystem.mps`に`check_InheritingClassConstruction_arguments`を追加しました。直接のsuperTypeを持ち、そのsuperClassがさらに継承しない`ClassConstruction`について、引数を継承フィールド→自身のフィールドの順に対応させ、`type.memberType(field.type)`との不等式で検査します。型引数が省略された構築（推論）は対象外です。
