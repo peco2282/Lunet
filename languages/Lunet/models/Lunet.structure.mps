@@ -1842,6 +1842,17 @@
       <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
     </node>
   </node>
+  <node concept="1TIwiD" id="6pNfd000000">
+    <property role="EcuMT" value="8304082404516300000" />
+    <property role="34LRSv" value="native fn" />
+    <property role="TrG5h" value="NativeFunctionDeclaration" />
+    <ref role="1TJDcQ" node="7cY1JcMvA06" resolve="FunctionDeclaration" />
+    <node concept="1TJgyi" id="6pNfd000001" role="1TKVEl">
+      <property role="IQ2nx" value="8304082404516300001" />
+      <property role="TrG5h" value="symbol" />
+      <ref role="AX2Wp" to="tpck:fKAOsGN" resolve="string" />
+    </node>
+  </node>
   <node concept="1TIwiD" id="6p7Ft000010">
     <property role="EcuMT" value="8304082404515100010" />
     <property role="TrG5h" value="FunctionLambdaExpression" />

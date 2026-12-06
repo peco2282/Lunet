@@ -471,3 +471,5 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase9Sealed | `Marked`と`Source<Int>`を実装するclass | <Seal instance> |
 | phase9BothResult | 複数境界`T: Marked & Source<Int>`のgeneric関数 | <Seal instance> |
 | phase9FirstResult | 依存境界`B: Array<A>`のgeneric関数 | 5 |
+| phase10Max | `native fn`で束縛した`math.max` | 9 |
+| phase10Pad | `native fn`で束縛した`string.padStart` | 007 |

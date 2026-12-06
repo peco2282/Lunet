@@ -28,6 +28,7 @@ public final class Interpreter {
     private java.util.concurrent.atomic.AtomicBoolean cancellation;
     private int cleanupDepth;
     private final Set<Node> objectDeclarations = Collections.newSetFromMap(new IdentityHashMap<>());
+    private NativeLibrary natives = NativeLibrary.standard();
     private final List<YieldFrame> yieldFrames = new ArrayList<>();
 
     public Interpreter() {
@@ -40,6 +41,12 @@ public final class Interpreter {
 
     public Interpreter(Consumer<String> output) {
         this(100_000, 128, output);
+    }
+
+    /** Replaces the native functions that a {@code NativeFunctionDeclaration} may bind to by its symbol. */
+    public Interpreter withNatives(NativeLibrary library) {
+        this.natives = Objects.requireNonNull(library, "library");
+        return this;
     }
 
     public Interpreter(int maxSteps, int maxDepth, Consumer<String> output) {
@@ -90,7 +97,10 @@ public final class Interpreter {
         globals = new Environment(null);
         Set<String> recordNames = new HashSet<>();
         for (Node statement : file.children("statements")) {
-            if ("FunctionDeclaration".equals(statement.kind())) functions.add(statement);
+            if ("FunctionDeclaration".equals(statement.kind()) || "NativeFunctionDeclaration".equals(statement.kind())) {
+                functions.add(statement);
+                validateNative(statement);
+            }
             if ("RecordDeclaration".equals(statement.kind())) {
                 String name = statement.property("name");
                 if (name == null || name.isEmpty() || !recordNames.add(name)) {
@@ -215,7 +225,7 @@ public final class Interpreter {
                 checkType(resolveDeclaredType(declaration.child("typeAnnotation"), env), value, false);
                 env.assign(declaration, value);
             }
-            case "FunctionDeclaration" -> {
+            case "FunctionDeclaration", "NativeFunctionDeclaration" -> {
                 if (!functions.contains(node)) throw new RuntimeError("Nested functions are not callable yet");
             }
             case "RecordDeclaration" -> {
@@ -575,7 +585,7 @@ public final class Interpreter {
         if (cancellation != null) throw new RuntimeError("Nested async is not supported");
         if (tasks.size() >= 32) throw new RuntimeError("Task limit exceeded (32)");
         Node expression = require(node.child("operand"), "async operand");
-        Interpreter worker = new Interpreter(maxSteps, maxDepth, output);
+        Interpreter worker = new Interpreter(maxSteps, maxDepth, output).withNatives(natives);
         worker.parents.putAll(parents);
         worker.functions.addAll(functions);
         worker.records.addAll(records);
@@ -1060,6 +1070,14 @@ public final class Interpreter {
             checkType(parameterType, value, true);
             parameters.define(parameter, value);
         }
+        if (isNative(function)) {
+            tick();
+            List<Value> values = new ArrayList<>();
+            for (Node parameter : params) values.add(parameters.get(parameter));
+            Value result = natives.find(function.property("symbol")).call(values);
+            checkType(parameters.resolveType(function.child("returnType")), result, true);
+            return result;
+        }
         try {
             Node expressionBody = function.child("expressionBody");
             if (expressionBody != null) {
@@ -1075,6 +1093,33 @@ public final class Interpreter {
             throw new RuntimeError("Loop control outside loop");
         }
         throw new RuntimeError("Function completed without return: " + function.property("name"));
+    }
+
+    private static boolean isNative(Node function) {
+        return "NativeFunctionDeclaration".equals(function.kind());
+    }
+
+    /** A native declaration states the signature of one registered function and has no body. */
+    private void validateNative(Node function) {
+        if (!isNative(function)) return;
+        String symbol = function.property("symbol");
+        NativeFunction target = natives.find(symbol == null ? "" : symbol);
+        if (target == null) throw new RuntimeError("Unknown native function: " + symbol);
+        if (function.child("body") != null || function.child("expressionBody") != null) {
+            throw new RuntimeError("Native function cannot have a body: " + symbol);
+        }
+        if (!function.children("typeParameters").isEmpty()) throw new RuntimeError("Native functions cannot be generic: " + symbol);
+        List<Node> params = function.children("params");
+        if (params.size() != target.parameterTypes().size()) throw new RuntimeError("Native parameter count mismatch: " + symbol);
+        for (int i = 0; i < params.size(); i++) {
+            Node type = params.get(i).child("typeAnnotation");
+            if (params.get(i).child("defaultValue") != null) throw new RuntimeError("Native parameters do not support defaults: " + symbol);
+            if (type == null || !target.parameterTypes().get(i).equals(type.kind())) {
+                throw new RuntimeError("Native parameter type mismatch: " + symbol);
+            }
+        }
+        Node result = function.child("returnType");
+        if (result == null || !target.returnType().equals(result.kind())) throw new RuntimeError("Native return type mismatch: " + symbol);
     }
 
     private boolean visible(Node reference, Node target) {

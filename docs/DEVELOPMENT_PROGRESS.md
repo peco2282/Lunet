@@ -2,6 +2,15 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 標準ライブラリのcallable抽象（2026-12-06、MPS未確認）
+
+- **方針**: ホスト関数は`NativeFunction` SPI（`symbol`・パラメータ型・戻り型・`call`）と`NativeLibrary`（明示登録の不変レジストリ）だけで公開する。Java reflectionによる暗黙公開はしない。標準の登録は`NativeLibrary.standard()`にあり、`Interpreter.withNatives`でホストが`with(...)`で拡張できる（重複シンボルは拒否）。
+- **言語側**: `NativeFunctionDeclaration`（`native fn name(params): Type = "symbol"`）を`FunctionDeclaration`のサブConceptとして追加。本体を持たず、ふつうの関数と同じ`FunctionCall`・型規則で呼ぶ。実行時はFile読込時に、シンボルの存在、パラメータ数・型、戻り型、本体なし、非genericを検査し、呼出しでは引数の型検査後にホスト関数を呼んで戻り型も検査する（ステップ予算を1消費）。
+- **標準関数**（Int／String／Boolの範囲）: `math.max`／`math.min`／`math.clamp`／`math.pow`（桁あふれ検査）／`math.gcd`／`math.isqrt`、`string.reverse`／`string.padStart`／`string.isDigits`。
+- **MPS**: 構造・Editor・`check_NativeFunction_declaration`（シンボル必須、本体なし、非generic）。シンボルの存在はMPSでは検査せず、読込時の実行側検査に任せる。
+- 未対応: 関数値としての参照、配列・record・関数型を扱うホスト関数、Random・日時・入出力などの副作用を持つ関数。
+- 検証: Javaテスト25本成功（`NativeLibraryRuntimeTest`を追加）、Sandbox CLI（`phase10Max`／`phase10Pad`）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+
 ## generic型 段階9: 依存境界と複数境界（2026-12-06、MPS未確認）
 
 - **構造**: `IntersectionType`（`left` & `right`、右結合で3つ以上）を追加。型パラメータの上限境界`T: A & B`は、この型を`upperBound`に置く。Editorは`[left] & [right]`で、型スロットで`&`を入力して作る。部分は`class`／`record`／`interface`型だけで、型パラメータの上限境界の位置以外では診断する（`check_IntersectionType_parts`）。

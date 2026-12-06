@@ -11,7 +11,7 @@ final class ObjectSupport {
         return n != null && Set.of("InterfaceDeclaration", "FunctionalInterfaceDeclaration").contains(n.kind());
     }
     static boolean callable(Node n) {
-        return n != null && Set.of("FunctionDeclaration", "LambdaBody", "MethodDeclaration", "AbstractMethodDeclaration").contains(n.kind());
+        return n != null && Set.of("FunctionDeclaration", "NativeFunctionDeclaration", "LambdaBody", "MethodDeclaration", "AbstractMethodDeclaration").contains(n.kind());
     }
     static boolean concrete(Node method) {
         return !"AbstractMethodDeclaration".equals(method.kind())

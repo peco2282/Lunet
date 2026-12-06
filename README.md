@@ -475,7 +475,7 @@ Javaテストは実際にInterpreterと保存モデルCLIを実行し、演算�
 
 元の`.mps`モデルを変更し、`source_gen`などの生成物は直接編集しません。既存ノードIDと参照を維持し、外部Concept IDやroleを推測で追加しない方針です。AIエージェント向けの詳細は[AGENTS.md](AGENTS.md)を参照してください。
 
-`while`は実行予算を消費し、可変変数は専用のslotを使って既存の`val`の意味を維持します。ユーザー定義型は不変のrecordから始めています。標準ライブラリは明示的なcallable抽象を設ける方針で、Java reflectionによる暗黙の公開は行いません。可変フィールド・メソッド・継承は上記の制限付きで実装しています。汎用標準ライブラリのcallable抽象は未実装です。
+`while`は実行予算を消費し、可変変数は専用のslotを使って既存の`val`の意味を維持します。ユーザー定義型は不変のrecordから始めています。標準ライブラリは明示的なcallable抽象を設ける方針で、Java reflectionによる暗黙の公開は行いません。可変フィールド・メソッド・継承は上記の制限付きで実装しています。標準ライブラリのcallable抽象は`NativeFunctionDeclaration`と`NativeLibrary`で実装済み（MPSでは未確認）で、Math系・文字列系の標準関数を登録しています。
 
 ### Phase 2.13の追加
 

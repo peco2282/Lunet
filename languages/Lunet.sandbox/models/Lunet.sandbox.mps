@@ -370,6 +370,7 @@
       <concept id="8304082404512600017" name="Lunet.structure.ArrayType" flags="ng" index="11Ho$y">
         <child id="8304082404512600018" name="elementType" index="11Ho$x" />
       </concept>
+      <concept id="8304082404516300000" name="Lunet.structure.NativeFunctionDeclaration" flags="ng" index="sbNative"><property id="8304082404516300001" name="symbol" index="sbNativeSym" /></concept>
       <concept id="8304082404516200000" name="Lunet.structure.IntersectionType" flags="ng" index="sbInter"><child id="8304082404516200001" name="left" index="sbInterL" /><child id="8304082404516200002" name="right" index="sbInterR" /></concept>
       <concept id="8304082404512600002" name="Lunet.structure.ArrayAccess" flags="ng" index="11Ho$L">
         <child id="8304082404512600003" name="array" index="11Ho$K" />
@@ -6813,6 +6814,53 @@
         <node concept="11Ho$N" id="6pIsS00048" role="11$Mt_">
           <node concept="11gBjS" id="6pIsS00049" role="11Ho$M"><property role="11gBjX" value="6" /></node>
         </node>
+      </node>
+    </node>
+    <node concept="sbNative" id="6pNfS00001" role="11gBsf">
+      <property role="11Juxk" value="nativeMax" />
+      <property role="sbNativeSym" value="math.max" />
+      <node concept="11Juxi" id="6pNfS00002" role="11Juxr">
+        <property role="11Juxh" value="a" />
+        <node concept="11JIui" id="6pNfS00008" role="11Juxg" />
+      </node>
+      <node concept="11Juxi" id="6pNfS00003" role="11Juxr">
+        <property role="11Juxh" value="b" />
+        <node concept="11JIui" id="6pNfS00009" role="11Juxg" />
+      </node>
+      <node concept="11JIui" id="6pNfS00010" role="11Juxq" />
+    </node>
+    <node concept="11gBjP" id="6pNfS00011" role="11gBsf">
+      <property role="11gNPh" value="phase10Max" />
+      <node concept="11IfOj" id="6pNfS00012" role="11gBjV">
+        <ref role="11IfOi" node="6pNfS00001" />
+        <node concept="11gBjS" id="6pNfS00013" role="11IfOh"><property role="11gBjX" value="3" /></node>
+        <node concept="11gBjS" id="6pNfS00014" role="11IfOh"><property role="11gBjX" value="9" /></node>
+      </node>
+    </node>
+    <node concept="sbNative" id="6pNfS00007" role="11gBsf">
+      <property role="11Juxk" value="nativePad" />
+      <property role="sbNativeSym" value="string.padStart" />
+      <node concept="11Juxi" id="6pNfS00004" role="11Juxr">
+        <property role="11Juxh" value="text" />
+        <node concept="11JIuh" id="6pNfS00015" role="11Juxg" />
+      </node>
+      <node concept="11Juxi" id="6pNfS00005" role="11Juxr">
+        <property role="11Juxh" value="width" />
+        <node concept="11JIui" id="6pNfS00016" role="11Juxg" />
+      </node>
+      <node concept="11Juxi" id="6pNfS00006" role="11Juxr">
+        <property role="11Juxh" value="fill" />
+        <node concept="11JIuh" id="6pNfS00017" role="11Juxg" />
+      </node>
+      <node concept="11JIuh" id="6pNfS00018" role="11Juxq" />
+    </node>
+    <node concept="11gBjP" id="6pNfS00019" role="11gBsf">
+      <property role="11gNPh" value="phase10Pad" />
+      <node concept="11IfOj" id="6pNfS00020" role="11gBjV">
+        <ref role="11IfOi" node="6pNfS00007" />
+        <node concept="11gXbj" id="6pNfS00021" role="11IfOh"><property role="11gXbi" value="7" /></node>
+        <node concept="11gBjS" id="6pNfS00022" role="11IfOh"><property role="11gBjX" value="3" /></node>
+        <node concept="11gXbj" id="6pNfS00023" role="11IfOh"><property role="11gXbi" value="0" /></node>
       </node>
     </node>
   </node>

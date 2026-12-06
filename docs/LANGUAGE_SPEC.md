@@ -129,7 +129,7 @@ taskScopeはyieldまたは退出時に子タスクを回収し、失敗時には
 
 ## 標準ライブラリ・モジュール・互換性
 
-print / assert、文字列加工、配列集約・reverse / distinct / sorted等は既存の組み込みConceptとInterpreter処理として実装されている。独立した標準ライブラリ・callable抽象・パッケージ配布基盤は未実装。今後の公開APIはLunet固有の型・関数として定義する。
+print / assert、文字列加工、配列集約・reverse / distinct / sorted等は既存の組み込みConceptとInterpreter処理として実装されている。標準ライブラリ向けのcallable抽象は`NativeFunctionDeclaration`（`native fn max(a: Int, b: Int): Int = "math.max"`）で、実行側の`NativeLibrary`に明示登録した関数だけを呼べる（reflectionは使わない）。標準関数は`math.max／min／clamp／pow／gcd／isqrt`と`string.reverse／padStart／isDigits`。パッケージ配布基盤は未実装。今後の公開APIはLunet固有の型・関数として定義する。
 
 現在の論理実行単位はFile。別File／別モデルをまたぐLunet import、Module、Package / Namespace、export / public / internal / private、モジュール初期化順序・循環依存の仕様は未実装。MPSの物理モデルやJava packageをLunetのモジュールと同一視しない。Phase 10で宣言identity・可視性・初期化失敗の扱いを設計し、Phase 12のローダー・パッケージ基盤はそれを再利用する。
 
