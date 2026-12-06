@@ -2,6 +2,15 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## メソッド参照 `::receiver.method`（束縛メソッドの関数値化、2026-12-06、MPS未確認）
+
+- **構文**: `MethodReference`（`::receiver.method`、エイリアス`method ref`）を追加。レシーバ式を一度だけ評価し、そのオブジェクト／recordに束縛したメソッドを、メソッド宣言の引数型・戻り型を持つ`FunctionType`の関数値にする。`val step = ::counter.increment`、`items.map(::obj.read)`のように、関数型の期待位置や配列操作の引数に使える。
+- **実行時**: 呼出し先はレシーバの実行時クラスで決まる（仮想ディスパッチ。親クラスのメソッドを指定しても子のoverrideが呼ばれる）。レシーバのクラス型引数の束縛も保持し、署名はそれで置換する（`Cell<Int>`の`get`は`() -> Int`）。参照後にレシーバ変数を再代入しても束縛済みのオブジェクトは変わらず、状態の変更は共有される。レシーバがnull、メソッドがレシーバに属さない、genericメソッド、既定引数付きメソッド、ラムダのレシーバは実行時エラー。
+- **MPS**: 構造・Editor・scope（`MethodCall.target`と同じ候補。制約を複製）・`typeof_MethodReference`を追加。型規則はレシーバ型から型パラメータの上限・交差型の先頭成分を辿り、`SafeMethodCall`と同じ所属検査（継承・実装の連鎖）を行ったうえで、`ClassType`／`RecordType`／`InterfaceType`の`memberType`で引数型・戻り型を置換して`FunctionType`にする。nullableなレシーバ、genericメソッド、既定引数は診断する。
+- **Interpreter**: `Interpreter.createMethodReference`が参照値を作り、`TypeInference.methodReferenceType`が静的型を返す。呼出しは既存の`FunctionValueCall`と配列操作をそのまま使う。
+- 検証: Javaテスト26本（新規`MethodReferenceRuntimeTest`12件を含む。仮想ディスパッチ、状態共有、再代入に対する束縛、型引数置換、型・個数の不一致、配列`map`、null・所属外・generic・既定引数の拒否）、Sandbox CLI（`phase15Bound`／`phase15First` = 2／`phase15Second` = 3）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+- 未対応: `?.`の安全なメソッド参照、genericメソッド・既定引数付きメソッド、ラムダ（SAM）のレシーバ、`::Class.method`のような未束縛メソッド参照。
+
 ## null比較による絞り込み（2026-12-06、MPS未確認）
 
 - **構文**: `NullCheckExpression`（`x == null`／`x != null`、エイリアス`null check`）を追加。Boolを返し、実行時は評価結果が`null`かどうかで比較する。既存の`ComparisonExpression`は変更していない（null型を持たない）。オペランドはnullable型か型パラメータでなければ診断する（`check_NullCheckExpression_operand`）。

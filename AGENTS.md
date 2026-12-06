@@ -49,7 +49,7 @@
 - Intは32bit・オーバーフロー検査付き、除算は0方向へ切り捨て、ゼロ除算はエラーです。Bool演算は短絡評価です。既定予算は100,000ステップ・評価深度128で、設定可能な評価深度も128以下、AST包含深度は固定128です。
 - 全経路returnの静的保証はなく、戻り値なしの関数終了は実行時エラーです。未実行の不正部分を必ず実行時検査するとは保証しません。
 - `SavedModel`は保存済みpersistence v9のローカル実参照を読む限定ローダーです。live `SNode`アダプター、MPS Run Configuration、通常の`.lunet`パーサーは未実装です。将来のMPS接続は管理されたread action内でidentityを保つ`Node`スナップショットを作る設計を維持してください。
-- `while`等のループも実行予算を消費し、`var`は専用slotで扱って既存`val`を可変化しないでください。ユーザー型（record・class・interface）は実装済みです。標準ライブラリの明示的callable抽象（`NativeFunction`／`NativeLibrary`と`NativeFunctionDeclaration`）を実装済みです。ホスト関数はレジストリへの明示登録だけで公開し、reflectionで暗黙公開しないでください。
+- `while`等のループも実行予算を消費し、`var`は専用slotで扱って既存`val`を可変化しないでください。ユーザー型（record・class・interface）は実装済みです。標準ライブラリの明示的callable抽象（`NativeFunction`／`NativeLibrary`と`NativeFunctionDeclaration`）を実装済みです。ホスト関数はレジストリへの明示登録だけで公開し、reflectionで暗黙公開しないでください。メソッド参照`::receiver.method`はレシーバを一度だけ評価して束縛し、実行時クラスの実装を呼びます（静的な宣言名だけで呼び先を固定しない）。
 
 ## 変更時の検証
 

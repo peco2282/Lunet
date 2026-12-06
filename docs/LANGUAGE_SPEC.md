@@ -129,7 +129,7 @@ taskScopeはyieldまたは退出時に子タスクを回収し、失敗時には
 
 ## 標準ライブラリ・モジュール・互換性
 
-print / assert、文字列加工、配列集約・reverse / distinct / sorted等は既存の組み込みConceptとInterpreter処理として実装されている。標準ライブラリ向けのcallable抽象は`NativeFunctionDeclaration`（`native fn max(a: Int, b: Int): Int = "math.max"`）で、実行側の`NativeLibrary`に明示登録した関数だけを呼べる（reflectionは使わない）。標準関数は`math.max／min／clamp／pow／gcd／isqrt`、`string.reverse／padStart／isDigits／toInt／count／words／lines`、`array.sum／max／min／mean／indexOf／take／drop／rangeOf`（`Array<Int>`）、`random.next／between／shuffle`（シード引数による決定的な関数）、`time.isLeapYear／daysInMonth／dayOfWeek／daysBetween`（暦計算のみ）。関数は`::name`で関数値として参照できる（genericと既定引数付きは不可）。パッケージ配布基盤は未実装。今後の公開APIはLunet固有の型・関数として定義する。
+print / assert、文字列加工、配列集約・reverse / distinct / sorted等は既存の組み込みConceptとInterpreter処理として実装されている。標準ライブラリ向けのcallable抽象は`NativeFunctionDeclaration`（`native fn max(a: Int, b: Int): Int = "math.max"`）で、実行側の`NativeLibrary`に明示登録した関数だけを呼べる（reflectionは使わない）。標準関数は`math.max／min／clamp／pow／gcd／isqrt`、`string.reverse／padStart／isDigits／toInt／count／words／lines`、`array.sum／max／min／mean／indexOf／take／drop／rangeOf`（`Array<Int>`）、`random.next／between／shuffle`（シード引数による決定的な関数）、`time.isLeapYear／daysInMonth／dayOfWeek／daysBetween`（暦計算のみ）。関数は`::name`で関数値として参照できる（genericと既定引数付きは不可）。メソッドは`::receiver.method`で、レシーバを一度評価して束縛した関数値にできる（仮想ディスパッチ、レシーバのクラス型引数を置換した署名、nullableレシーバ・genericメソッド・既定引数付きは不可）。パッケージ配布基盤は未実装。今後の公開APIはLunet固有の型・関数として定義する。
 
 現在の論理実行単位はFile。別File／別モデルをまたぐLunet import、Module、Package / Namespace、export / public / internal / private、モジュール初期化順序・循環依存の仕様は未実装。MPSの物理モデルやJava packageをLunetのモジュールと同一視しない。Phase 10で宣言identity・可視性・初期化失敗の扱いを設計し、Phase 12のローダー・パッケージ基盤はそれを再利用する。
 

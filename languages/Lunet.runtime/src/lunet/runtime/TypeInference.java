@@ -298,6 +298,7 @@ final class TypeInference {
             }
             case "FunctionLambdaExpression" -> FunctionTypes.signature(expression, caller, parents, depth + 1);
             case "FunctionReference" -> FunctionTypes.reference(expression.target());
+            case "MethodReference" -> methodReferenceType(expression, caller, depth);
             case "FunctionValueCall", "SafeFunctionValueCall" -> {
                 Node function = caller.resolveType(expression(expression.child("function"), caller, depth + 1));
                 boolean safe = "SafeFunctionValueCall".equals(expression.kind());
@@ -375,6 +376,28 @@ final class TypeInference {
             }
             default -> throw new RuntimeError("Cannot infer expression type; provide explicit type arguments: " + expression.kind());
         };
+    }
+
+    /** The function type of a bound method: declared parameter and result types with the receiver's class arguments. */
+    private Node methodReferenceType(Node reference, Environment caller, int depth) {
+        Node method = reference.target();
+        if (method == null) throw new RuntimeError("Unresolved method reference");
+        if (!method.children("typeParameters").isEmpty()) throw new RuntimeError("Generic methods cannot be referenced as values");
+        if (reference.child("receiver") == null) throw new RuntimeError("Missing method reference receiver");
+        Node receiver = caller.resolveType(expression(reference.child("receiver"), caller, depth + 1));
+        if (receiver != null && "NullableType".equals(receiver.kind())) throw new RuntimeError("Method reference requires a non-null receiver");
+        if (receiver == null || receiver.target() == null) throw new RuntimeError("Cannot infer method reference receiver");
+        Environment instantiated = new Environment(caller);
+        instantiated.bindTypes(ObjectSupport.bindings(receiver.target(),
+                receiver.children("typeArguments").stream().map(caller::resolveType).toList()));
+        List<Node> types = new ArrayList<>();
+        for (Node parameter : method.children("params")) {
+            if (parameter.child("defaultValue") != null) throw new RuntimeError("Methods with defaults cannot be referenced as values");
+            if (parameter.child("typeAnnotation") == null) throw new RuntimeError("Missing parameter type");
+            types.add(instantiated.resolveType(parameter.child("typeAnnotation")));
+        }
+        if (method.child("returnType") == null) throw new RuntimeError("Missing return type");
+        return FunctionTypes.of(types, instantiated.resolveType(method.child("returnType")));
     }
 
     private Node methodResult(Node call, Environment caller, int depth) {

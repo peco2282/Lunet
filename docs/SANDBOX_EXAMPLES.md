@@ -482,3 +482,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase13While | `while (value is Int)`の本体で`value + 1` | 7 |
 | phase13Flow | 代入済みの`var current: Any`を`is Int`で絞って`current + 1` | 42 |
 | phase14NullPresent | `value != null`で`Int?`を絞って`value + 1`（引数41） | 42 |
+| phase15Bound | `::objectCounter.increment`（束縛メソッドの関数値） | <function> |
+| phase15First | `phase15Bound()`の1回目（既存の`sampleCounter`が1回増やした後） | 2 |
+| phase15Second | `phase15Bound()`の2回目（同じオブジェクトの状態を共有） | 3 |

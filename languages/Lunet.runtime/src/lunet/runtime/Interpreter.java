@@ -454,6 +454,7 @@ public final class Interpreter {
                 case "LambdaExpression" -> createLambda(node, env);
                 case "FunctionLambdaExpression" -> createFunctionLambda(node, env);
                 case "FunctionReference" -> createFunctionReference(node);
+                case "MethodReference" -> createMethodReference(node, env);
                 case "FunctionValueCall" -> callFunctionValue(node, env);
                 case "SafeFunctionValueCall" -> callFunctionValue(node, env);
                 case "ThisExpression" -> {
@@ -871,6 +872,43 @@ public final class Interpreter {
         Node target = require(node.target(), "function reference target");
         if (!functions.contains(target)) throw new RuntimeError("Unresolved or out-of-file function reference");
         return new Value.FunctionValue(FunctionTypes.reference(target), target, globals);
+    }
+
+    /**
+     * A bound method as a first-class value: the receiver is evaluated once, the implementation is chosen by its
+     * runtime class (virtual dispatch) and the generic class bindings of the receiver are kept with it.
+     */
+    private Value createMethodReference(Node node, Environment env) {
+        Node contract = require(node.target(), "method reference target");
+        if (!contract.children("typeParameters").isEmpty()) throw new RuntimeError("Generic methods cannot be referenced as values");
+        if (contract.children("params").stream().anyMatch(p -> p.child("defaultValue") != null)) {
+            throw new RuntimeError("Methods with defaults cannot be referenced as values");
+        }
+        Value receiver = evaluateExpression(require(node.child("receiver"), "method reference receiver"), env);
+        if (receiver instanceof Value.NullValue) throw new RuntimeError("Method reference receiver is null");
+        Node contractOwner = parents.get(contract);
+        Node declaration = ObjectSupport.declaration(receiver);
+        if (declaration == null || (!ObjectSupport.lineage(declaration).contains(contractOwner)
+                && !ObjectSupport.interfaces(declaration).contains(contractOwner))) throw new RuntimeError("Method does not belong to receiver");
+        Node implementation = ObjectSupport.methods(declaration).get(ObjectSupport.slot(contract));
+        if (implementation == null || !ObjectSupport.concrete(implementation)) throw new RuntimeError("Unimplemented abstract method");
+        if (implementation.children("params").size() != contract.children("params").size()) throw new RuntimeError("Method argument count mismatch");
+        Map<Node, Node> classBindings = receiver instanceof Value.ObjectValue object
+                ? ObjectSupport.bindings(object.declaration, object.typeArguments)
+                : receiver instanceof Value.RecordValue record
+                ? ObjectSupport.bindings(record.declaration(), record.typeArguments()) : Map.of();
+        Environment instance = new Environment(null);
+        instance.bindTypes(classBindings);
+        List<Node> types = new ArrayList<>();
+        for (Node parameter : contract.children("params")) {
+            types.add(require(resolveDeclaredType(parameter.child("typeAnnotation"), instance), "Missing parameter type"));
+        }
+        Node signature = FunctionTypes.of(types, require(resolveDeclaredType(contract.child("returnType"), instance), "Missing return type"));
+        TypeArguments.requireClosed(signature, 0);
+        Environment captured = new Environment(globals);
+        captured.bindTypes(classBindings);
+        captured.bindReceiver(receiver);
+        return new Value.FunctionValue(signature, implementation, captured);
     }
 
     private Value invokeNative(Node function, List<Value> values) {
