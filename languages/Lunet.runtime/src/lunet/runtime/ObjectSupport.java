@@ -195,17 +195,34 @@ final class ObjectSupport {
     }
     /** A SAM supplies omitted annotations; explicit annotations remain invariant. */
     static boolean lambdaSignature(Node contract, Node implementation) {
+        return lambdaSignature(contract, implementation, Map.of());
+    }
+    /** The contract's types are first instantiated with the lambda's own type arguments. */
+    static boolean lambdaSignature(Node contract, Node implementation, Map<Node, Node> bindings) {
         if (contract.child("returnType") == null) return false;
+        Environment instantiated = new Environment(null);
+        instantiated.bindTypes(bindings);
         if (implementation.child("returnType") != null
-                && !sameType(contract.child("returnType"), implementation.child("returnType"))) return false;
+                && !sameType(instantiated.resolveType(contract.child("returnType")), implementation.child("returnType"))) return false;
         List<Node> expected = contract.children("params"), actual = implementation.children("params");
         if (expected.size() != actual.size()) return false;
         for (int i = 0; i < expected.size(); i++) {
             Node type = expected.get(i).child("typeAnnotation");
             if (type == null || (actual.get(i).child("typeAnnotation") != null
-                    && !sameType(type, actual.get(i).child("typeAnnotation")))) return false;
+                    && !sameType(instantiated.resolveType(type), actual.get(i).child("typeAnnotation")))) return false;
         }
         return true;
+    }
+    /** Parameter type a lambda's contract gives, instantiated with the lambda's written type arguments. */
+    static Node lambdaParameterType(Node lambda, int index, Environment env) {
+        Node written = lambda.child("type");
+        Node contract = sam(written.target());
+        if (index < 0 || index >= contract.children("params").size()) return null;
+        Node type = contract.children("params").get(index).child("typeAnnotation");
+        if (type == null || written.target().children("typeParameters").isEmpty()) return type;
+        Environment instantiated = new Environment(null);
+        instantiated.bindTypes(bindings(written.target(), env.resolveType(written).children("typeArguments")));
+        return instantiated.resolveType(type);
     }
     /** Arguments of one declaration conform when each follows the parameter's variance. */
     static boolean conforms(Node declaration, List<Node> actual, List<Node> expected) {
@@ -251,7 +268,11 @@ final class ObjectSupport {
     }
     static boolean matches(Node type, Value value) {
         if (type.target() == null) return false;
-        if ("InterfaceType".equals(type.kind()) && value instanceof Value.LambdaValue lambda) return lambda.declaration == type.target();
+        if ("InterfaceType".equals(type.kind()) && value instanceof Value.LambdaValue lambda) {
+            if (lambda.declaration != type.target()) return false;
+            return type.target().children("typeParameters").isEmpty()
+                    || conforms(type.target(), lambda.typeArguments, type.children("typeArguments"));
+        }
         Node owner = declaration(value);
         if (owner == null) return false;
         if (!"ClassType".equals(type.kind())) {
@@ -277,9 +298,6 @@ final class ObjectSupport {
     }
     static void validate(Set<Node> declarations) {
         for (Node owner : declarations) {
-            if ("FunctionalInterfaceDeclaration".equals(owner.kind()) && !owner.children("typeParameters").isEmpty()) {
-                throw new RuntimeError("Generic functional interfaces are not supported");
-            }
             for (Node ancestor : lineage(owner)) if (!declarations.contains(ancestor)) throw new RuntimeError("Out-of-file superclass");
             for (Node iface : interfaces(owner)) if (!declarations.contains(iface)) throw new RuntimeError("Out-of-file interface");
             if (isInterface(owner) && (owner.child("superType") != null || !owner.children("fields").isEmpty())) {

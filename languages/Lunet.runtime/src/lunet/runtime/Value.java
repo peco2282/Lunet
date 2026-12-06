@@ -45,6 +45,7 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
         final Node declaration;
         final Node implementation;
         Environment captured;
+        java.util.List<Node> typeArguments = java.util.List.of();
         LambdaValue(Node declaration, Node implementation, Environment captured) {
             this.declaration = declaration; this.implementation = implementation; this.captured = captured;
         }

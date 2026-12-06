@@ -41,6 +41,7 @@ public final class Environment {
         }
         if (value instanceof Value.LambdaValue lambda) {
             Value.LambdaValue copy = new Value.LambdaValue(lambda.declaration, lambda.implementation, null);
+            copy.typeArguments = lambda.typeArguments;
             copies.put(value, copy);
             copy.captured = lambda.captured.snapshot(envs, copies, depth + 1);
             return copy;

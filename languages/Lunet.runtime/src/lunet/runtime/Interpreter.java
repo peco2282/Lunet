@@ -898,17 +898,30 @@ public final class Interpreter {
     }
 
     private Value createLambda(Node node, Environment env) {
-        Node type = require(node.child("type"), "lambda interface type");
-        if (!"InterfaceType".equals(type.kind()) || !objectDeclarations.contains(type.target())) throw new RuntimeError("Unresolved lambda interface");
+        Node written = require(node.child("type"), "lambda interface type");
+        if (!"InterfaceType".equals(written.kind()) || !objectDeclarations.contains(written.target())) throw new RuntimeError("Unresolved lambda interface");
+        Node type = written;
+        List<Node> typeArguments = List.of();
+        Map<Node, Node> lambdaBindings = Map.of();
+        if (!written.target().children("typeParameters").isEmpty()) {
+            type = env.resolveType(written);
+            typeArguments = type.children("typeArguments");
+            TypeArguments.recordBindings(type.target(), typeArguments, env);
+            typeArguments = typeArguments.stream().map(env::resolveType).toList();
+            typeArguments.forEach(argument -> TypeArguments.requireClosed(argument, 0));
+            lambdaBindings = ObjectSupport.bindings(type.target(), typeArguments);
+        }
         Node contract = ObjectSupport.sam(type.target());
         Node implementation = require(node.child("implementation"), "lambda implementation");
         if (!Set.of("FunctionDeclaration", "LambdaBody").contains(implementation.kind()) || !ObjectSupport.concrete(implementation)
-                || !ObjectSupport.lambdaSignature(contract, implementation)) throw new RuntimeError("Lambda signature mismatch");
+                || !ObjectSupport.lambdaSignature(contract, implementation, lambdaBindings)) throw new RuntimeError("Lambda signature mismatch");
         if (implementation.child("body") != null && implementation.child("expressionBody") != null) throw new RuntimeError("Multiple lambda bodies");
         if (implementation.children("params").stream().anyMatch(p -> !"Parameter".equals(p.kind()) || p.child("defaultValue") != null)) {
             throw new RuntimeError("Lambda parameters do not support defaults");
         }
-        return new Value.LambdaValue(type.target(), implementation, env);
+        Value.LambdaValue created = new Value.LambdaValue(type.target(), implementation, env);
+        created.typeArguments = typeArguments;
+        return created;
     }
 
     private Value callMethod(Node node, Environment env) {
@@ -962,7 +975,9 @@ public final class Interpreter {
         Map<Node, Node> classBindings = receiver instanceof Value.ObjectValue object
                 ? ObjectSupport.bindings(object.declaration, object.typeArguments)
                 : receiver instanceof Value.RecordValue record
-                ? ObjectSupport.bindings(record.declaration(), record.typeArguments()) : Map.of();
+                ? ObjectSupport.bindings(record.declaration(), record.typeArguments())
+                : receiver instanceof Value.LambdaValue typed && !typed.declaration.children("typeParameters").isEmpty()
+                ? ObjectSupport.bindings(typed.declaration, typed.typeArguments) : Map.of();
         if (!implementation.children("typeParameters").isEmpty() || !node.children("typeArguments").isEmpty()) {
             // Method type arguments and bounds are settled before any value argument is evaluated.
             Map<Node, Node> all = new IdentityHashMap<>(classBindings);
@@ -1271,11 +1286,8 @@ public final class Interpreter {
                 Node implementation = parents.get(declaration);
                 Node lambda = parents.get(implementation);
                 if (lambda != null && "LambdaExpression".equals(lambda.kind()) && lambda.child("type") != null) {
-                    Node contract = ObjectSupport.sam(lambda.child("type").target());
                     int index = implementation.children("params").indexOf(declaration);
-                    if (index >= 0 && index < contract.children("params").size()) {
-                        type = contract.children("params").get(index).child("typeAnnotation");
-                    }
+                    if (index >= 0) type = ObjectSupport.lambdaParameterType(lambda, index, env);
                 }
             }
         } else if (expression.target() != null && ("GenericFunctionCall".equals(expression.kind())

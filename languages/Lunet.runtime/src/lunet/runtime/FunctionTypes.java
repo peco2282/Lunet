@@ -129,8 +129,7 @@ final class FunctionTypes {
                 return expected.children("parameterTypes").get(index);
             }
         } else if ("LambdaExpression".equals(lambda.kind()) && lambda.child("type") != null) {
-            List<Node> parameters = ObjectSupport.sam(lambda.child("type").target()).children("params");
-            if (index < parameters.size()) return parameters.get(index).child("typeAnnotation");
+            return ObjectSupport.lambdaParameterType(lambda, index, env);
         }
         return null;
     }

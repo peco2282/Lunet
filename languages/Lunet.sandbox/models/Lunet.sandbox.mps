@@ -6582,6 +6582,59 @@
       </node>
       <node concept="11JIuh" id="6pOsb00000d" role="11J6VL" />
     </node>
+    <node concept="11ASoR" id="6pFiS00001" role="11gBsf">
+      <property role="11ASqi" value="Mapper" />
+      <node concept="11$MtN" id="6pFiS00002" role="sb_InterfaceDeclaration_typeParameters">
+        <property role="11$MtM" value="T" />
+      </node>
+      <node concept="11$MtN" id="6pFiS00003" role="sb_InterfaceDeclaration_typeParameters">
+        <property role="11$MtM" value="R" />
+      </node>
+      <node concept="11ASiB" id="6pFiS00004" role="11ASqh">
+        <property role="11Juxk" value="map" />
+        <node concept="11$MtT" id="6pFiS00008" role="11Juxq">
+          <ref role="11$MtS" node="6pFiS00003" />
+        </node>
+        <node concept="11Juxi" id="6pFiS00005" role="11Juxr">
+          <property role="11Juxh" value="input" />
+          <node concept="11$MtT" id="6pFiS00009" role="11Juxg">
+            <ref role="11$MtS" node="6pFiS00002" />
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pFiS00007" role="11gBsf">
+      <property role="11gNPh" value="phase7Mapper" />
+      <node concept="11ASaV" id="6pFiS00010" role="11gBjV">
+        <node concept="11ASnJ" id="6pFiS00011" role="11ASaU">
+          <ref role="11ASnI" node="6pFiS00001" />
+          <node concept="11JIui" id="6pFiS00012" role="sb_InterfaceType_typeArguments" />
+          <node concept="11JIui" id="6pFiS00013" role="sb_InterfaceType_typeArguments" />
+        </node>
+        <node concept="11AS3f" id="6pFiS00014" role="11ASaT">
+          <node concept="11Juxi" id="6pFiS00006" role="11Juxr">
+            <property role="11Juxh" value="value" />
+            <node concept="11JIui" id="6pFiS00015" role="11Juxg" />
+          </node>
+          <node concept="11JIui" id="6pFiS00016" role="11Juxq" />
+          <node concept="11glKN" id="6pFiS00017" role="11Juxt">
+            <ref role="11glKM" node="6pFiS00006" />
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pFiS00018" role="11gBsf">
+      <property role="11gNPh" value="phase7Mapped" />
+      <node concept="11ASkn" id="6pFiS00019" role="11gBjV">
+        <ref role="11ASkl" node="6pFiS00004" />
+        <node concept="11glKN" id="6pFiS00020" role="11ASkm">
+          <ref role="11glKM" node="6pFiS00007" />
+        </node>
+        <node concept="11gBjS" id="6pFiS00021" role="11ASkk">
+          <property role="11gBjX" value="4" />
+        </node>
+      </node>
+    </node>
   </node>
 </model>
 

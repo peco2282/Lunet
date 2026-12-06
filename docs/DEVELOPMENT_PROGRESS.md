@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階6: generic fun interface・多段継承の構築検査・推論呼出しの境界（2026-12-06、MPS未確認）
+
+- **generic fun interface（実行時）**: `FunctionalInterfaceDeclaration`の型パラメータ拒否をやめ、ラムダ値が書かれた型引数を保持する（`LambdaValue.typeArguments`）。署名照合は契約の型を型引数で置換して行い、省略したラムダ引数の型も置換後の型を使う。メソッド呼出しは型引数の束縛でSAMと既定メソッドを評価し、型検査（`is`・代入）は型引数をvariance付きで比較する。`GenericFunInterfaceRuntimeTest`（アサーション追加）とSandbox `phase7Mapper`／`phase7Mapped`で確認。
+- **generic fun interface（MPS）**: `FunctionalInterfaceDeclaration`のEditorに`<T, R>`を追加し、`check_Lambda_contextual_signature`のSAM契約の型を`subject.type.memberType(...)`で置換してから比較する。
+- **多段継承の構築引数検査（MPS）**: `check_InheritingClassConstruction_depth3_arguments`と`depth4`を追加（継承2段・3段まで）。4段以上の継承は実行時検査のみ。
+- **推論呼出しの境界診断（MPS）**: 型引数を推論する`FunctionCall`・`MethodCall`・`SafeMethodCall`の型規則に、型パラメータを含まない上限境界との不等式（推論した型変数 ≦ 境界）を追加。型パラメータを含む境界は実行時検査のまま。
+- 検証: Javaテスト22本成功、Sandbox CLI実行成功、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+
 ## generic型 段階3c: genericメソッド呼出しの境界診断（2026-12-06、MPS未確認）
 
 - `Lunet.typesystem.mps`に`check_MethodCall_type_bounds`と`check_SafeMethodCall_type_bounds`を追加しました。明示した型引数を、対応する型パラメータの上限境界と不等式で比較します（`check_ClassType_argument_bounds`と同じ方式）。型引数を省略した呼出し（推論）は対象外で、実行時に検査します。
