@@ -95,7 +95,31 @@ public final class SmartCastRuntimeTest {
         for(var make:List.of(inWhen,whenElse,laterBranch,nested,nestedWhen)) eq(probe(make,false,false),"42");
         error("",()->probe(fallsThrough,false,false));
         eq(probe(inWhen,true,false),"42");
-        error("",()->probe(inWhen,true,true));
+        // an assignment before the check does not stop the narrowing; one between the check and the use does
+        eq(probe(inWhen,true,true),"44");
+        java.util.function.Function<Node,List<Node>> assignedInside=p->List.of(n("WhenStatement")
+            .c("branches",branch(is(v(p),"IntType"),block(n("AssignmentStatement").c("target",ref(v(p))).c("value",i(5)),ret(u(p))))).c("elseBody",block()));
+        error("",()->probe(assignedInside,true,true));
+        error("",()->probe(assignedInside,true,false));
+        // while body
+        java.util.function.Function<Node,List<Node>> whileBody=p->List.of(n("WhileStatement").c("condition",is(v(p),"IntType")).c("body",block(ret(u(p)))));
+        eq(probe(whileBody,false,false),"42");
+        eq(probe(whileBody,true,false),"42");
+        // break and continue leave the loop body like return
+        java.util.function.Function<Node,List<Node>> breakGuard=p->List.of(n("WhileStatement").c("condition",n("BoolLiteral").p("value","true"))
+            .c("body",block(iff(not(is(v(p),"IntType")),block(n("BreakStatement")),null),ret(u(p)))));
+        eq(probe(breakGuard,false,false),"42");
+        java.util.function.Function<Node,List<Node>> continueGuard=p->List.of(n("WhileStatement").c("condition",n("BoolLiteral").p("value","true"))
+            .c("body",block(iff(not(is(v(p),"IntType")),block(n("ContinueStatement")),null),ret(u(p)))));
+        eq(probe(continueGuard,false,false),"42");
+        // a when whose leading branches exit narrows what follows
+        java.util.function.Function<Node,List<Node>> whenPrefix=p->List.of(n("WhenStatement")
+            .c("branches",branch(not(is(v(p),"IntType")),block(ret(i(1))))).c("elseBody",block()),ret(u(p)));
+        eq(probe(whenPrefix,false,false),"42");
+        eq(probe(whenPrefix,true,false),"42");
+        java.util.function.Function<Node,List<Node>> whenFalls=p->List.of(n("WhenStatement")
+            .c("branches",branch(not(is(v(p),"IntType")),block()),branch(n("BoolLiteral").p("value","true"),block())).c("elseBody",block()),ret(u(p)));
+        error("",()->probe(whenFalls,false,false));
         if(args.length>0){var saved=new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]),"main"));
             eq(saved.get("phase2WhenSmart"),"22");eq(saved.get("phase2NestedExitSmart"),"32");eq(saved.get("phase2VarSmart"),"42");}
         System.out.println("PASS: "+assertions+" smart cast assertions");

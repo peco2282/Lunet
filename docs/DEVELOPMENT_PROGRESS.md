@@ -2,6 +2,16 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## Smart Castの拡張（2026-12-06、MPS未確認）
+
+- **while本体**: `while (x is T)`の本体では`x`をTとして扱う。
+- **break／continue**: 先行ifの枝の最後が`break`／`continue`でも、`return`と同様に「抜ける枝」とみなし、同じBlockの後続文の条件事実に使う。
+- **先行when**: `when`の先頭から連続して抜ける（直接のreturn／break／continue）枝について、その枝の条件が偽である事実を後続文に伝える。抜けない枝が現れたらそれ以降の枝は使わない（先行の枝が実行された経路では後続の条件が不明なため）。
+- **varの書込み位置**: 一度でも代入されるvarも、ローカル（Block内で宣言）なら、事実の有効範囲（そのif・when・while・`&&`／`||`、またはBlock）の内側に代入がない場合に絞り込める。範囲内に代入がある、ラムダを越える、またはFile直下のvar（関数呼出しで代入され得る）の場合は絞り込まない。
+- **MPS**: `typeof_VariableReference`に、while分岐、break／continue、先行when、範囲内の代入の走査（`levelAssignment`）、ラムダ越えの停止（`lambdaCrossed`）を追加。Interpreter側の型引数推論（`TypeInference.refinedType`）も同じ条件。ただしJava側の先行whenの枝の終了判定は入れ子のif／whenも辿る（MPSは直接の最後の文だけ）。
+- 検証: Javaテスト25本成功（`SmartCastRuntimeTest`を拡張）、Sandbox CLI（`phase13Prefix`／`phase13While`／`phase13Flow`を追加）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+- 未対応: ループの継続条件を越える精密なフロー解析、`do-while`と`for`の条件、`null`比較による絞り込み、先行whenのelse枝の事実。
+
 ## 関数参照 `::name`（native関数の関数値化、2026-12-06、MPS未確認）
 
 - **構文**: `FunctionReference`（`::function`）を追加。File直下の、genericでなく既定引数もない関数（通常の関数とnative関数の両方）を、宣言した引数型・戻り型の`FunctionType`を持つ関数値にする。`val f = ::nativeMax`、`[4, 9, 16].map(::nativeIsqrt)`のように、関数型の期待位置や配列操作の引数に使える。

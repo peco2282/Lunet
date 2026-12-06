@@ -410,18 +410,32 @@ final class TypeInference {
     /** Same stable-declaration and branch facts as the MPS variable-reference rule. */
     private Node refinedType(Node reference) {
         Node target = reference.target();
+        // A var is narrowed only where nothing assigns it between the check and the use. File-level vars
+        // are excluded once reassigned, because any call may assign them.
+        boolean flowVar = "MutableVariableDeclaration".equals(target == null ? "" : target.kind()) && reassigned(target);
         if (target == null || !("VariableDeclaration".equals(target.kind()) || "Parameter".equals(target.kind())
-                || "MutableVariableDeclaration".equals(target.kind()) && !reassigned(target))) return null;
+                || "MutableVariableDeclaration".equals(target.kind())
+                        && (!flowVar || "Block".equals(parents.get(target) == null ? "" : parents.get(target).kind())))) return null;
+        boolean lambdaCrossed = false;
         Node child = reference;
         for (int depth = 0; depth < 128; depth++) {
             Node owner = parents.get(child);
             if (owner == null) return null;
+            if ("LambdaBody".equals(owner.kind())) lambdaCrossed = true;
             Deque<Node> positive = new ArrayDeque<>(), negative = new ArrayDeque<>();
             if ("Block".equals(owner.kind())) {
                 List<Node> statements = owner.children("statements");
                 int position = statements.indexOf(child);
                 for (int i = position - 1; i >= 0; i--) {
                     Node previous = statements.get(i);
+                    if ("WhenStatement".equals(previous.kind())) {
+                        // The leading branches that exit tell what held when the statement completed.
+                        for (Node branch : previous.children("branches")) {
+                            if (!endsWithReturn(branch.child("body"))) break;
+                            enqueue(negative, branch.child("condition"));
+                        }
+                        continue;
+                    }
                     if (!"IfStatement".equals(previous.kind())) continue;
                     if (endsWithReturn(previous.child("body"))) enqueue(negative, previous.child("condition"));
                     if (endsWithReturn(previous.child("elseBody"))) enqueue(positive, previous.child("condition"));
@@ -434,6 +448,7 @@ final class TypeInference {
                 int excluded = position >= 0 ? position : child == owner.child("elseBody") ? branches.size() : 0;
                 for (int i = 0; i < excluded; i++) enqueue(negative, branches.get(i).child("condition"));
             }
+            if ("WhileStatement".equals(owner.kind()) && child == owner.child("body")) enqueue(positive, owner.child("condition"));
             if ("IfStatement".equals(owner.kind())) {
                 if (child == owner.child("body")) enqueue(positive, owner.child("condition"));
                 if (child == owner.child("elseBody")) enqueue(negative, owner.child("condition"));
@@ -441,6 +456,7 @@ final class TypeInference {
                 if ("&&".equals(owner.property("operator"))) enqueue(positive, owner.child("left"));
                 if ("||".equals(owner.property("operator"))) enqueue(negative, owner.child("left"));
             }
+            if (flowVar && (lambdaCrossed || assignedWithin(owner, target))) { positive.clear(); negative.clear(); }
             while (!positive.isEmpty() || !negative.isEmpty()) {
                 boolean truth = !positive.isEmpty();
                 Node condition = (truth ? positive : negative).removeFirst();
@@ -477,7 +493,7 @@ final class TypeInference {
             List<Node> statements = current.children("statements");
             if (statements.isEmpty()) return false;
             Node last = statements.get(statements.size() - 1);
-            if ("ReturnStatement".equals(last.kind())) continue;
+            if (Set.of("ReturnStatement", "BreakStatement", "ContinueStatement").contains(last.kind())) continue;
             List<Node> exits = new ArrayList<>();
             if ("IfStatement".equals(last.kind())) {
                 exits.add(last.child("body"));
@@ -494,6 +510,18 @@ final class TypeInference {
             }
         }
         return true;
+    }
+
+    /** Some assignment to the declaration lies inside the region. */
+    private boolean assignedWithin(Node region, Node declaration) {
+        for (Node node : parents.keySet()) {
+            if (!"AssignmentStatement".equals(node.kind()) && !"NullCoalescingAssignment".equals(node.kind())) continue;
+            Node written = node.child("target");
+            if (written == null || written.target() != declaration) continue;
+            Node up = node;
+            for (int steps = 0; up != null && steps < 128; steps++, up = parents.get(up)) if (up == region) return true;
+        }
+        return false;
     }
 
     private boolean reassigned(Node declaration) {

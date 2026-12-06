@@ -308,3 +308,5 @@ val result = closure()
 `T : Array<Int>`など閉じた配列上限境界を持つ型パラメータは、配列の添字・length・集約・reverse・distinct・sorted・算術・for・inで上限の要素型を利用する。Int専用演算、sortedのInt/String制約、配列の不変性、実行時の境界／長さ検査は維持する。
 
 依存境界と複数境界: 上限境界は`T: Cmp<T>`や`B: Array<A>`のように同じ宣言の型パラメータを含められる（型パラメータそのものは不可）。`T: A & B`は`A`と`B`の両方を満たす型引数だけを許す（部分はclass／record／interface型）。Editorでは境界の位置で`&`を入力して作る。
+
+Smart Castの対象: 不変のval／Parameterと、ローカルのvarの条件事実（`is`、`!`、`&&`、`||`）が、if・when・while・短絡式の本体と、return／break／continueで抜ける先行if・whenの後続文に伝わる。varは、事実の有効範囲に代入やラムダ越えがある場合は絞り込まない。
