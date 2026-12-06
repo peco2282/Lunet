@@ -2,6 +2,12 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階4b: MPSのvariance型規則（2026-12-06、MPS未確認）
+
+- `Lunet.typesystem.mps`に`InequationReplacementRule`を3つ追加しました（`subtype_ClassType_variance`／`subtype_InterfaceType_variance`／`subtype_RecordType_variance`）。同じ宣言を指す型どうしの比較だけ`isApplicableClause`（MPSのsrcで確認した`IsReplacementRuleApplicable_ConceptFunction`）で対象にし、型引数ごとに`out`は共変、`in`は反変、無印は等式で比較します。
+- 宣言が異なる場合は従来の`SubtypingRule`（宣言した継承）を使います。
+- 未確認: MPSでのRebuild・Check Model。`Source4<Int>`を`Source4<Any>`へ代入する例の確認は戻ってから行います（Sandboxは未変更）。
+
 ## 文字列・配列の操作: repeat／split／join（2026-12-06）
 
 - 新Concept `StringRepeat`（`"ab".repeat(3)`）、`StringSplit`（`"a,b".split(",")`、結果はArray<String>）、`ArrayJoin`（`words.join("-")`）。結果の長さは100万文字まで、repeatの回数は0以上、splitの区切りは空文字不可。
