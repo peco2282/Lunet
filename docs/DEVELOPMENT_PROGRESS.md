@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階4: 宣言側のin／out（構造・実行、2026-12-05）
+
+- structure／Editor: TypeParameterのサブConcept `OutTypeParameter`（別名out）と`InTypeParameter`（別名in）。型パラメータ欄で`out`／`in`を入力して作る。
+- Interpreter: 部分型・`is`・代入の型引数をvarianceに従って比較（out=共変、in=反変、指定なし=不変）。宣言の検査（outは出力位置だけ、inは入力位置だけ、varフィールドと配列要素は不変位置、関数型の引数位置で反転）。
+- 検証: 構造チェックと全20テスト成功（GenericClassRuntimeTest 62 assertions）。Sandboxにout付きrecordの例（phase4OutBox=Source4(5)）。MPSのRebuild、Check Modelのエラー、Sandbox表示はユーザーが確認（段階3bの型規則の誤りを修正後）。
+- 未対応: **MPSの型規則**。MPSはvarianceによる部分型を認めず、不変として扱う（`Source4<Int>`を`Source4<Any>`に代入するとエラー）。宣言位置の検査も実行時のみ。InequationReplacementRuleの適用条件のIDを確認できていないため、MPS側の追加は見送り。
+
 ## generic型 段階3b: genericメソッドの型規則（2026-12-05）
 
 - behavior: MethodCall／SafeMethodCallにsubstituteWithを追加。型規則はgenericメソッドの呼出しで型引数を型変数（または明示指定）にし、受け手の型引数を置換してから引数と戻り値を照合する。型引数の個数を診断する。

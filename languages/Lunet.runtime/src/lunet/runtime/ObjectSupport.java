@@ -141,6 +141,48 @@ final class ObjectSupport {
         }
         return slots;
     }
+    /** out parameters appear only in output positions, in parameters only in input positions. */
+    static void checkVariance(Node owner) {
+        if (owner.children("typeParameters").stream().allMatch(p -> TypeArguments.variance(p) == 0)) return;
+        for (Node field : owner.children("fields")) variancePosition(owner, field.child("typeAnnotation"), "MutableField".equals(field.kind()) ? 0 : 1, 0);
+        for (Node method : owner.children("methods")) {
+            variancePosition(owner, method.child("returnType"), 1, 0);
+            for (Node parameter : method.children("params")) variancePosition(owner, parameter.child("typeAnnotation"), -1, 0);
+        }
+        if (owner.child("superType") != null) variancePosition(owner, owner.child("superType"), 1, 0);
+        for (Node type : owner.children("interfaces")) variancePosition(owner, type, 1, 0);
+    }
+    private static void variancePosition(Node owner, Node type, int polarity, int depth) {
+        if (type == null) return;
+        if (depth >= 128) throw new RuntimeError("Type nesting limit exceeded");
+        switch (type.kind()) {
+            case "TypeParameterType" -> {
+                Node parameter = type.target();
+                if (parameter != null && owner.children("typeParameters").contains(parameter)) {
+                    int variance = TypeArguments.variance(parameter);
+                    if (variance != 0 && variance != polarity) {
+                        throw new RuntimeError("Variance violation: " + (variance > 0 ? "out" : "in") + " type parameter "
+                                + parameter.property("name") + " used in an incompatible position");
+                    }
+                }
+            }
+            case "NullableType" -> variancePosition(owner, type.child("baseType"), polarity, depth + 1);
+            case "ArrayType" -> variancePosition(owner, type.child("elementType"), 0, depth + 1);
+            case "FunctionType" -> {
+                for (Node parameter : type.children("parameterTypes")) variancePosition(owner, parameter, -polarity, depth + 1);
+                variancePosition(owner, type.child("returnType"), polarity, depth + 1);
+            }
+            case "ClassType", "RecordType", "InterfaceType" -> {
+                if (type.target() == null) return;
+                List<Node> parameters = type.target().children("typeParameters"), arguments = type.children("typeArguments");
+                for (int i = 0; i < arguments.size() && i < parameters.size(); i++) {
+                    int variance = TypeArguments.variance(parameters.get(i));
+                    variancePosition(owner, arguments.get(i), variance > 0 ? polarity : variance < 0 ? -polarity : 0, depth + 1);
+                }
+            }
+            default -> { }
+        }
+    }
     static boolean signature(Node a, Node b, Environment environment) {
         if (!sameType(environment.resolveType(a.child("returnType")), environment.resolveType(b.child("returnType")))) return false;
         List<Node> ap = a.children("params"), bp = b.children("params");
@@ -162,6 +204,19 @@ final class ObjectSupport {
             Node type = expected.get(i).child("typeAnnotation");
             if (type == null || (actual.get(i).child("typeAnnotation") != null
                     && !sameType(type, actual.get(i).child("typeAnnotation")))) return false;
+        }
+        return true;
+    }
+    /** Arguments of one declaration conform when each follows the parameter's variance. */
+    static boolean conforms(Node declaration, List<Node> actual, List<Node> expected) {
+        List<Node> parameters = declaration.children("typeParameters");
+        if (actual.size() != expected.size() || actual.size() != parameters.size()) return sameTypes(actual, expected);
+        for (int i = 0; i < actual.size(); i++) {
+            int variance = TypeArguments.variance(parameters.get(i));
+            boolean ok = variance == 0 ? sameType(actual.get(i), expected.get(i))
+                    : variance > 0 ? TypeRelations.subtype(actual.get(i), expected.get(i))
+                    : TypeRelations.subtype(expected.get(i), actual.get(i));
+            if (!ok) return false;
         }
         return true;
     }
@@ -203,12 +258,12 @@ final class ObjectSupport {
             if (!interfaces(owner).contains(type.target())) return false;
             if (type.target().children("typeParameters").isEmpty()) return true;
             List<Node> own = value instanceof Value.ObjectValue object ? object.typeArguments : List.of();
-            return sameTypes(argumentsFor(owner, own, type.target()), type.children("typeArguments"));
+            return conforms(type.target(), argumentsFor(owner, own, type.target()), type.children("typeArguments"));
         }
         if (!type.target().children("typeParameters").isEmpty()) {
             // Type arguments stay invariant after being lifted to the expected ancestor.
             return value instanceof Value.ObjectValue object && lineage(owner).contains(type.target())
-                    && sameTypes(argumentsFor(owner, object.typeArguments, type.target()), type.children("typeArguments"));
+                    && conforms(type.target(), argumentsFor(owner, object.typeArguments, type.target()), type.children("typeArguments"));
         }
         return isClass(owner) && lineage(owner).contains(type.target());
     }
@@ -259,6 +314,7 @@ final class ObjectSupport {
                     }
                 }
             }
+            checkVariance(owner);
             Map<Node, Node> methods = methods(owner);
             if (!isInterface(owner) && !"AbstractClassDeclaration".equals(owner.kind()) && methods.values().stream().anyMatch(m -> !concrete(m))) {
                 throw new RuntimeError("Unimplemented abstract method");

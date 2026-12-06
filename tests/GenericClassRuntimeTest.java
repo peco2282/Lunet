@@ -194,6 +194,53 @@ public final class GenericClassRuntimeTest {
         N abstractGeneric=n("AbstractMethodDeclaration").p("name","g").c("typeParameters",tp("G")).c("returnType",n("IntType"));
         N faceG=n("InterfaceDeclaration").p("name","G").c("methods",abstractGeneric);
         error("cannot be abstract or override",()->run(faceG));
+        // declaration-site variance
+        N ro=n("OutTypeParameter").p("name","R");
+        N rv=n("RecordField").p("name","v").c("typeAnnotation",var0(ro));
+        N outBox=n("RecordDeclaration").p("name","OutBox").c("typeParameters",ro).c("fields",rv);
+        N rt=n("TypeParameter").p("name","S");
+        N fixedField=n("RecordField").p("name","v").c("typeAnnotation",var0(rt));
+        N fixedBox=n("RecordDeclaration").p("name","FixedBox").c("typeParameters",rt).c("fields",fixedField);
+        N intOut=var("o",n("RecordConstruction").c("type",type("RecordType",outBox).c("typeArguments",n("IntType"))).c("arguments",i(3)));
+        N anyOut=type("RecordType",outBox).c("typeArguments",n("AnyType"));
+        eq(run(outBox,intOut,var("r",ref(intOut)).c("typeAnnotation",anyOut)).get("r"),"OutBox(3)");
+        eq(run(outBox,intOut,var("r",is(ref(intOut),anyOut))).get("r"),"true");
+        error("Type mismatch",()->run(outBox,var("o",n("RecordConstruction").c("type",anyOut).c("arguments",i(1))).c("typeAnnotation",type("RecordType",outBox).c("typeArguments",n("IntType")))));
+        N intFixed=var("o",n("RecordConstruction").c("type",type("RecordType",fixedBox).c("typeArguments",n("IntType"))).c("arguments",i(3)));
+        eq(run(fixedBox,intFixed,var("r",is(ref(intFixed),type("RecordType",fixedBox).c("typeArguments",n("AnyType"))))).get("r"),"false");
+        // in parameters accept the opposite direction
+        N ci=n("InTypeParameter").p("name","C");
+        N item=n("Parameter").p("name","item").c("typeAnnotation",var0(ci));
+        N accept=n("MethodDeclaration").p("name","accept").c("params",item).c("returnType",n("IntType")).c("expressionBody",i(1));
+        N sink=n("ClassDeclaration").p("name","Sink").c("typeParameters",ci).c("methods",accept);
+        N anySink=var("k",make(ct(sink,n("AnyType")))).c("typeAnnotation",ct(sink,n("IntType")));
+        eq(run(sink,anySink,var("r",call(ref(anySink),accept,i(4)))).get("r"),"1");
+        error("Type mismatch",()->run(sink,var("k",make(ct(sink,n("IntType")))).c("typeAnnotation",ct(sink,n("AnyType")))));
+        // out and in are checked where the parameter is used
+        N co=n("OutTypeParameter").p("name","O");
+        N held2=n("MutableField").p("name","h").c("typeAnnotation",var0(co));
+        error("Variance violation",()->run(n("ClassDeclaration").p("name","MutOut").c("typeParameters",co).c("fields",held2)));
+        N co2=n("OutTypeParameter").p("name","P");
+        N p2=n("Parameter").p("name","p").c("typeAnnotation",var0(co2));
+        N put=n("MethodDeclaration").p("name","put").c("params",p2).c("returnType",n("IntType")).c("expressionBody",i(0));
+        error("Variance violation",()->run(n("ClassDeclaration").p("name","PutOut").c("typeParameters",co2).c("methods",put)));
+        N ci2=n("InTypeParameter").p("name","Q");
+        N get2=n("MethodDeclaration").p("name","get").c("returnType",var0(ci2)).c("expressionBody",i(0));
+        error("Variance violation",()->run(n("ClassDeclaration").p("name","GetIn").c("typeParameters",ci2).c("methods",get2)));
+        // a function parameter flips the direction again
+        N co3=n("OutTypeParameter").p("name","W");
+        N fn=n("FunctionType").c("parameterTypes",var0(co3)).c("returnType",n("IntType"));
+        N use=n("MethodDeclaration").p("name","use").c("params",n("Parameter").p("name","f").c("typeAnnotation",n("FunctionType").c("parameterTypes",var0(co3)).c("returnType",n("IntType")))).c("returnType",n("IntType")).c("expressionBody",i(0));
+        eq(run(n("ClassDeclaration").p("name","UseOut").c("typeParameters",co3).c("methods",use),var("ok2",i(1))).get("ok2"),"1");
+        N co5=n("OutTypeParameter").p("name","V5");
+        N useBad=n("MethodDeclaration").p("name","useBad").c("params",n("Parameter").p("name","f").c("typeAnnotation",n("FunctionType").c("returnType",var0(co5)))).c("returnType",n("IntType")).c("expressionBody",i(0));
+        error("Variance violation",()->run(n("ClassDeclaration").p("name","UseBad").c("typeParameters",co5).c("methods",useBad)));
+        // nested generic types follow the variance of their own parameters
+        N co4=n("OutTypeParameter").p("name","Z");
+        N nested=n("RecordField").p("name","n").c("typeAnnotation",type("RecordType",outBox).c("typeArguments",var0(co4)));
+        eq(run(outBox,n("RecordDeclaration").p("name","Wrap").c("typeParameters",co4).c("fields",nested),var("ok",i(1))).get("ok"),"1");
+        N nestedFixed=n("RecordField").p("name","n").c("typeAnnotation",type("RecordType",fixedBox).c("typeArguments",var0(co4)));
+        error("Variance violation",()->run(fixedBox,n("RecordDeclaration").p("name","WrapFixed").c("typeParameters",co4).c("fields",nestedFixed)));
         System.out.println("PASS: "+assertions+" generic class assertions");
     }
 }

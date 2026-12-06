@@ -67,6 +67,15 @@ final class TypeArguments {
         return parameters.isEmpty() ? Map.of() : bind(parameters, arguments, environment);
     }
 
+    static boolean isTypeParameter(Node node) {
+        return node != null && Set.of("TypeParameter", "OutTypeParameter", "InTypeParameter").contains(node.kind());
+    }
+
+    /** Declaration-site variance: 1 for out, -1 for in, 0 for invariant. */
+    static int variance(Node parameter) {
+        return "OutTypeParameter".equals(parameter.kind()) ? 1 : "InTypeParameter".equals(parameter.kind()) ? -1 : 0;
+    }
+
     static Map<Node, Node> bind(List<Node> parameters, List<Node> arguments, Environment caller) {
         if (parameters.isEmpty() || parameters.size() != arguments.size()) {
             throw new RuntimeError("Generic type argument count mismatch");
@@ -76,7 +85,7 @@ final class TypeArguments {
         for (int i = 0; i < parameters.size(); i++) {
             Node parameter = parameters.get(i);
             String name = parameter.property("name");
-            if (!"TypeParameter".equals(parameter.kind()) || name == null || name.isBlank()
+            if (!isTypeParameter(parameter) || name == null || name.isBlank()
                     || !names.add(name) || result.containsKey(parameter)) {
                 throw new RuntimeError("Missing or duplicate type parameter");
             }

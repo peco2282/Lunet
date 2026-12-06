@@ -1578,7 +1578,7 @@ public final class Interpreter {
             case "ArrayType" -> value instanceof Value.ArrayValue array && array.values().stream()
                     .allMatch(element -> matchesType(typeChild(type), element));
             case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
-                    && ObjectSupport.sameTypes(record.typeArguments(), type.children("typeArguments"));
+                    && ObjectSupport.conforms(type.target(), record.typeArguments(), type.children("typeArguments"));
             case "NullableType" -> value instanceof Value.NullValue nullValue
                     ? "AnyType".equals(require(type.child("baseType"), "null base type").kind()) || TypeRelations.subtype(nullValue.baseType(), type.child("baseType"))
                     : matchesType(require(type.child("baseType"), "nullable base type"), value);
@@ -1608,7 +1608,7 @@ public final class Interpreter {
             case "ArrayType" -> value instanceof Value.ArrayValue array
                     && array.values().stream().allMatch(element -> matchesType(typeChild(type), element));
             case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
-                    && ObjectSupport.sameTypes(record.typeArguments(), type.children("typeArguments"));
+                    && ObjectSupport.conforms(type.target(), record.typeArguments(), type.children("typeArguments"));
             case "NullableType" -> value instanceof Value.NullValue nullValue
                     ? "AnyType".equals(require(type.child("baseType"), "null base type").kind()) || TypeRelations.subtype(nullValue.baseType(), type.child("baseType"))
                     : matchesType(require(type.child("baseType"), "nullable base type"), value);

@@ -7,6 +7,7 @@
   <imports />
   <registry>
     <language id="0e7af343-d0a5-43e1-97c9-6f714d8802f4" name="Lunet">
+      <concept id="8304082404515900001" name="Lunet.structure.OutTypeParameter" flags="ng" index="sbOutTP" />
       <concept id="8304082404515800050" name="Lunet.structure.ArrayFold" flags="ng" index="sbG_ArrayFold">
         <child id="8304082404515800051" name="array" index="sbG_ArrayFold_array" />
         <child id="8304082404515800052" name="initial" index="sbG_ArrayFold_initial" />
@@ -6466,6 +6467,40 @@
           <property role="11gXbi" value="s" />
         </node>
       </node>
+    </node>
+    <node concept="11G9JN" id="6pVsb000004" role="11gBsf">
+      <property role="11G9JM" value="Source4" />
+      <node concept="sbOutTP" id="6pVsb000001" role="sb_typeParameters">
+        <property role="11$MtM" value="R" />
+      </node>
+      <node concept="11G9JT" id="6pVsb000003" role="11G9JL">
+        <property role="11G9JS" value="item" />
+        <node concept="11$MtT" id="6pVsb000002" role="11G9JZ">
+          <ref role="11$MtS" node="6pVsb000001" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pVsb000009" role="11gBsf">
+      <property role="11gNPh" value="phase4OutBox" />
+      <node concept="11G9JH" id="6pVsb000008" role="11gBjV">
+        <node concept="11G9JB" id="6pVsb000006" role="11G9JG">
+          <ref role="11G9JA" node="6pVsb000004" />
+          <node concept="11JIui" id="6pVsb000005" role="sb_typeArguments" />
+        </node>
+        <node concept="11gBjS" id="6pVsb000007" role="11G9Jj">
+          <property role="11gBjX" value="5" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pVsb00000d" role="11gBsf">
+      <property role="11gNPh" value="phase4OutValue" />
+      <node concept="11G9Jr" id="6pVsb00000b" role="11gBjV">
+        <ref role="11G9Jp" node="6pVsb000003" />
+        <node concept="11glKN" id="6pVsb00000a" role="11G9Jq">
+          <ref role="11glKM" node="6pVsb000009" />
+        </node>
+      </node>
+      <node concept="11JIui" id="6pVsb00000c" role="11J6VL" />
     </node>
   </node>
 </model>

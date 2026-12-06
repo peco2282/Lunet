@@ -2105,5 +2105,17 @@
       <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
     </node>
   </node>
+  <node concept="1TIwiD" id="6pVar0000010">
+    <property role="EcuMT" value="8304082404515900001" />
+    <property role="34LRSv" value="out" />
+    <property role="TrG5h" value="OutTypeParameter" />
+    <ref role="1TJDcQ" node="6p3Gt000000" resolve="TypeParameter" />
+  </node>
+  <node concept="1TIwiD" id="6pVar0000020">
+    <property role="EcuMT" value="8304082404515900002" />
+    <property role="34LRSv" value="in" />
+    <property role="TrG5h" value="InTypeParameter" />
+    <ref role="1TJDcQ" node="6p3Gt000000" resolve="TypeParameter" />
+  </node>
 </model>
 

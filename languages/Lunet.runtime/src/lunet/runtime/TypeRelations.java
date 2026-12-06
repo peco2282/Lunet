@@ -20,16 +20,20 @@ final class TypeRelations {
         if ("NullableType".equals(actual.kind())) return false;
         if ("AnyType".equals(expected.kind())) return true;
         if (ObjectSupport.sameType(actual, expected)) return true;
+        if (actual.kind().equals(expected.kind()) && ("RecordType".equals(actual.kind()) || "InterfaceType".equals(actual.kind()))
+                && actual.target() != null && actual.target() == expected.target()) {
+            return ObjectSupport.conforms(expected.target(), actual.children("typeArguments"), expected.children("typeArguments"));
+        }
         if ("ClassType".equals(actual.kind()) && "ClassType".equals(expected.kind())) {
             if (!ObjectSupport.lineage(actual.target()).contains(expected.target())) return false;
-            return expected.target().children("typeParameters").isEmpty() || ObjectSupport.sameTypes(
+            return expected.target().children("typeParameters").isEmpty() || ObjectSupport.conforms(expected.target(),
                     ObjectSupport.argumentsFor(actual.target(), actual.children("typeArguments"), expected.target()),
                     expected.children("typeArguments"));
         }
         if (("ClassType".equals(actual.kind()) || "RecordType".equals(actual.kind()))
                 && "InterfaceType".equals(expected.kind())) {
             if (!ObjectSupport.interfaces(actual.target()).contains(expected.target())) return false;
-            return expected.target().children("typeParameters").isEmpty() || ObjectSupport.sameTypes(
+            return expected.target().children("typeParameters").isEmpty() || ObjectSupport.conforms(expected.target(),
                     ObjectSupport.argumentsFor(actual.target(), actual.children("typeArguments"), expected.target()),
                     expected.children("typeArguments"));
         }
