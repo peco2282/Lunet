@@ -310,3 +310,5 @@ val result = closure()
 依存境界と複数境界: 上限境界は`T: Cmp<T>`や`B: Array<A>`のように同じ宣言の型パラメータを含められる（型パラメータそのものは不可）。`T: A & B`は`A`と`B`の両方を満たす型引数だけを許す（部分はclass／record／interface型）。Editorでは境界の位置で`&`を入力して作る。
 
 Smart Castの対象: 不変のval／Parameterと、ローカルのvarの条件事実（`is`、`!`、`&&`、`||`）が、if・when・while・短絡式の本体と、return／break／continueで抜ける先行if・whenの後続文に伝わる。varは、事実の有効範囲に代入やラムダ越えがある場合は絞り込まない。
+
+null検査: `x == null`／`x != null`はBoolを返す（オペランドはnullableか型パラメータ）。`x != null`が真、または`x == null`が偽の経路では、`x`はnullableを外した型として扱われる（Smart Castと同じ経路・制限）。

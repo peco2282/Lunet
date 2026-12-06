@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## null比較による絞り込み（2026-12-06、MPS未確認）
+
+- **構文**: `NullCheckExpression`（`x == null`／`x != null`、エイリアス`null check`）を追加。Boolを返し、実行時は評価結果が`null`かどうかで比較する。既存の`ComparisonExpression`は変更していない（null型を持たない）。オペランドはnullable型か型パラメータでなければ診断する（`check_NullCheckExpression_operand`）。
+- **絞り込み**: `x != null`が真、または`x == null`が偽の経路で、`x`の型からnullableの包みを外す。`!`・`&&`・`||`・if／else・when・while・短絡右辺・早期return／break／continue・先行whenは既存のSmart Castと同じ経路で働き、ローカルvarの書込み範囲の規則も共通。MPSは`typeof_VariableReference`の`nullNarrowed`と、宣言型を待つWhenConcreteで、`T?`なら基底型、そうでなければ元の型を`x`の型にする。`is`による絞り込みが先にあればそれを優先する。
+- **Interpreter**: `TypeInference.refinedType`が「非null」の目印を返し、宣言型（注釈または初期値から推論した型）のnullable包みを外す。
+- 検証: Javaテスト25本成功（`SmartCastRuntimeTest`を拡張。絞り込めない場合の型推論失敗も確認）、Sandbox CLI（`phase14NullPresent` = 42）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+- 未対応: `x == y`でnullable同士を比較する構文、`?.`連鎖の結果への絞り込み、nullable型のフィールドの絞り込み。
+
 ## Smart Castの拡張（2026-12-06、MPS未確認）
 
 - **while本体**: `while (x is T)`の本体では`x`をTとして扱う。

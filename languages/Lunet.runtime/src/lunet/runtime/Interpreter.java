@@ -415,6 +415,12 @@ public final class Interpreter {
                         "StringRemovePrefix", "StringRemoveSuffix", "StringRepeat", "StringSplit", "ArrayJoin",
                         "RemainderExpression" -> textOperation(node, env);
                 case "ComparisonExpression" -> comparison(node, env);
+                case "NullCheckExpression" -> {
+                    String nullOperator = node.property("operator");
+                    if (!"==".equals(nullOperator) && !"!=".equals(nullOperator)) throw new RuntimeError("Invalid null check operator");
+                    boolean isNull = evaluateExpression(require(node.child("operand"), "null check operand"), env) instanceof Value.NullValue;
+                    yield new Value.BoolValue("==".equals(nullOperator) == isNull);
+                }
                 case "TypeTestExpression" -> typeTest(node, env);
                 case "ConditionalExpression", "IfExpression" -> {
                     boolean condition = bool(evaluateExpression(node.child("condition"), env));

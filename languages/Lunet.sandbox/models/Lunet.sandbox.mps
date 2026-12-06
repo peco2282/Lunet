@@ -370,6 +370,7 @@
       <concept id="8304082404512600017" name="Lunet.structure.ArrayType" flags="ng" index="11Ho$y">
         <child id="8304082404512600018" name="elementType" index="11Ho$x" />
       </concept>
+      <concept id="8304082404516500000" name="Lunet.structure.NullCheckExpression" flags="ng" index="sbNullChk"><property id="8304082404516500001" name="operator" index="sbNullChkOp" /><child id="8304082404516500003" name="operand" index="sbNullChkO" /></concept>
       <concept id="8304082404516400000" name="Lunet.structure.FunctionReference" flags="ng" index="sbFnRef"><reference id="8304082404516400001" name="target" index="sbFnRefT" /></concept>
       <concept id="8304082404516300000" name="Lunet.structure.NativeFunctionDeclaration" flags="ng" index="sbNative"><property id="8304082404516300001" name="symbol" index="sbNativeSym" /></concept>
       <concept id="8304082404516200000" name="Lunet.structure.IntersectionType" flags="ng" index="sbInter"><child id="8304082404516200001" name="left" index="sbInterL" /><child id="8304082404516200002" name="right" index="sbInterR" /></concept>
@@ -6978,6 +6979,53 @@
 <node concept="11gBjP" id="6pSmS00058" role="11gBsf"><property role="11gNPh" value="phase13Prefix" /><node concept="11IfOj" id="6pSmS00059" role="11gBjV"><ref role="11IfOi" node="6pSmS00005" /><node concept="11gBjS" id="6pSmS00057" role="11IfOh"><property role="11gBjX" value="5" /></node></node></node>
 <node concept="11gBjP" id="6pSmS00061" role="11gBsf"><property role="11gNPh" value="phase13While" /><node concept="11IfOj" id="6pSmS00062" role="11gBjV"><ref role="11IfOi" node="6pSmS00023" /><node concept="11gBjS" id="6pSmS00060" role="11IfOh"><property role="11gBjX" value="6" /></node></node></node>
 <node concept="11gBjP" id="6pSmS00063" role="11gBsf"><property role="11gNPh" value="phase13Flow" /><node concept="11IfOj" id="6pSmS00064" role="11gBjV"><ref role="11IfOi" node="6pSmS00038" /></node></node>
+    <node concept="11Juxl" id="6pNnS00002" role="11gBsf">
+      <property role="11Juxk" value="phase14NullCheck" />
+      <node concept="11Juxi" id="6pNnS00001" role="11Juxr">
+        <property role="11Juxh" value="value" />
+        <node concept="11E3zj" id="6pNnS00003" role="11Juxg">
+          <node concept="11JIui" id="6pNnS00004" role="11E3zi" />
+        </node>
+      </node>
+      <node concept="11JIui" id="6pNnS00005" role="11Juxq" />
+      <node concept="11J6VN" id="6pNnS00006" role="11Juxp">
+        <node concept="11IReQ" id="6pNnS00007" role="11J6VM">
+          <node concept="sbNullChk" id="6pNnS00008" role="11IReP">
+            <property role="sbNullChkOp" value="!=" />
+            <node concept="11glKN" id="6pNnS00009" role="sbNullChkO">
+              <ref role="11glKM" node="6pNnS00001" />
+            </node>
+          </node>
+          <node concept="11J6VN" id="6pNnS00010" role="11IReO">
+            <node concept="11Juxo" id="6pNnS00011" role="11J6VM">
+              <node concept="11gXbn" id="6pNnS00012" role="11Juxv">
+                <property role="11gXbl" value="+" />
+                <node concept="11glKN" id="6pNnS00013" role="11gXbm">
+                  <ref role="11glKM" node="6pNnS00001" />
+                </node>
+                <node concept="11gBjS" id="6pNnS00014" role="11gXbk">
+                  <property role="11gBjX" value="1" />
+                </node>
+              </node>
+            </node>
+          </node>
+        </node>
+        <node concept="11Juxo" id="6pNnS00015" role="11J6VM">
+          <node concept="11gBjS" id="6pNnS00016" role="11Juxv">
+            <property role="11gBjX" value="0" />
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pNnS00017" role="11gBsf">
+      <property role="11gNPh" value="phase14NullPresent" />
+      <node concept="11IfOj" id="6pNnS00018" role="11gBjV">
+        <ref role="11IfOi" node="6pNnS00002" />
+        <node concept="11gBjS" id="6pNnS00019" role="11IfOh">
+          <property role="11gBjX" value="41" />
+        </node>
+      </node>
+    </node>
   </node>
 </model>
 

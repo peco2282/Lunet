@@ -248,16 +248,19 @@ final class TypeInference {
             case "IntLiteral" -> scalar("IntType");
             case "StringLiteral", "StringTemplate" -> scalar("StringType");
             case "BoolLiteral", "ComparisonExpression", "StringComparisonExpression", "BoolComparisonExpression",
-                 "LogicalBinaryExpression", "LogicalNotExpression", "TypeTestExpression", "InExpression" -> scalar("BoolType");
+                 "LogicalBinaryExpression", "LogicalNotExpression", "TypeTestExpression", "InExpression",
+                 "NullCheckExpression" -> scalar("BoolType");
             case "VariableReference" -> {
                 Node declaration = expression.target();
                 if (declaration == null) throw new RuntimeError("Unresolved variable in type inference");
                 Node narrowed = refinedType(expression);
-                Node annotation = narrowed != null ? narrowed : declaration.child("typeAnnotation");
+                Node annotation = narrowed != NON_NULL && narrowed != null ? narrowed : declaration.child("typeAnnotation");
                 if (annotation == null && "Parameter".equals(declaration.kind())) {
                     annotation = FunctionTypes.parameterType(declaration, caller, parents, depth + 1);
                 }
-                yield annotation != null ? annotation : expression(declaration.child("value"), caller, depth + 1);
+                Node declared = annotation != null ? annotation : expression(declaration.child("value"), caller, depth + 1);
+                // `x != null` (or the failure of `x == null`) removes the nullable wrapper.
+                yield narrowed == NON_NULL && declared != null && "NullableType".equals(declared.kind()) ? declared.child("baseType") : declared;
             }
             case "ClassConstruction", "RecordConstruction" -> {
                 Node type = caller.resolveType(expression.child("type"));
@@ -407,6 +410,14 @@ final class TypeInference {
         return instantiated.resolveType(declared);
     }
 
+    /** Marks "the declared type without its nullable wrapper" as the narrowed result. */
+    private static final Node NON_NULL = new Node() {
+        public String kind() { return "NonNull"; }
+        public String property(String name) { return null; }
+        public java.util.List<Node> children(String role) { return java.util.List.of(); }
+        public Node target() { return null; }
+    };
+
     /** Same stable-declaration and branch facts as the MPS variable-reference rule. */
     private Node refinedType(Node reference) {
         Node target = reference.target();
@@ -417,11 +428,13 @@ final class TypeInference {
                 || "MutableVariableDeclaration".equals(target.kind())
                         && (!flowVar || "Block".equals(parents.get(target) == null ? "" : parents.get(target).kind())))) return null;
         boolean lambdaCrossed = false;
+        boolean nonNull;
         Node child = reference;
         for (int depth = 0; depth < 128; depth++) {
             Node owner = parents.get(child);
             if (owner == null) return null;
             if ("LambdaBody".equals(owner.kind())) lambdaCrossed = true;
+            nonNull = false;
             Deque<Node> positive = new ArrayDeque<>(), negative = new ArrayDeque<>();
             if ("Block".equals(owner.kind())) {
                 List<Node> statements = owner.children("statements");
@@ -460,7 +473,12 @@ final class TypeInference {
             while (!positive.isEmpty() || !negative.isEmpty()) {
                 boolean truth = !positive.isEmpty();
                 Node condition = (truth ? positive : negative).removeFirst();
-                if (truth && "TypeTestExpression".equals(condition.kind())) {
+                if ("NullCheckExpression".equals(condition.kind())) {
+                    Node operand = condition.child("operand");
+                    boolean says = "!=".equals(condition.property("operator")) == truth;
+                    if (says && operand != null && "VariableReference".equals(operand.kind()) && operand.target() == target
+                            && !(nonNull)) nonNull = true;
+                } else if (truth && "TypeTestExpression".equals(condition.kind())) {
                     Node operand = condition.child("operand");
                     if (operand != null && "VariableReference".equals(operand.kind()) && operand.target() == target
                             && condition.child("type") != null) return condition.child("type");
@@ -472,6 +490,7 @@ final class TypeInference {
                     enqueue(truth ? positive : negative, condition.child("right"));
                 }
             }
+            if (nonNull) return NON_NULL;
             child = owner;
         }
         throw new RuntimeError("Flow type inference nesting limit exceeded");

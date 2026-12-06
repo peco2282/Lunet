@@ -481,3 +481,4 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase13Prefix | 先行`when`の`!(value is Int) -> return`の後で`value + 1` | 6 |
 | phase13While | `while (value is Int)`の本体で`value + 1` | 7 |
 | phase13Flow | 代入済みの`var current: Any`を`is Int`で絞って`current + 1` | 42 |
+| phase14NullPresent | `value != null`で`Int?`を絞って`value + 1`（引数41） | 42 |

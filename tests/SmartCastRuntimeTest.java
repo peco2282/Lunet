@@ -73,6 +73,19 @@ public final class SmartCastRuntimeTest {
         N main=n("FunctionDeclaration").p("name","main").c("returnType",n("IntType")).c("body",block(body.toArray(Node[]::new)));
         return Value.display(run(twice,main,var("r",n("FunctionCall").t(main))).get("r"));
     }
+    // like probe, but the narrowed value is a nullable Int that twice<T: Int> only accepts once the nullable wrapper is gone.
+    private static String probeNullable(java.util.function.Function<Node,List<Node>> make, boolean mutable){
+        N t=tp(); N tt=type("TypeParameterType",t);
+        N x=n("Parameter").p("name","x").c("typeAnnotation",tt);
+        N twice=n("FunctionDeclaration").p("name","twice").c("typeParameters",t).c("params",x).c("returnType",n("IntType")).c("expressionBody",add(ref(x),ref(x)));
+        N value=n(mutable?"MutableVariableDeclaration":"VariableDeclaration").p("name","value").c("typeAnnotation",n("NullableType").c("baseType",n("IntType"))).c("value",i(21));
+        Node use=n("GenericFunctionCall").t(twice).c("arguments",ref(value));
+        List<Node> body=new ArrayList<>(); body.add(value);
+        body.addAll(make.apply(new Pair(value,use)));
+        body.add(ret(i(0)));
+        N main=n("FunctionDeclaration").p("name","main").c("returnType",n("IntType")).c("body",block(body.toArray(Node[]::new)));
+        return Value.display(run(twice,main,var("r",n("FunctionCall").t(main))).get("r"));
+    }
     private record Pair(Node value, Node use) implements Node {
         public String kind(){return "";} public String property(String n){return null;}
         public List<Node> children(String r){return List.of();} public Node target(){return null;}
@@ -120,6 +133,24 @@ public final class SmartCastRuntimeTest {
         java.util.function.Function<Node,List<Node>> whenFalls=p->List.of(n("WhenStatement")
             .c("branches",branch(not(is(v(p),"IntType")),block()),branch(n("BoolLiteral").p("value","true"),block())).c("elseBody",block()),ret(u(p)));
         error("",()->probe(whenFalls,false,false));
+        // null checks: x != null (and the failure of x == null) removes the nullable wrapper
+        java.util.function.Function<Node,Node> notNull=x->n("NullCheckExpression").p("operator","!=").c("operand",ref(x));
+        java.util.function.Function<Node,Node> isNull=x->n("NullCheckExpression").p("operator","==").c("operand",ref(x));
+        java.util.function.Function<Node,List<Node>> nullThen=p->List.of(iff(notNull.apply(v(p)),block(ret(u(p))),null));
+        java.util.function.Function<Node,List<Node>> nullElse=p->List.of(iff(isNull.apply(v(p)),block(),block(ret(u(p)))));
+        java.util.function.Function<Node,List<Node>> nullGuard=p->List.of(iff(isNull.apply(v(p)),block(ret(i(1))),null),ret(u(p)));
+        java.util.function.Function<Node,List<Node>> nullWrong=p->List.of(ret(u(p)));
+        java.util.function.Function<Node,List<Node>> nullAnd=p->List.of(iff(n("LogicalBinaryExpression").p("operator","&&").c("left",notNull.apply(v(p))).c("right",n("BoolLiteral").p("value","true")),block(ret(u(p))),null));
+        for(var make:List.of(nullThen,nullElse,nullGuard,nullAnd)) eq(probeNullable(make,false),"42");
+        for(var make:List.of(nullThen,nullGuard)) eq(probeNullable(make,true),"42");
+        error("",()->probeNullable(nullWrong,false));
+        // a null check evaluates to a Bool at run time
+        N absent=var("absent",n("NullLiteral").c("type",n("NullableType").c("baseType",n("IntType"))));
+        eq(run(absent,var("a",n("NullCheckExpression").p("operator","==").c("operand",ref(absent))),var("b",n("NullCheckExpression").p("operator","!=").c("operand",ref(absent)))).get("a"),"true");
+        eq(run(absent,var("b",n("NullCheckExpression").p("operator","!=").c("operand",ref(absent)))).get("b"),"false");
+        N present=var("present",i(3));
+        eq(run(present,var("c",n("NullCheckExpression").p("operator","!=").c("operand",ref(present)))).get("c"),"true");
+        error("Invalid null check operator",()->run(present,var("c",n("NullCheckExpression").p("operator","<").c("operand",ref(present)))));
         if(args.length>0){var saved=new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]),"main"));
             eq(saved.get("phase2WhenSmart"),"22");eq(saved.get("phase2NestedExitSmart"),"32");eq(saved.get("phase2VarSmart"),"42");}
         System.out.println("PASS: "+assertions+" smart cast assertions");
