@@ -2,6 +2,12 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階2h: 継承するclassの構築引数のMPS検査（2026-12-06、MPS未確認）
+
+- `Lunet.typesystem.mps`に`check_InheritingClassConstruction_arguments`を追加しました。直接のsuperTypeを持ち、そのsuperClassがさらに継承しない`ClassConstruction`について、引数を継承フィールド→自身のフィールドの順に対応させ、`type.memberType(field.type)`との不等式で検査します。型引数が省略された構築（推論）は対象外です。
+- 未対応: 継承が2段以上のclass（実行時検査のみ）。
+- 未確認: MPSでのRebuild・Check Model。既存Sandboxの継承例（`phase3`の`NamedCell`など）に新しい赤線が出ないか確認が必要です。未コミットです。
+
 ## generic型 段階4b: MPSのvariance型規則（2026-12-06、MPS未確認）
 
 - `Lunet.typesystem.mps`に`InequationReplacementRule`を3つ追加しました（`subtype_ClassType_variance`／`subtype_InterfaceType_variance`／`subtype_RecordType_variance`）。同じ宣言を指す型どうしの比較だけ`isApplicableClause`（MPSのsrcで確認した`IsReplacementRuleApplicable_ConceptFunction`）で対象にし、型引数ごとに`out`は共変、`in`は反変、無印は等式で比較します。
