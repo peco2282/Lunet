@@ -648,6 +648,7 @@ public final class Interpreter {
         List<Node> fields = declaration.children("fields");
         List<Node> arguments = node.children("arguments");
         if (fields.size() != arguments.size()) throw new RuntimeError("Record argument count does not match field count");
+        type = TypeInference.constructionType(node, type, fields, env, parents);
         List<Node> typeArguments = type.children("typeArguments");
         checkGenericRecord(declaration);
         // Type arguments and bounds are checked before any value argument is evaluated.
@@ -755,6 +756,7 @@ public final class Interpreter {
         List<Node> arguments = node.children("arguments");
         if (fields.size() != arguments.size()) throw new RuntimeError("Constructor argument count mismatch");
         Value.ObjectValue object = new Value.ObjectValue(declaration);
+        type = TypeInference.constructionType(node, type, fields, env, parents);
         List<Node> typeArguments = type.children("typeArguments");
         // Type arguments and bounds are checked before any value argument is evaluated.
         TypeArguments.recordBindings(declaration, typeArguments, env);

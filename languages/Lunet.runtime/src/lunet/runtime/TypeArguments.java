@@ -55,6 +55,10 @@ final class TypeArguments {
         public Node target() { return null; }
     }
 
+    static Node instantiate(String kind, Node target, List<Node> arguments) {
+        return new Instantiated(kind, target, List.copyOf(arguments));
+    }
+
     private record Instantiated(String kind, Node target, List<Node> arguments) implements Node {
         public String property(String name) { return null; }
         public List<Node> children(String name) { return "typeArguments".equals(name) ? arguments : List.of(); }

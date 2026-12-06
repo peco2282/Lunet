@@ -72,7 +72,7 @@ public final class GenericRecordRuntimeTest {
         N copy=var("c",n("RecordUpdateExpression").c("receiver",ref(b)).c("updates",n("RecordFieldUpdate").t(value).c("value",i(7))));
         eq(run(box,b,copy,var("r",field(ref(copy),value))).get("r"),"7");
         error("Type mismatch",()->run(box,var("x",make(rtype(box,n("IntType")),s("no")))));
-        error("count mismatch",()->run(box,var("x",make(rtype(box),i(1)))));
+        eq(run(box,var("x",make(rtype(box),i(1)))).get("x"),"Box(1)");
         error("count mismatch",()->run(box,var("x",make(rtype(box,n("IntType"),n("IntType")),i(1)))));
         error("Type mismatch",()->run(box,b,n("VariableDeclaration").p("name","x").c("value",ref(b)).c("typeAnnotation",rtype(box,n("StringType")))));
         // bounds are checked before value arguments are evaluated

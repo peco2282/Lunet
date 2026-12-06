@@ -78,7 +78,13 @@ public final class GenericClassRuntimeTest {
         error("Type mismatch",()->run(cell,var("x",make(ct(cell,n("IntType")),s("no")))));
         error("Type mismatch",()->run(cell,c,var("x",call(ref(c),swap,s("no")))));
         error("Type mismatch",()->run(cell,c,assign(ref(c),current,s("no"))));
-        error("count mismatch",()->run(cell,var("x",make(ct(cell),i(1)))));
+        // omitted type arguments are inferred from the constructor arguments
+        N inferred=var("x",make(ct(cell),s("t")));
+        eq(run(cell,inferred,var("r",is(ref(inferred),ct(cell,n("StringType"))))).get("r"),"true");
+        eq(run(cell,inferred,var("r",is(ref(inferred),ct(cell,n("IntType"))))).get("r"),"false");
+        error("Type mismatch",()->run(cell,inferred,assign(ref(inferred),current,i(2))));
+        // a method result of an inferred construction keeps the inferred argument
+        eq(run(cell,var("y",call(make(ct(cell),i(5)),get))).get("y"),"5");
         // a method result drives inference of a generic function
         N u=tp("U");
         N p=n("Parameter").p("name","p").c("typeAnnotation",var0(u));

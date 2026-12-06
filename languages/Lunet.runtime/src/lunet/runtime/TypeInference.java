@@ -26,6 +26,35 @@ final class TypeInference {
         return new TypeInference(parents).arguments(call, caller, 0);
     }
 
+    /** Construction without explicit type arguments: Box(1) infers T from the field types, like a generic call. */
+    static Node constructionType(Node construction, Node type, List<Node> fields, Environment caller, Map<Node, Node> parents) {
+        Node declaration = type.target();
+        if (declaration == null || declaration.children("typeParameters").isEmpty() || !type.children("typeArguments").isEmpty()) return type;
+        if (declaration.child("superType") != null) {
+            throw new RuntimeError("Cannot infer type arguments of an inheriting class; provide explicit type arguments");
+        }
+        Node signature = new Signature(declaration, fields);
+        Map<Node, Node> inferred = new TypeInference(parents).arguments(new Construction(construction, signature), caller, 0);
+        List<Node> arguments = new ArrayList<>();
+        for (Node parameter : declaration.children("typeParameters")) arguments.add(inferred.get(parameter));
+        return TypeArguments.instantiate(type.kind(), declaration, arguments);
+    }
+
+    private record Signature(Node declaration, List<Node> fields) implements Node {
+        public String kind() { return "FunctionDeclaration"; }
+        public Node target() { return null; }
+        public String property(String name) { return null; }
+        public List<Node> children(String name) {
+            return "typeParameters".equals(name) ? declaration.children(name) : "params".equals(name) ? fields : List.of();
+        }
+    }
+
+    private record Construction(Node construction, Node target) implements Node {
+        public String kind() { return "FunctionCall"; }
+        public String property(String name) { return null; }
+        public List<Node> children(String name) { return "arguments".equals(name) ? construction.children(name) : List.of(); }
+    }
+
     /** Type arguments of a generic method; the receiver's bindings are already known. */
     static Map<Node, Node> methodArguments(Node call, Map<Node, Node> receiver, Environment caller, Map<Node, Node> parents) {
         TypeInference inference = new TypeInference(parents);
@@ -230,7 +259,14 @@ final class TypeInference {
                 }
                 yield annotation != null ? annotation : expression(declaration.child("value"), caller, depth + 1);
             }
-            case "CheckedCastExpression", "NullLiteral", "ClassConstruction", "RecordConstruction", "LambdaExpression" -> expression.child("type");
+            case "ClassConstruction", "RecordConstruction" -> {
+                Node type = caller.resolveType(expression.child("type"));
+                Node declaration = type == null ? null : type.target();
+                if (declaration == null || declaration.children("typeParameters").isEmpty() || !type.children("typeArguments").isEmpty()) yield type;
+                List<Node> fields = "ClassConstruction".equals(expression.kind()) ? ObjectSupport.fields(declaration) : declaration.children("fields");
+                yield constructionType(expression, type, fields, caller, parents);
+            }
+            case "CheckedCastExpression", "NullLiteral", "LambdaExpression" -> expression.child("type");
             case "FunctionCall", "PipelineCall", "MethodCall" -> {
                 if (expression.target() == null) throw new RuntimeError("Unresolved call in type inference");
                 if (!"MethodCall".equals(expression.kind()) && !expression.target().children("typeParameters").isEmpty()) {

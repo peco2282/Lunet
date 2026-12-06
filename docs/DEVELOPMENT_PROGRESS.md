@@ -2,6 +2,12 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階5: 構築時の型引数の省略（2026-12-06）
+
+- Interpreter: `Box(1)`、`Cell("c")`のように型引数を省略したrecord／class構築で、コンストラクタ引数の型から型引数を推論する（genericな関数呼出しと同じ規則。継承するclassは明示が必要）。型だけの利用（注釈など）では引き続き型引数が必須。
+- MPS: 型規則（型変数による推論）とSandbox例（phase5Box、phase5Cell）を追加済み。**MPSのRebuild／Check Modelは未確認**のため、型規則とSandboxの変更は未コミット。
+- 検証: 全20テスト成功（GenericClassRuntimeTest 65、GenericRecordRuntimeTest 15）。
+
 ## generic型 段階4: 宣言側のin／out（構造・実行、2026-12-05）
 
 - structure／Editor: TypeParameterのサブConcept `OutTypeParameter`（別名out）と`InTypeParameter`（別名in）。型パラメータ欄で`out`／`in`を入力して作る。
