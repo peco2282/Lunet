@@ -81,6 +81,56 @@ public final class NativeLibraryRuntimeTest {
         eq(one(rev,s("abc")),"cba");
         N digits=nat("digits","string.isDigits",n("BoolType"),strp("s"));
         eq(one(digits,s("123")),"true"); eq(one(digits,s("12a")),"false"); eq(one(digits,s("")),"false");
+        // arrays
+        java.util.function.Supplier<N> ints=()->n("ArrayType").c("elementType",n("IntType"));
+        java.util.function.Supplier<N> strs=()->n("ArrayType").c("elementType",n("StringType"));
+        java.util.function.Function<int[],N> lit=v->{N l=n("ArrayLiteral"); Node[] e=new Node[v.length]; for(int k=0;k<v.length;k++) e[k]=i(v[k]); return l.c("elements",e);};
+        N sum=nat("sum","array.sum",n("IntType"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()));
+        eq(one(sum,lit.apply(new int[]{1,2,3})),"6"); eq(one(sum,lit.apply(new int[]{})),"0");
+        error("Integer overflow",()->one(sum,lit.apply(new int[]{Integer.MAX_VALUE,1})));
+        N amax=nat("amax","array.max",n("IntType"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()));
+        eq(one(amax,lit.apply(new int[]{4,9,2})),"9"); error("empty array",()->one(amax,lit.apply(new int[]{})));
+        N mean=nat("mean","array.mean",n("IntType"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()));
+        eq(one(mean,lit.apply(new int[]{1,2,4})),"2");
+        N take=nat("take","array.take",ints.get(),n("Parameter").p("name","a").c("typeAnnotation",ints.get()),intp("n"));
+        eq(one(take,lit.apply(new int[]{5,6,7}),i(2)),"[5, 6]"); eq(one(take,lit.apply(new int[]{5}),i(9)),"[5]");
+        N drop=nat("drop","array.drop",ints.get(),n("Parameter").p("name","a").c("typeAnnotation",ints.get()),intp("n"));
+        eq(one(drop,lit.apply(new int[]{5,6,7}),i(2)),"[7]");
+        N idx=nat("idx","array.indexOf",n("IntType"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()),intp("x"));
+        eq(one(idx,lit.apply(new int[]{5,6,7}),i(7)),"2"); eq(one(idx,lit.apply(new int[]{5}),i(1)),"-1");
+        N rng=nat("rng","array.rangeOf",ints.get(),intp("a"),intp("b"));
+        eq(one(rng,i(2),i(5)),"[2, 3, 4]"); error("out of range",()->one(rng,i(0),i(100000)));
+        // strings
+        N toInt=nat("toInt","string.toInt",n("IntType"),strp("s"));
+        eq(one(toInt,s(" 42 ")),"42"); error("Not an Int",()->one(toInt,s("4x")));
+        N cnt=nat("cnt","string.count",n("IntType"),strp("s"),strp("p"));
+        eq(one(cnt,s("abababa"),s("aba")),"2"); error("non-empty part",()->one(cnt,s("a"),s("")));
+        N words=nat("words","string.words",strs.get(),strp("s"));
+        eq(one(words,s("  a  bc d ")),"[a, bc, d]"); eq(one(words,s("   ")),"[]");
+        N lines=nat("lines","string.lines",strs.get(),strp("s"));
+        eq(one(lines,s("x")),"[x]");
+        // a declaration must use the registered types exactly
+        error("parameter type",()->run(nat("x","array.sum",n("IntType"),n("Parameter").p("name","a").c("typeAnnotation",strs.get()))));
+        error("parameter type",()->run(nat("x","array.sum",n("IntType"),intp("a"))));
+        // random: the same seed gives the same value
+        N next=nat("next","random.next",n("IntType"),intp("seed"));
+        eq(Value.display(one(next,i(1))).equals(Value.display(one(next,i(1)))),true);
+        N between=nat("between","random.between",n("IntType"),intp("seed"),intp("lo"),intp("hi"));
+        for (int seed=1; seed<40; seed++) { int v=((Value.IntValue)one(between,i(seed),i(3),i(5))).value(); assertions++; if (v<3||v>5) throw new AssertionError("between "+v); }
+        error("low <= high",()->one(between,i(1),i(5),i(2)));
+        N shuffle=nat("shuffle","random.shuffle",ints.get(),intp("seed"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()));
+        eq(one(shuffle,i(7),lit.apply(new int[]{1,2,3,4,5})).toString().equals(one(shuffle,i(7),lit.apply(new int[]{1,2,3,4,5})).toString()),true);
+        java.util.List<Value> shuffled=((Value.ArrayValue)one(shuffle,i(7),lit.apply(new int[]{1,2,3,4,5}))).values();
+        assertions++; if (shuffled.stream().mapToInt(x->((Value.IntValue)x).value()).sum()!=15||shuffled.size()!=5) throw new AssertionError("shuffle keeps elements");
+        // time
+        N leap=nat("leap","time.isLeapYear",n("BoolType"),intp("y"));
+        eq(one(leap,i(2024)),"true"); eq(one(leap,i(1900)),"false"); eq(one(leap,i(2000)),"true");
+        N dim=nat("dim","time.daysInMonth",n("IntType"),intp("y"),intp("m"));
+        eq(one(dim,i(2024),i(2)),"29"); eq(one(dim,i(2023),i(2)),"28"); error("Invalid date",()->one(dim,i(2023),i(13)));
+        N dow=nat("dow","time.dayOfWeek",n("IntType"),intp("y"),intp("m"),intp("d"));
+        eq(one(dow,i(2024),i(1),i(1)),"0"); eq(one(dow,i(2024),i(12),i(7)),"5"); error("Invalid date",()->one(dow,i(2023),i(2),i(30)));
+        N between2=nat("db","time.daysBetween",n("IntType"),intp("a"),intp("b"),intp("c"),intp("d"),intp("e"),intp("f"));
+        eq(one(between2,i(2024),i(1),i(1),i(2024),i(12),i(31)),"365");
         // declarations are checked before anything runs
         error("Unknown native function",()->run(nat("x","math.nope",n("IntType"))));
         error("parameter count",()->run(nat("x","math.max",n("IntType"),intp("a"))));
@@ -90,7 +140,7 @@ public final class NativeLibraryRuntimeTest {
         // argument types are still checked at the call
         error("Type mismatch",()->one(max,i(1),s("no")));
         // a host can register its own function, and the standard set is unchanged
-        NativeFunction triple=NativeLibrary.function("host.triple",List.of("IntType"),"IntType",a->new Value.IntValue(((Value.IntValue)a.get(0)).value()*3));
+        NativeFunction triple=NativeLibrary.function("host.triple",List.of("Int"),"Int",a->new Value.IntValue(((Value.IntValue)a.get(0)).value()*3));
         N tr=nat("triple","host.triple",n("IntType"),intp("a"));
         Interpreter host=new Interpreter().withNatives(NativeLibrary.standard().with(triple));
         N call=var("v",fcall(tr,i(4)));

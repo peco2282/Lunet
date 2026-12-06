@@ -1114,12 +1114,27 @@ public final class Interpreter {
         for (int i = 0; i < params.size(); i++) {
             Node type = params.get(i).child("typeAnnotation");
             if (params.get(i).child("defaultValue") != null) throw new RuntimeError("Native parameters do not support defaults: " + symbol);
-            if (type == null || !target.parameterTypes().get(i).equals(type.kind())) {
+            if (type == null || !target.parameterTypes().get(i).equals(descriptor(type, 0))) {
                 throw new RuntimeError("Native parameter type mismatch: " + symbol);
             }
         }
         Node result = function.child("returnType");
-        if (result == null || !target.returnType().equals(result.kind())) throw new RuntimeError("Native return type mismatch: " + symbol);
+        if (result == null || !target.returnType().equals(descriptor(result, 0))) throw new RuntimeError("Native return type mismatch: " + symbol);
+    }
+
+    /** The textual form of a type a native function may use, or null for any other type. */
+    private static String descriptor(Node type, int depth) {
+        if (type == null || depth > 4) return null;
+        return switch (type.kind()) {
+            case "IntType" -> "Int";
+            case "StringType" -> "String";
+            case "BoolType" -> "Bool";
+            case "ArrayType" -> {
+                String element = descriptor(type.child("elementType"), depth + 1);
+                yield element == null ? null : "Array<" + element + ">";
+            }
+            default -> null;
+        };
     }
 
     private boolean visible(Node reference, Node target) {

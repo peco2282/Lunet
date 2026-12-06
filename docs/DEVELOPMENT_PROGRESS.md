@@ -2,6 +2,17 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 標準関数の拡張（2026-12-06、MPS未確認）
+
+- **型記述**: `NativeFunction`のパラメータ型・戻り型を、`Int`／`String`／`Bool`／`Array<T>`（Tは前3つか入れ子の配列）の文字列で表す。読込時は宣言した型を同じ形に直して完全一致を要求する（`Array<Int>`と`Array<String>`は別）。
+- **追加した標準関数**
+  - 配列: `array.sum`／`max`／`min`／`mean`（空配列と桁あふれはエラー）、`array.indexOf`、`array.take`／`drop`、`array.rangeOf(from, to)`（最大10,000要素）
+  - 文字列: `string.toInt`（不正はエラー）、`string.count`、`string.words`、`string.lines`
+  - 乱数: `random.next(seed)`、`random.between(seed, lo, hi)`、`random.shuffle(seed, values)`。シードを引数に取り、同じシードなら同じ結果になる決定的な関数（xorshift32）で、状態や時計を持たない。
+  - 日付: `time.isLeapYear`、`time.daysInMonth`、`time.dayOfWeek`（月曜=0）、`time.daysBetween`（年月日×2）。暦計算だけで現在時刻は読まない。不正な日付はエラー。
+- 未対応: 現在時刻・乱数の状態・入出力など副作用のある関数、record・関数型を扱うホスト関数。
+- 検証: Javaテスト25本成功（`NativeLibraryRuntimeTest`を拡張）、Sandbox CLI（`phase10Sum`／`phase10Leap`を追加）。MPSの構造・型規則は変更していない（`native fn`の宣言は既存のまま）。MPSのRebuild・Check Modelは未確認で、Sandboxの追加例は未コミット。
+
 ## 標準ライブラリのcallable抽象（2026-12-06、MPS未確認）
 
 - **方針**: ホスト関数は`NativeFunction` SPI（`symbol`・パラメータ型・戻り型・`call`）と`NativeLibrary`（明示登録の不変レジストリ）だけで公開する。Java reflectionによる暗黙公開はしない。標準の登録は`NativeLibrary.standard()`にあり、`Interpreter.withNatives`でホストが`with(...)`で拡張できる（重複シンボルは拒否）。

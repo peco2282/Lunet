@@ -8,7 +8,7 @@ import java.util.Objects;
 
 /** An immutable set of {@link NativeFunction}s; hosts extend it with {@link #with}. */
 public final class NativeLibrary {
-    private static final String INT = "IntType", STRING = "StringType", BOOL = "BoolType";
+    private static final String INT = "Int", STRING = "String", BOOL = "Bool", INTS = "Array<Int>", STRINGS = "Array<String>";
     private final Map<String, NativeFunction> functions;
 
     private NativeLibrary(Map<String, NativeFunction> functions) {
@@ -64,6 +64,90 @@ public final class NativeLibrary {
                     out.setLength(Math.max(0, width - source.length()));
                     return text(out.append(source).toString());
                 }),
+                function("array.sum", List.of(INTS), INT, a -> {
+                    long total = 0;
+                    for (int v : ints(a, 0)) total += v;
+                    return integer(exact(total));
+                }),
+                function("array.max", List.of(INTS), INT, a -> integer(ints(a, 0).stream().max(Integer::compare).orElseThrow(() -> new RuntimeError("max of an empty array")))),
+                function("array.min", List.of(INTS), INT, a -> integer(ints(a, 0).stream().min(Integer::compare).orElseThrow(() -> new RuntimeError("min of an empty array")))),
+                function("array.mean", List.of(INTS), INT, a -> {
+                    List<Integer> values = ints(a, 0);
+                    if (values.isEmpty()) throw new RuntimeError("mean of an empty array");
+                    long total = 0;
+                    for (int v : values) total += v;
+                    return integer((int) (total / values.size()));
+                }),
+                function("array.indexOf", List.of(INTS, INT), INT, a -> integer(ints(a, 0).indexOf(i(a, 1)))),
+                function("array.take", List.of(INTS, INT), INTS, a -> {
+                    List<Integer> values = ints(a, 0);
+                    return intArray(values.subList(0, Math.max(0, Math.min(i(a, 1), values.size()))));
+                }),
+                function("array.drop", List.of(INTS, INT), INTS, a -> {
+                    List<Integer> values = ints(a, 0);
+                    return intArray(values.subList(Math.max(0, Math.min(i(a, 1), values.size())), values.size()));
+                }),
+                function("array.rangeOf", List.of(INT, INT), INTS, a -> {
+                    long count = (long) i(a, 1) - i(a, 0);
+                    if (count < 0 || count > 10_000) throw new RuntimeError("rangeOf size out of range");
+                    java.util.ArrayList<Integer> values = new java.util.ArrayList<>();
+                    for (int v = i(a, 0); v < i(a, 1); v++) values.add(v);
+                    return intArray(values);
+                }),
+                function("string.toInt", List.of(STRING), INT, a -> {
+                    try { return integer(Integer.parseInt(s(a, 0).trim())); }
+                    catch (NumberFormatException e) { throw new RuntimeError("Not an Int: " + s(a, 0)); }
+                }),
+                function("string.count", List.of(STRING, STRING), INT, a -> {
+                    String source = s(a, 0), part = s(a, 1);
+                    if (part.isEmpty()) throw new RuntimeError("count requires a non-empty part");
+                    int count = 0;
+                    for (int at = source.indexOf(part); at >= 0; at = source.indexOf(part, at + part.length())) count++;
+                    return integer(count);
+                }),
+                function("string.words", List.of(STRING), STRINGS, a -> {
+                    String trimmed = s(a, 0).trim();
+                    java.util.ArrayList<Value> words = new java.util.ArrayList<>();
+                    if (!trimmed.isEmpty()) for (String word : trimmed.split("\\s+")) words.add(text(word));
+                    return new Value.ArrayValue(List.copyOf(words));
+                }),
+                function("string.lines", List.of(STRING), STRINGS, a -> {
+                    java.util.ArrayList<Value> lines = new java.util.ArrayList<>();
+                    for (String line : s(a, 0).split("\\R", -1)) lines.add(text(line));
+                    return new Value.ArrayValue(List.copyOf(lines));
+                }),
+                function("random.next", List.of(INT), INT, a -> integer(step(i(a, 0)))),
+                function("random.between", List.of(INT, INT, INT), INT, a -> {
+                    int low = i(a, 1), high = i(a, 2);
+                    if (low > high) throw new RuntimeError("between requires low <= high");
+                    long span = (long) high - low + 1;
+                    return integer((int) (low + (step(i(a, 0)) & 0xFFFFFFFFL) % span));
+                }),
+                function("random.shuffle", List.of(INT, INTS), INTS, a -> {
+                    java.util.ArrayList<Integer> values = new java.util.ArrayList<>(ints(a, 1));
+                    int state = i(a, 0);
+                    for (int k = values.size() - 1; k > 0; k--) {
+                        state = step(state);
+                        java.util.Collections.swap(values, k, (int) ((state & 0xFFFFFFFFL) % (k + 1)));
+                    }
+                    return intArray(values);
+                }),
+                function("time.isLeapYear", List.of(INT), BOOL, a -> new Value.BoolValue(java.time.Year.isLeap(i(a, 0)))),
+                function("time.daysInMonth", List.of(INT, INT), INT, a -> {
+                    requireDate(i(a, 0), i(a, 1), 1);
+                    return integer(java.time.YearMonth.of(i(a, 0), i(a, 1)).lengthOfMonth());
+                }),
+                function("time.dayOfWeek", List.of(INT, INT, INT), INT, a -> {
+                    requireDate(i(a, 0), i(a, 1), i(a, 2));
+                    return integer(java.time.LocalDate.of(i(a, 0), i(a, 1), i(a, 2)).getDayOfWeek().getValue() - 1);
+                }),
+                function("time.daysBetween", List.of(INT, INT, INT, INT, INT, INT), INT, a -> {
+                    requireDate(i(a, 0), i(a, 1), i(a, 2));
+                    requireDate(i(a, 3), i(a, 4), i(a, 5));
+                    long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.of(i(a, 0), i(a, 1), i(a, 2)),
+                            java.time.LocalDate.of(i(a, 3), i(a, 4), i(a, 5)));
+                    return integer(exact(days));
+                }),
                 function("string.isDigits", List.of(STRING), BOOL,
                         a -> new Value.BoolValue(!s(a, 0).isEmpty() && s(a, 0).chars().allMatch(c -> c >= '0' && c <= '9'))));
     }
@@ -95,6 +179,30 @@ public final class NativeLibrary {
         };
     }
 
+    private static List<Integer> ints(List<Value> a, int index) {
+        java.util.ArrayList<Integer> values = new java.util.ArrayList<>();
+        for (Value v : ((Value.ArrayValue) a.get(index)).values()) values.add(((Value.IntValue) v).value());
+        return values;
+    }
+    private static Value intArray(List<Integer> values) {
+        java.util.ArrayList<Value> out = new java.util.ArrayList<>();
+        for (int v : values) out.add(new Value.IntValue(v));
+        return new Value.ArrayValue(List.copyOf(out));
+    }
+    private static int exact(long value) {
+        if (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE) throw new RuntimeError("Integer overflow");
+        return (int) value;
+    }
+    /** One xorshift32 step; the same seed always gives the same value. */
+    private static int step(int seed) {
+        int x = seed == 0 ? 0x2545F491 : seed;
+        x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+        return x;
+    }
+    private static void requireDate(int year, int month, int day) {
+        if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1
+                || day > java.time.YearMonth.of(year, month).lengthOfMonth()) throw new RuntimeError("Invalid date");
+    }
     private static int i(List<Value> a, int index) { return ((Value.IntValue) a.get(index)).value(); }
     private static String s(List<Value> a, int index) { return ((Value.StringValue) a.get(index)).value(); }
     private static Value integer(int v) { return new Value.IntValue(v); }

@@ -473,3 +473,5 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase9FirstResult | 依存境界`B: Array<A>`のgeneric関数 | 5 |
 | phase10Max | `native fn`で束縛した`math.max` | 9 |
 | phase10Pad | `native fn`で束縛した`string.padStart` | 007 |
+| phase10Sum | `native fn`で束縛した`array.sum`（`Array<Int>`） | 6 |
+| phase10Leap | `native fn`で束縛した`time.isLeapYear` | true |

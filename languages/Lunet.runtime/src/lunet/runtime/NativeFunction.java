@@ -10,10 +10,10 @@ public interface NativeFunction {
     /** Unique dotted name such as {@code math.max}. */
     String symbol();
 
-    /** Node kinds of the parameters: {@code IntType}, {@code StringType} or {@code BoolType}. */
+    /** Types of the parameters: {@code Int}, {@code String}, {@code Bool} or {@code Array<T>} of those. */
     List<String> parameterTypes();
 
-    /** Node kind of the result, from the same set. */
+    /** Type of the result, from the same set. */
     String returnType();
 
     /** Arguments are already checked against {@link #parameterTypes()}; failures are {@link RuntimeError}s. */

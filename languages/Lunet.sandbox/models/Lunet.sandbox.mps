@@ -6863,6 +6863,44 @@
         <node concept="11gXbj" id="6pNfS00023" role="11IfOh"><property role="11gXbi" value="0" /></node>
       </node>
     </node>
+    <node concept="sbNative" id="6pNgS00001" role="11gBsf">
+      <property role="11Juxk" value="nativeSum" />
+      <property role="sbNativeSym" value="array.sum" />
+      <node concept="11Juxi" id="6pNgS00003" role="11Juxr">
+        <property role="11Juxh" value="values" />
+        <node concept="11Ho$y" id="6pNgS00005" role="11Juxg">
+          <node concept="11JIui" id="6pNgS00006" role="11Ho$x" />
+        </node>
+      </node>
+      <node concept="11JIui" id="6pNgS00007" role="11Juxq" />
+    </node>
+    <node concept="11gBjP" id="6pNgS00008" role="11gBsf">
+      <property role="11gNPh" value="phase10Sum" />
+      <node concept="11IfOj" id="6pNgS00009" role="11gBjV">
+        <ref role="11IfOi" node="6pNgS00001" />
+        <node concept="11Ho$N" id="6pNgS00010" role="11IfOh">
+          <node concept="11gBjS" id="6pNgS00011" role="11Ho$M"><property role="11gBjX" value="1" /></node>
+          <node concept="11gBjS" id="6pNgS00012" role="11Ho$M"><property role="11gBjX" value="2" /></node>
+          <node concept="11gBjS" id="6pNgS00013" role="11Ho$M"><property role="11gBjX" value="3" /></node>
+        </node>
+      </node>
+    </node>
+    <node concept="sbNative" id="6pNgS00002" role="11gBsf">
+      <property role="11Juxk" value="nativeLeapYear" />
+      <property role="sbNativeSym" value="time.isLeapYear" />
+      <node concept="11Juxi" id="6pNgS00004" role="11Juxr">
+        <property role="11Juxh" value="year" />
+        <node concept="11JIui" id="6pNgS00014" role="11Juxg" />
+      </node>
+      <node concept="11JIug" id="6pNgS00015" role="11Juxq" />
+    </node>
+    <node concept="11gBjP" id="6pNgS00016" role="11gBsf">
+      <property role="11gNPh" value="phase10Leap" />
+      <node concept="11IfOj" id="6pNgS00017" role="11gBjV">
+        <ref role="11IfOi" node="6pNgS00002" />
+        <node concept="11gBjS" id="6pNgS00018" role="11IfOh"><property role="11gBjX" value="2024" /></node>
+      </node>
+    </node>
   </node>
 </model>
 
