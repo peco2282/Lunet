@@ -370,6 +370,7 @@
       <concept id="8304082404512600017" name="Lunet.structure.ArrayType" flags="ng" index="11Ho$y">
         <child id="8304082404512600018" name="elementType" index="11Ho$x" />
       </concept>
+      <concept id="8304082404516200000" name="Lunet.structure.IntersectionType" flags="ng" index="sbInter"><child id="8304082404516200001" name="left" index="sbInterL" /><child id="8304082404516200002" name="right" index="sbInterR" /></concept>
       <concept id="8304082404512600002" name="Lunet.structure.ArrayAccess" flags="ng" index="11Ho$L">
         <child id="8304082404512600003" name="array" index="11Ho$K" />
         <child id="8304082404512600004" name="index" index="11Ho$R" />
@@ -6689,6 +6690,128 @@
         <ref role="11ASkl" node="6pGsb000003" />
         <node concept="11glKN" id="6pFhR00020" role="11ASkm">
           <ref role="11glKM" node="6pFhR00005" />
+        </node>
+      </node>
+    </node>
+    <node concept="11ASqj" id="6pIsS00001" role="11gBsf">
+      <property role="11ASqi" value="Marked" />
+      <node concept="11ASiB" id="6pIsS00002" role="11ASqh">
+        <property role="11Juxk" value="mark" />
+        <node concept="11JIui" id="6pIsS00015" role="11Juxq" />
+      </node>
+    </node>
+    <node concept="11ASvr" id="6pIsS00003" role="11gBsf">
+      <property role="11ASvq" value="Seal" />
+      <node concept="11ASnJ" id="6pIsS00016" role="sb_ClassDeclaration_interfaces">
+        <ref role="11ASnI" node="6pIsS00001" />
+      </node>
+      <node concept="11ASnJ" id="6pIsS00017" role="sb_ClassDeclaration_interfaces">
+        <ref role="11ASnI" node="6pGsb000004" />
+        <node concept="11JIui" id="6pIsS00018" role="sb_InterfaceType_typeArguments" />
+      </node>
+      <node concept="11ASs3" id="6pIsS00004" role="11ASvo">
+        <property role="11Juxk" value="mark" />
+        <ref role="11ASs2" node="6pIsS00002" />
+        <node concept="11JIui" id="6pIsS00019" role="11Juxq" />
+        <node concept="11gBjS" id="6pIsS00020" role="11Juxt"><property role="11gBjX" value="2" /></node>
+      </node>
+      <node concept="11ASs3" id="6pIsS00005" role="11ASvo">
+        <property role="11Juxk" value="read" />
+        <ref role="11ASs2" node="6pGsb000003" />
+        <node concept="11JIui" id="6pIsS00021" role="11Juxq" />
+        <node concept="11gBjS" id="6pIsS00022" role="11Juxt"><property role="11gBjX" value="1" /></node>
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pIsS00006" role="11gBsf">
+      <property role="11Juxk" value="phase9Both" />
+      <node concept="11$MtN" id="6pIsS00007" role="11$MtH">
+        <property role="11$MtM" value="T" />
+        <node concept="sbInter" id="6pIsS00023" role="11$aVi">
+          <node concept="11ASnJ" id="6pIsS00024" role="sbInterL">
+            <ref role="11ASnI" node="6pIsS00001" />
+          </node>
+          <node concept="11ASnJ" id="6pIsS00025" role="sbInterR">
+            <ref role="11ASnI" node="6pGsb000004" />
+            <node concept="11JIui" id="6pIsS00026" role="sb_InterfaceType_typeArguments" />
+          </node>
+        </node>
+      </node>
+      <node concept="11Juxi" id="6pIsS00008" role="11Juxr">
+        <property role="11Juxh" value="value" />
+        <node concept="11$MtT" id="6pIsS00027" role="11Juxg">
+          <ref role="11$MtS" node="6pIsS00007" />
+        </node>
+      </node>
+      <node concept="11$MtT" id="6pIsS00028" role="11Juxq">
+        <ref role="11$MtS" node="6pIsS00007" />
+      </node>
+      <node concept="11glKN" id="6pIsS00029" role="11Juxt">
+        <ref role="11glKM" node="6pIsS00008" />
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pIsS00009" role="11gBsf">
+      <property role="11gNPh" value="phase9Sealed" />
+      <node concept="11ASlN" id="6pIsS00030" role="11gBjV">
+        <node concept="11AShb" id="6pIsS00031" role="11ASlM">
+          <ref role="11ASha" node="6pIsS00003" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pIsS00032" role="11gBsf">
+      <property role="11gNPh" value="phase9BothResult" />
+      <node concept="11$MtB" id="6pIsS00033" role="11gBjV">
+        <ref role="11$MtA" node="6pIsS00006" />
+        <node concept="11AShb" id="6pIsS00034" role="11$Mt$">
+          <ref role="11ASha" node="6pIsS00003" />
+        </node>
+        <node concept="11glKN" id="6pIsS00035" role="11$Mt_">
+          <ref role="11glKM" node="6pIsS00009" />
+        </node>
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pIsS00010" role="11gBsf">
+      <property role="11Juxk" value="phase9First" />
+      <node concept="11$MtN" id="6pIsS00011" role="11$MtH">
+        <property role="11$MtM" value="A" />
+      </node>
+      <node concept="11$MtN" id="6pIsS00012" role="11$MtH">
+        <property role="11$MtM" value="B" />
+        <node concept="11Ho$y" id="6pIsS00036" role="11$aVi">
+          <node concept="11$MtT" id="6pIsS00037" role="11Ho$x">
+            <ref role="11$MtS" node="6pIsS00011" />
+          </node>
+        </node>
+      </node>
+      <node concept="11Juxi" id="6pIsS00013" role="11Juxr">
+        <property role="11Juxh" value="first" />
+        <node concept="11$MtT" id="6pIsS00038" role="11Juxg">
+          <ref role="11$MtS" node="6pIsS00011" />
+        </node>
+      </node>
+      <node concept="11Juxi" id="6pIsS00014" role="11Juxr">
+        <property role="11Juxh" value="rest" />
+        <node concept="11$MtT" id="6pIsS00039" role="11Juxg">
+          <ref role="11$MtS" node="6pIsS00012" />
+        </node>
+      </node>
+      <node concept="11$MtT" id="6pIsS00040" role="11Juxq">
+        <ref role="11$MtS" node="6pIsS00011" />
+      </node>
+      <node concept="11glKN" id="6pIsS00041" role="11Juxt">
+        <ref role="11glKM" node="6pIsS00013" />
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pIsS00042" role="11gBsf">
+      <property role="11gNPh" value="phase9FirstResult" />
+      <node concept="11$MtB" id="6pIsS00043" role="11gBjV">
+        <ref role="11$MtA" node="6pIsS00010" />
+        <node concept="11JIui" id="6pIsS00044" role="11$Mt$" />
+        <node concept="11Ho$y" id="6pIsS00045" role="11$Mt$">
+          <node concept="11JIui" id="6pIsS00046" role="11Ho$x" />
+        </node>
+        <node concept="11gBjS" id="6pIsS00047" role="11$Mt_"><property role="11gBjX" value="5" /></node>
+        <node concept="11Ho$N" id="6pIsS00048" role="11$Mt_">
+          <node concept="11gBjS" id="6pIsS00049" role="11Ho$M"><property role="11gBjX" value="6" /></node>
         </node>
       </node>
     </node>

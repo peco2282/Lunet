@@ -468,3 +468,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase7Mapped | 上のラムダを`map(4)`で呼ぶ | 4 |
 | phase8Cargo | generic record `Cargo<X>`（interface `Source<X>`を実装） | Cargo(6) |
 | phase8CargoRead | `Cargo<Int>`の`read()` | 6 |
+| phase9Sealed | `Marked`と`Source<Int>`を実装するclass | <Seal instance> |
+| phase9BothResult | 複数境界`T: Marked & Source<Int>`のgeneric関数 | <Seal instance> |
+| phase9FirstResult | 依存境界`B: Array<A>`のgeneric関数 | 5 |

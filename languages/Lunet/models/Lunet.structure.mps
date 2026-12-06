@@ -1822,6 +1822,26 @@
       <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
     </node>
   </node>
+  <node concept="1TIwiD" id="6pIsc000000">
+    <property role="EcuMT" value="8304082404516200000" />
+    <property role="34LRSv" value="&amp;" />
+    <property role="TrG5h" value="IntersectionType" />
+    <ref role="1TJDcQ" node="7cY1JcMvw00" resolve="Type" />
+    <node concept="1TJgyj" id="6pIsc000001" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516200001" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="left" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
+    </node>
+    <node concept="1TJgyj" id="6pIsc000002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516200002" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="right" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
+    </node>
+  </node>
   <node concept="1TIwiD" id="6p7Ft000010">
     <property role="EcuMT" value="8304082404515100010" />
     <property role="TrG5h" value="FunctionLambdaExpression" />

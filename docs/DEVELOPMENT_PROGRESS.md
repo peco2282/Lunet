@@ -2,6 +2,15 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階9: 依存境界と複数境界（2026-12-06、MPS未確認）
+
+- **構造**: `IntersectionType`（`left` & `right`、右結合で3つ以上）を追加。型パラメータの上限境界`T: A & B`は、この型を`upperBound`に置く。Editorは`[left] & [right]`で、型スロットで`&`を入力して作る。部分は`class`／`record`／`interface`型だけで、型パラメータの上限境界の位置以外では診断する（`check_IntersectionType_parts`）。
+- **依存境界**: 上限境界は同じ宣言の型パラメータ（自身を含む）を型引数などの中に含められる（`T: Cmp<T>`、`B: Array<A>`）。型パラメータそのものを境界にすること（`T: U`）は従来どおり診断する。実行時は、すべての型引数が決まってから境界を置換して検査する（`TypeArguments.bind`）。
+- **複数境界（実行時）**: 型引数はすべての部分を満たす必要がある。転送された型パラメータは、各部分について自身の境界のいずれかがそれを保証する必要がある（型パラメータを含む部分は検査しない）。
+- **MPS**: `IntersectionType`は`subtype_Intersection_parts`（部分を上位型とする）と`subtype_Type_intersection_expected`（`X <= A & B`を`X <= A`かつ`X <= B`へ置換）で扱う。明示した境界の検査（Record／Class／Interface型、GenericFunctionCall、MethodCall、SafeMethodCall）は、境界を型引数で置換してから比較する。境界経由のメンバー解決は、`A & B`の最初の部分で行う。
+- 制限: 2番目以降の部分に由来するgenericメンバーのMPS型置換は未対応（非genericのメンバーは通る）。`typeof_GenericFunctionCall_inferred`（一部明示）には推論境界の診断を追加していない。
+- 検証: Javaテスト24本成功（`BoundIntersectionRuntimeTest`を追加、`TypeBoundRuntimeTest`の自己参照境界の期待を更新）、Sandbox CLI（`phase9Sealed`／`phase9BothResult`／`phase9FirstResult`）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+
 ## generic型 段階8: 安全メソッド呼出しのRecordType受け手（2026-12-06、MPS未確認）
 
 - `typeof_SafeMethodCall`に、generic recordを受け手とする置換分岐を追加（class分岐の複製）。非generic用の生の型の等式は、generic recordのメソッドでは適用しない。

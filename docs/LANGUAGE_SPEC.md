@@ -306,3 +306,5 @@ val result = closure()
 `receiver?.method(args)`はSafeMethodCallで表現する。受け手を一度だけ評価し、nullの場合は引数・メソッド本体を評価しない。戻り値型TはT?となり、既にnullableなら重ねない。classとその祖先、recordの実装interface、interface自身の契約メソッドを宣言identityで検査する。非nullの場合は既存のoverride dispatchを利用する。無関係な同名メソッドは拒否する。引数は位置対応で型検査し、構造的ラムダへ期待型を渡す。名前付き・既定メソッド引数は未対応。補完候補は、受け手の明示型（型パラメータは上限境界）が分かる場合にそのclass・record・interfaceと継承元のメソッドへ限定し、分からない場合は同Fileの候補を表示する。
 
 `T : Array<Int>`など閉じた配列上限境界を持つ型パラメータは、配列の添字・length・集約・reverse・distinct・sorted・算術・for・inで上限の要素型を利用する。Int専用演算、sortedのInt/String制約、配列の不変性、実行時の境界／長さ検査は維持する。
+
+依存境界と複数境界: 上限境界は`T: Cmp<T>`や`B: Array<A>`のように同じ宣言の型パラメータを含められる（型パラメータそのものは不可）。`T: A & B`は`A`と`B`の両方を満たす型引数だけを許す（部分はclass／record／interface型）。Editorでは境界の位置で`&`を入力して作る。

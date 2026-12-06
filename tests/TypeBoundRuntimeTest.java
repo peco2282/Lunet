@@ -76,7 +76,7 @@ public final class TypeBoundRuntimeTest {
         t.c("upperBound",type("Nullable"));
         error("Missing type argument",()->run(f,val("v",call(f,type("Int"),i(1)))));
         t.c("upperBound",tt(t));
-        error("Unresolved type parameter",()->run(f,val("v",call(f,type("Int"),i(1)))));
+        eq(run(f,val("v",call(f,type("Int"),i(1)))).get("v"),"1"); // a bound may mention its own parameter
         t.c("upperBound",type("Int"));u.c("upperBound",type("Int"));
         forward.c("returnType",type("Int"));
         eq(run(f,forward,val("v",call(forward,type("Int"),i(8)))).get("v"),"8");

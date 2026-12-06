@@ -95,18 +95,61 @@ final class TypeArguments {
             }
             Node actual = caller.resolveType(arguments.get(i));
             requireClosed(actual, 0);
-            checkBound(parameter.child("upperBound"), actual);
-            if (parameter.child("upperBound") != null && !unrestricted(parameter.child("upperBound"))
-                    && "TypeParameterType".equals(arguments.get(i).kind())) {
-                Node forwarded = arguments.get(i).target();
-                if (forwarded == null || forwarded.child("upperBound") == null
-                        || !TypeRelations.subtype(forwarded.child("upperBound"), parameter.child("upperBound"))) {
-                    throw new RuntimeError("Forwarded type parameter does not guarantee the required bound");
-                }
-            }
             result.put(parameter, actual);
         }
+        // Bounds may mention any parameter of the same declaration (also themselves), so they are
+        // instantiated only after every argument is known; an intersection bound requires every part.
+        Environment instantiated = new Environment(null);
+        instantiated.bindTypes(Collections.unmodifiableMap(result));
+        for (int i = 0; i < parameters.size(); i++) {
+            Node parameter = parameters.get(i);
+            Node bound = parameter.child("upperBound");
+            if (bound == null) continue;
+            Node actual = result.get(parameter);
+            for (Node part : boundParts(bound, 0)) checkBound(instantiated.resolveType(part), actual);
+            if (!unrestricted(bound) && "TypeParameterType".equals(arguments.get(i).kind())) {
+                Node forwarded = arguments.get(i).target();
+                for (Node part : boundParts(bound, 0)) {
+                    if (mentionsTypeParameter(part, 0)) continue;
+                    if (forwarded == null || forwarded.child("upperBound") == null || !guarantees(forwarded.child("upperBound"), part)) {
+                        throw new RuntimeError("Forwarded type parameter does not guarantee the required bound");
+                    }
+                }
+            }
+        }
         return Collections.unmodifiableMap(result);
+    }
+
+    /** The conjuncts of a bound: `A & B & C` is a right-nested IntersectionType. */
+    static List<Node> boundParts(Node bound, int depth) {
+        if (depth >= 128) throw new RuntimeError("Bound nesting limit exceeded");
+        if (bound == null) return List.of();
+        if (!"IntersectionType".equals(bound.kind())) return List.of(bound);
+        java.util.ArrayList<Node> parts = new java.util.ArrayList<>();
+        for (String role : List.of("left", "right")) {
+            Node part = bound.child(role);
+            if (part == null) throw new RuntimeError("Incomplete intersection bound");
+            parts.addAll(boundParts(part, depth + 1));
+        }
+        return parts;
+    }
+
+    static boolean mentionsTypeParameter(Node type, int depth) {
+        if (type == null) return false;
+        if (depth >= 128) throw new RuntimeError("Type nesting limit exceeded");
+        if ("TypeParameterType".equals(type.kind())) return true;
+        for (String role : List.of("elementType", "baseType", "returnType", "typeArguments", "parameterTypes", "left", "right")) {
+            for (Node child : type.children(role)) if (mentionsTypeParameter(child, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    /** Some part of the forwarded parameter's own bound already implies the required part. */
+    private static boolean guarantees(Node forwardedBound, Node required) {
+        for (Node part : boundParts(forwardedBound, 0)) {
+            if (!mentionsTypeParameter(part, 0) && TypeRelations.subtype(part, required)) return true;
+        }
+        return false;
     }
 
     private static boolean unrestricted(Node bound) {

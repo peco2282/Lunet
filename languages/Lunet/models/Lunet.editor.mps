@@ -4219,6 +4219,21 @@
       </node>
     </node>
   </node>
+  <node concept="24kQdi" id="6pIse000000">
+    <ref role="1XX52x" to="3ktp:6pIsc000000" resolve="IntersectionType" />
+    <node concept="3EZMnI" id="6pIse000001" role="2wV5jI">
+      <node concept="3F1sOY" id="6pIse000002" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pIsc000001" resolve="left" />
+      </node>
+      <node concept="3F0ifn" id="6pIse000003" role="3EZMnx">
+        <property role="3F0ifm" value="&amp;" />
+      </node>
+      <node concept="3F1sOY" id="6pIse000004" role="3EZMnx">
+        <ref role="1NtTu8" to="3ktp:6pIsc000002" resolve="right" />
+      </node>
+      <node concept="l2Vlx" id="6pIse000005" role="2iSdaV" />
+    </node>
+  </node>
   <node concept="24kQdi" id="6p8Se000001">
     <ref role="1XX52x" to="3ktp:6p8Sf000000" resolve="SafeFunctionValueCall" />
     <node concept="3EZMnI" id="6p8Se000002" role="2wV5jI">
