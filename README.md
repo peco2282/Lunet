@@ -6,7 +6,7 @@ JetBrains MPSで開発している、静的型付き言語の最小プロトタ�
 
 Phase 1はコード実装完了、Phase 2は全体未完了です。今回は`object?.field`をclassへ拡張しました。親classのフィールドも所属identityを検査し、型が分かる受け手の補完に継承フィールドを含めます。nullならフィールド型に対応したnullを返し、受け手は一度だけ評価します。関数値の安全呼出し`callback?(value)`も維持しています。
 
-generic class／record／method、宣言側in/out variance、境界由来の汎用メンバー解決等が残っています。関数型varianceを宣言側varianceの完了とは扱いません。既存Sandboxを保持し、新しい関数値・推論例を末尾に追加しています。
+generic class／record／interface／method、宣言側in/out variance、構築時の型引数推論は、設計段階0〜5をMPS（Rebuild・Check Model）とJavaテストで確認済みです。残りはgeneric fun interface、2段以上の継承の構築引数のMPS検査、推論呼出しの境界のMPS診断（実行時は検査）、境界由来の汎用メンバー解決です。関数型varianceと宣言側varianceは別物として扱います。既存Sandboxを保持し、新しい関数値・推論例を末尾に追加しています。
 
 Java実行テストは16群・計789 assertions成功。90519構造チェック（2026-12-05再実行）とSandbox CLIも成功しています。MPS Make／Check Model／UI操作・MPS型推論エンジンでの検証は今回未実施です。
 
