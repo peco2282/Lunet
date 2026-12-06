@@ -110,11 +110,49 @@ public final class MethodReferenceRuntimeTest {
         N foreign=n("MethodDeclaration").p("name","read").c("returnType",n("IntType")).c("expressionBody",i(7));
         N other=n("ClassDeclaration").p("name","Other").c("methods",foreign);
         error("does not belong",()->run(base,child,other,obj,var("z",n("MethodReference").t(foreign).c("receiver",ref(obj)))));
+        // a generic method needs explicit type arguments, which are bound into the signature and the body
         N q=tp("Q");
-        N generic=n("MethodDeclaration").p("name","id").c("typeParameters",q).c("returnType",n("IntType")).c("expressionBody",i(1));
+        N qp=n("Parameter").p("name","v").c("typeAnnotation",var0(q));
+        N generic=n("MethodDeclaration").p("name","id").c("typeParameters",q).c("params",qp).c("returnType",var0(q)).c("expressionBody",ref(qp));
         N gen=n("ClassDeclaration").p("name","Gen").c("methods",generic);
         N genObj=var("o",n("ClassConstruction").c("type",type("ClassType",gen)).c("arguments"));
-        error("Generic methods",()->run(gen,genObj,var("z",n("MethodReference").t(generic).c("receiver",ref(genObj)))));
+        error("explicit type arguments",()->run(gen,genObj,var("z",n("MethodReference").t(generic).c("receiver",ref(genObj)))));
+        N idInt=var("f",n("MethodReference").t(generic).c("receiver",ref(genObj)).c("typeArguments",n("IntType"))).c("typeAnnotation",fn.apply(new Node[]{n("IntType"),n("IntType")}));
+        eq(run(gen,genObj,idInt,var("r",n("FunctionValueCall").c("function",ref(idInt)).c("arguments",i(7)))).get("r"),"7");
+        error("Type mismatch",()->run(gen,genObj,idInt,var("r",n("FunctionValueCall").c("function",ref(idInt)).c("arguments",s("no")))));
+        N idStr=var("f",n("MethodReference").t(generic).c("receiver",ref(genObj)).c("typeArguments",n("StringType"))).c("typeAnnotation",fn.apply(new Node[]{n("IntType"),n("IntType")}));
+        error("Type mismatch",()->run(gen,genObj,idStr));
+        error("explicit type arguments",()->run(gen,genObj,var("z",n("MethodReference").t(generic).c("receiver",ref(genObj)).c("typeArguments",n("IntType"),n("IntType")))));
+        // the same works through a generic class receiver and a safe reference
+        N safeObj=var("sr",n("SafeMethodReference").t(generic).c("receiver",ref(genObj)).c("typeArguments",n("IntType")));
+        eq(run(gen,genObj,safeObj,var("r",n("SafeFunctionValueCall").c("function",ref(safeObj)).c("arguments",i(3)))).get("r"),"3");
+        // a safe reference of a null receiver is a null function value; a plain one is rejected
+        N nullGen=var("ng",n("NullLiteral").c("type",n("NullableType").c("baseType",type("ClassType",gen))));
+        N nullRef=var("nr",n("SafeMethodReference").t(generic).c("receiver",ref(nullGen)).c("typeArguments",n("IntType")));
+        Value nv=run(gen,nullGen,nullRef).get("nr"); eq(nv,"null");
+        eq(((Value.NullValue)nv).baseType().kind(),"FunctionType");
+        eq(run(gen,nullGen,nullRef,var("r",n("SafeFunctionValueCall").c("function",ref(nullRef)).c("arguments",i(3)))).get("r"),"null");
+        error("receiver is null",()->run(gen,nullGen,var("z",n("MethodReference").t(generic).c("receiver",ref(nullGen)).c("typeArguments",n("IntType")))));
+        N foreignSafe=var("fs",n("SafeMethodReference").t(foreign).c("receiver",ref(nullGen)));
+        error("does not belong",()->run(base,child,other,gen,nullGen,foreignSafe));
+        // a lambda receiver: the single abstract method and a default method keep their captured state
+        N input=n("Parameter").p("name","input").c("typeAnnotation",n("IntType"));
+        N apply=n("AbstractMethodDeclaration").p("name","apply").c("params",input).c("returnType",n("IntType"));
+        N twice=n("MethodDeclaration").p("name","twice").c("params",n("Parameter").p("name","w").c("typeAnnotation",n("IntType"))).c("returnType",n("IntType"));
+        N functional=n("FunctionalInterfaceDeclaration").p("name","IntTransform").c("methods",apply,twice);
+        N cap=n("MutableVariableDeclaration").p("name","captured").c("value",i(2));
+        N lp=n("Parameter").p("name","input").c("typeAnnotation",n("IntType"));
+        N lambdaBody=n("LambdaBody").c("params",lp).c("returnType",n("IntType")).c("expressionBody",add(ref(lp),ref(cap)));
+        N lam=var("lam",n("LambdaExpression").c("type",type("InterfaceType",functional)).c("implementation",lambdaBody));
+        Node tw=twice.children("params").get(0);
+        twice.c("expressionBody",call(n("ThisExpression").c("type",type("InterfaceType",functional)),apply,call(n("ThisExpression").c("type",type("InterfaceType",functional)),apply,ref(tw))));
+        N applyRef=var("ar",n("MethodReference").t(apply).c("receiver",ref(lam))).c("typeAnnotation",fn.apply(new Node[]{n("IntType"),n("IntType")}));
+        N move=n("AssignmentStatement").c("target",ref(cap)).c("value",i(9));
+        eq(run(functional,cap,lam,applyRef,move,var("r",n("FunctionValueCall").c("function",ref(applyRef)).c("arguments",i(3)))).get("r"),"12");
+        N twiceRef=var("tr",n("MethodReference").t(twice).c("receiver",ref(lam)));
+        eq(run(functional,cap,lam,twiceRef,var("r",n("FunctionValueCall").c("function",ref(twiceRef)).c("arguments",i(3)))).get("r"),"7");
+        N foreignLam=var("fl",n("MethodReference").t(foreign).c("receiver",ref(lam)));
+        error("does not belong",()->run(base,child,other,functional,cap,lam,foreignLam));
         N dflt=n("Parameter").p("name","d").c("typeAnnotation",n("IntType")).c("defaultValue",i(1));
         N withDefault=n("MethodDeclaration").p("name","dd").c("params",dflt).c("returnType",n("IntType")).c("expressionBody",i(1));
         N dd=n("ClassDeclaration").p("name","Dd").c("methods",withDefault);

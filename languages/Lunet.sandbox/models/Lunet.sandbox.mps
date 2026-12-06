@@ -370,7 +370,8 @@
       <concept id="8304082404512600017" name="Lunet.structure.ArrayType" flags="ng" index="11Ho$y">
         <child id="8304082404512600018" name="elementType" index="11Ho$x" />
       </concept>
-      <concept id="8304082404516600000" name="Lunet.structure.MethodReference" flags="ng" index="sbMrf"><reference id="8304082404516600002" name="target" index="sbMrfT" /><child id="8304082404516600001" name="receiver" index="sbMrfR" /></concept>
+      <concept id="8304082404516600000" name="Lunet.structure.MethodReference" flags="ng" index="sbMrf"><child id="8304082404516600003" name="typeArguments" index="sbMrfA" /><reference id="8304082404516600002" name="target" index="sbMrfT" /><child id="8304082404516600001" name="receiver" index="sbMrfR" /></concept>
+      <concept id="8304082404516600010" name="Lunet.structure.SafeMethodReference" flags="ng" index="sbSMrf"><child id="8304082404516600013" name="typeArguments" index="sbSMrfA" /><reference id="8304082404516600012" name="target" index="sbSMrfT" /><child id="8304082404516600011" name="receiver" index="sbSMrfR" /></concept>
       <concept id="8304082404516500000" name="Lunet.structure.NullCheckExpression" flags="ng" index="sbNullChk"><property id="8304082404516500001" name="operator" index="sbNullChkOp" /><child id="8304082404516500003" name="operand" index="sbNullChkO" /></concept>
       <concept id="8304082404516400000" name="Lunet.structure.FunctionReference" flags="ng" index="sbFnRef"><reference id="8304082404516400001" name="target" index="sbFnRefT" /></concept>
       <concept id="8304082404516300000" name="Lunet.structure.NativeFunctionDeclaration" flags="ng" index="sbNative"><property id="8304082404516300001" name="symbol" index="sbNativeSym" /></concept>
@@ -7030,6 +7031,10 @@
     <node concept="11gBjP" id="6pMrS00001" role="11gBsf"><property role="11gNPh" value="phase15Bound" /><node concept="sbMrf" id="6pMrS00002" role="11gBjV"><ref role="sbMrfT" node="cMvOOdemo70" /><node concept="11glKN" id="6pMrS00003" role="sbMrfR"><ref role="11glKM" node="cMvOOdemo74" /></node></node></node>
     <node concept="11gBjP" id="6pMrS00004" role="11gBsf"><property role="11gNPh" value="phase15First" /><node concept="11zVe7" id="6pMrS00005" role="11gBjV"><node concept="11glKN" id="6pMrS00006" role="11zVe6"><ref role="11glKM" node="6pMrS00001" /></node></node></node>
     <node concept="11gBjP" id="6pMrS00007" role="11gBsf"><property role="11gNPh" value="phase15Second" /><node concept="11zVe7" id="6pMrS00008" role="11gBjV"><node concept="11glKN" id="6pMrS00009" role="11zVe6"><ref role="11glKM" node="6pMrS00001" /></node></node></node>
+    <node concept="11gBjP" id="6pMrS00011" role="11gBsf"><property role="11gNPh" value="phase15Generic" /><node concept="sbMrf" id="6pMrS00012" role="11gBjV"><ref role="sbMrfT" node="6pMsb000009" /><node concept="11glKN" id="6pMrS00013" role="sbMrfR"><ref role="11glKM" node="6pMsb00000f" /></node><node concept="11JIui" id="6pMrS00014" role="sbMrfA" /></node></node>
+    <node concept="11gBjP" id="6pMrS00015" role="11gBsf"><property role="11gNPh" value="phase15GenericCall" /><node concept="11zVe7" id="6pMrS00016" role="11gBjV"><node concept="11glKN" id="6pMrS00017" role="11zVe6"><ref role="11glKM" node="6pMrS00011" /></node><node concept="11gBjS" id="6pMrS00018" role="11zVe5"><property role="11gBjX" value="8" /></node></node></node>
+    <node concept="11gBjP" id="6pMrS00019" role="11gBsf"><property role="11gNPh" value="phase15SafeRef" /><node concept="sbSMrf" id="6pMrS00020" role="11gBjV"><ref role="sbSMrfT" node="6pMsb000009" /><node concept="11glKN" id="6pMrS00021" role="sbSMrfR"><ref role="11glKM" node="6pMsb000014" /></node><node concept="11JIui" id="6pMrS00022" role="sbSMrfA" /></node></node>
+    <node concept="11gBjP" id="6pMrS00023" role="11gBsf"><property role="11gNPh" value="phase15SafeCall" /><node concept="11zjFN" id="6pMrS00024" role="11gBjV"><node concept="11glKN" id="6pMrS00025" role="11zjFM"><ref role="11glKM" node="6pMrS00019" /></node><node concept="11gBjS" id="6pMrS00026" role="11zjFL"><property role="11gBjX" value="9" /></node></node></node>
   </node>
 </model>
 

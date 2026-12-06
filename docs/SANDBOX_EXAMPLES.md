@@ -485,3 +485,7 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase15Bound | `::objectCounter.increment`（束縛メソッドの関数値） | <function> |
 | phase15First | `phase15Bound()`の1回目（既存の`sampleCounter`が1回増やした後） | 2 |
 | phase15Second | `phase15Bound()`の2回目（同じオブジェクトの状態を共有） | 3 |
+| phase15Generic | `::phase3Pair.pick<Int>`（genericメソッドの参照） | <function> |
+| phase15GenericCall | `phase15Generic(8)` | 8 |
+| phase15SafeRef | `::phase3MaybePair?.pick<Int>`（nullableなレシーバの安全な参照） | <function> |
+| phase15SafeCall | `phase15SafeRef?.(9)` | 9 |

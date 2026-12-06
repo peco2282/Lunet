@@ -475,7 +475,7 @@ Javaテストは実際にInterpreterと保存モデルCLIを実行し、演算�
 
 元の`.mps`モデルを変更し、`source_gen`などの生成物は直接編集しません。既存ノードIDと参照を維持し、外部Concept IDやroleを推測で追加しない方針です。AIエージェント向けの詳細は[AGENTS.md](AGENTS.md)を参照してください。
 
-`while`は実行予算を消費し、可変変数は専用のslotを使って既存の`val`の意味を維持します。ユーザー定義型は不変のrecordから始めています。標準ライブラリは明示的なcallable抽象を設ける方針で、Java reflectionによる暗黙の公開は行いません。可変フィールド・メソッド・継承は上記の制限付きで実装しています。標準ライブラリのcallable抽象は`NativeFunctionDeclaration`と`NativeLibrary`で実装済み（MPSでは未確認）で、Math系・文字列系の標準関数を登録しています。関数は`::name`（File直下の関数）、メソッドは`::receiver.method`（レシーバを一度評価して束縛し、実行時クラスで仮想ディスパッチ）で関数値になります（MPSでは未確認）。
+`while`は実行予算を消費し、可変変数は専用のslotを使って既存の`val`の意味を維持します。ユーザー定義型は不変のrecordから始めています。標準ライブラリは明示的なcallable抽象を設ける方針で、Java reflectionによる暗黙の公開は行いません。可変フィールド・メソッド・継承は上記の制限付きで実装しています。標準ライブラリのcallable抽象は`NativeFunctionDeclaration`と`NativeLibrary`で実装済み（MPSでは未確認）で、Math系・文字列系の標準関数を登録しています。関数は`::name`（File直下の関数）、メソッドは`::receiver.method`（レシーバを一度評価して束縛し、実行時クラスで仮想ディスパッチ。`?.`、型引数を明示したgenericメソッド、ラムダのレシーバにも対応）で関数値になります（MPSでは未確認）。
 
 ### Phase 2.13の追加
 

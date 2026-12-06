@@ -2,14 +2,23 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## メソッド参照の拡張（`?.`・generic・ラムダ受け手、2026-12-06、MPS未確認）
+
+- **`?.`参照**: `SafeMethodReference`（`::receiver?.method`、エイリアス`safe method ref`）を追加。レシーバがnullなら、関数型を基底型に持つ型付きのnull（型は`((..) -> R)?`）になり、`?.()`（`SafeFunctionValueCall`）で安全に呼べる。通常の`::receiver.method`はnullableなレシーバを診断し、実行時もnullなら拒否する。
+- **genericメソッド**: `::obj.id<Int>`のように型引数を明示した場合に参照できる（`MethodReference`／`SafeMethodReference`に`typeArguments`を追加）。型引数の個数と上限の検査は通常の呼出しと同じで、型引数はクラスの型引数と合わせて署名と本体の環境に束縛される。型引数なしのgenericメソッド参照は、MPSでも実行時でも診断する（推論の入力となる引数がない）。
+- **ラムダ（SAM）のレシーバ**: ラムダ値のSAMメソッドは、ラムダの捕捉環境と実装をそのまま関数値にする（捕捉変数への後の代入が見える）。インターフェースの既定メソッドは、ラムダを`this`に束縛した関数値になる。
+- **MPS**: 構造（`SafeMethodReference`、両Conceptの`typeArguments`）、Editor（`<…>`の型引数セル）、scope（`SafeMethodCall.target`の複製）、behavior（`substituteWith`を両Conceptへ複製）、`typeof_MethodReference`の再構築（型引数の個数・上限、`substituteWith`による置換）と`typeof_SafeMethodReference`（結果をnullable関数型にする）。
+- 検証: Javaテスト26本成功（`MethodReferenceRuntimeTest`は25件に拡張）、Sandbox CLI（`phase15Generic`／`phase15GenericCall` = 8／`phase15SafeRef`／`phase15SafeCall` = 9）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。型引数のセルは既存の`MethodCall`と同様、空のときは非表示で、作成UIは未実装。
+- 未対応: 型引数を省略したgenericメソッドの推論（期待する関数型からの推論を含む）、`::Class.method`のような未束縛メソッド参照。
+
 ## メソッド参照 `::receiver.method`（束縛メソッドの関数値化、2026-12-06、MPS未確認）
 
 - **構文**: `MethodReference`（`::receiver.method`、エイリアス`method ref`）を追加。レシーバ式を一度だけ評価し、そのオブジェクト／recordに束縛したメソッドを、メソッド宣言の引数型・戻り型を持つ`FunctionType`の関数値にする。`val step = ::counter.increment`、`items.map(::obj.read)`のように、関数型の期待位置や配列操作の引数に使える。
-- **実行時**: 呼出し先はレシーバの実行時クラスで決まる（仮想ディスパッチ。親クラスのメソッドを指定しても子のoverrideが呼ばれる）。レシーバのクラス型引数の束縛も保持し、署名はそれで置換する（`Cell<Int>`の`get`は`() -> Int`）。参照後にレシーバ変数を再代入しても束縛済みのオブジェクトは変わらず、状態の変更は共有される。レシーバがnull、メソッドがレシーバに属さない、genericメソッド、既定引数付きメソッド、ラムダのレシーバは実行時エラー。
+- **実行時**: 呼出し先はレシーバの実行時クラスで決まる（仮想ディスパッチ。親クラスのメソッドを指定しても子のoverrideが呼ばれる）。レシーバのクラス型引数の束縛も保持し、署名はそれで置換する（`Cell<Int>`の`get`は`() -> Int`）。参照後にレシーバ変数を再代入しても束縛済みのオブジェクトは変わらず、状態の変更は共有される。レシーバがnull、メソッドがレシーバに属さない、既定引数付きメソッドは実行時エラー。
 - **MPS**: 構造・Editor・scope（`MethodCall.target`と同じ候補。制約を複製）・`typeof_MethodReference`を追加。型規則はレシーバ型から型パラメータの上限・交差型の先頭成分を辿り、`SafeMethodCall`と同じ所属検査（継承・実装の連鎖）を行ったうえで、`ClassType`／`RecordType`／`InterfaceType`の`memberType`で引数型・戻り型を置換して`FunctionType`にする。nullableなレシーバ、genericメソッド、既定引数は診断する。
 - **Interpreter**: `Interpreter.createMethodReference`が参照値を作り、`TypeInference.methodReferenceType`が静的型を返す。呼出しは既存の`FunctionValueCall`と配列操作をそのまま使う。
 - 検証: Javaテスト26本（新規`MethodReferenceRuntimeTest`12件を含む。仮想ディスパッチ、状態共有、再代入に対する束縛、型引数置換、型・個数の不一致、配列`map`、null・所属外・generic・既定引数の拒否）、Sandbox CLI（`phase15Bound`／`phase15First` = 2／`phase15Second` = 3）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
-- 未対応: `?.`の安全なメソッド参照、genericメソッド・既定引数付きメソッド、ラムダ（SAM）のレシーバ、`::Class.method`のような未束縛メソッド参照。
+- 未対応: 既定引数付きメソッド、`::Class.method`のような未束縛メソッド参照（`?.`・genericメソッド・ラムダのレシーバは「メソッド参照の拡張」で対応）。
 
 ## null比較による絞り込み（2026-12-06、MPS未確認）
 

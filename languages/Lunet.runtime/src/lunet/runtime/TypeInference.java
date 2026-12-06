@@ -298,7 +298,7 @@ final class TypeInference {
             }
             case "FunctionLambdaExpression" -> FunctionTypes.signature(expression, caller, parents, depth + 1);
             case "FunctionReference" -> FunctionTypes.reference(expression.target());
-            case "MethodReference" -> methodReferenceType(expression, caller, depth);
+            case "MethodReference", "SafeMethodReference" -> methodReferenceType(expression, caller, depth);
             case "FunctionValueCall", "SafeFunctionValueCall" -> {
                 Node function = caller.resolveType(expression(expression.child("function"), caller, depth + 1));
                 boolean safe = "SafeFunctionValueCall".equals(expression.kind());
@@ -378,18 +378,28 @@ final class TypeInference {
         };
     }
 
-    /** The function type of a bound method: declared parameter and result types with the receiver's class arguments. */
+    /** The function type of a bound method: declared parameter and result types with the receiver's class and the method's type arguments. */
     private Node methodReferenceType(Node reference, Environment caller, int depth) {
+        boolean safe = "SafeMethodReference".equals(reference.kind());
         Node method = reference.target();
         if (method == null) throw new RuntimeError("Unresolved method reference");
-        if (!method.children("typeParameters").isEmpty()) throw new RuntimeError("Generic methods cannot be referenced as values");
+        List<Node> typeParameters = method.children("typeParameters");
+        if (typeParameters.isEmpty() ? !reference.children("typeArguments").isEmpty()
+                : reference.children("typeArguments").size() != typeParameters.size()) {
+            throw new RuntimeError("Generic method references require explicit type arguments");
+        }
         if (reference.child("receiver") == null) throw new RuntimeError("Missing method reference receiver");
         Node receiver = caller.resolveType(expression(reference.child("receiver"), caller, depth + 1));
-        if (receiver != null && "NullableType".equals(receiver.kind())) throw new RuntimeError("Method reference requires a non-null receiver");
+        if (receiver != null && "NullableType".equals(receiver.kind())) {
+            if (!safe) throw new RuntimeError("Method reference requires a non-null receiver");
+            receiver = receiver.child("baseType");
+        }
         if (receiver == null || receiver.target() == null) throw new RuntimeError("Cannot infer method reference receiver");
-        Environment instantiated = new Environment(caller);
-        instantiated.bindTypes(ObjectSupport.bindings(receiver.target(),
+        Map<Node, Node> bindings = new IdentityHashMap<>(ObjectSupport.bindings(receiver.target(),
                 receiver.children("typeArguments").stream().map(caller::resolveType).toList()));
+        if (!typeParameters.isEmpty()) bindings.putAll(TypeArguments.bind(typeParameters, reference.children("typeArguments"), caller));
+        Environment instantiated = new Environment(caller);
+        instantiated.bindTypes(bindings);
         List<Node> types = new ArrayList<>();
         for (Node parameter : method.children("params")) {
             if (parameter.child("defaultValue") != null) throw new RuntimeError("Methods with defaults cannot be referenced as values");
@@ -397,7 +407,8 @@ final class TypeInference {
             types.add(instantiated.resolveType(parameter.child("typeAnnotation")));
         }
         if (method.child("returnType") == null) throw new RuntimeError("Missing return type");
-        return FunctionTypes.of(types, instantiated.resolveType(method.child("returnType")));
+        Node function = FunctionTypes.of(types, instantiated.resolveType(method.child("returnType")));
+        return safe ? wrapper("NullableType", "baseType", function) : function;
     }
 
     private Node methodResult(Node call, Environment caller, int depth) {
