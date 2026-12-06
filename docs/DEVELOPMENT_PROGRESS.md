@@ -2,6 +2,11 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階8: 安全メソッド呼出しのRecordType受け手（2026-12-06、MPS未確認）
+
+- `typeof_SafeMethodCall`に、generic recordを受け手とする置換分岐を追加（class分岐の複製）。非generic用の生の型の等式は、generic recordのメソッドでは適用しない。
+- 検証: Javaテスト23本成功、XML／ID／registry整合。MPSのRebuild・Check Modelは未確認で、未コミット。
+
 ## generic型 段階7: generic recordのメソッド／interface実装・境界経由のメンバー解決など（2026-12-06、MPS未確認）
 
 - **generic recordのメソッド／interface実装（実行時）**: 「Generic records do not support methods or interfaces」の拒否を外し、record値の型引数でinterface適合（`is`・代入）とメソッド呼出しの置換を行う。`GenericRecordMethodRuntimeTest`とSandbox `Cargo<X>`（`phase8Cargo`／`phase8CargoRead`）で確認。
