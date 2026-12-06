@@ -321,7 +321,8 @@ final class TypeInference {
             case "ArrayLength", "ArraySize", "ArrayReduction", "StringLength", "IntAbsolute", "IntSign",
                  "RemainderExpression" -> scalar("IntType");
             case "StringTrim", "StringLowercase", "StringUppercase", "ToStringExpression",
-                 "StringConcatenation", "StringRemovePrefix", "StringRemoveSuffix" -> scalar("StringType");
+                 "StringConcatenation", "StringRemovePrefix", "StringRemoveSuffix", "StringRepeat", "ArrayJoin" -> scalar("StringType");
+            case "StringSplit" -> wrapper("ArrayType", "elementType", scalar("StringType"));
             case "StringIsBlank", "StringStartsWith", "StringEndsWith", "StringContains" -> scalar("BoolType");
             case "ArrayMap" -> {
                 Node function = FunctionTypes.signature(expression.child("function"), caller, parents, depth + 1);

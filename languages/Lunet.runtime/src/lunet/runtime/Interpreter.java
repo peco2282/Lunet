@@ -402,7 +402,8 @@ public final class Interpreter {
                     yield value;
                 }
                 case "StringStartsWith", "StringEndsWith", "StringContains",
-                        "StringRemovePrefix", "StringRemoveSuffix", "RemainderExpression" -> textOperation(node, env);
+                        "StringRemovePrefix", "StringRemoveSuffix", "StringRepeat", "StringSplit", "ArrayJoin",
+                        "RemainderExpression" -> textOperation(node, env);
                 case "ComparisonExpression" -> comparison(node, env);
                 case "TypeTestExpression" -> typeTest(node, env);
                 case "ConditionalExpression", "IfExpression" -> {
@@ -600,8 +601,42 @@ public final class Interpreter {
             if (divisor == 0) throw new RuntimeError("Remainder by zero");
             return new Value.IntValue(dividend % divisor);
         }
+        if ("StringRepeat".equals(node.kind())) {
+            if (!(left instanceof Value.StringValue text)) throw new RuntimeError("repeat requires a String receiver");
+            int count = integer(right);
+            if (count < 0) throw new RuntimeError("repeat count must not be negative");
+            if ((long) text.value().length() * count > 1_000_000) throw new RuntimeError("String is too long");
+            return new Value.StringValue(text.value().repeat(count));
+        }
+        if ("ArrayJoin".equals(node.kind())) {
+            if (!(left instanceof Value.ArrayValue array) || !(right instanceof Value.StringValue separator)) {
+                throw new RuntimeError("join requires an Array<String> and a String separator");
+            }
+            StringBuilder joined = new StringBuilder();
+            for (int i = 0; i < array.values().size(); i++) {
+                tick();
+                if (!(array.values().get(i) instanceof Value.StringValue element)) throw new RuntimeError("join requires String elements");
+                if (i > 0) joined.append(separator.value());
+                joined.append(element.value());
+                if (joined.length() > 1_000_000) throw new RuntimeError("String is too long");
+            }
+            return new Value.StringValue(joined.toString());
+        }
         if (!(left instanceof Value.StringValue a) || !(right instanceof Value.StringValue b)) {
             throw new RuntimeError("String operation requires String operands");
+        }
+        if ("StringSplit".equals(node.kind())) {
+            List<Value> parts = new ArrayList<>();
+            String text = a.value(), separator = b.value();
+            if (separator.isEmpty()) throw new RuntimeError("split separator must not be empty");
+            int from = 0;
+            for (int at = text.indexOf(separator); at >= 0; at = text.indexOf(separator, from)) {
+                tick();
+                parts.add(new Value.StringValue(text.substring(from, at)));
+                from = at + separator.length();
+            }
+            parts.add(new Value.StringValue(text.substring(from)));
+            return new Value.ArrayValue(parts);
         }
         String text = a.value(), part = b.value();
         return switch (node.kind()) {

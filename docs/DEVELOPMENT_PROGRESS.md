@@ -2,6 +2,12 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 文字列・配列の操作: repeat／split／join（2026-12-06）
+
+- 新Concept `StringRepeat`（`"ab".repeat(3)`）、`StringSplit`（`"a,b".split(",")`、結果はArray<String>）、`ArrayJoin`（`words.join("-")`）。結果の長さは100万文字まで、repeatの回数は0以上、splitの区切りは空文字不可。
+- Interpreter／型推論とテスト（StringArrayOpsRuntimeTest 13 assertions）は成功。全21テスト成功。
+- MPS: structure／Editor／型規則とSandbox例（phase6Repeat、phase6Split、phase6Join）を追加済み。**MPSのRebuild／Check Modelは未確認**のため、これらのモデル変更は未コミット。
+
 ## generic型 段階5: 構築時の型引数の省略（2026-12-06）
 
 - Interpreter: `Box(1)`、`Cell("c")`のように型引数を省略したrecord／class構築で、コンストラクタ引数の型から型引数を推論する（genericな関数呼出しと同じ規則。継承するclassは明示が必要）。型だけの利用（注釈など）では引き続き型引数が必須。
