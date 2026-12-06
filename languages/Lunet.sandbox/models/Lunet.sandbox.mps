@@ -7,6 +7,9 @@
   <imports />
   <registry>
     <language id="0e7af343-d0a5-43e1-97c9-6f714d8802f4" name="Lunet">
+      <concept id="8304082404516000030" name="Lunet.structure.ArrayJoin" flags="ng" index="sbArrayJoin"><child id="8304082404516000031" name="left" index="sbArrayJoinL" /><child id="8304082404516000032" name="right" index="sbArrayJoinR" /></concept>
+      <concept id="8304082404516000020" name="Lunet.structure.StringSplit" flags="ng" index="sbStringSplit"><child id="8304082404516000021" name="left" index="sbStringSplitL" /><child id="8304082404516000022" name="right" index="sbStringSplitR" /></concept>
+      <concept id="8304082404516000010" name="Lunet.structure.StringRepeat" flags="ng" index="sbStringRepeat"><child id="8304082404516000011" name="left" index="sbStringRepeatL" /><child id="8304082404516000012" name="right" index="sbStringRepeatR" /></concept>
       <concept id="8304082404515900001" name="Lunet.structure.OutTypeParameter" flags="ng" index="sbOutTP" />
       <concept id="8304082404515800050" name="Lunet.structure.ArrayFold" flags="ng" index="sbG_ArrayFold">
         <child id="8304082404515800051" name="array" index="sbG_ArrayFold_array" />
@@ -6501,6 +6504,83 @@
         </node>
       </node>
       <node concept="11JIui" id="6pVsb00000c" role="11J6VL" />
+    </node>
+    <node concept="11gBjP" id="6pCsb000004" role="11gBsf">
+      <property role="11gNPh" value="phase5Box" />
+      <node concept="11G9JH" id="6pCsb000003" role="11gBjV">
+        <node concept="11G9JB" id="6pCsb000001" role="11G9JG">
+          <ref role="11G9JA" node="6poSb000004" />
+        </node>
+        <node concept="11gBjS" id="6pCsb000002" role="11G9Jj">
+          <property role="11gBjX" value="8" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pCsb00000c" role="11gBsf">
+      <property role="11gNPh" value="phase5BoxValue" />
+      <node concept="11G9Jr" id="6pCsb00000a" role="11gBjV">
+        <ref role="11G9Jp" node="6poSb000003" />
+        <node concept="11glKN" id="6pCsb000009" role="11G9Jq">
+          <ref role="11glKM" node="6pCsb000004" />
+        </node>
+      </node>
+      <node concept="11JIui" id="6pCsb00000b" role="11J6VL" />
+    </node>
+    <node concept="11gBjP" id="6pCsb000008" role="11gBsf">
+      <property role="11gNPh" value="phase5Cell" />
+      <node concept="11ASlN" id="6pCsb000007" role="11gBjV">
+        <node concept="11AShb" id="6pCsb000005" role="11ASlM">
+          <ref role="11ASha" node="6pzSb000004" />
+        </node>
+        <node concept="11gXbj" id="6pCsb000006" role="11ASlL">
+          <property role="11gXbi" value="c" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pCsb000010" role="11gBsf">
+      <property role="11gNPh" value="phase5CellText" />
+      <node concept="11ASkn" id="6pCsb00000e" role="11gBjV">
+        <ref role="11ASkl" node="6pzSb00000a" />
+        <node concept="11glKN" id="6pCsb00000d" role="11ASkm">
+          <ref role="11glKM" node="6pCsb000008" />
+        </node>
+      </node>
+      <node concept="11JIuh" id="6pCsb00000f" role="11J6VL" />
+    </node>
+    <node concept="11gBjP" id="6pOsb000009" role="11gBsf">
+      <property role="11gNPh" value="phase6Repeat" />
+      <node concept="sbStringRepeat" id="6pOsb000007" role="11gBjV">
+        <node concept="11gXbj" id="6pOsb000005" role="sbStringRepeatL">
+          <property role="11gXbi" value="ab" />
+        </node>
+        <node concept="11gBjS" id="6pOsb000006" role="sbStringRepeatR">
+          <property role="11gBjX" value="3" />
+        </node>
+      </node>
+      <node concept="11JIuh" id="6pOsb000008" role="11J6VL" />
+    </node>
+    <node concept="11gBjP" id="6pOsb000004" role="11gBsf">
+      <property role="11gNPh" value="phase6Split" />
+      <node concept="sbStringSplit" id="6pOsb000003" role="11gBjV">
+        <node concept="11gXbj" id="6pOsb000001" role="sbStringSplitL">
+          <property role="11gXbi" value="a,b,c" />
+        </node>
+        <node concept="11gXbj" id="6pOsb000002" role="sbStringSplitR">
+          <property role="11gXbi" value="," />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pOsb00000e" role="11gBsf">
+      <property role="11gNPh" value="phase6Join" />
+      <node concept="sbArrayJoin" id="6pOsb00000c" role="11gBjV">
+        <node concept="11glKN" id="6pOsb00000a" role="sbArrayJoinL">
+          <ref role="11glKM" node="6pOsb000004" />
+        </node>
+        <node concept="11gXbj" id="6pOsb00000b" role="sbArrayJoinR">
+          <property role="11gXbi" value="-" />
+        </node>
+      </node>
+      <node concept="11JIuh" id="6pOsb00000d" role="11J6VL" />
     </node>
   </node>
 </model>
