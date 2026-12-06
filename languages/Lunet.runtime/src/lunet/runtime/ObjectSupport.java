@@ -278,7 +278,8 @@ final class ObjectSupport {
         if (!"ClassType".equals(type.kind())) {
             if (!interfaces(owner).contains(type.target())) return false;
             if (type.target().children("typeParameters").isEmpty()) return true;
-            List<Node> own = value instanceof Value.ObjectValue object ? object.typeArguments : List.of();
+            List<Node> own = value instanceof Value.ObjectValue object ? object.typeArguments
+                    : value instanceof Value.RecordValue record ? record.typeArguments() : List.of();
             return conforms(type.target(), argumentsFor(owner, own, type.target()), type.children("typeArguments"));
         }
         if (!type.target().children("typeParameters").isEmpty()) {

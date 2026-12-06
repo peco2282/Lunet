@@ -2,6 +2,15 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階7: generic recordのメソッド／interface実装・境界経由のメンバー解決など（2026-12-06、MPS未確認）
+
+- **generic recordのメソッド／interface実装（実行時）**: 「Generic records do not support methods or interfaces」の拒否を外し、record値の型引数でinterface適合（`is`・代入）とメソッド呼出しの置換を行う。`GenericRecordMethodRuntimeTest`とSandbox `Cargo<X>`（`phase8Cargo`／`phase8CargoRead`）で確認。
+- **generic recordのメソッド／interface実装（MPS）**: `method_typeof_FunctionCall`にRecordType受け手の置換分岐を追加（generic recordのメソッドには生の型を等式にしない）。`subtype_Record_declared_interfaces`は宣言したinterfaceを`memberType`で型引数置換して返す。SafeMethodCallのRecordType受け手は未対応。
+- **境界経由のメンバー解決（MPS）**: フィールド参照・安全フィールド参照・メソッド呼出し・安全メソッド呼出しの受け手が`T: Box<Int>`のような型パラメータのとき、受け手を上限境界へ置き換えてから型引数置換する（13か所のWhenConcreteの先頭に境界解決を追加）。
+- **推論呼出しの境界診断（MPS）**: 段階6の「型パラメータを含まない境界のみ」を、`substituteWith`（メソッドは受け手の型引数置換も）で置換した境界との不等式に拡張。なお型パラメータを含む境界の宣言自体は従来どおり「Dependent type parameter bounds」で診断される。
+- **多段継承の構築検査（MPS）**: `depth5`〜`depth7`を追加し、継承が最大6段のclassまで構築引数を検査する。7段以上は実行時検査のみ。
+- 検証: Javaテスト23本成功、Sandbox CLI成功（phase8Cargo／phase8CargoRead）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+
 ## generic型 段階6: generic fun interface・多段継承の構築検査・推論呼出しの境界（2026-12-06、MPS未確認）
 
 - **generic fun interface（実行時）**: `FunctionalInterfaceDeclaration`の型パラメータ拒否をやめ、ラムダ値が書かれた型引数を保持する（`LambdaValue.typeArguments`）。署名照合は契約の型を型引数で置換して行い、省略したラムダ引数の型も置換後の型を使う。メソッド呼出しは型引数の束縛でSAMと既定メソッドを評価し、型検査（`is`・代入）は型引数をvariance付きで比較する。`GenericFunInterfaceRuntimeTest`（アサーション追加）とSandbox `phase7Mapper`／`phase7Mapped`で確認。

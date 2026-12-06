@@ -685,7 +685,6 @@ public final class Interpreter {
         if (fields.size() != arguments.size()) throw new RuntimeError("Record argument count does not match field count");
         type = TypeInference.constructionType(node, type, fields, env, parents);
         List<Node> typeArguments = type.children("typeArguments");
-        checkGenericRecord(declaration);
         // Type arguments and bounds are checked before any value argument is evaluated.
         TypeArguments.recordBindings(declaration, typeArguments, env);
         typeArguments = typeArguments.stream().map(env::resolveType).toList();
@@ -698,13 +697,6 @@ public final class Interpreter {
             values.add(value);
         }
         return new Value.RecordValue(declaration, typeArguments, values);
-    }
-
-    private static void checkGenericRecord(Node declaration) {
-        if (!declaration.children("typeParameters").isEmpty()
-                && (!declaration.children("methods").isEmpty() || !declaration.children("interfaces").isEmpty())) {
-            throw new RuntimeError("Generic records do not support methods or interfaces yet");
-        }
     }
 
     /** Declared field type with the record's type arguments substituted. */

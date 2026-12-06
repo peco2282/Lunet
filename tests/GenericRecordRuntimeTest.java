@@ -103,7 +103,8 @@ public final class GenericRecordRuntimeTest {
         eq(((Value.NullValue)v).baseType().kind(),"IntType");
         N method=n("MethodDeclaration").p("name","m").c("returnType",n("IntType")).c("expressionBody",i(1));
         N withMethod=n("RecordDeclaration").p("name","M").c("typeParameters",tp("T")).c("fields",rf("a",n("IntType"))).c("methods",method);
-        error("do not support methods",()->run(withMethod,var("x",make(rtype(withMethod,n("IntType")),i(1)))));
+        N withValue=var("x",make(rtype(withMethod,n("IntType")),i(1)));
+        eq(run(withMethod,withValue,var("r",n("MethodCall").t(method).c("receiver",ref(withValue)))).get("r"),"1");
         System.out.println("PASS: "+assertions+" generic record assertions");
     }
 }

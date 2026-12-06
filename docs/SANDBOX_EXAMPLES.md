@@ -466,3 +466,5 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase4Sum | foldで合計 | 10 |
 | phase7Mapper | generic fun interface `Mapper<Int, Int>`のラムダ | <Mapper lambda> |
 | phase7Mapped | 上のラムダを`map(4)`で呼ぶ | 4 |
+| phase8Cargo | generic record `Cargo<X>`（interface `Source<X>`を実装） | Cargo(6) |
+| phase8CargoRead | `Cargo<Int>`の`read()` | 6 |

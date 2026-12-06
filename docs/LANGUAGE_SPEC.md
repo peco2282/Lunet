@@ -208,7 +208,7 @@ Editorは型パラメータ／型引数リストと宣言名参照を持つ。�
 
 `class Cell<T>(var current: T)`を`Cell<Int>(1)`で構築する。型引数は不変。 recordも`Box(1)`のように型引数を省略でき、コンストラクタ引数から推論する（継承するclassは明示）。
 
-generic interface: `interface Source<E>`を`implements [Source<Int>]`や`implements [Source<X>]`で実装する。generic classもinterfaceを実装できる。契約の署名は型引数を置換して照合し、型引数は不変。同じinterfaceを異なる型引数で重ねて実装するとエラー。generic fun interface（`fun interface Mapper<T, R>`）はラムダ式の`type`に型引数を書いて使う（`Mapper<Int, Int>`）。ラムダは書かれた型引数を保持し、署名・引数型を置換して照合する。generic recordのinterface実装は未対応。MPSの型規則はinterfaceメソッドの呼出し／安全呼出しの型置換、classからinterfaceへの部分型、型引数の個数・境界の診断を扱う。recordを受け手にしたgeneric interfaceのメソッド呼出しの型置換と、`Source<Y>`を引数に取るgeneric関数のMPSでの型引数推論は未対応。
+generic interface: `interface Source<E>`を`implements [Source<Int>]`や`implements [Source<X>]`で実装する。generic classもinterfaceを実装できる。契約の署名は型引数を置換して照合し、型引数は不変。同じinterfaceを異なる型引数で重ねて実装するとエラー。generic fun interface（`fun interface Mapper<T, R>`）はラムダ式の`type`に型引数を書いて使う（`Mapper<Int, Int>`）。ラムダは書かれた型引数を保持し、署名・引数型を置換して照合する。generic recordもメソッドとinterface実装を持てる（record値の型引数で置換して照合する）。MPSの型規則はinterfaceメソッドの呼出し／安全呼出しの型置換、classからinterfaceへの部分型、型引数の個数・境界の診断を扱う。recordを受け手にしたgeneric interfaceのメソッド呼出しの型置換と、`Source<Y>`を引数に取るgeneric関数のMPSでの型引数推論は未対応。
 
 genericメソッド（実行のみ）: `fn pick<U>(other: U): U`を`receiver.pick(x)`または`receiver.pick<String>(x)`で呼ぶ。classの`T`と併用できる。abstract、override、interfaceの抽象メソッドはgenericにできない。MPSの型規則は型引数の推論・明示指定と個数の診断を扱い、境界は実行時に検査する。
 

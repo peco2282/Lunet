@@ -6635,6 +6635,63 @@
         </node>
       </node>
     </node>
+    <node concept="11G9JN" id="6pFhR00001" role="11gBsf">
+      <property role="11G9JM" value="Cargo" />
+      <node concept="11$MtN" id="6pFhR00002" role="sb_typeParameters">
+        <property role="11$MtM" value="X" />
+      </node>
+      <node concept="11G9JT" id="6pFhR00003" role="11G9JL">
+        <property role="11G9JS" value="held" />
+        <node concept="11$MtT" id="6pFhR00006" role="11G9JZ">
+          <ref role="11$MtS" node="6pFhR00002" />
+        </node>
+      </node>
+      <node concept="11ASs3" id="6pFhR00004" role="11AUlT">
+        <property role="11Juxk" value="read" />
+        <ref role="11ASs2" node="6pGsb000003" />
+        <node concept="11$MtT" id="6pFhR00007" role="11Juxq">
+          <ref role="11$MtS" node="6pFhR00002" />
+        </node>
+        <node concept="11G9Jr" id="6pFhR00008" role="11Juxt">
+          <ref role="11G9Jp" node="6pFhR00003" />
+          <node concept="11AS9v" id="6pFhR00009" role="11G9Jq">
+            <node concept="11G9JB" id="6pFhR00010" role="11AS9u">
+              <ref role="11G9JA" node="6pFhR00001" />
+              <node concept="11$MtT" id="6pFhR00011" role="sb_typeArguments">
+                <ref role="11$MtS" node="6pFhR00002" />
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="11ASnJ" id="6pFhR00012" role="11AUlU">
+        <ref role="11ASnI" node="6pGsb000004" />
+        <node concept="11$MtT" id="6pFhR00013" role="sb_InterfaceType_typeArguments">
+          <ref role="11$MtS" node="6pFhR00002" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pFhR00005" role="11gBsf">
+      <property role="11gNPh" value="phase8Cargo" />
+      <node concept="11G9JH" id="6pFhR00014" role="11gBjV">
+        <node concept="11G9JB" id="6pFhR00015" role="11G9JG">
+          <ref role="11G9JA" node="6pFhR00001" />
+          <node concept="11JIui" id="6pFhR00016" role="sb_typeArguments" />
+        </node>
+        <node concept="11gBjS" id="6pFhR00017" role="11G9Jj">
+          <property role="11gBjX" value="6" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pFhR00018" role="11gBsf">
+      <property role="11gNPh" value="phase8CargoRead" />
+      <node concept="11ASkn" id="6pFhR00019" role="11gBjV">
+        <ref role="11ASkl" node="6pGsb000003" />
+        <node concept="11glKN" id="6pFhR00020" role="11ASkm">
+          <ref role="11glKM" node="6pFhR00005" />
+        </node>
+      </node>
+    </node>
   </node>
 </model>
 
