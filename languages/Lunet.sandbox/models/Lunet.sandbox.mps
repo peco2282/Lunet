@@ -71,7 +71,7 @@
         <child id="8304082404515400003" name="value" index="11y4YK" />
         <child id="8304082404515400001" name="receiver" index="11y4YM" />
       </concept>
-      <concept id="8304082404515300000" name="Lunet.structure.SafeMethodCall" flags="ng" index="11yGhj">
+      <concept id="8304082404515300000" name="Lunet.structure.SafeMethodCall" flags="ng" index="11yGhj"><child id="8304082404515300003" name="arguments" index="sb_SafeMethodCall_arguments" />
         <reference id="8304082404515300002" name="target" index="11yGhh" />
         <child id="8304082404515300001" name="receiver" index="11yGhi" />
       </concept>
@@ -134,7 +134,7 @@
         <reference id="8304082404514300601" name="target" index="11ASha" />
       </concept>
       <concept id="8304082404514300500" name="Lunet.structure.AbstractMethodDeclaration" flags="ng" index="11ASiB" />
-      <concept id="8304082404514300900" name="Lunet.structure.MethodCall" flags="ng" index="11ASkn">
+      <concept id="8304082404514300900" name="Lunet.structure.MethodCall" flags="ng" index="11ASkn"><child id="8304082404515800001" name="typeArguments" index="sb_MethodCall_typeArguments" />
         <reference id="8304082404514300902" name="target" index="11ASkl" />
         <child id="8304082404514300903" name="arguments" index="11ASkk" />
         <child id="8304082404514300901" name="receiver" index="11ASkm" />
@@ -6353,6 +6353,117 @@
         <ref role="11yGhh" node="6pGsb000003" />
         <node concept="11glKN" id="6pGsb00002f" role="11yGhi">
           <ref role="11glKM" node="6pGsb000025" />
+        </node>
+      </node>
+    </node>
+    <node concept="11ASvr" id="6pMsb00000a" role="11gBsf">
+      <property role="11ASvq" value="Pair" />
+      <node concept="11$MtN" id="6pMsb000001" role="sbClass_typeParameters">
+        <property role="11$MtM" value="T" />
+      </node>
+      <node concept="11G9JT" id="6pMsb000004" role="11ASvp">
+        <property role="11G9JS" value="kept" />
+        <node concept="11$MtT" id="6pMsb000003" role="11G9JZ">
+          <ref role="11$MtS" node="6pMsb000001" />
+        </node>
+      </node>
+      <node concept="11ASs3" id="6pMsb000009" role="11ASvo">
+        <property role="11Juxk" value="pick" />
+        <node concept="11$MtN" id="6pMsb000002" role="11$MtH">
+          <property role="11$MtM" value="U" />
+        </node>
+        <node concept="11Juxi" id="6pMsb000006" role="11Juxr">
+          <property role="11Juxh" value="other" />
+          <node concept="11$MtT" id="6pMsb000005" role="11Juxg">
+            <ref role="11$MtS" node="6pMsb000002" />
+          </node>
+        </node>
+        <node concept="11$MtT" id="6pMsb000007" role="11Juxq">
+          <ref role="11$MtS" node="6pMsb000002" />
+        </node>
+        <node concept="11glKN" id="6pMsb000008" role="11Juxt">
+          <ref role="11glKM" node="6pMsb000006" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pMsb00000f" role="11gBsf">
+      <property role="11gNPh" value="phase3Pair" />
+      <node concept="11ASlN" id="6pMsb00000e" role="11gBjV">
+        <node concept="11AShb" id="6pMsb00000c" role="11ASlM">
+          <ref role="11ASha" node="6pMsb00000a" />
+          <node concept="11JIui" id="6pMsb00000b" role="sbClass_typeArguments" />
+        </node>
+        <node concept="11gBjS" id="6pMsb00000d" role="11ASlL">
+          <property role="11gBjX" value="1" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pMsb000019" role="11gBsf">
+      <property role="11gNPh" value="phase3Picked" />
+      <node concept="11ASkn" id="6pMsb000017" role="11gBjV">
+        <ref role="11ASkl" node="6pMsb000009" />
+        <node concept="11glKN" id="6pMsb000016" role="11ASkm">
+          <ref role="11glKM" node="6pMsb00000f" />
+        </node>
+        <node concept="11gXbj" id="6pMsb000015" role="11ASkk">
+          <property role="11gXbi" value="text" />
+        </node>
+      </node>
+      <node concept="11JIuh" id="6pMsb000018" role="11J6VL" />
+    </node>
+    <node concept="11gBjP" id="6pMsb00001f" role="11gBsf">
+      <property role="11gNPh" value="phase3PickedInt" />
+      <node concept="11gXbn" id="6pMsb00001e" role="11gBjV">
+        <property role="11gXbl" value="+" />
+        <node concept="11ASkn" id="6pMsb00001c" role="11gXbm">
+          <ref role="11ASkl" node="6pMsb000009" />
+          <node concept="11glKN" id="6pMsb00001b" role="11ASkm">
+            <ref role="11glKM" node="6pMsb00000f" />
+          </node>
+          <node concept="11gBjS" id="6pMsb00001a" role="11ASkk">
+            <property role="11gBjX" value="2" />
+          </node>
+        </node>
+        <node concept="11gBjS" id="6pMsb00001d" role="11gXbk">
+          <property role="11gBjX" value="1" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pMsb000025" role="11gBsf">
+      <property role="11gNPh" value="phase3PickedExplicit" />
+      <node concept="11ASkn" id="6pMsb000023" role="11gBjV">
+        <ref role="11ASkl" node="6pMsb000009" />
+        <node concept="11glKN" id="6pMsb000022" role="11ASkm">
+          <ref role="11glKM" node="6pMsb00000f" />
+        </node>
+        <node concept="11JIuh" id="6pMsb000021" role="sb_MethodCall_typeArguments" />
+        <node concept="11gXbj" id="6pMsb000020" role="11ASkk">
+          <property role="11gXbi" value="a" />
+        </node>
+      </node>
+      <node concept="11JIuh" id="6pMsb000024" role="11J6VL" />
+    </node>
+    <node concept="11gBjP" id="6pMsb000014" role="11gBsf">
+      <property role="11gNPh" value="phase3MaybePair" />
+      <node concept="11glKN" id="6pMsb000010" role="11gBjV">
+        <ref role="11glKM" node="6pMsb00000f" />
+      </node>
+      <node concept="11E3zj" id="6pMsb000013" role="11J6VL">
+        <node concept="11AShb" id="6pMsb000012" role="11E3zi">
+          <ref role="11ASha" node="6pMsb00000a" />
+          <node concept="11JIui" id="6pMsb000011" role="sbClass_typeArguments" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pMsb000029" role="11gBsf">
+      <property role="11gNPh" value="phase3SafePicked" />
+      <node concept="11yGhj" id="6pMsb000028" role="11gBjV">
+        <ref role="11yGhh" node="6pMsb000009" />
+        <node concept="11glKN" id="6pMsb000026" role="11yGhi">
+          <ref role="11glKM" node="6pMsb000014" />
+        </node>
+        <node concept="11gXbj" id="6pMsb000027" role="sb_SafeMethodCall_arguments">
+          <property role="11gXbi" value="s" />
         </node>
       </node>
     </node>

@@ -242,6 +242,13 @@ final class ObjectSupport {
                         || method.property("name") == null || method.property("name").isEmpty()
                         || !names.add(method.property("name"))) throw new RuntimeError("Invalid or duplicate method");
                 if (method.child("returnType") == null) throw new RuntimeError("Missing method return type");
+                if (!method.children("typeParameters").isEmpty()
+                        && (method.target() != null || "AbstractMethodDeclaration".equals(method.kind()))) {
+                    throw new RuntimeError("Generic methods cannot be abstract or override");
+                }
+                if (method.target() != null && !method.target().children("typeParameters").isEmpty()) {
+                    throw new RuntimeError("Generic methods cannot be abstract or override");
+                }
                 if ("AbstractMethodDeclaration".equals(method.kind()) && (method.child("body") != null || method.child("expressionBody") != null)) {
                     throw new RuntimeError("Abstract method cannot have a body");
                 }

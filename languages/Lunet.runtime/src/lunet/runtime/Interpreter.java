@@ -890,7 +890,16 @@ public final class Interpreter {
             };
             if (!belongs) throw new RuntimeError("Method does not belong to nullable receiver");
             Node resultType = require(contract.child("returnType"), "method return type");
-            resultType = memberType(declaration, base.children("typeArguments"), resultType);
+            if (contract.children("typeParameters").isEmpty()) {
+                resultType = memberType(declaration, base.children("typeArguments"), resultType);
+            } else {
+                // Inferred from declared argument types; the arguments themselves stay unevaluated.
+                Map<Node, Node> bindings = new IdentityHashMap<>(ObjectSupport.bindings(declaration, base.children("typeArguments")));
+                bindings.putAll(TypeInference.methodArguments(node, bindings, env, parents));
+                Environment instantiated = new Environment(env);
+                instantiated.bindTypes(bindings);
+                resultType = instantiated.resolveType(resultType);
+            }
             validateTypeShape(resultType, 0);
             return new Value.NullValue("NullableType".equals(resultType.kind()) ? resultType.child("baseType") : resultType);
         }
@@ -917,6 +926,12 @@ public final class Interpreter {
                 ? ObjectSupport.bindings(object.declaration, object.typeArguments)
                 : receiver instanceof Value.RecordValue record
                 ? ObjectSupport.bindings(record.declaration(), record.typeArguments()) : Map.of();
+        if (!implementation.children("typeParameters").isEmpty() || !node.children("typeArguments").isEmpty()) {
+            // Method type arguments and bounds are settled before any value argument is evaluated.
+            Map<Node, Node> all = new IdentityHashMap<>(classBindings);
+            all.putAll(TypeInference.methodArguments(node, classBindings, env, parents));
+            classBindings = all;
+        }
         instance.bindTypes(classBindings);
         List<Value> supplied = new ArrayList<>();
         for (int i = 0; i < args.size(); i++) {

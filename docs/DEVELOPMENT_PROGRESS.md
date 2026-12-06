@@ -2,6 +2,20 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## generic型 段階3b: genericメソッドの型規則（2026-12-05）
+
+- behavior: MethodCall／SafeMethodCallにsubstituteWithを追加。型規則はgenericメソッドの呼出しで型引数を型変数（または明示指定）にし、受け手の型引数を置換してから引数と戻り値を照合する。型引数の個数を診断する。
+- genericメソッドの呼出しでは、境界の静的診断と所属の追加診断は行わない（実行時に検査）。
+- Sandbox: Pair<T>.pick<U>の例（phase3Picked=text、phase3PickedInt=3、phase3PickedExplicit=a、phase3SafePicked=s）。
+- 検証: 構造チェック、全20テスト、Sandbox実行は成功。MPSのRebuild、赤線、Check Modelはユーザーが問題なしと確認（3aを含む）。
+
+## generic型 段階3a: genericメソッド（構造・実行、2026-12-05）
+
+- structure／Editor: MethodCall／SafeMethodCallに型引数を追加し、メソッド宣言と呼出しに`<...>`を表示。型パラメータとscopeは関数から継承。
+- Interpreter: 型引数の推論と明示指定、受け手classの型引数との併用、安全呼出し。値引数の評価前に型引数と境界を確定する。
+- 検証: 構造チェックと全20テスト成功（GenericClassRuntimeTest 49 assertions）。MPSのRebuildはユーザーがエラーなしを確認。表示は未確認。
+- 未対応: MPSの型規則とSandbox例（段階3b）。abstract／overrideのgenericメソッド。
+
 ## 空のリストと余分な空白の整理（2026-12-05）
 
 - 空のリストの`<< ... >>`を、空白の編集セルに変更。型引数・型パラメータが空のときの余分な空白、型パラメータの上限が無いときの空白、`override name`と`fn`の間の余分なセルを除いた。

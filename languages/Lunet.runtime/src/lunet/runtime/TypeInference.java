@@ -5,6 +5,8 @@ import java.util.*;
 /** Call-local inference from declared expression types. Never evaluates an expression. */
 final class TypeInference {
     private final Map<Node, Node> parents;
+    /** Receiver class arguments, visible while the method's own parameters are inferred. */
+    private Map<Node, Node> fixed = Map.of();
     private TypeInference(Map<Node, Node> parents) { this.parents = parents; }
 
     private record Type(String kind, String role, Node nested, Node target) implements Node {
@@ -22,6 +24,13 @@ final class TypeInference {
 
     static Map<Node, Node> arguments(Node call, Environment caller, Map<Node, Node> parents) {
         return new TypeInference(parents).arguments(call, caller, 0);
+    }
+
+    /** Type arguments of a generic method; the receiver's bindings are already known. */
+    static Map<Node, Node> methodArguments(Node call, Map<Node, Node> receiver, Environment caller, Map<Node, Node> parents) {
+        TypeInference inference = new TypeInference(parents);
+        inference.fixed = receiver;
+        return inference.arguments(call, caller, 0);
     }
 
     static Node typeOf(Node expression, Environment caller, Map<Node, Node> parents, int depth) {
@@ -107,7 +116,7 @@ final class TypeInference {
         return List.of(ordered);
     }
 
-    private static Node lambdaContext(Node pattern, Node lambda, List<Node> parameters,
+    private Node lambdaContext(Node pattern, Node lambda, List<Node> parameters,
                                       Map<Node, Node> inferred, Environment caller, int depth) {
         limit(depth);
         if (pattern == null) return null;
@@ -131,10 +140,11 @@ final class TypeInference {
         return FunctionTypes.of(inputs, result);
     }
 
-    private static Node partial(Node type, List<Node> parameters, Map<Node, Node> inferred, Environment caller, int depth) {
+    private Node partial(Node type, List<Node> parameters, Map<Node, Node> inferred, Environment caller, int depth) {
         limit(depth);
         if (type == null) return null;
         if ("TypeParameterType".equals(type.kind())) {
+            if (fixed.containsKey(type.target())) return fixed.get(type.target());
             if (!parameters.contains(type.target())) throw new RuntimeError("Foreign type parameter in signature");
             Node value = inferred.get(type.target());
             return value == null ? null : caller.resolveType(value);
@@ -159,12 +169,13 @@ final class TypeInference {
         return type;
     }
 
-    private static void match(Node pattern, Node actual, List<Node> parameters,
+    private void match(Node pattern, Node actual, List<Node> parameters,
                               Map<Node, Node> inferred, Environment caller, int depth) {
         limit(depth);
         if (pattern == null) throw new RuntimeError("Missing generic parameter type");
         if (actual == null) return; // An empty array contributes no element constraint.
         if ("TypeParameterType".equals(pattern.kind())) {
+            if (fixed.containsKey(pattern.target())) return; // checked against the substituted type later
             if (!parameters.contains(pattern.target())) throw new RuntimeError("Foreign type parameter in signature");
             if (incomplete(actual, 0)) return;
             Node previous = inferred.putIfAbsent(pattern.target(), actual);
@@ -227,6 +238,9 @@ final class TypeInference {
                     instantiated.bindTypes(arguments(expression, caller, depth + 1));
                     yield instantiated.resolveType(expression.target().child("returnType"));
                 }
+                if ("MethodCall".equals(expression.kind()) && !expression.target().children("typeParameters").isEmpty()) {
+                    yield methodResult(expression, caller, depth);
+                }
                 if ("MethodCall".equals(expression.kind())) yield memberType(expression, expression.target().child("returnType"), caller, depth);
                 yield expression.target().child("returnType");
             }
@@ -237,7 +251,9 @@ final class TypeInference {
             }
             case "SafeMethodCall" -> {
                 if (expression.target() == null) throw new RuntimeError("Unresolved safe method call");
-                Node result = caller.resolveType(memberType(expression, expression.target().child("returnType"), caller, depth));
+                Node result = !expression.target().children("typeParameters").isEmpty()
+                        ? methodResult(expression, caller, depth)
+                        : caller.resolveType(memberType(expression, expression.target().child("returnType"), caller, depth));
                 yield result != null && !"NullableType".equals(result.kind())
                         ? wrapper("NullableType", "baseType", result) : result;
             }
@@ -318,6 +334,18 @@ final class TypeInference {
             }
             default -> throw new RuntimeError("Cannot infer expression type; provide explicit type arguments: " + expression.kind());
         };
+    }
+
+    private Node methodResult(Node call, Environment caller, int depth) {
+        Node receiver = caller.resolveType(expression(call.child("receiver"), caller, depth + 1));
+        if (receiver != null && "NullableType".equals(receiver.kind())) receiver = receiver.child("baseType");
+        if (receiver == null || receiver.target() == null) throw new RuntimeError("Cannot infer generic method receiver");
+        Map<Node, Node> bindings = new IdentityHashMap<>(ObjectSupport.bindings(receiver.target(),
+                receiver.children("typeArguments").stream().map(caller::resolveType).toList()));
+        bindings.putAll(methodArguments(call, bindings, caller, parents));
+        Environment instantiated = new Environment(caller);
+        instantiated.bindTypes(bindings);
+        return instantiated.resolveType(call.target().child("returnType"));
     }
 
     /** Substitutes a generic record's type arguments, taken from the receiver's declared type, into a field type. */

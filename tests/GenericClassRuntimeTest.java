@@ -159,6 +159,41 @@ public final class GenericClassRuntimeTest {
         eq(run(source,plain,pv,var("r",call(ref(pv),read))).get("r"),"6");
         N twice=n("ClassDeclaration").p("name","Twice").c("superType",ct(plain)).c("interfaces",st);
         error("Conflicting interface",()->run(source,plain,twice,var("t",make(type("ClassType",twice)))));
+        // generic methods: the class parameter and the method parameter together
+        N mu=tp("U");
+        N other=n("Parameter").p("name","other").c("typeAnnotation",var0(mu));
+        N pt=tp("T");
+        N kept=n("RecordField").p("name","kept").c("typeAnnotation",var0(pt));
+        N pick=n("MethodDeclaration").p("name","pick").c("typeParameters",mu).c("params",other).c("returnType",var0(mu)).c("expressionBody",ref(other));
+        N pair=n("ClassDeclaration").p("name","Pair").c("typeParameters",pt).c("fields",kept).c("methods",pick);
+        N pv2=var("p",make(ct(pair,n("IntType")),i(1)));
+        eq(run(pair,pv2,var("r",call(ref(pv2),pick,s("text")))).get("r"),"text");
+        eq(run(pair,pv2,var("r",call(ref(pv2),pick,i(2)))).get("r"),"2");
+        N explicit=call(ref(pv2),pick,s("a")); explicit.c("typeArguments",n("StringType"));
+        eq(run(pair,pv2,var("r",explicit)).get("r"),"a");
+        N wrongArg=call(ref(pv2),pick,s("a")); wrongArg.c("typeArguments",n("IntType"));
+        error("Type mismatch",()->run(pair,pv2,var("r",wrongArg)));
+        N many=call(ref(pv2),pick,i(1)); many.c("typeArguments",n("IntType"),n("IntType"));
+        error("count mismatch",()->run(pair,pv2,var("r",many)));
+        N plainCall=call(ref(pv),read); plainCall.c("typeArguments",n("IntType"));
+        error("count mismatch",()->run(source,plain,pv,var("r",plainCall)));
+        // a method result drives inference of an outer generic function
+        eq(run(pair,same,pv2,var("r",n("FunctionCall").t(same).c("arguments",call(ref(pv2),pick,s("z"))))).get("r"),"z");
+        // the class parameter in a method parameter stays checked
+        N kp=n("Parameter").p("name","k").c("typeAnnotation",var0(pt));
+        N wp=tp("W");
+        N wparam=n("Parameter").p("name","w").c("typeAnnotation",var0(wp));
+        N both=n("MethodDeclaration").p("name","both").c("typeParameters",wp).c("params",kp,wparam).c("returnType",var0(wp)).c("expressionBody",ref(wparam));
+        N pairTwo=n("ClassDeclaration").p("name","PairTwo").c("typeParameters",pt).c("fields",kept).c("methods",both);
+        N pv3=var("q",make(ct(pairTwo,n("IntType")),i(1)));
+        eq(run(pairTwo,pv3,var("r",call(ref(pv3),both,i(2),s("ok")))).get("r"),"ok");
+        error("Type mismatch",()->run(pairTwo,pv3,var("r",call(ref(pv3),both,s("no"),s("ok")))));
+        N maybePair=var("m",n("NullLiteral").c("type",n("NullableType").c("baseType",ct(pair,n("IntType")))));
+        N safe=n("SafeMethodCall").t(pick).c("receiver",ref(maybePair)).c("arguments",s("x"));
+        eq(run(pair,maybePair,var("r",safe)).get("r"),"null");
+        N abstractGeneric=n("AbstractMethodDeclaration").p("name","g").c("typeParameters",tp("G")).c("returnType",n("IntType"));
+        N faceG=n("InterfaceDeclaration").p("name","G").c("methods",abstractGeneric);
+        error("cannot be abstract or override",()->run(faceG));
         System.out.println("PASS: "+assertions+" generic class assertions");
     }
 }
