@@ -475,3 +475,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase10Pad | `native fn`で束縛した`string.padStart` | 007 |
 | phase10Sum | `native fn`で束縛した`array.sum`（`Array<Int>`） | 6 |
 | phase10Leap | `native fn`で束縛した`time.isLeapYear` | true |
+| phase11Roots | `[4, 9, 16].map(::nativeIsqrt)`（native関数の参照） | [2, 3, 4] |
+| phase11Ref | `::nativeMax`（関数値） | <function> |
+| phase11Applied | 関数値`phase11Ref(3, 9)`の呼出し | 9 |

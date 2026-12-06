@@ -22,6 +22,21 @@ final class FunctionTypes {
 
     static Node of(List<Node> parameters, Node result) { return new Signature(parameters, result); }
 
+    /** The type of a reference to a plain function: its declared parameter and result types. */
+    static Node reference(Node function) {
+        if (!function.children("typeParameters").isEmpty()) throw new RuntimeError("Generic functions cannot be referenced as values");
+        List<Node> types = new ArrayList<>();
+        for (Node parameter : function.children("params")) {
+            if (parameter.child("defaultValue") != null) throw new RuntimeError("Functions with defaults cannot be referenced as values");
+            if (parameter.child("typeAnnotation") == null) throw new RuntimeError("Missing parameter type");
+            types.add(parameter.child("typeAnnotation"));
+        }
+        if (function.child("returnType") == null) throw new RuntimeError("Missing return type");
+        Node signature = of(types, function.child("returnType"));
+        TypeArguments.requireClosed(signature, 0);
+        return signature;
+    }
+
     static Node signature(Node lambda, Environment env, Map<Node, Node> parents, int depth) {
         limit(depth);
         Node implementation = lambda.child("implementation");

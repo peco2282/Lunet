@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 関数参照 `::name`（native関数の関数値化、2026-12-06、MPS未確認）
+
+- **構文**: `FunctionReference`（`::function`）を追加。File直下の、genericでなく既定引数もない関数（通常の関数とnative関数の両方）を、宣言した引数型・戻り型の`FunctionType`を持つ関数値にする。`val f = ::nativeMax`、`[4, 9, 16].map(::nativeIsqrt)`のように、関数型の期待位置や配列操作の引数に使える。
+- **実行時**: 関数値はグローバル環境を捕捉し、通常の関数は本体を、native関数は登録済みホスト関数を呼ぶ（`FunctionValueCall`と配列操作の両方）。ホスト関数は呼出しごとにステップを1消費し、戻り型を検査する。generic関数・既定引数付き・File外の関数は参照できない。
+- **MPS**: 構造・Editor・scope（`FunctionCall.target`と同じFile直下の関数）・`typeof_FunctionReference`（宣言から`FunctionType`を作る。generic・既定引数は診断）を追加。
+- 検証: Javaテスト25本成功（`NativeLibraryRuntimeTest`を拡張）、Sandbox CLI（`phase11Roots`／`phase11Ref`／`phase11Applied`）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+
 ## 標準関数の拡張（2026-12-06、MPS未確認）
 
 - **型記述**: `NativeFunction`のパラメータ型・戻り型を、`Int`／`String`／`Bool`／`Array<T>`（Tは前3つか入れ子の配列）の文字列で表す。読込時は宣言した型を同じ形に直して完全一致を要求する（`Array<Int>`と`Array<String>`は別）。

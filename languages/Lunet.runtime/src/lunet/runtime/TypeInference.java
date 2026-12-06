@@ -294,6 +294,7 @@ final class TypeInference {
                         ? wrapper("NullableType", "baseType", result) : result;
             }
             case "FunctionLambdaExpression" -> FunctionTypes.signature(expression, caller, parents, depth + 1);
+            case "FunctionReference" -> FunctionTypes.reference(expression.target());
             case "FunctionValueCall", "SafeFunctionValueCall" -> {
                 Node function = caller.resolveType(expression(expression.child("function"), caller, depth + 1));
                 boolean safe = "SafeFunctionValueCall".equals(expression.kind());

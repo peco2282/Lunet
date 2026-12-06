@@ -131,6 +131,25 @@ public final class NativeLibraryRuntimeTest {
         eq(one(dow,i(2024),i(1),i(1)),"0"); eq(one(dow,i(2024),i(12),i(7)),"5"); error("Invalid date",()->one(dow,i(2023),i(2),i(30)));
         N between2=nat("db","time.daysBetween",n("IntType"),intp("a"),intp("b"),intp("c"),intp("d"),intp("e"),intp("f"));
         eq(one(between2,i(2024),i(1),i(1),i(2024),i(12),i(31)),"365");
+        // function references: native and user functions become first-class values
+        N refMax=n("FunctionReference").t(max);
+        java.util.function.Supplier<N> fn2=()->n("FunctionType").c("parameterTypes",n("IntType"),n("IntType")).c("returnType",n("IntType"));
+        N viaRef=var("f",refMax).c("typeAnnotation",fn2.get());
+        eq(run(max,viaRef,var("v",n("FunctionValueCall").c("function",ref(viaRef)).c("arguments",i(3),i(8)))).get("v"),"8");
+        error("Type mismatch",()->run(max,viaRef,var("v",n("FunctionValueCall").c("function",ref(viaRef)).c("arguments",i(3),s("x")))));
+        N wrong=var("g",n("FunctionReference").t(max)).c("typeAnnotation",n("FunctionType").c("parameterTypes",n("IntType")).c("returnType",n("IntType")));
+        error("Type mismatch",()->run(max,wrong));
+        N sq=n("Parameter").p("name","x").c("typeAnnotation",n("IntType"));
+        N square=n("FunctionDeclaration").p("name","square").c("params",sq).c("returnType",n("IntType")).c("expressionBody",n("BinaryExpression").p("operator","*").c("left",ref(sq)).c("right",ref(sq)));
+        N userRef=var("h",n("FunctionReference").t(square));
+        eq(run(square,userRef,var("v",n("FunctionValueCall").c("function",ref(userRef)).c("arguments",i(7)))).get("v"),"49");
+        // a native reference works as an argument of array operations
+        N isqrt2=nat("root","math.isqrt",n("IntType"),intp("a"));
+        N mapped=var("m",n("ArrayMap").c("array",lit.apply(new int[]{4,9,16})).c("function",n("FunctionReference").t(isqrt2)));
+        eq(run(isqrt2,mapped).get("m"),"[2, 3, 4]");
+        N generic=n("FunctionDeclaration").p("name","id").c("typeParameters",n("TypeParameter").p("name","T")).c("params",intp("a")).c("returnType",n("IntType")).c("expressionBody",i(1));
+        error("Generic functions",()->run(generic,var("r",n("FunctionReference").t(generic))));
+        error("out-of-file",()->run(var("r",n("FunctionReference").t(max))));
         // declarations are checked before anything runs
         error("Unknown native function",()->run(nat("x","math.nope",n("IntType"))));
         error("parameter count",()->run(nat("x","math.max",n("IntType"),intp("a"))));

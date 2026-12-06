@@ -447,6 +447,7 @@ public final class Interpreter {
                 case "SafeMethodCall" -> callMethod(node, env);
                 case "LambdaExpression" -> createLambda(node, env);
                 case "FunctionLambdaExpression" -> createFunctionLambda(node, env);
+                case "FunctionReference" -> createFunctionReference(node);
                 case "FunctionValueCall" -> callFunctionValue(node, env);
                 case "SafeFunctionValueCall" -> callFunctionValue(node, env);
                 case "ThisExpression" -> {
@@ -859,6 +860,20 @@ public final class Interpreter {
         return new Value.FunctionValue(FunctionTypes.signature(node, env, parents, 0), implementation, env);
     }
 
+    /** A named, non-generic File-level function (user-written or native) as a first-class value. */
+    private Value createFunctionReference(Node node) {
+        Node target = require(node.target(), "function reference target");
+        if (!functions.contains(target)) throw new RuntimeError("Unresolved or out-of-file function reference");
+        return new Value.FunctionValue(FunctionTypes.reference(target), target, globals);
+    }
+
+    private Value invokeNative(Node function, List<Value> values) {
+        tick();
+        Value result = natives.find(function.property("symbol")).call(values);
+        checkType(function.child("returnType"), result, true);
+        return result;
+    }
+
     private Value callFunctionValue(Node node, Environment env) {
         Value value = evaluateExpression(node.child("function"), env);
         boolean safe = "SafeFunctionValueCall".equals(node.kind());
@@ -877,12 +892,19 @@ public final class Interpreter {
             throw new RuntimeError("Function value argument count mismatch");
         }
         Environment local = new Environment(function.captured);
+        List<Value> supplied = new ArrayList<>();
         for (int i = 0; i < args.size(); i++) {
             if ("NamedArgument".equals(args.get(i).kind())) throw new RuntimeError("Function values require positional arguments");
             Value argument = evaluateArgument(args.get(i), contract.children("parameterTypes").get(i), env);
             checkType(contract.children("parameterTypes").get(i), argument, true);
             checkType(function.type.children("parameterTypes").get(i), argument, true);
             local.define(params.get(i), argument);
+            supplied.add(argument);
+        }
+        if (isNative(function.implementation)) {
+            Value nativeResult = invokeNative(function.implementation, supplied);
+            checkType(contract.child("returnType"), nativeResult, true);
+            return nativeResult;
         }
         Value result;
         try {
@@ -1562,6 +1584,7 @@ public final class Interpreter {
             checkType(function.type.children("parameterTypes").get(i), arguments[i], true);
             local.define(params.get(i), arguments[i]);
         }
+        if (isNative(function.implementation)) return invokeNative(function.implementation, List.of(arguments));
         Value result;
         try {
             Node expression = function.implementation.child("expressionBody");
