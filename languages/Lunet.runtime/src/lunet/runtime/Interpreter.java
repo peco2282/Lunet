@@ -1852,10 +1852,30 @@ public final class Interpreter {
         throw new RuntimeError("Expected Array");
     }
 
+    /** The scalar type a comparison operand has, whether or not its value is present. */
+    private static String comparedType(Value value) {
+        if (value instanceof Value.IntValue) return "IntType";
+        if (value instanceof Value.StringValue) return "StringType";
+        if (value instanceof Value.BoolValue) return "BoolType";
+        if (value instanceof Value.NullValue absent && Set.of("IntType", "StringType", "BoolType").contains(absent.baseType().kind())) {
+            return absent.baseType().kind();
+        }
+        throw new RuntimeError("Comparison supports Int, String and Bool values");
+    }
+
     private Value comparison(Node node, Environment env) {
         Value left = evaluateExpression(node.child("left"), env);
         Value right = evaluateExpression(node.child("right"), env);
         String operator = operator(node);
+        if (left instanceof Value.NullValue || right instanceof Value.NullValue) {
+            // two absent values are equal and an absent value differs from every present one
+            if (!operator.equals("==") && !operator.equals("!=")) {
+                throw new RuntimeError("Ordering comparisons require non-null Int operands");
+            }
+            if (!comparedType(left).equals(comparedType(right))) throw new RuntimeError("Comparison operands must have the same type");
+            boolean equal = left instanceof Value.NullValue && right instanceof Value.NullValue;
+            return new Value.BoolValue(operator.equals("==") == equal);
+        }
         if (left instanceof Value.StringValue leftString && right instanceof Value.StringValue rightString) {
             if (!operator.equals("==") && !operator.equals("!=")) {
                 throw new RuntimeError("String comparison supports only == and !=");

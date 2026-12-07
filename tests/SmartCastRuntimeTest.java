@@ -151,6 +151,37 @@ public final class SmartCastRuntimeTest {
         N present=var("present",i(3));
         eq(run(present,var("c",n("NullCheckExpression").p("operator","!=").c("operand",ref(present)))).get("c"),"true");
         error("Invalid null check operator",()->run(present,var("c",n("NullCheckExpression").p("operator","<").c("operand",ref(present)))));
+        // nullable comparisons: two absent values are equal, an absent one differs from every present one
+        java.util.function.Function<Node,N> none=t->n("NullLiteral").c("type",n("NullableType").c("baseType",t));
+        java.util.function.BiFunction<String,Node[],N> cmp=(op,sides)->n("ComparisonExpression").p("operator",op).c("left",sides[0]).c("right",sides[1]);
+        eq(run(var("r",cmp.apply("==",new Node[]{none.apply(n("IntType")),none.apply(n("IntType"))}))).get("r"),"true");
+        eq(run(var("r",cmp.apply("==",new Node[]{none.apply(n("IntType")),i(1)}))).get("r"),"false");
+        eq(run(var("r",cmp.apply("!=",new Node[]{i(1),none.apply(n("IntType"))}))).get("r"),"true");
+        eq(run(var("r",cmp.apply("!=",new Node[]{none.apply(n("StringType")),none.apply(n("StringType"))}))).get("r"),"false");
+        error("Ordering comparisons",()->run(var("r",cmp.apply("<",new Node[]{none.apply(n("IntType")),i(1)}))));
+        error("same type",()->run(var("r",cmp.apply("==",new Node[]{none.apply(n("StringType")),i(1)}))));
+        error("same type",()->run(var("r",cmp.apply("==",new Node[]{none.apply(n("StringType")),none.apply(n("IntType"))}))));
+        // a present result of a safe navigation chain proves the receiver present
+        N field=n("RecordField").p("name","v").c("typeAnnotation",n("IntType"));
+        N boxRecord=n("RecordDeclaration").p("name","Box").c("fields",field);
+        java.util.function.Function<java.util.function.Function<Node,N>,String> chain=condition->{
+            N bound=n("TypeParameter").p("name","T").c("upperBound",type("RecordType",boxRecord));
+            N bx=n("Parameter").p("name","x").c("typeAnnotation",type("TypeParameterType",bound));
+            N take=n("FunctionDeclaration").p("name","take").c("typeParameters",bound).c("params",bx).c("returnType",n("IntType")).c("expressionBody",i(42));
+            N holder=var("box",n("RecordConstruction").c("type",type("RecordType",boxRecord)).c("arguments",i(21)))
+                    .c("typeAnnotation",n("NullableType").c("baseType",type("RecordType",boxRecord)));
+            N guard=n("IfStatement").c("condition",condition.apply(n("SafeFieldAccess").t(field).c("receiver",ref(holder))))
+                    .c("body",block(ret(n("GenericFunctionCall").t(take).c("arguments",ref(holder)))));
+            N main=n("FunctionDeclaration").p("name","main").c("returnType",n("IntType")).c("body",block(holder,guard,ret(i(0))));
+            return Value.display(run(boxRecord,take,main,var("r",n("FunctionCall").t(main))).get("r"));
+        };
+        eq(chain.apply(v->n("NullCheckExpression").p("operator","!=").c("operand",v)),"42");
+        eq(chain.apply(v->cmp.apply("==",new Node[]{v,i(21)})),"42");
+        eq(chain.apply(v->cmp.apply("==",new Node[]{i(21),v})),"42");
+        eq(chain.apply(v->n("TypeTestExpression").c("operand",v).c("type",n("IntType"))),"42");
+        eq(chain.apply(v->n("LogicalNotExpression").c("operand",n("NullCheckExpression").p("operator","==").c("operand",v))),"42");
+        error("",()->chain.apply(v->cmp.apply("!=",new Node[]{v,i(0)})));
+        error("",()->chain.apply(v->n("TypeTestExpression").c("operand",v).c("type",n("NullableType").c("baseType",n("IntType")))));
         if(args.length>0){var saved=new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]),"main"));
             eq(saved.get("phase2WhenSmart"),"22");eq(saved.get("phase2NestedExitSmart"),"32");eq(saved.get("phase2VarSmart"),"42");}
         System.out.println("PASS: "+assertions+" smart cast assertions");

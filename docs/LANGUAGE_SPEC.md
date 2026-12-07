@@ -312,3 +312,5 @@ val result = closure()
 Smart Castの対象: 不変のval／Parameterと、ローカルのvarの条件事実（`is`、`!`、`&&`、`||`）が、if・when・while・短絡式の本体と、return／break／continueで抜ける先行if・whenの後続文に伝わる。varは、事実の有効範囲に代入やラムダ越えがある場合は絞り込まない。
 
 null検査: `x == null`／`x != null`はBoolを返す（オペランドはnullableか型パラメータ）。`x != null`が真、または`x == null`が偽の経路では、`x`はnullableを外した型として扱われる（Smart Castと同じ経路・制限）。
+
+nullable同士の比較: `==`／`!=`は同じ型（Int／String／Bool）のnullable値も比較でき、両方nullなら等しい。順序比較は非nullのIntだけ。`a?.b != null`、`a?.b == リテラル`、`a?.b is T`（Tは非nullable）は、`?.`連鎖の先頭の変数を非nullに絞る。

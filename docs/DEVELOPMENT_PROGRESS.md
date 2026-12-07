@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## nullableの比較と`?.`連鎖の絞り込み（2026-12-07、MPS未確認）
+
+- **比較**: `ComparisonExpression`の`==`／`!=`は、同じ型（Int／String／Bool）のnullable同士、またはnullableと非nullを比較できる。両方nullなら等しく、片方だけnullなら等しくない。順序比較`< <= > >=`にnullは使えない。
+- **MPSの型検査（新規）**: `check_ComparisonExpression_operands`を追加した。これまで被演算子の型はMPSで検査していなかった。型の違うInt／String／Boolの比較、nullableや文字列・真偽値の順序比較を診断する。
+- **絞り込み**: 次の条件は、`?.`連鎖の途中のレシーバがすべてnullでないことを示し、先頭の変数を非nullに絞る。`a?.b != null`（または`== null`の否定）、`a?.b == リテラル`（または`!=`の否定）、`a?.b is T`（Tがnullableでない場合）。`?.`のフィールド参照・メソッド呼出し・関数値呼出し・メソッド参照をたどる。リテラルとの`==`は、変数そのもの（`x == 1`）も非nullに絞る。
+- 検証: Javaテスト（`SmartCastRuntimeTest`45件）、Sandbox CLI（`phase17Kept` = 7、`phase17BothAbsent` = true、`phase17AbsentDiffers` = true）、XML／ID／registry整合。MPSのRebuild・Check Modelは未確認で、未コミット。
+- 未対応: フィールドそのもの（`a.b`）の絞り込み、リテラルでない値との`==`による絞り込み、順序比較による絞り込み、record・classの等値比較。
+
 ## importとモジュール（2026-12-07、MPS未確認）
 
 - **構文**: `ImportDeclaration`（`import other`）を追加。`File`の先頭に置く文で、同じモデル内の別`File`を参照する。
@@ -43,7 +51,7 @@
 - **絞り込み**: `x != null`が真、または`x == null`が偽の経路で、`x`の型からnullableの包みを外す。`!`・`&&`・`||`・if／else・when・while・短絡右辺・早期return／break／continue・先行whenは既存のSmart Castと同じ経路で働き、ローカルvarの書込み範囲の規則も共通。MPSは`typeof_VariableReference`の`nullNarrowed`と、宣言型を待つWhenConcreteで、`T?`なら基底型、そうでなければ元の型を`x`の型にする。`is`による絞り込みが先にあればそれを優先する。
 - **Interpreter**: `TypeInference.refinedType`が「非null」の目印を返し、宣言型（注釈または初期値から推論した型）のnullable包みを外す。
 - 検証: Javaテスト25本成功（`SmartCastRuntimeTest`を拡張。絞り込めない場合の型推論失敗も確認）、Sandbox CLI（`phase14NullPresent` = 42）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。
-- 未対応: `x == y`でnullable同士を比較する構文、`?.`連鎖の結果への絞り込み、nullable型のフィールドの絞り込み。
+- 未対応: nullable型のフィールドの絞り込み（nullable同士の比較と`?.`連鎖は後の項目で対応）。
 
 ## Smart Castの拡張（2026-12-06、MPS未確認）
 

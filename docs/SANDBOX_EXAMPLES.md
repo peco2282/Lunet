@@ -496,3 +496,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase16Triple | `import mathLib`した`libTriple(14)` | 42 |
 | phase16Point | importしたrecordの`LibPoint(7)` | LibPoint(7) |
 | phase16X | `phase16Point.x` | 7 |
+| phase17Kept | `pair?.kept == 7`で`Pair<Int>?`を絞って`pair.kept` | 7 |
+| phase17BothAbsent | `(null as Int?) == (null as Int?)`相当 | true |
+| phase17AbsentDiffers | nullの`Int?`と`1`の`!=` | true |

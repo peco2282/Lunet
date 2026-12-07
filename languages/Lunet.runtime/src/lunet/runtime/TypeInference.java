@@ -555,12 +555,9 @@ final class TypeInference {
             while (!positive.isEmpty() || !negative.isEmpty()) {
                 boolean truth = !positive.isEmpty();
                 Node condition = (truth ? positive : negative).removeFirst();
-                if ("NullCheckExpression".equals(condition.kind())) {
-                    Node operand = condition.child("operand");
-                    boolean says = "!=".equals(condition.property("operator")) == truth;
-                    if (says && operand != null && "VariableReference".equals(operand.kind()) && operand.target() == target
-                            && !(nonNull)) nonNull = true;
-                } else if (truth && "TypeTestExpression".equals(condition.kind())) {
+                Node present = presentOperand(condition, truth);
+                if (present != null && refersTo(present, target)) nonNull = true;
+                if (truth && "TypeTestExpression".equals(condition.kind())) {
                     Node operand = condition.child("operand");
                     if (operand != null && "VariableReference".equals(operand.kind()) && operand.target() == target
                             && condition.child("type") != null) return condition.child("type");
@@ -576,6 +573,46 @@ final class TypeInference {
             child = owner;
         }
         throw new RuntimeError("Flow type inference nesting limit exceeded");
+    }
+
+    /** The expression this condition, known to be true or false, proves to be non-null. */
+    private static Node presentOperand(Node condition, boolean truth) {
+        switch (condition.kind()) {
+            case "NullCheckExpression" -> {
+                return "!=".equals(condition.property("operator")) == truth ? condition.child("operand") : null;
+            }
+            case "TypeTestExpression" -> {
+                Node type = condition.child("type");
+                return truth && type != null && !"NullableType".equals(type.kind()) ? condition.child("operand") : null;
+            }
+            case "ComparisonExpression" -> {
+                String operator = condition.property("operator");
+                if (!(truth && "==".equals(operator) || !truth && "!=".equals(operator))) return null;
+                if (literal(condition.child("right"))) return condition.child("left");
+                return literal(condition.child("left")) ? condition.child("right") : null;
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
+
+    private static boolean literal(Node node) {
+        return node != null && Set.of("IntLiteral", "StringLiteral", "BoolLiteral").contains(node.kind());
+    }
+
+    /** A present result of a safe navigation chain proves that every receiver in the chain is present. */
+    private static boolean refersTo(Node expression, Node declaration) {
+        for (int depth = 0; expression != null && depth < 128; depth++) {
+            switch (expression.kind()) {
+                case "SafeFieldAccess", "SafeMethodCall", "SafeMethodReference" -> expression = expression.child("receiver");
+                case "SafeFunctionValueCall" -> expression = expression.child("function");
+                default -> {
+                    return "VariableReference".equals(expression.kind()) && expression.target() == declaration;
+                }
+            }
+        }
+        return false;
     }
 
     private static void enqueue(Deque<Node> queue, Node node) {
