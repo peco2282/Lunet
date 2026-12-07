@@ -4,7 +4,7 @@ import java.util.List;
 
 public sealed interface Value permits Value.IntValue, Value.StringValue, Value.BoolValue,
         Value.ArrayValue, Value.RangeValue, Value.RecordValue, Value.NullValue, Value.TaskValue, Value.ResultValue,
-        Value.ObjectValue, Value.LambdaValue, Value.FunctionValue {
+        Value.ObjectValue, Value.LambdaValue, Value.FunctionValue, Value.EnumValue {
     static String display(Value value) {
         if (value instanceof IntValue integer) return Integer.toString(integer.value());
         if (value instanceof BoolValue bool) return Boolean.toString(bool.value());
@@ -25,10 +25,13 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
                     .collect(java.util.stream.Collectors.joining(", ", name + "(", ")"));
         }
         if (value instanceof RangeValue range) return range.start() + "..<" + range.end();
+        if (value instanceof EnumValue constant) return constant.declaration().property("name") + "." + constant.entry().property("name");
         throw new RuntimeError("Cannot display value");
     }
 
     record IntValue(int value) implements Value {}
+    /** One constant of an enum; identity of the declaration and the entry decides equality. */
+    record EnumValue(Node declaration, Node entry) implements Value {}
     record StringValue(String value) implements Value {
         public StringValue {
             if (value == null) throw new RuntimeError("Missing string value");

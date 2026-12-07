@@ -323,6 +323,7 @@ final class TypeInference {
             case "FunctionReference" -> FunctionTypes.reference(expression.target());
             case "MethodReference", "SafeMethodReference" -> methodReferenceType(expression, caller, depth);
             case "UnboundMethodReference" -> unboundReferenceType(expression, caller, depth);
+            case "EnumValue", "EnumMatch" -> caller.resolveType(expression.child("type"));
             case "FunctionValueCall", "SafeFunctionValueCall" -> {
                 Node function = caller.resolveType(expression(expression.child("function"), caller, depth + 1));
                 boolean safe = "SafeFunctionValueCall".equals(expression.kind());

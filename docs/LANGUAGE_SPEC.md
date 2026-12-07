@@ -314,3 +314,7 @@ Smart Castの対象: 不変のval／Parameterと、ローカルのvarの条件�
 null検査: `x == null`／`x != null`はBoolを返す（オペランドはnullableか型パラメータ）。`x != null`が真、または`x == null`が偽の経路では、`x`はnullableを外した型として扱われる（Smart Castと同じ経路・制限）。
 
 nullable同士の比較: `==`／`!=`は同じ型（Int／String／Bool）のnullable値も比較でき、両方nullなら等しい。順序比較は非nullのIntだけ。`a?.b != null`、`a?.b == リテラル`、`a?.b is T`（Tは非nullable）は、`?.`連鎖の先頭の変数を非nullに絞る。変数から始まる不変フィールドの経路（`a.b`）も同じ条件で絞り込む（`var`フィールドと`this`起点は対象外）。`==`／`!=`は同じrecord型の値をフィールドの値で、classのインスタンスを同一性で比較する。
+
+## enumとmatch
+
+`enum Name { A B }`はFile直下の列挙型。値は`Name.A`。`match subject as T { A => expr ... else => expr }`は値を返す式で、結果型を明示する。`else`がなければ全列挙子の分岐が必要。不足、重複、別のenumの列挙子は診断し、実行時も拒否する。列挙子はデータを持たず、同じenumどうしの`==`／`!=`だけが使える。

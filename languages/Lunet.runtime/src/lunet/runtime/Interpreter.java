@@ -17,6 +17,7 @@ public final class Interpreter {
     private final Map<Node, Node> parents = new IdentityHashMap<>();
     private final Set<Node> functions = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Node> records = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Node> enums = Collections.newSetFromMap(new IdentityHashMap<>());
     private final int maxSteps;
     private final int maxDepth;
     private final Consumer<String> output;
@@ -89,6 +90,7 @@ public final class Interpreter {
         parents.clear();
         functions.clear();
         records.clear();
+        enums.clear();
         objectDeclarations.clear();
         steps = 0;
         depth = 0;
@@ -173,6 +175,14 @@ public final class Interpreter {
             }
         }
         for (Node declaration : module.children("statements")) {
+            if ("EnumDeclaration".equals(declaration.kind())) {
+                String name = declaration.property("name");
+                if (name == null || name.isEmpty() || !typeNames.add(name)) throw new RuntimeError("Missing or duplicate type name");
+                if (declaration.children("entries").isEmpty()) throw new RuntimeError("An enum needs at least one entry");
+                checkNames(declaration.children("entries"), "EnumEntry");
+                enums.add(declaration);
+                declaringModules.put(declaration, module);
+            }
             if (ObjectSupport.isClass(declaration) || ObjectSupport.isInterface(declaration) || "RecordDeclaration".equals(declaration.kind())) {
                 String name = declaration.property("name");
                 if (name == null || name.isEmpty() || !typeNames.add(name)) throw new RuntimeError("Missing or duplicate type name");
@@ -242,7 +252,8 @@ public final class Interpreter {
                 "condition", "value", "typeAnnotation", "left", "right", "operand", "arguments", "function", "parameterTypes",
                 "elements", "array", "index", "iterable", "in", "start", "end", "defaultValue", "variable",
                 "target", "fields", "receiver", "branches", "type", "trueValue", "falseValue", "baseType", "resultType",
-                "updates", "parts", "expression", "initial", "successHandler", "failureHandler", "methods", "interfaces", "superType", "implementation")) {
+                "updates", "parts", "expression", "initial", "successHandler", "failureHandler", "methods", "interfaces", "superType", "implementation",
+                "entries", "subject", "cases", "elseValue")) {
             for (Node child : node.children(role)) index(child, node, nesting + 1);
         }
     }
@@ -317,6 +328,9 @@ public final class Interpreter {
             }
             case "RecordDeclaration" -> {
                 if (!records.contains(node)) throw new RuntimeError("Nested records are not supported");
+            }
+            case "EnumDeclaration" -> {
+                if (!enums.contains(node)) throw new RuntimeError("Nested enums are not supported");
             }
             case "ClassDeclaration", "AbstractClassDeclaration", "InterfaceDeclaration", "FunctionalInterfaceDeclaration" -> {
                 if (!objectDeclarations.contains(node)) throw new RuntimeError("Nested type declaration");
@@ -542,6 +556,8 @@ public final class Interpreter {
                 case "FunctionLambdaExpression" -> createFunctionLambda(node, env);
                 case "FunctionReference" -> createFunctionReference(node);
                 case "MethodReference", "SafeMethodReference" -> createMethodReference(node, env);
+                case "EnumValue" -> enumValue(node);
+                case "EnumMatch" -> enumMatch(node, env);
                 case "UnboundMethodReference" -> createUnboundReference(node, env);
                 case "FunctionValueCall" -> callFunctionValue(node, env);
                 case "SafeFunctionValueCall" -> callFunctionValue(node, env);
@@ -685,6 +701,7 @@ public final class Interpreter {
         worker.parents.putAll(parents);
         worker.functions.addAll(functions);
         worker.records.addAll(records);
+        worker.enums.addAll(enums);
         worker.objectDeclarations.addAll(objectDeclarations);
         worker.file = file;
         IdentityHashMap<Environment, Environment> copies = new IdentityHashMap<>();
@@ -773,11 +790,49 @@ public final class Interpreter {
         if (List.of("ClassType", "InterfaceType").contains(type.kind()) && !objectDeclarations.contains(type.target())) {
             throw new RuntimeError("Unresolved or out-of-file type target");
         }
-        if (!List.of("AnyType", "IntType", "IntRangeType", "StringType", "BoolType", "ArrayType", "RecordType", "NullableType", "ClassType", "InterfaceType")
+        if ("EnumType".equals(type.kind()) && !enums.contains(type.target())) {
+            throw new RuntimeError("Unresolved or out-of-file enum target");
+        }
+        if (!List.of("AnyType", "IntType", "IntRangeType", "StringType", "BoolType", "ArrayType", "RecordType", "NullableType", "ClassType", "InterfaceType", "EnumType")
                 .contains(type.kind())) {
             throw new RuntimeError("Unsupported type test: " + type.kind());
         }
         return new Value.BoolValue(matchesType(type, value));
+    }
+
+    private Value enumValue(Node node) {
+        Node type = require(node.child("type"), "enum type");
+        Node declaration = type.target();
+        if (!"EnumType".equals(type.kind()) || !enums.contains(declaration)) throw new RuntimeError("Unresolved or out-of-file enum target");
+        Node entry = require(node.target(), "enum entry");
+        if (declaration.children("entries").stream().noneMatch(e -> e == entry)) throw new RuntimeError("Entry does not belong to the enum");
+        return new Value.EnumValue(declaration, entry);
+    }
+
+    /** The cases are checked as a whole before one is chosen: no foreign or repeated entry, and none missing. */
+    private Value enumMatch(Node node, Environment env) {
+        Value subject = evaluateExpression(require(node.child("subject"), "match subject"), env);
+        if (!(subject instanceof Value.EnumValue constant)) throw new RuntimeError("match requires a non-null enum value");
+        Node resultType = require(resolveDeclaredType(node.child("type"), env), "match result type");
+        List<Node> entries = constant.declaration().children("entries");
+        Set<Node> covered = Collections.newSetFromMap(new IdentityHashMap<>());
+        Node chosen = null;
+        for (Node matchCase : node.children("cases")) {
+            tick();
+            Node entry = require(matchCase.target(), "case entry");
+            if (entries.stream().noneMatch(e -> e == entry)) throw new RuntimeError("Case does not belong to the matched enum");
+            if (!covered.add(entry)) throw new RuntimeError("Duplicate case: " + entry.property("name"));
+            if (entry == constant.entry()) chosen = require(matchCase.child("value"), "case value");
+        }
+        Node otherwise = node.child("elseValue");
+        if (otherwise == null) {
+            for (Node entry : entries) {
+                if (!covered.contains(entry)) throw new RuntimeError("match is not exhaustive: missing " + entry.property("name"));
+            }
+        }
+        Value result = evaluateArgument(chosen != null ? chosen : otherwise, resultType, env);
+        checkType(resultType, result, true);
+        return result;
     }
 
     private Value constructRecord(Node node, Environment env) {
@@ -1847,18 +1902,19 @@ public final class Interpreter {
     }
 
     private static boolean composite(Value value) {
-        return value instanceof Value.RecordValue || value instanceof Value.ObjectValue
+        return value instanceof Value.RecordValue || value instanceof Value.ObjectValue || value instanceof Value.EnumValue
                 || value instanceof Value.NullValue absent
-                && Set.of("RecordType", "ClassType", "InterfaceType").contains(absent.baseType().kind());
+                && Set.of("RecordType", "ClassType", "InterfaceType", "EnumType").contains(absent.baseType().kind());
     }
 
     /** Records compare within one declaration, class instances among themselves; null for an absent interface value. */
     private static Object compositeKind(Value value) {
         if (value instanceof Value.RecordValue record) return record.declaration();
         if (value instanceof Value.ObjectValue) return "class";
+        if (value instanceof Value.EnumValue constant) return constant.declaration();
         if (value instanceof Value.NullValue absent) {
             return switch (absent.baseType().kind()) {
-                case "RecordType" -> absent.baseType().target();
+                case "RecordType", "EnumType" -> absent.baseType().target();
                 case "ClassType" -> "class";
                 case "InterfaceType" -> null;
                 default -> "scalar";
@@ -1875,6 +1931,7 @@ public final class Interpreter {
             return left instanceof Value.NullValue && right instanceof Value.NullValue;
         }
         if (left instanceof Value.ObjectValue || right instanceof Value.ObjectValue) return left == right;
+        if (left instanceof Value.EnumValue a && right instanceof Value.EnumValue b) return a.entry() == b.entry();
         if (left instanceof Value.RecordValue a && right instanceof Value.RecordValue b) {
             return a.declaration() == b.declaration() && equalElements(a.fields(), b.fields(), depth);
         }
@@ -2004,6 +2061,7 @@ public final class Interpreter {
             case "IntRangeType" -> value instanceof Value.RangeValue;
             case "StringType" -> value instanceof Value.StringValue;
             case "BoolType" -> value instanceof Value.BoolValue;
+            case "EnumType" -> value instanceof Value.EnumValue constant && constant.declaration() == type.target();
             case "ArrayType" -> value instanceof Value.ArrayValue array && array.values().stream()
                     .allMatch(element -> matchesType(typeChild(type), element));
             case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
@@ -2034,6 +2092,7 @@ public final class Interpreter {
             case "IntRangeType" -> value instanceof Value.RangeValue;
             case "StringType" -> value instanceof Value.StringValue;
             case "BoolType" -> value instanceof Value.BoolValue;
+            case "EnumType" -> value instanceof Value.EnumValue constant && constant.declaration() == type.target();
             case "ArrayType" -> value instanceof Value.ArrayValue array
                     && array.values().stream().allMatch(element -> matchesType(typeChild(type), element));
             case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
@@ -2075,6 +2134,7 @@ public final class Interpreter {
             case "TaskType", "ResultType" -> true;
             case "FunctionType" -> ObjectSupport.sameType(left, right);
             case "ClassType", "RecordType", "InterfaceType" -> ObjectSupport.sameType(left, right);
+            case "EnumType" -> left.target() != null && left.target() == right.target();
             case "ArrayType" -> sameType(typeChild(left), typeChild(right));
             case "NullableType" -> sameType(left.child("baseType"), right.child("baseType"));
             default -> false;

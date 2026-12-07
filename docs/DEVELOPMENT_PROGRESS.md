@@ -2,6 +2,15 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## enumと網羅性つきの`match`（2026-12-07、MPS未確認）
+
+- **宣言と値**: `enum Color { Red Green Blue }`（File直下、列挙子は1つ以上、名前は重複不可）。値は`Color.Red`、型は`Color`。import先のenumも使える。列挙子はデータを持たない。
+- **match式**: `match subject as T { Red => ... else => ... }`。結果型`T`は明示する。`else`がなければ、すべての列挙子の分岐が必要で、不足・重複・別のenumの列挙子は診断する。実行時も分岐全体を検査してから、選んだ分岐だけを評価する。nullableな値は対象にできない。
+- **その他**: `==`／`!=`は同じenumどうしで比較できる（順序比較は不可）。`is`、nullable、配列、genericの型引数にも使える。表示は`Color.Red`。
+- **MPS**: `EnumDeclaration`／`EnumEntry`／`EnumType`／`EnumValue`／`EnumMatch`／`EnumCase`の構造・Editor・scope、`File.visibleEnumEntries`、型規則（自己型、値の所属、分岐の結果型）、`check_EnumMatch_exhaustive`、`check_EnumDeclaration`、比較とimportの名前検査への対応。
+- 検証: Javaテスト（新規`EnumRuntimeTest`24件）、Sandbox CLI（`phase20Code` = 2、`phase20Label` = cool、`phase20Same` = true、`phase20Chosen` = Phase20Color.Green）、XML／ID／registry・優先順位。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+- 未対応: 列挙子ごとのデータ（sealed型）、`match`の結果型の推論、ブロックを持つ分岐、enum以外の値のパターン、列挙子の一覧取得、`Color.Red`をまとめて入力する補完。
+
 ## Phase 2の仕上げ：generic呼出しの引数と期待型推論（2026-12-07、MPS未確認）
 
 - **名前付き・既定引数**: 型引数を明示する呼出しと省略する呼出しの両方で、名前付き引数と既定引数を使える。generic関数の宣言に既定値を書ける。省略した引数にしか現れない型引数は、期待型か明示が必要。

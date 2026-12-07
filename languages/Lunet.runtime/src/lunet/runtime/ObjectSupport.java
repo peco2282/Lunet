@@ -247,7 +247,7 @@ final class ObjectSupport {
     private static boolean sameType(Node a, Node b, int depth) {
         if (a == null || b == null || depth > 128 || !a.kind().equals(b.kind())) return false;
         return switch (a.kind()) {
-            case "TypeParameterType" -> a.target() != null && a.target() == b.target();
+            case "TypeParameterType", "EnumType" -> a.target() != null && a.target() == b.target();
             case "ClassType", "RecordType", "InterfaceType" -> a.target() != null && a.target() == b.target() && sameTypes(a.children("typeArguments"), b.children("typeArguments"));
             case "FunctionType" -> {
                 List<Node> left = a.children("parameterTypes"), right = b.children("parameterTypes");

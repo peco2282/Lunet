@@ -506,3 +506,7 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase19Default | `phase19Pick<Int>(41)`（既定引数を省略） | 41 |
 | phase19Inferred | `phase19Pick(42)`（型引数を推論） | 42 |
 | phase19EmptyInts | `val values: Array<Int> = phase19Empty()`（期待型から推論） | [] |
+| phase20Code | 3つの列挙子を網羅する`match`で`Green` | 2 |
+| phase20Label | `else`を持つ`match`で`Blue` | cool |
+| phase20Same | `Phase20Color.Red == Phase20Color.Red` | true |
+| phase20Chosen | `Phase20Color.Green` | Phase20Color.Green |

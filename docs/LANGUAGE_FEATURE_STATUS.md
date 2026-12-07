@@ -78,7 +78,8 @@ Phase 1は2026-11-01時点でコード実装完了。Phase 2は部分実装（An
 | defer                                                                            | 部分実装            | Editorあり。配置・脱出制御の静的検査なし                         | LIFO、return／例外／break／continue、ネスト、残りのcleanup実行、suppressed保持。終了時環境で本体評価 |
 | with / useリソース管理                                                                 | 未実装             | resource / close契約なし                            | recordのwithコピー更新とは別                                                    |
 | 契約                                                                               | 部分実装            | assertのBool検査あり                                 | assertあり。require/check/事後条件/不変条件なし                                     |
-| enum / sealed / data class / union / intersection                                | 未実装             | 型体系拡張が必要                                        | recordをdata classとして重複追加しない                                            |
+| enum | 実装済み（Java検証、MPS未確認） | EnumDeclaration／EnumMatch、網羅性の診断 | データを持つ列挙子（sealed）は未対応 |
+| sealed / data class / union | 未実装             | 型体系拡張が必要                                        | recordをdata classとして重複追加しない                                            |
 | property / getter / setter / operator overload / annotation / delegation / trait | 未実装             | 明示的なmember設計が必要                                 | 既存フィールド代入・メソッドとは区別                                                     |
 | 実行時型情報 / Reflection                                                              | 部分実装            | is / asと宣言identityあり                            | 任意APIのReflection公開なし                                                   |
 | async / await / cancel / taskScope                                               | 部分実装            | Task型・明示await型。結果型引数なし                          | 4ワーカー、最大32タスク、スナップショット、回収・失敗伝播。タスク内async禁止                             |

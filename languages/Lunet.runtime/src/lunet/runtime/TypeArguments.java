@@ -181,6 +181,9 @@ final class TypeArguments {
                 if (base != null && "NullableType".equals(base.kind())) throw new RuntimeError("Repeated nullable wrapper is not supported");
                 requireClosed(base, depth + 1);
             }
+            case "EnumType" -> {
+                if (type.target() == null || !"EnumDeclaration".equals(type.target().kind())) throw new RuntimeError("Invalid enum type argument target");
+            }
             case "RecordType", "ClassType", "InterfaceType" -> {
                 if (type.target() == null) throw new RuntimeError("Unresolved type argument");
                 boolean valid = switch (type.kind()) {
