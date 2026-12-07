@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 型規則の整理：絞り込みの共通化（2026-12-07、MPS未確認）
+
+- `typeof_VariableReference`と`typeof_RecordFieldAccess`に重複していたフロー走査を、`Expression`のbehaviorメソッド`narrowingFact()`へ移した。戻り値は、`is`で確定した型（`Type`）、非nullを示した条件式、または`null`。経路の起点`narrowingRoot()`と一致判定`samePath()`も`Expression`に置き、変数とフィールドで同じコードを使う。
+- 2つの型規則は、`narrowingFact()`の結果から型の等式を作るだけになった。型規則モデルは約510KB小さくなり、behaviorモデルは約250KB大きくなった。
+- 言語の仕様と実行時の動作は変えていない。
+- 検証: Javaテスト（`ArrayTypeRuleTest`は移動先を確認するように更新）、XML／ID／registry・演算子の優先順位。MPSのRebuild・Check Modelと、絞り込みを使うSandbox例の型表示は未確認で、未コミット。
+
 ## フィールドの絞り込みとrecord・classの等値比較（2026-12-07、MPS未確認）
 
 - **フィールドの絞り込み**: 変数から始まる不変フィールドの経路（`a.b`、`a.b.c`）を、変数と同じ条件と経路（null検査、`is`、リテラルとの`==`、`?.`連鎖、if・when・while・早期return等）で絞り込む。`a?.b != null`は`a.b`も絞る。`var`フィールド（`MutableField`）を含む経路、`this`から始まる経路は絞り込まない。起点が`var`の場合は、変数の絞り込みと同じ代入の制限に従う。

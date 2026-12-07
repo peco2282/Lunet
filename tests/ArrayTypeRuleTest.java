@@ -1,3 +1,4 @@
+import java.util.ArrayList;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
@@ -34,22 +35,26 @@ public final class ArrayTypeRuleTest {
                 model, XPathConstants.BOOLEAN), "Unresolved lambda error remains anchored to parameter");
         // Duplicate BaseLanguage locals generate invalid Java and prevent the new
         // language (including unrelated new concepts) from being loaded by MPS.
-        var statementLists = (NodeList) xpath.evaluate("//node[@concept='3clFbS']",
-                model, XPathConstants.NODESET);
-        for (int i = 0; i < statementLists.getLength(); i++) {
+        var behaviorModel = factory.newDocumentBuilder().parse(Path.of("languages/Lunet/models/Lunet.behavior.mps").toFile());
+        var statementLists = new ArrayList<Object>();
+        for (var document : new Object[] {model, behaviorModel}) {
+            var lists = (NodeList) xpath.evaluate("//node[@concept='3clFbS']", document, XPathConstants.NODESET);
+            for (int i = 0; i < lists.getLength(); i++) statementLists.add(lists.item(i));
+        }
+        for (var statementList : statementLists) {
             Set<String> localNames = new HashSet<>();
             var declarations = (NodeList) xpath.evaluate(
                     "node[@concept='3cpWs8']/node[@role='3cpWs9']/property[@role='TrG5h']",
-                    statementLists.item(i), XPathConstants.NODESET);
+                    statementList, XPathConstants.NODESET);
             for (int j = 0; j < declarations.getLength(); j++) {
                 String name = ((Element) declarations.item(j)).getAttribute("value");
                 require(localNames.add(name), "Duplicate local in one generated Java block: " + name);
             }
         }
-        require((Boolean) xpath.evaluate("/model/node[@id='7cY1JcMvx50']//property[@value='precedingFlowStatements']",
-                model, XPathConstants.BOOLEAN), "Early return flow uses only preceding statements");
-        require((Boolean) xpath.evaluate("/model/node[@id='7cY1JcMvx50']//ref[@to='3ktp:7cY1JcMvA0b']",
-                model, XPathConstants.BOOLEAN), "Early return flow checks branch termination");
+        require((Boolean) xpath.evaluate("/model/node[@id='6pFlN000001']//property[@value='precedingFlowStatements']",
+                behaviorModel, XPathConstants.BOOLEAN), "Early return flow uses only preceding statements");
+        require((Boolean) xpath.evaluate("/model/node[@id='6pFlN000001']//ref[@to='3ktp:7cY1JcMvA0b']",
+                behaviorModel, XPathConstants.BOOLEAN), "Early return flow checks branch termination");
         for (String id : new String[]{"6p2Bt00004b", "6p2Bt0000a0", "6p1Ar00004d"}) {
             require((Boolean) xpath.evaluate("//node[@id='" + id + "']//ref[@to='3ktp:6p4Bd000001']",
                     model, XPathConstants.BOOLEAN), "Array/iteration operations consult declared bounds: " + id);
@@ -188,11 +193,17 @@ public final class ArrayTypeRuleTest {
             require((Boolean) xpath.evaluate("/model/node[property[@value='" + name + "']]/node[@role='18ibNy']/node",
                     model, XPathConstants.BOOLEAN), "Phase 2 rule body: " + name);
         }
+        // the flow walk is shared: both rules ask Expression.narrowingFact in the behavior model
         var smartCast = xpath.evaluate("/model/node[@id='7cY1JcMvx50']", model, XPathConstants.NODE);
+        var flowWalk = xpath.evaluate("/model/node[@id='6pFlN000001']", behavior, XPathConstants.NODE);
         for (String target : new String[] {"7cY1JcMv786", "7cY1JcMvA01", "7cY1JcMvC07",
                 "7cY1JcMvW20", "7cY1JcMvs01", "7cY1JcMvW22", "7cY1JcMvF07", "7cY1JcMvF05", "7cY1JcMvF02", "7cY1JcMvF03"}) {
             require((Boolean) xpath.evaluate(".//ref[@to='3ktp:" + target + "']",
-                    smartCast, XPathConstants.BOOLEAN), "Smart Cast identity/branch/stable target: " + target);
+                    flowWalk, XPathConstants.BOOLEAN), "Smart Cast identity/branch/stable target: " + target);
+        }
+        for (String name : new String[] {"typeof_VariableReference", "typeof_RecordFieldAccess"}) {
+            require((Boolean) xpath.evaluate("/model/node[property[@value='" + name + "']]//ref[@to='bh1b:6pFlN000010']",
+                    model, XPathConstants.BOOLEAN), "Shared narrowing is used by " + name);
         }
         require((Boolean) xpath.evaluate(".//node[@id='7cY1JcMvx59']", smartCast, XPathConstants.BOOLEAN),
                 "Original variable reference equation retained");
