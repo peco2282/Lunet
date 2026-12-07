@@ -172,7 +172,7 @@ public final class ArrayTypeRuleTest {
                     genericCall, XPathConstants.BOOLEAN), "Generic substitution by declaration identity: " + target);
         }
         for (String message : new String[] {"Generic type argument count mismatch", "Generic value argument count mismatch",
-                "Generic function must belong to the same File"}) {
+                "Generic function must belong to this File or an imported File"}) {
             require((Boolean) xpath.evaluate(".//property[@value='" + message + "']",
                     genericCall, XPathConstants.BOOLEAN), "Generic diagnostic: " + message);
         }
@@ -263,7 +263,7 @@ public final class ArrayTypeRuleTest {
         require((Boolean) xpath.evaluate("count(/model/node[property[@value='typeof_NullableType']]"
                 + "//node[@concept='1Z5TYs']) = 1", model, XPathConstants.BOOLEAN), "Nullable self type");
         require((Boolean) xpath.evaluate("/model/node[property[@value='check_RecordType_scope']]"
-                + "//node[@concept='1mfA1w']", model, XPathConstants.BOOLEAN), "Record scope uses direct owner identity");
+                + "//ref[@to='bh1b:6pImB000010']", model, XPathConstants.BOOLEAN), "Record scope uses the File's visible declarations");
         for (String name : new String[] {"check_RecordFieldAccess_owner", "check_RecordFieldUpdate_owner",
                 "check_RecordUpdate_receiver"}) {
             var recordRule = xpath.evaluate("/model/node[property[@value='" + name + "']]", model, XPathConstants.NODE);

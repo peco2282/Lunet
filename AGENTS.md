@@ -36,7 +36,7 @@
 - `BinaryExpression`の`left`／`right`は必須です。演算子は`+ - * /`で、整数同士のほか左`Array<Int>`・右`Int`または`Array<Int>`の要素ごとの演算を扱います。文字列連結は別Concept `StringConcatenation`で、暗黙変換はありません。剰余は`RemainderExpression`（整数専用）です。
 - `ComparisonExpression`は整数同士の`== != < <= > >=`と、文字列同士・真偽値同士の`== !=`を扱い、結果はBoolです。`IfStatement.condition`はBoolです。
 - 変数の型注釈は任意、Parameterの型とFunctionDeclarationの戻り値型は必須です（期待型や式本体から推論するラムダは例外）。注釈と初期値、return式と最寄り関数の戻り値型を一致させます（nullableへの`T`→`T?`は許可）。
-- `FunctionCall.target`は必須の`FunctionDeclaration`参照、`arguments`は0個以上のExpressionです。同じ包含File直下の関数を宣言順非依存で候補とし、前方・再帰参照を認め、入れ子関数・別Fileを除外します。独自nameを表示・補完に使い、既存リンクの所属も検査します。
+- `FunctionCall.target`は必須の`FunctionDeclaration`参照、`arguments`は0個以上のExpressionです。同じ包含File直下と、そのFileが`ImportDeclaration`で直接importしたFile直下の関数を宣言順非依存で候補とし、前方・再帰参照を認め、入れ子関数とimportしていないFileを除外します（型の参照も同じ範囲。変数はimportしません）。独自nameを表示・補完に使い、既存リンクの所属も検査します。
 - 呼び出し型はtarget.returnType、位置対応する引数型はParameter.typeAnnotationと整合させ（genericは型置換後）、既定値・名前付き引数を考慮して過不足を診断します。target・注釈・引数欠損をガードし、個数差で範囲外アクセスを起こさないでください。
 - `IfStatement.elseBody`は任意Blockで、then／elseの変数を互いに漏らしません。論理二項式の必須left／right、否定の必須operandと結果はBoolです。論理演算子は`&&`／`||`と`!`だけです。
 - 任意の変数型注釈・elseがない場合はセルを非表示にします。注釈作成の変換アクションとelse作成アクションは未実装です。表示条件と作成UIを混同しないでください。

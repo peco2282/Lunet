@@ -2,6 +2,7 @@
 <model ref="r:9dbf2818-2ce4-4078-9fea-774386a6c7fb(Lunet.constraints)">
   <persistence version="9" />
   <languages>
+    <use id="af65afd8-f0dd-4942-87d9-63a55f2a9db1" name="jetbrains.mps.lang.behavior" version="2" />
     <use id="5dae8159-ab99-46bb-a40d-0cee30ee7018" name="jetbrains.mps.lang.constraints.rules.kinds" version="0" />
     <use id="ea3159bf-f48e-4720-bde2-86dba75f0d34" name="jetbrains.mps.lang.context.defs" version="0" />
     <use id="e51810c5-7308-4642-bcb6-469e61b5dd18" name="jetbrains.mps.lang.constraints.msg.specification" version="0" />
@@ -14,10 +15,14 @@
     <devkit ref="00000000-0000-4000-0000-5604ebd4f22c(jetbrains.mps.devkit.aspect.constraints)" />
   </languages>
   <imports>
+    <import index="bh1b" ref="r:b3892740-3e44-4e45-8792-5c0740432800(Lunet.behavior)" />
     <import index="3ktp" ref="r:43e98fcd-fe7b-4f03-aaaa-523ad2b3d6d9(Lunet.structure)" />
     <import index="o8zo" ref="r:314576fc-3aee-4386-a0a5-a38348ac317d(jetbrains.mps.scope)" />
   </imports>
   <registry>
+    <language id="af65afd8-f0dd-4942-87d9-63a55f2a9db1" name="jetbrains.mps.lang.behavior">
+      <concept id="3235159848334022093" name="jetbrains.mps.lang.behavior.structure.Node_ConceptMethodCall" flags="nn" index="3zqWPK" />
+    </language>
     <language id="f3061a53-9226-4cc5-a443-f952ceaf5816" name="jetbrains.mps.baseLanguage">
       <concept id="1080223426719" name="jetbrains.mps.baseLanguage.structure.OrExpression" flags="nn" index="22lmx$" />
       <concept id="1215693861676" name="jetbrains.mps.baseLanguage.structure.BaseAssignmentExpression" flags="nn" index="d038R">
@@ -855,9 +860,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="7cY1JcMvD3f" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="7cY1JcMvD3f" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="7cY1JcMvD40" role="2LFqv$">
                   <node concept="3clFbJ" id="7cY1JcMvD41" role="3cqZAp">
@@ -993,9 +996,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="6pFrK00032" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="6pFrK00032" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="6pFrK00033" role="2LFqv$">
                   <node concept="3clFbJ" id="6pFrK00034" role="3cqZAp">
@@ -1122,7 +1123,7 @@
                   <property role="TrG5h" value="statement" />
                   <node concept="3Tqbb2" id="6pMrM00027" role="1tU5fm" />
                 </node>
-                <node concept="2OqwBi" id="6pMrM90001" role="1DdaDG"><node concept="37vLTw" id="6pMrM90002" role="2Oq$k0"><ref role="3cqZAo" node="6pMrM00013" resolve="file" /></node><node concept="2Rf3mk" id="6pMrM90003" role="2OqNvi"><node concept="1xMEDy" id="6pMrM90004" role="1xVPHs"><node concept="chp4Y" id="6pMrM90005" role="ri$Ld"><ref role="cht4Q" to="3ktp:e1JcMvOOMD0" resolve="MethodDeclaration" /></node></node></node></node>
+                <node concept="2OqwBi" id="6pMrM90001" role="1DdaDG"><node concept="1PxgMI" id="6pMrM90006" role="2Oq$k0"><node concept="37vLTw" id="6pMrM90002" role="1m5AlR"><ref role="3cqZAo" node="6pMrM00013" resolve="file" /></node><node concept="chp4Y" id="6pMrM90007" role="3oSUPX"><ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" /></node></node><node concept="3zqWPK" id="6pMrM90003" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000040" resolve="visibleMethods" /></node></node>
                 <node concept="3clFbS" id="6pMrM00033" role="2LFqv$">
                   <node concept="3clFbJ" id="6pMrM00034" role="3cqZAp">
                     <node concept="2OqwBi" id="6pMrM00035" role="3clFbw">
@@ -4527,9 +4528,7 @@
                                   <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                                 </node>
                               </node>
-                              <node concept="3Tsc0h" id="6pMrK01420" role="2OqNvi">
-                                <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                              </node>
+                              <node concept="3zqWPK" id="6pMrK01420" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                             </node>
                             <node concept="3clFbS" id="6pMrK01421" role="2LFqv$">
                               <node concept="3clFbJ" id="6pMrK01422" role="3cqZAp">
@@ -8056,9 +8055,7 @@
                                   <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                                 </node>
                               </node>
-                              <node concept="3Tsc0h" id="6pMrL00032" role="2OqNvi">
-                                <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                              </node>
+                              <node concept="3zqWPK" id="6pMrL00032" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                             </node>
                             <node concept="3clFbS" id="6pMrL00033" role="2LFqv$">
                               <node concept="3clFbJ" id="6pMrL00034" role="3cqZAp">
@@ -8466,9 +8463,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="e1JcMvRC01f" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="e1JcMvRC01f" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="e1JcMvRC020" role="2LFqv$">
                   <node concept="3clFbJ" id="e1JcMvRC021" role="3cqZAp">
@@ -8604,9 +8599,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="4Oscope0x31" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="4Oscope0x31" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="4Oscope0x32" role="2LFqv$">
                   <node concept="3clFbJ" id="4Oscope0x33" role="3cqZAp">
@@ -8742,9 +8735,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="4Oscope1x31" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="4Oscope1x31" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="4Oscope1x32" role="2LFqv$">
                   <node concept="3clFbJ" id="4Oscope1x33" role="3cqZAp">
@@ -12150,9 +12141,7 @@
                                   <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                                 </node>
                               </node>
-                              <node concept="3Tsc0h" id="6peBm00069e" role="2OqNvi">
-                                <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                              </node>
+                              <node concept="3zqWPK" id="6peBm00069e" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                             </node>
                             <node concept="3clFbS" id="6peBm00069f" role="2LFqv$">
                               <node concept="3clFbJ" id="6peBm0006a0" role="3cqZAp">
@@ -12409,9 +12398,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="6embers1x31" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="6embers1x31" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="6embers1x32" role="2LFqv$">
                   <node concept="3clFbJ" id="6embers1x33" role="3cqZAp">
@@ -12662,9 +12649,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="6embers2x31" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="6embers2x31" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="6embers2x32" role="2LFqv$">
                   <node concept="3clFbJ" id="6embers2x33" role="3cqZAp">
@@ -13313,9 +13298,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="6embers3x31" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="6embers3x31" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="6embers3x32" role="2LFqv$">
                   <node concept="3clFbJ" id="6embers3x33" role="3cqZAp">
@@ -13941,9 +13924,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="6p3Su0000b9" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="6p3Su0000b9" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="6p3Su0000ba" role="2LFqv$">
                   <node concept="3clFbJ" id="6p3Su0000bb" role="3cqZAp">
@@ -14812,9 +14793,7 @@
                           <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                         </node>
                       </node>
-                      <node concept="3Tsc0h" id="6p2Sf0000b9" role="2OqNvi">
-                        <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                      </node>
+                      <node concept="3zqWPK" id="6p2Sf0000b9" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                     </node>
                     <node concept="3clFbS" id="6p2Sf0000ba" role="2LFqv$">
                       <node concept="3clFbJ" id="6p2Sf0000bb" role="3cqZAp">
@@ -15232,9 +15211,7 @@
                       <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                     </node>
                   </node>
-                  <node concept="3Tsc0h" id="6p3Ge000045" role="2OqNvi">
-                    <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                  </node>
+                  <node concept="3zqWPK" id="6p3Ge000045" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                 </node>
                 <node concept="3clFbS" id="6p3Ge000046" role="2LFqv$">
                   <node concept="3clFbJ" id="6p3Ge000047" role="3cqZAp">
@@ -19030,9 +19007,7 @@
                                   <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                                 </node>
                               </node>
-                              <node concept="3Tsc0h" id="6pbSm00002c" role="2OqNvi">
-                                <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                              </node>
+                              <node concept="3zqWPK" id="6pbSm00002c" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                             </node>
                             <node concept="3clFbS" id="6pbSm00002d" role="2LFqv$">
                               <node concept="3clFbJ" id="6pbSm00002e" role="3cqZAp">
@@ -19800,9 +19775,7 @@
                           <ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" />
                         </node>
                       </node>
-                      <node concept="3Tsc0h" id="6pcNf000107" role="2OqNvi">
-                        <ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" />
-                      </node>
+                      <node concept="3zqWPK" id="6pcNf000107" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node>
                     </node>
                     <node concept="3clFbS" id="6pcNf000108" role="2LFqv$">
                       <node concept="3clFbJ" id="6pcNf000109" role="3cqZAp">

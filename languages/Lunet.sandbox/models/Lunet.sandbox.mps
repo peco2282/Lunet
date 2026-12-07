@@ -373,6 +373,7 @@
       <concept id="8304082404516600000" name="Lunet.structure.MethodReference" flags="ng" index="sbMrf"><child id="8304082404516600003" name="typeArguments" index="sbMrfA" /><reference id="8304082404516600002" name="target" index="sbMrfT" /><child id="8304082404516600001" name="receiver" index="sbMrfR" /></concept>
       <concept id="8304082404516600010" name="Lunet.structure.SafeMethodReference" flags="ng" index="sbSMrf"><child id="8304082404516600013" name="typeArguments" index="sbSMrfA" /><reference id="8304082404516600012" name="target" index="sbSMrfT" /><child id="8304082404516600011" name="receiver" index="sbSMrfR" /></concept>
       <concept id="8304082404516600020" name="Lunet.structure.UnboundMethodReference" flags="ng" index="sbUMrf"><child id="8304082404516600023" name="typeArguments" index="sbUMrfA" /><reference id="8304082404516600022" name="target" index="sbUMrfT" /><child id="8304082404516600021" name="type" index="sbUMrfY" /></concept>
+      <concept id="8304082404516700000" name="Lunet.structure.ImportDeclaration" flags="ng" index="sbImport"><reference id="8304082404516700001" name="target" index="sbImportT" /></concept>
       <concept id="8304082404516500000" name="Lunet.structure.NullCheckExpression" flags="ng" index="sbNullChk"><property id="8304082404516500001" name="operator" index="sbNullChkOp" /><child id="8304082404516500003" name="operand" index="sbNullChkO" /></concept>
       <concept id="8304082404516400000" name="Lunet.structure.FunctionReference" flags="ng" index="sbFnRef"><reference id="8304082404516400001" name="target" index="sbFnRefT" /></concept>
       <concept id="8304082404516300000" name="Lunet.structure.NativeFunctionDeclaration" flags="ng" index="sbNative"><property id="8304082404516300001" name="symbol" index="sbNativeSym" /></concept>
@@ -445,6 +446,9 @@
   </registry>
   <node concept="11gBs5" id="7cY1JcMvjzp">
     <property role="TrG5h" value="main" />
+    <node concept="sbImport" id="6pImS00020" role="11gBsf">
+      <ref role="sbImportT" node="6pImS00001" />
+    </node>
     <node concept="11gBjP" id="7cY1JcMvjXz" role="11gBsf">
       <property role="11gNPh" value="x" />
       <node concept="11gBjS" id="7cY1JcMvjX_" role="11gBjV">
@@ -7040,6 +7044,36 @@
     <node concept="11gBjP" id="6pMrS00034" role="11gBsf"><property role="11gNPh" value="phase15UnboundCall" /><node concept="11zVe7" id="6pMrS00035" role="11gBjV"><node concept="11glKN" id="6pMrS00036" role="11zVe6"><ref role="11glKM" node="6pMrS00031" /></node><node concept="11glKN" id="6pMrS00037" role="11zVe5"><ref role="11glKM" node="cMvOOdemo74" /></node></node></node>
     <node concept="11gBjP" id="6pMrS00038" role="11gBsf"><property role="11gNPh" value="phase15Inferred" /><node concept="sbMrf" id="6pMrS00039" role="11gBjV"><ref role="sbMrfT" node="6pMsb000009" /><node concept="11glKN" id="6pMrS00040" role="sbMrfR"><ref role="11glKM" node="6pMsb00000f" /></node></node><node concept="11zVej" id="6pMrS00041" role="11J6VL"><node concept="11JIui" id="6pMrS00042" role="11zVei" /><node concept="11JIui" id="6pMrS00043" role="11zVeh" /></node></node>
     <node concept="11gBjP" id="6pMrS00044" role="11gBsf"><property role="11gNPh" value="phase15InferredCall" /><node concept="11zVe7" id="6pMrS00045" role="11gBjV"><node concept="11glKN" id="6pMrS00046" role="11zVe6"><ref role="11glKM" node="6pMrS00038" /></node><node concept="11gBjS" id="6pMrS00047" role="11zVe5"><property role="11gBjX" value="11" /></node></node></node>
+    <node concept="11gBjP" id="6pImS00021" role="11gBsf"><property role="11gNPh" value="phase16Triple" /><node concept="11IfOj" id="6pImS00022" role="11gBjV"><ref role="11IfOi" node="6pImS00002" /><node concept="11gBjS" id="6pImS00023" role="11IfOh"><property role="11gBjX" value="14" /></node></node></node>
+    <node concept="11gBjP" id="6pImS00024" role="11gBsf"><property role="11gNPh" value="phase16Point" /><node concept="11G9JH" id="6pImS00025" role="11gBjV"><node concept="11G9JB" id="6pImS00026" role="11G9JG"><ref role="11G9JA" node="6pImS00010" /></node><node concept="11gBjS" id="6pImS00027" role="11G9Jj"><property role="11gBjX" value="7" /></node></node></node>
+    <node concept="11gBjP" id="6pImS00028" role="11gBsf"><property role="11gNPh" value="phase16X" /><node concept="11G9Jr" id="6pImS00029" role="11gBjV"><ref role="11G9Jp" node="6pImS00011" /><node concept="11glKN" id="6pImS00030" role="11G9Jq"><ref role="11glKM" node="6pImS00024" /></node></node></node>
+  </node>
+  <node concept="11gBs5" id="6pImS00001">
+    <property role="TrG5h" value="mathLib" />
+    <node concept="11Juxl" id="6pImS00002" role="11gBsf">
+      <property role="11Juxk" value="libTriple" />
+      <node concept="11Juxi" id="6pImS00003" role="11Juxr">
+        <property role="11Juxh" value="value" />
+        <node concept="11JIui" id="6pImS00004" role="11Juxg" />
+      </node>
+      <node concept="11JIui" id="6pImS00005" role="11Juxq" />
+      <node concept="11gXbn" id="6pImS00006" role="11Juxt">
+        <property role="11gXbl" value="*" />
+        <node concept="11glKN" id="6pImS00007" role="11gXbm">
+          <ref role="11glKM" node="6pImS00003" />
+        </node>
+        <node concept="11gBjS" id="6pImS00008" role="11gXbk">
+          <property role="11gBjX" value="3" />
+        </node>
+      </node>
+    </node>
+    <node concept="11G9JN" id="6pImS00010" role="11gBsf">
+      <property role="11G9JM" value="LibPoint" />
+      <node concept="11G9JT" id="6pImS00011" role="11G9JL">
+        <property role="11G9JS" value="x" />
+        <node concept="11JIui" id="6pImS00012" role="11G9JZ" />
+      </node>
+    </node>
   </node>
 </model>
 

@@ -201,7 +201,7 @@ Sandboxに`sampleTrim`から`sampleTostring`までの8例を追加していま�
 - Block、型付きParameter、FunctionDeclaration、ReturnStatement、IfStatement。
 - 整数同士の比較（`== != < <= > >=`）と、文字列／真偽値同士の等値比較（`== !=`）はBool型。if条件はBoolに制約します。
 - 引数は必須型注釈から推論。変数の注釈と初期値、return式と最寄り包含関数の必須戻り値型を一致させます。関数外returnを診断します。
-- `FunctionCall`：必須の関数参照と0個以上の式引数。包含する同じFile直下の関数だけが対象で、宣言順に依存せず前方・再帰呼び出しが可能です。入れ子関数・別Fileの関数は対象外です。表示・補完は関数の独自nameを使い、既存リンクの所属も検査します。
+- `FunctionCall`：必須の関数参照と0個以上の式引数。同じFile直下と、importしたFile直下の関数が対象で、宣言順に依存せず前方・再帰呼び出しが可能です。入れ子関数と、importしていないFileの関数は対象外です。表示・補完は関数の独自nameを使い、既存リンクの所属も検査します。
 - `NamedArgument.target`の候補は、その引数を含む呼び出しの参照先関数に属するParameterだけです。補完と既存リンクの所属検査に同じscope ruleを使います。
 - 呼び出し結果の型を参照先の戻り値型と、各引数の型を位置対応するParameterの型注釈と等置します。既定値・名前付き引数を考慮して引数不足・過剰、重複指定、未知／別関数Parameter参照、型不一致を診断します。
 - `IfStatement.elseBody`は任意のBlock。then／elseは独立した子スコープです。

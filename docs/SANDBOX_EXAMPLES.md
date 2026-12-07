@@ -493,3 +493,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase15UnboundCall | `phase15Unbound(objectCounter)` | 4 |
 | phase15Inferred | `val f: (Int) -> Int = ::phase3Pair.pick`（型引数を推論） | <function> |
 | phase15InferredCall | `phase15Inferred(11)` | 11 |
+| phase16Triple | `import mathLib`した`libTriple(14)` | 42 |
+| phase16Point | importしたrecordの`LibPoint(7)` | LibPoint(7) |
+| phase16X | `phase16Point.x` | 7 |

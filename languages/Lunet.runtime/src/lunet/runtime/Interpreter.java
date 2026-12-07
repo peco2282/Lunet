@@ -94,31 +94,13 @@ public final class Interpreter {
         depth = 0;
         file = require(root, "File");
         if (!"File".equals(file.kind())) throw new RuntimeError("Expected File");
-        index(file, null, 0);
+        Map<Node, List<Node>> modules = loadModules(file);
+        for (Node module : modules.keySet()) index(module, null, 0);
         globals = new Environment(null);
-        Set<String> recordNames = new HashSet<>();
-        for (Node statement : file.children("statements")) {
-            if ("FunctionDeclaration".equals(statement.kind()) || "NativeFunctionDeclaration".equals(statement.kind())) {
-                functions.add(statement);
-                validateNative(statement);
-            }
-            if ("RecordDeclaration".equals(statement.kind())) {
-                String name = statement.property("name");
-                if (name == null || name.isEmpty() || !recordNames.add(name)) {
-                    throw new RuntimeError("Missing or duplicate record name: " + name);
-                }
-                records.add(statement);
-            }
-        }
-        Set<String> objectNames = new HashSet<>();
-        for (Node declaration : file.children("statements")) {
-            if (ObjectSupport.isClass(declaration) || ObjectSupport.isInterface(declaration) || "RecordDeclaration".equals(declaration.kind())) {
-                String name = declaration.property("name");
-                if (name == null || name.isEmpty() || !objectNames.add(name)) throw new RuntimeError("Missing or duplicate type name");
-                objectDeclarations.add(declaration);
-            }
-        }
+        Map<Node, Node> declaringModules = new IdentityHashMap<>();
+        for (Node module : modules.keySet()) registerDeclarations(module, declaringModules);
         ObjectSupport.validate(objectDeclarations);
+        validateImports(modules, declaringModules);
         Map<String, Value> result = new LinkedHashMap<>();
         try {
             for (Node statement : file.children("statements")) {
@@ -143,6 +125,107 @@ public final class Interpreter {
             throw new RuntimeError("Loop control outside loop");
         }
         return Collections.unmodifiableMap(result);
+    }
+
+    /**
+     * The entry File and everything it imports, directly or indirectly, each with its own direct imports. Imports
+     * only bring declarations into view, so cycles are harmless and imported statements are never executed.
+     */
+    private static Map<Node, List<Node>> loadModules(Node entry) {
+        Map<Node, List<Node>> modules = new IdentityHashMap<>();
+        List<Node> pending = new ArrayList<>(List.of(entry));
+        while (!pending.isEmpty()) {
+            Node module = pending.remove(pending.size() - 1);
+            if (modules.containsKey(module)) continue;
+            List<Node> imports = new ArrayList<>();
+            boolean otherStatement = false;
+            for (Node statement : module.children("statements")) {
+                require(statement, "statement");
+                if (!"ImportDeclaration".equals(statement.kind())) { otherStatement = true; continue; }
+                Node target = require(statement.target(), "import target");
+                if (!"File".equals(target.kind())) throw new RuntimeError("Only a File can be imported");
+                if (target == module) throw new RuntimeError("A File cannot import itself");
+                if (otherStatement) throw new RuntimeError("Imports must precede other statements");
+                if (imports.stream().anyMatch(previous -> previous == target)) throw new RuntimeError("Duplicate import");
+                imports.add(target);
+                pending.add(target);
+            }
+            modules.put(module, imports);
+            if (modules.size() > 64) throw new RuntimeError("Too many imported Files");
+        }
+        return modules;
+    }
+
+    private void registerDeclarations(Node module, Map<Node, Node> declaringModules) {
+        Set<String> recordNames = new HashSet<>(), typeNames = new HashSet<>();
+        for (Node statement : module.children("statements")) {
+            if ("FunctionDeclaration".equals(statement.kind()) || "NativeFunctionDeclaration".equals(statement.kind())) {
+                functions.add(statement);
+                validateNative(statement);
+                declaringModules.put(statement, module);
+            }
+            if ("RecordDeclaration".equals(statement.kind())) {
+                String name = statement.property("name");
+                if (name == null || name.isEmpty() || !recordNames.add(name)) {
+                    throw new RuntimeError("Missing or duplicate record name: " + name);
+                }
+                records.add(statement);
+            }
+        }
+        for (Node declaration : module.children("statements")) {
+            if (ObjectSupport.isClass(declaration) || ObjectSupport.isInterface(declaration) || "RecordDeclaration".equals(declaration.kind())) {
+                String name = declaration.property("name");
+                if (name == null || name.isEmpty() || !typeNames.add(name)) throw new RuntimeError("Missing or duplicate type name");
+                objectDeclarations.add(declaration);
+                declaringModules.put(declaration, module);
+            }
+        }
+    }
+
+    /**
+     * A reference may only reach declarations of its own File or of a directly imported one, visible names must be
+     * unique, and an imported declaration cannot depend on top-level variables, which are never initialized.
+     */
+    private void validateImports(Map<Node, List<Node>> modules, Map<Node, Node> declaringModules) {
+        for (var module : modules.entrySet()) {
+            if (module.getValue().isEmpty()) continue;
+            Set<String> names = new HashSet<>();
+            List<Node> visible = new ArrayList<>(module.getValue());
+            visible.add(module.getKey());
+            for (Node source : visible) {
+                for (Node declaration : source.children("statements")) {
+                    if (declaringModules.get(declaration) != source) continue;
+                    String kind = functions.contains(declaration) ? "fn " : "type ";
+                    if (!names.add(kind + declaration.property("name"))) {
+                        throw new RuntimeError("Duplicate declaration name among File and imports: " + declaration.property("name"));
+                    }
+                }
+            }
+        }
+        for (Node node : parents.keySet()) {
+            if ("ImportDeclaration".equals(node.kind())) {
+                if (!modules.containsKey(parents.get(node))) throw new RuntimeError("Import is only allowed directly in a File");
+                continue;
+            }
+            Node target = node.target();
+            if (target == null) continue;
+            Node declaringModule = declaringModules.get(target);
+            boolean variable = Set.of("VariableDeclaration", "MutableVariableDeclaration").contains(target.kind())
+                    && modules.containsKey(parents.get(target));
+            if (declaringModule == null && !variable) continue;
+            Node top = node, module = node;
+            for (Node parent = parents.get(node); parent != null; parent = parents.get(parent)) {
+                top = module;
+                module = parent;
+            }
+            if (declaringModule != null && declaringModule != module
+                    && modules.get(module).stream().noneMatch(imported -> imported == declaringModule)) {
+                throw new RuntimeError("Declaration is not imported: " + target.property("name"));
+            }
+            if (variable && module != file && parents.get(target) == module && declaringModules.get(top) == module) {
+                throw new RuntimeError("Imported declarations cannot use top-level variables: " + target.property("name"));
+            }
+        }
     }
 
     private void index(Node node, Node parent, int nesting) {
@@ -192,6 +275,9 @@ public final class Interpreter {
                 Value value = evaluateExpression(node.child("value"), env);
                 checkType(resolveDeclaredType(node.child("typeAnnotation"), env), value, false);
                 env.define(node, value);
+            }
+            case "ImportDeclaration" -> {
+                if (parents.get(node) != file) throw new RuntimeError("Import is only allowed directly in a File");
             }
             case "MutableVariableDeclaration" -> {
                 Value value = evaluateExpression(node.child("value"), env);

@@ -26,6 +26,7 @@
       <concept id="8304082404511900001" name="Lunet.structure.IntType" flags="ng" index="11JIui" />
     </language>
     <language id="f3061a53-9226-4cc5-a443-f952ceaf5816" name="jetbrains.mps.baseLanguage">
+      <concept id="1225271177708" name="jetbrains.mps.baseLanguage.structure.StringType" flags="in" index="17QB3L" />
       <concept id="1080223426719" name="jetbrains.mps.baseLanguage.structure.OrExpression" flags="nn" index="22lmx$" />
       <concept id="1215693861676" name="jetbrains.mps.baseLanguage.structure.BaseAssignmentExpression" flags="nn" index="d038R">
         <child id="1068498886297" name="rValue" index="37vLTx" />
@@ -29397,19 +29398,7 @@
             </node>
             <node concept="3clFbS" id="6p4Sc00001c" role="3clFbx">
               <node concept="3clFbJ" id="6p4Sc000019" role="3cqZAp">
-                <node concept="3y3z36" id="6p4Sc00000f" role="3clFbw">
-                  <node concept="2OqwBi" id="6p4Sc000009" role="3uHU7B">
-                    <node concept="2OqwBi" id="6p4Sc000007" role="2Oq$k0">
-                      <node concept="1YBJjd" id="6p4Sc000005" role="2Oq$k0">
-                        <ref role="1YBMHb" node="6p4Sc000001" resolve="recordType" />
-                      </node>
-                      <node concept="3TrEf2" id="6p4Sc000006" role="2OqNvi">
-                        <ref role="3Tt5mk" to="3ktp:7cY1JcMvR21" resolve="target" />
-                      </node>
-                    </node>
-                    <node concept="1mfA1w" id="6p4Sc000008" role="2OqNvi" />
-                  </node>
-                  <node concept="2OqwBi" id="6p4Sc00000e" role="3uHU7w">
+                <node concept="3fqX7Q" id="6pImT00020" role="3clFbw"><node concept="2OqwBi" id="6pImT00019" role="3fr31v"><node concept="2OqwBi" id="6pImT00017" role="2Oq$k0"><node concept="2OqwBi" id="6p4Sc00000e" role="2Oq$k0">
                     <node concept="1YBJjd" id="6p4Sc00000a" role="2Oq$k0">
                       <ref role="1YBMHb" node="6p4Sc000001" resolve="recordType" />
                     </node>
@@ -29420,12 +29409,18 @@
                         </node>
                       </node>
                     </node>
-                  </node>
-                </node>
+                  </node><node concept="3zqWPK" id="6pImT00016" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node></node><node concept="3JPx81" id="6pImT00018" role="2OqNvi"><node concept="2OqwBi" id="6p4Sc000007" role="25WWJ7">
+                      <node concept="1YBJjd" id="6p4Sc000005" role="2Oq$k0">
+                        <ref role="1YBMHb" node="6p4Sc000001" resolve="recordType" />
+                      </node>
+                      <node concept="3TrEf2" id="6p4Sc000006" role="2OqNvi">
+                        <ref role="3Tt5mk" to="3ktp:7cY1JcMvR21" resolve="target" />
+                      </node>
+                    </node></node></node></node>
                 <node concept="3clFbS" id="6p4Sc000018" role="3clFbx">
                   <node concept="2MkqsV" id="6p4Sc000004" role="3cqZAp">
                     <node concept="Xl_RD" id="6p4Sc000002" role="2MkJ7o">
-                      <property role="Xl_RC" value="Record type must refer to a declaration directly in the same File" />
+                      <property role="Xl_RC" value="Record type must refer to a declaration of this File or an imported File" />
                     </node>
                     <node concept="1YBJjd" id="6p4Sc000003" role="1urrMF">
                       <ref role="1YBMHb" node="6p4Sc000001" resolve="recordType" />
@@ -29439,6 +29434,7 @@
       </node>
     </node>
   </node>
+<node concept="18kY7G" id="6pImT000000"><property role="TrG5h" value="check_ImportDeclaration" /><node concept="3clFbS" id="6pImT000002" role="18ibNy"><node concept="3clFbJ" id="6pImT00267" role="3cqZAp"><node concept="3fqX7Q" id="6pImT00262" role="3clFbw"><node concept="2OqwBi" id="6pImT00261" role="3fr31v"><node concept="2OqwBi" id="6pImT00258" role="2Oq$k0"><node concept="1YBJjd" id="6pImT00256" role="2Oq$k0"><ref role="1YBMHb" node="6pImT000001" /></node><node concept="1mfA1w" id="6pImT00257" role="2OqNvi"></node></node><node concept="1mIQ4w" id="6pImT00260" role="2OqNvi"><node concept="chp4Y" id="6pImT00259" role="cj9EA"><ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" /></node></node></node></node><node concept="3clFbS" id="6pImT00266" role="3clFbx"><node concept="2MkqsV" id="6pImT00265" role="3cqZAp"><node concept="Xl_RD" id="6pImT00263" role="2MkJ7o"><property role="Xl_RC" value="Import is only allowed directly in a File" /></node><node concept="1YBJjd" id="6pImT00264" role="1urrMF"><ref role="1YBMHb" node="6pImT000001" /></node></node></node></node><node concept="3clFbJ" id="6pImT00302" role="3cqZAp"><node concept="2OqwBi" id="6pImT00273" role="3clFbw"><node concept="2OqwBi" id="6pImT00270" role="2Oq$k0"><node concept="1YBJjd" id="6pImT00268" role="2Oq$k0"><ref role="1YBMHb" node="6pImT000001" /></node><node concept="1mfA1w" id="6pImT00269" role="2OqNvi"></node></node><node concept="1mIQ4w" id="6pImT00272" role="2OqNvi"><node concept="chp4Y" id="6pImT00271" role="cj9EA"><ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" /></node></node></node><node concept="3clFbS" id="6pImT00301" role="3clFbx"><node concept="3cpWs8" id="6pImT00280" role="3cqZAp"><node concept="3cpWsn" id="6pImT000010" role="3cpWs9"><property role="TrG5h" value="owner" /><node concept="3Tqbb2" id="6pImT00274" role="1tU5fm"><ref role="ehGHo" to="3ktp:7cY1JcMv77Q" resolve="File" /></node><node concept="1PxgMI" id="6pImT00279" role="33vP2m"><node concept="2OqwBi" id="6pImT00277" role="1m5AlR"><node concept="1YBJjd" id="6pImT00275" role="2Oq$k0"><ref role="1YBMHb" node="6pImT000001" /></node><node concept="1mfA1w" id="6pImT00276" role="2OqNvi"></node></node><node concept="chp4Y" id="6pImT00278" role="3oSUPX"><ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" /></node></node></node></node><node concept="3clFbJ" id="6pImT00300" role="3cqZAp"><node concept="3y3z36" id="6pImT00285" role="3clFbw"><node concept="2OqwBi" id="6pImT00283" role="3uHU7B"><node concept="1YBJjd" id="6pImT00281" role="2Oq$k0"><ref role="1YBMHb" node="6pImT000001" /></node><node concept="3TrEf2" id="6pImT00282" role="2OqNvi"><ref role="3Tt5mk" to="3ktp:6pImp000001" resolve="target" /></node></node><node concept="10Nm6u" id="6pImT00284" role="3uHU7w"></node></node><node concept="3clFbS" id="6pImT00299" role="3clFbx"><node concept="3clFbJ" id="6pImT00295" role="3cqZAp"><node concept="17R0WA" id="6pImT00290" role="3clFbw"><node concept="2OqwBi" id="6pImT00288" role="3uHU7B"><node concept="1YBJjd" id="6pImT00286" role="2Oq$k0"><ref role="1YBMHb" node="6pImT000001" /></node><node concept="3TrEf2" id="6pImT00287" role="2OqNvi"><ref role="3Tt5mk" to="3ktp:6pImp000001" resolve="target" /></node></node><node concept="37vLTw" id="6pImT00289" role="3uHU7w"><ref role="3cqZAo" node="6pImT000010" /></node></node><node concept="3clFbS" id="6pImT00294" role="3clFbx"><node concept="2MkqsV" id="6pImT00293" role="3cqZAp"><node concept="Xl_RD" id="6pImT00291" role="2MkJ7o"><property role="Xl_RC" value="A File cannot import itself" /></node><node concept="1YBJjd" id="6pImT00292" role="1urrMF"><ref role="1YBMHb" node="6pImT000001" /></node></node></node></node><node concept="3cpWs8" id="6pImT00298" role="3cqZAp"><node concept="3cpWsn" id="6pImT000011" role="3cpWs9"><property role="TrG5h" value="otherStatement" /><node concept="3Tqbb2" id="6pImT00296" role="1tU5fm"></node><node concept="10Nm6u" id="6pImT00297" role="33vP2m"></node></node></node><node concept="1DcWWT" id="6pImT00054" role="3cqZAp"><node concept="2OqwBi" id="6pImT00031" role="1DdaDG"><node concept="37vLTw" id="6pImT00029" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000010" /></node><node concept="3Tsc0h" id="6pImT00030" role="2OqNvi"><ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" /></node></node><node concept="3cpWsn" id="6pImT000012" role="1Duv9x"><property role="TrG5h" value="statement" /><node concept="3Tqbb2" id="6pImT00052" role="1tU5fm"></node></node><node concept="3clFbS" id="6pImT00053" role="2LFqv$"><node concept="3clFbJ" id="6pImT00046" role="3cqZAp"><node concept="1Wc70l" id="6pImT00040" role="3clFbw"><node concept="3fqX7Q" id="6pImT00036" role="3uHU7B"><node concept="2OqwBi" id="6pImT00035" role="3fr31v"><node concept="37vLTw" id="6pImT00032" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000012" /></node><node concept="1mIQ4w" id="6pImT00034" role="2OqNvi"><node concept="chp4Y" id="6pImT00033" role="cj9EA"><ref role="cht4Q" to="3ktp:6pImp000000" resolve="ImportDeclaration" /></node></node></node></node><node concept="17R0WA" id="6pImT00039" role="3uHU7w"><node concept="37vLTw" id="6pImT00037" role="3uHU7B"><ref role="3cqZAo" node="6pImT000011" /></node><node concept="10Nm6u" id="6pImT00038" role="3uHU7w"></node></node></node><node concept="3clFbS" id="6pImT00045" role="3clFbx"><node concept="3clFbF" id="6pImT00044" role="3cqZAp"><node concept="37vLTI" id="6pImT00043" role="3clFbG"><node concept="37vLTw" id="6pImT00041" role="37vLTJ"><ref role="3cqZAo" node="6pImT000011" /></node><node concept="37vLTw" id="6pImT00042" role="37vLTx"><ref role="3cqZAo" node="6pImT000012" /></node></node></node></node></node><node concept="3clFbJ" id="6pImT00051" role="3cqZAp"><node concept="17R0WA" id="6pImT00049" role="3clFbw"><node concept="37vLTw" id="6pImT00047" role="3uHU7B"><ref role="3cqZAo" node="6pImT000012" /></node><node concept="1YBJjd" id="6pImT00048" role="3uHU7w"><ref role="1YBMHb" node="6pImT000001" /></node></node><node concept="3clFbS" id="6pImT00050" role="3clFbx"><node concept="3clFbJ" id="6pImT00028" role="3cqZAp"><node concept="3y3z36" id="6pImT00023" role="3clFbw"><node concept="37vLTw" id="6pImT00021" role="3uHU7B"><ref role="3cqZAo" node="6pImT000011" /></node><node concept="10Nm6u" id="6pImT00022" role="3uHU7w"></node></node><node concept="3clFbS" id="6pImT00027" role="3clFbx"><node concept="2MkqsV" id="6pImT00026" role="3cqZAp"><node concept="Xl_RD" id="6pImT00024" role="2MkJ7o"><property role="Xl_RC" value="Imports must precede other statements" /></node><node concept="1YBJjd" id="6pImT00025" role="1urrMF"><ref role="1YBMHb" node="6pImT000001" /></node></node></node></node></node></node></node></node><node concept="1DcWWT" id="6pImT00084" role="3cqZAp"><node concept="2OqwBi" id="6pImT00057" role="1DdaDG"><node concept="37vLTw" id="6pImT00055" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000010" /></node><node concept="3Tsc0h" id="6pImT00056" role="2OqNvi"><ref role="3TtcxE" to="3ktp:7cY1JcMv77W" resolve="statements" /></node></node><node concept="3cpWsn" id="6pImT000020" role="1Duv9x"><property role="TrG5h" value="statement2" /><node concept="3Tqbb2" id="6pImT00082" role="1tU5fm"></node></node><node concept="3clFbS" id="6pImT00083" role="2LFqv$"><node concept="3clFbJ" id="6pImT00081" role="3cqZAp"><node concept="1Wc70l" id="6pImT00065" role="3clFbw"><node concept="3y3z36" id="6pImT00060" role="3uHU7B"><node concept="37vLTw" id="6pImT00058" role="3uHU7B"><ref role="3cqZAo" node="6pImT000020" /></node><node concept="1YBJjd" id="6pImT00059" role="3uHU7w"><ref role="1YBMHb" node="6pImT000001" /></node></node><node concept="2OqwBi" id="6pImT00064" role="3uHU7w"><node concept="37vLTw" id="6pImT00061" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000020" /></node><node concept="1mIQ4w" id="6pImT00063" role="2OqNvi"><node concept="chp4Y" id="6pImT00062" role="cj9EA"><ref role="cht4Q" to="3ktp:6pImp000000" resolve="ImportDeclaration" /></node></node></node></node><node concept="3clFbS" id="6pImT00080" role="3clFbx"><node concept="3clFbJ" id="6pImT00079" role="3cqZAp"><node concept="17R0WA" id="6pImT00074" role="3clFbw"><node concept="2OqwBi" id="6pImT00070" role="3uHU7B"><node concept="1PxgMI" id="6pImT00068" role="2Oq$k0"><node concept="37vLTw" id="6pImT00066" role="1m5AlR"><ref role="3cqZAo" node="6pImT000020" /></node><node concept="chp4Y" id="6pImT00067" role="3oSUPX"><ref role="cht4Q" to="3ktp:6pImp000000" resolve="ImportDeclaration" /></node></node><node concept="3TrEf2" id="6pImT00069" role="2OqNvi"><ref role="3Tt5mk" to="3ktp:6pImp000001" resolve="target" /></node></node><node concept="2OqwBi" id="6pImT00073" role="3uHU7w"><node concept="1YBJjd" id="6pImT00071" role="2Oq$k0"><ref role="1YBMHb" node="6pImT000001" /></node><node concept="3TrEf2" id="6pImT00072" role="2OqNvi"><ref role="3Tt5mk" to="3ktp:6pImp000001" resolve="target" /></node></node></node><node concept="3clFbS" id="6pImT00078" role="3clFbx"><node concept="2MkqsV" id="6pImT00077" role="3cqZAp"><node concept="Xl_RD" id="6pImT00075" role="2MkJ7o"><property role="Xl_RC" value="Duplicate import" /></node><node concept="1YBJjd" id="6pImT00076" role="1urrMF"><ref role="1YBMHb" node="6pImT000001" /></node></node></node></node></node></node></node></node><node concept="3cpWs8" id="6pImT00090" role="3cqZAp"><node concept="3cpWsn" id="6pImT000013" role="3cpWs9"><property role="TrG5h" value="functionNames" /><node concept="_YKpA" id="6pImT00086" role="1tU5fm"><node concept="17QB3L" id="6pImT00085" role="_ZDj9"></node></node><node concept="2ShNRf" id="6pImT00089" role="33vP2m"><node concept="Tc6Ow" id="6pImT00088" role="2ShVmc"><node concept="17QB3L" id="6pImT00087" role="HW$YZ"></node></node></node></node></node><node concept="3cpWs8" id="6pImT00096" role="3cqZAp"><node concept="3cpWsn" id="6pImT000014" role="3cpWs9"><property role="TrG5h" value="typeNames" /><node concept="_YKpA" id="6pImT00092" role="1tU5fm"><node concept="17QB3L" id="6pImT00091" role="_ZDj9"></node></node><node concept="2ShNRf" id="6pImT00095" role="33vP2m"><node concept="Tc6Ow" id="6pImT00094" role="2ShVmc"><node concept="17QB3L" id="6pImT00093" role="HW$YZ"></node></node></node></node></node><node concept="1DcWWT" id="6pImT00216" role="3cqZAp"><node concept="2OqwBi" id="6pImT00101" role="1DdaDG"><node concept="1PxgMI" id="6pImT00099" role="2Oq$k0"><node concept="37vLTw" id="6pImT00097" role="1m5AlR"><ref role="3cqZAo" node="6pImT000010" /></node><node concept="chp4Y" id="6pImT00098" role="3oSUPX"><ref role="cht4Q" to="3ktp:7cY1JcMv77Q" resolve="File" /></node></node><node concept="3zqWPK" id="6pImT00100" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node></node><node concept="3cpWsn" id="6pImT000015" role="1Duv9x"><property role="TrG5h" value="declaration" /><node concept="3Tqbb2" id="6pImT00214" role="1tU5fm"></node></node><node concept="3clFbS" id="6pImT00215" role="2LFqv$"><node concept="3clFbJ" id="6pImT00129" role="3cqZAp"><node concept="2OqwBi" id="6pImT00105" role="3clFbw"><node concept="37vLTw" id="6pImT00102" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="1mIQ4w" id="6pImT00104" role="2OqNvi"><node concept="chp4Y" id="6pImT00103" role="cj9EA"><ref role="cht4Q" to="3ktp:7cY1JcMvA06" resolve="FunctionDeclaration" /></node></node></node><node concept="3clFbS" id="6pImT00128" role="3clFbx"><node concept="3clFbJ" id="6pImT00118" role="3cqZAp"><node concept="2OqwBi" id="6pImT00113" role="3clFbw"><node concept="37vLTw" id="6pImT00106" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000013" /></node><node concept="3JPx81" id="6pImT00112" role="2OqNvi"><node concept="2OqwBi" id="6pImT00111" role="25WWJ7"><node concept="1PxgMI" id="6pImT00109" role="2Oq$k0"><node concept="37vLTw" id="6pImT00107" role="1m5AlR"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="chp4Y" id="6pImT00108" role="3oSUPX"><ref role="cht4Q" to="3ktp:7cY1JcMvA06" resolve="FunctionDeclaration" /></node></node><node concept="3TrcHB" id="6pImT00110" role="2OqNvi"><ref role="3TsBF5" to="3ktp:7cY1JcMvA07" resolve="name" /></node></node></node></node><node concept="3clFbS" id="6pImT00117" role="3clFbx"><node concept="2MkqsV" id="6pImT00116" role="3cqZAp"><node concept="Xl_RD" id="6pImT00114" role="2MkJ7o"><property role="Xl_RC" value="Duplicate declaration name among File and imports" /></node><node concept="1YBJjd" id="6pImT00115" role="1urrMF"><ref role="1YBMHb" node="6pImT000001" /></node></node></node></node><node concept="3clFbF" id="6pImT00127" role="3cqZAp"><node concept="2OqwBi" id="6pImT00126" role="3clFbG"><node concept="37vLTw" id="6pImT00119" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000013" /></node><node concept="TSZUe" id="6pImT00125" role="2OqNvi"><node concept="2OqwBi" id="6pImT00124" role="25WWJ7"><node concept="1PxgMI" id="6pImT00122" role="2Oq$k0"><node concept="37vLTw" id="6pImT00120" role="1m5AlR"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="chp4Y" id="6pImT00121" role="3oSUPX"><ref role="cht4Q" to="3ktp:7cY1JcMvA06" resolve="FunctionDeclaration" /></node></node><node concept="3TrcHB" id="6pImT00123" role="2OqNvi"><ref role="3TsBF5" to="3ktp:7cY1JcMvA07" resolve="name" /></node></node></node></node></node></node></node><node concept="3clFbJ" id="6pImT00157" role="3cqZAp"><node concept="2OqwBi" id="6pImT00133" role="3clFbw"><node concept="37vLTw" id="6pImT00130" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="1mIQ4w" id="6pImT00132" role="2OqNvi"><node concept="chp4Y" id="6pImT00131" role="cj9EA"><ref role="cht4Q" to="3ktp:7cY1JcMvR00" resolve="RecordDeclaration" /></node></node></node><node concept="3clFbS" id="6pImT00156" role="3clFbx"><node concept="3clFbJ" id="6pImT00146" role="3cqZAp"><node concept="2OqwBi" id="6pImT00141" role="3clFbw"><node concept="37vLTw" id="6pImT00134" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000014" /></node><node concept="3JPx81" id="6pImT00140" role="2OqNvi"><node concept="2OqwBi" id="6pImT00139" role="25WWJ7"><node concept="1PxgMI" id="6pImT00137" role="2Oq$k0"><node concept="37vLTw" id="6pImT00135" role="1m5AlR"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="chp4Y" id="6pImT00136" role="3oSUPX"><ref role="cht4Q" to="3ktp:7cY1JcMvR00" resolve="RecordDeclaration" /></node></node><node concept="3TrcHB" id="6pImT00138" role="2OqNvi"><ref role="3TsBF5" to="3ktp:7cY1JcMvR01" resolve="name" /></node></node></node></node><node concept="3clFbS" id="6pImT00145" role="3clFbx"><node concept="2MkqsV" id="6pImT00144" role="3cqZAp"><node concept="Xl_RD" id="6pImT00142" role="2MkJ7o"><property role="Xl_RC" value="Duplicate declaration name among File and imports" /></node><node concept="1YBJjd" id="6pImT00143" role="1urrMF"><ref role="1YBMHb" node="6pImT000001" /></node></node></node></node><node concept="3clFbF" id="6pImT00155" role="3cqZAp"><node concept="2OqwBi" id="6pImT00154" role="3clFbG"><node concept="37vLTw" id="6pImT00147" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000014" /></node><node concept="TSZUe" id="6pImT00153" role="2OqNvi"><node concept="2OqwBi" id="6pImT00152" role="25WWJ7"><node concept="1PxgMI" id="6pImT00150" role="2Oq$k0"><node concept="37vLTw" id="6pImT00148" role="1m5AlR"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="chp4Y" id="6pImT00149" role="3oSUPX"><ref role="cht4Q" to="3ktp:7cY1JcMvR00" resolve="RecordDeclaration" /></node></node><node concept="3TrcHB" id="6pImT00151" role="2OqNvi"><ref role="3TsBF5" to="3ktp:7cY1JcMvR01" resolve="name" /></node></node></node></node></node></node></node><node concept="3clFbJ" id="6pImT00185" role="3cqZAp"><node concept="2OqwBi" id="6pImT00161" role="3clFbw"><node concept="37vLTw" id="6pImT00158" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="1mIQ4w" id="6pImT00160" role="2OqNvi"><node concept="chp4Y" id="6pImT00159" role="cj9EA"><ref role="cht4Q" to="3ktp:e1JcMvOOCL0" resolve="ClassDeclaration" /></node></node></node><node concept="3clFbS" id="6pImT00184" role="3clFbx"><node concept="3clFbJ" id="6pImT00174" role="3cqZAp"><node concept="2OqwBi" id="6pImT00169" role="3clFbw"><node concept="37vLTw" id="6pImT00162" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000014" /></node><node concept="3JPx81" id="6pImT00168" role="2OqNvi"><node concept="2OqwBi" id="6pImT00167" role="25WWJ7"><node concept="1PxgMI" id="6pImT00165" role="2Oq$k0"><node concept="37vLTw" id="6pImT00163" role="1m5AlR"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="chp4Y" id="6pImT00164" role="3oSUPX"><ref role="cht4Q" to="3ktp:e1JcMvOOCL0" resolve="ClassDeclaration" /></node></node><node concept="3TrcHB" id="6pImT00166" role="2OqNvi"><ref role="3TsBF5" to="3ktp:e1JcMvOOCL1" resolve="name" /></node></node></node></node><node concept="3clFbS" id="6pImT00173" role="3clFbx"><node concept="2MkqsV" id="6pImT00172" role="3cqZAp"><node concept="Xl_RD" id="6pImT00170" role="2MkJ7o"><property role="Xl_RC" value="Duplicate declaration name among File and imports" /></node><node concept="1YBJjd" id="6pImT00171" role="1urrMF"><ref role="1YBMHb" node="6pImT000001" /></node></node></node></node><node concept="3clFbF" id="6pImT00183" role="3cqZAp"><node concept="2OqwBi" id="6pImT00182" role="3clFbG"><node concept="37vLTw" id="6pImT00175" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000014" /></node><node concept="TSZUe" id="6pImT00181" role="2OqNvi"><node concept="2OqwBi" id="6pImT00180" role="25WWJ7"><node concept="1PxgMI" id="6pImT00178" role="2Oq$k0"><node concept="37vLTw" id="6pImT00176" role="1m5AlR"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="chp4Y" id="6pImT00177" role="3oSUPX"><ref role="cht4Q" to="3ktp:e1JcMvOOCL0" resolve="ClassDeclaration" /></node></node><node concept="3TrcHB" id="6pImT00179" role="2OqNvi"><ref role="3TsBF5" to="3ktp:e1JcMvOOCL1" resolve="name" /></node></node></node></node></node></node></node><node concept="3clFbJ" id="6pImT00213" role="3cqZAp"><node concept="2OqwBi" id="6pImT00189" role="3clFbw"><node concept="37vLTw" id="6pImT00186" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="1mIQ4w" id="6pImT00188" role="2OqNvi"><node concept="chp4Y" id="6pImT00187" role="cj9EA"><ref role="cht4Q" to="3ktp:e1JcMvOOIF0" resolve="InterfaceDeclaration" /></node></node></node><node concept="3clFbS" id="6pImT00212" role="3clFbx"><node concept="3clFbJ" id="6pImT00202" role="3cqZAp"><node concept="2OqwBi" id="6pImT00197" role="3clFbw"><node concept="37vLTw" id="6pImT00190" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000014" /></node><node concept="3JPx81" id="6pImT00196" role="2OqNvi"><node concept="2OqwBi" id="6pImT00195" role="25WWJ7"><node concept="1PxgMI" id="6pImT00193" role="2Oq$k0"><node concept="37vLTw" id="6pImT00191" role="1m5AlR"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="chp4Y" id="6pImT00192" role="3oSUPX"><ref role="cht4Q" to="3ktp:e1JcMvOOIF0" resolve="InterfaceDeclaration" /></node></node><node concept="3TrcHB" id="6pImT00194" role="2OqNvi"><ref role="3TsBF5" to="3ktp:e1JcMvOOIF1" resolve="name" /></node></node></node></node><node concept="3clFbS" id="6pImT00201" role="3clFbx"><node concept="2MkqsV" id="6pImT00200" role="3cqZAp"><node concept="Xl_RD" id="6pImT00198" role="2MkJ7o"><property role="Xl_RC" value="Duplicate declaration name among File and imports" /></node><node concept="1YBJjd" id="6pImT00199" role="1urrMF"><ref role="1YBMHb" node="6pImT000001" /></node></node></node></node><node concept="3clFbF" id="6pImT00211" role="3cqZAp"><node concept="2OqwBi" id="6pImT00210" role="3clFbG"><node concept="37vLTw" id="6pImT00203" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000014" /></node><node concept="TSZUe" id="6pImT00209" role="2OqNvi"><node concept="2OqwBi" id="6pImT00208" role="25WWJ7"><node concept="1PxgMI" id="6pImT00206" role="2Oq$k0"><node concept="37vLTw" id="6pImT00204" role="1m5AlR"><ref role="3cqZAo" node="6pImT000015" /></node><node concept="chp4Y" id="6pImT00205" role="3oSUPX"><ref role="cht4Q" to="3ktp:e1JcMvOOIF0" resolve="InterfaceDeclaration" /></node></node><node concept="3TrcHB" id="6pImT00207" role="2OqNvi"><ref role="3TsBF5" to="3ktp:e1JcMvOOIF1" resolve="name" /></node></node></node></node></node></node></node></node></node><node concept="1DcWWT" id="6pImT00255" role="3cqZAp"><node concept="2OqwBi" id="6pImT00228" role="1DdaDG"><node concept="2OqwBi" id="6pImT00224" role="2Oq$k0"><node concept="1YBJjd" id="6pImT00222" role="2Oq$k0"><ref role="1YBMHb" node="6pImT000001" /></node><node concept="3TrEf2" id="6pImT00223" role="2OqNvi"><ref role="3Tt5mk" to="3ktp:6pImp000001" resolve="target" /></node></node><node concept="2Rf3mk" id="6pImT00227" role="2OqNvi"><node concept="1xMEDy" id="6pImT00226" role="1xVPHs"><node concept="chp4Y" id="6pImT00225" role="ri$Ld"><ref role="cht4Q" to="3ktp:7cY1JcMvs00" resolve="VariableReference" /></node></node></node></node><node concept="3cpWsn" id="6pImT000016" role="1Duv9x"><property role="TrG5h" value="use" /><node concept="3Tqbb2" id="6pImT00253" role="1tU5fm"><ref role="ehGHo" to="3ktp:7cY1JcMvs00" resolve="VariableReference" /></node></node><node concept="3clFbS" id="6pImT00254" role="2LFqv$"><node concept="3clFbJ" id="6pImT00252" role="3cqZAp"><node concept="1Wc70l" id="6pImT00236" role="3clFbw"><node concept="3y3z36" id="6pImT00230" role="3uHU7B"><node concept="2OqwBi" id="6pImT00221" role="3uHU7B"><node concept="37vLTw" id="6pImT00217" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000016" /></node><node concept="2Xjw5R" id="6pImT00220" role="2OqNvi"><node concept="1xMEDy" id="6pImT00219" role="1xVPHs"><node concept="chp4Y" id="6pImT00218" role="ri$Ld"><ref role="cht4Q" to="3ktp:7cY1JcMvA06" resolve="FunctionDeclaration" /></node></node></node></node><node concept="10Nm6u" id="6pImT00229" role="3uHU7w"></node></node><node concept="3y3z36" id="6pImT00235" role="3uHU7w"><node concept="2OqwBi" id="6pImT00233" role="3uHU7B"><node concept="37vLTw" id="6pImT00231" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000016" /></node><node concept="3TrEf2" id="6pImT00232" role="2OqNvi"><ref role="3Tt5mk" to="3ktp:7cY1JcMvs01" resolve="target" /></node></node><node concept="10Nm6u" id="6pImT00234" role="3uHU7w"></node></node></node><node concept="3clFbS" id="6pImT00251" role="3clFbx"><node concept="3clFbJ" id="6pImT00250" role="3cqZAp"><node concept="17R0WA" id="6pImT00245" role="3clFbw"><node concept="2OqwBi" id="6pImT00241" role="3uHU7B"><node concept="2OqwBi" id="6pImT00239" role="2Oq$k0"><node concept="37vLTw" id="6pImT00237" role="2Oq$k0"><ref role="3cqZAo" node="6pImT000016" /></node><node concept="3TrEf2" id="6pImT00238" role="2OqNvi"><ref role="3Tt5mk" to="3ktp:7cY1JcMvs01" resolve="target" /></node></node><node concept="1mfA1w" id="6pImT00240" role="2OqNvi"></node></node><node concept="2OqwBi" id="6pImT00244" role="3uHU7w"><node concept="1YBJjd" id="6pImT00242" role="2Oq$k0"><ref role="1YBMHb" node="6pImT000001" /></node><node concept="3TrEf2" id="6pImT00243" role="2OqNvi"><ref role="3Tt5mk" to="3ktp:6pImp000001" resolve="target" /></node></node></node><node concept="3clFbS" id="6pImT00249" role="3clFbx"><node concept="2MkqsV" id="6pImT00248" role="3cqZAp"><node concept="Xl_RD" id="6pImT00246" role="2MkJ7o"><property role="Xl_RC" value="Imported declarations cannot use top-level variables of their File" /></node><node concept="1YBJjd" id="6pImT00247" role="1urrMF"><ref role="1YBMHb" node="6pImT000001" /></node></node></node></node></node></node></node></node></node></node></node></node></node><node concept="1YaCAy" id="6pImT000001" role="1YuTPh"><property role="TrG5h" value="importDeclaration" /><ref role="1YaFvo" to="3ktp:6pImp000000" resolve="ImportDeclaration" /></node></node>
   <node concept="1YbPZF" id="6p4Pr0002ba">
     <property role="TrG5h" value="check_Function_expressionBody_compatible" />
     <node concept="1YaCAy" id="6p4Pr000260" role="1YuTPh">
@@ -36413,19 +36409,7 @@
             </node>
             <node concept="3clFbS" id="6p3Gb0002d5" role="3clFbx">
               <node concept="3clFbJ" id="6p3Gb000297" role="3cqZAp">
-                <node concept="3y3z36" id="6p3Gb000292" role="3clFbw">
-                  <node concept="2OqwBi" id="6p3Gb00028c" role="3uHU7B">
-                    <node concept="2OqwBi" id="6p3Gb00028a" role="2Oq$k0">
-                      <node concept="1YBJjd" id="6p3Gb000288" role="2Oq$k0">
-                        <ref role="1YBMHb" node="6p3Gr000001" resolve="subject" />
-                      </node>
-                      <node concept="3TrEf2" id="6p3Gb000289" role="2OqNvi">
-                        <ref role="3Tt5mk" to="3ktp:6p3Gt000021" resolve="target" />
-                      </node>
-                    </node>
-                    <node concept="1mfA1w" id="6p3Gb00028b" role="2OqNvi" />
-                  </node>
-                  <node concept="2OqwBi" id="6p3Gb000291" role="3uHU7w">
+                <node concept="3fqX7Q" id="6pImT00005" role="3clFbw"><node concept="2OqwBi" id="6pImT00004" role="3fr31v"><node concept="2OqwBi" id="6pImT00002" role="2Oq$k0"><node concept="2OqwBi" id="6p3Gb000291" role="2Oq$k0">
                     <node concept="1YBJjd" id="6p3Gb00028d" role="2Oq$k0">
                       <ref role="1YBMHb" node="6p3Gr000001" resolve="subject" />
                     </node>
@@ -36436,12 +36420,18 @@
                         </node>
                       </node>
                     </node>
-                  </node>
-                </node>
+                  </node><node concept="3zqWPK" id="6pImT00001" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node></node><node concept="3JPx81" id="6pImT00003" role="2OqNvi"><node concept="2OqwBi" id="6p3Gb00028a" role="25WWJ7">
+                      <node concept="1YBJjd" id="6p3Gb000288" role="2Oq$k0">
+                        <ref role="1YBMHb" node="6p3Gr000001" resolve="subject" />
+                      </node>
+                      <node concept="3TrEf2" id="6p3Gb000289" role="2OqNvi">
+                        <ref role="3Tt5mk" to="3ktp:6p3Gt000021" resolve="target" />
+                      </node>
+                    </node></node></node></node>
                 <node concept="3clFbS" id="6p3Gb000296" role="3clFbx">
                   <node concept="2MkqsV" id="6p3Gb000295" role="3cqZAp">
                     <node concept="Xl_RD" id="6p3Gb000293" role="2MkJ7o">
-                      <property role="Xl_RC" value="Generic function must belong to the same File" />
+                      <property role="Xl_RC" value="Generic function must belong to this File or an imported File" />
                     </node>
                     <node concept="1YBJjd" id="6p3Gb000294" role="1urrMF">
                       <ref role="1YBMHb" node="6p3Gr000001" resolve="subject" />
@@ -38823,19 +38813,7 @@
                     </node>
                     <node concept="3clFbS" id="6p6Oc000092" role="3clFbx">
                       <node concept="3clFbJ" id="6p6Oc000093" role="3cqZAp">
-                        <node concept="3y3z36" id="6p6Oc000094" role="3clFbw">
-                          <node concept="2OqwBi" id="6p6Oc000095" role="3uHU7B">
-                            <node concept="2OqwBi" id="6p6Oc000096" role="2Oq$k0">
-                              <node concept="1YBJjd" id="6p6Oc000097" role="2Oq$k0">
-                                <ref role="1YBMHb" node="6p3Gr000423" resolve="subject" />
-                              </node>
-                              <node concept="3TrEf2" id="6p6Oc000098" role="2OqNvi">
-                                <ref role="3Tt5mk" to="3ktp:7cY1JcMvD01" resolve="target" />
-                              </node>
-                            </node>
-                            <node concept="1mfA1w" id="6p6Oc000099" role="2OqNvi" />
-                          </node>
-                          <node concept="2OqwBi" id="6p6Oc00009a" role="3uHU7w">
+                        <node concept="3fqX7Q" id="6pImT00010" role="3clFbw"><node concept="2OqwBi" id="6pImT00009" role="3fr31v"><node concept="2OqwBi" id="6pImT00007" role="2Oq$k0"><node concept="2OqwBi" id="6p6Oc00009a" role="2Oq$k0">
                             <node concept="1YBJjd" id="6p6Oc00009b" role="2Oq$k0">
                               <ref role="1YBMHb" node="6p3Gr000423" resolve="subject" />
                             </node>
@@ -38846,12 +38824,18 @@
                                 </node>
                               </node>
                             </node>
-                          </node>
-                        </node>
+                          </node><node concept="3zqWPK" id="6pImT00006" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node></node><node concept="3JPx81" id="6pImT00008" role="2OqNvi"><node concept="2OqwBi" id="6p6Oc000096" role="25WWJ7">
+                              <node concept="1YBJjd" id="6p6Oc000097" role="2Oq$k0">
+                                <ref role="1YBMHb" node="6p3Gr000423" resolve="subject" />
+                              </node>
+                              <node concept="3TrEf2" id="6p6Oc000098" role="2OqNvi">
+                                <ref role="3Tt5mk" to="3ktp:7cY1JcMvD01" resolve="target" />
+                              </node>
+                            </node></node></node></node>
                         <node concept="3clFbS" id="6p6Oc00009f" role="3clFbx">
                           <node concept="2MkqsV" id="6p6Oc0000a0" role="3cqZAp">
                             <node concept="Xl_RD" id="6p6Oc0000a1" role="2MkJ7o">
-                              <property role="Xl_RC" value="Generic function must belong to the same File" />
+                              <property role="Xl_RC" value="Generic function must belong to this File or an imported File" />
                             </node>
                             <node concept="1YBJjd" id="6p6Oc0000a2" role="1urrMF">
                               <ref role="1YBMHb" node="6p3Gr000423" resolve="subject" />
@@ -49393,19 +49377,7 @@
                 </node>
                 <node concept="3clFbS" id="6p6Gi00000a" role="3clFbx">
                   <node concept="3clFbJ" id="6p6Gi00000b" role="3cqZAp">
-                    <node concept="3y3z36" id="6p6Gi00000c" role="3clFbw">
-                      <node concept="2OqwBi" id="6p6Gi00000d" role="3uHU7B">
-                        <node concept="2OqwBi" id="6p6Gi00000e" role="2Oq$k0">
-                          <node concept="1YBJjd" id="6p6Gi00000f" role="2Oq$k0">
-                            <ref role="1YBMHb" node="6p6Gi000002" resolve="subject" />
-                          </node>
-                          <node concept="3TrEf2" id="6p6Gi000010" role="2OqNvi">
-                            <ref role="3Tt5mk" to="3ktp:6p3Gt000021" resolve="target" />
-                          </node>
-                        </node>
-                        <node concept="1mfA1w" id="6p6Gi000011" role="2OqNvi" />
-                      </node>
-                      <node concept="2OqwBi" id="6p6Gi000012" role="3uHU7w">
+                    <node concept="3fqX7Q" id="6pImT00015" role="3clFbw"><node concept="2OqwBi" id="6pImT00014" role="3fr31v"><node concept="2OqwBi" id="6pImT00012" role="2Oq$k0"><node concept="2OqwBi" id="6p6Gi000012" role="2Oq$k0">
                         <node concept="1YBJjd" id="6p6Gi000013" role="2Oq$k0">
                           <ref role="1YBMHb" node="6p6Gi000002" resolve="subject" />
                         </node>
@@ -49416,12 +49388,18 @@
                             </node>
                           </node>
                         </node>
-                      </node>
-                    </node>
+                      </node><node concept="3zqWPK" id="6pImT00011" role="2OqNvi"><ref role="37wK5l" to="bh1b:6pImB000010" resolve="visibleStatements" /></node></node><node concept="3JPx81" id="6pImT00013" role="2OqNvi"><node concept="2OqwBi" id="6p6Gi00000e" role="25WWJ7">
+                          <node concept="1YBJjd" id="6p6Gi00000f" role="2Oq$k0">
+                            <ref role="1YBMHb" node="6p6Gi000002" resolve="subject" />
+                          </node>
+                          <node concept="3TrEf2" id="6p6Gi000010" role="2OqNvi">
+                            <ref role="3Tt5mk" to="3ktp:6p3Gt000021" resolve="target" />
+                          </node>
+                        </node></node></node></node>
                     <node concept="3clFbS" id="6p6Gi000017" role="3clFbx">
                       <node concept="2MkqsV" id="6p6Gi000018" role="3cqZAp">
                         <node concept="Xl_RD" id="6p6Gi000019" role="2MkJ7o">
-                          <property role="Xl_RC" value="Generic function must belong to the same File" />
+                          <property role="Xl_RC" value="Generic function must belong to this File or an imported File" />
                         </node>
                         <node concept="1YBJjd" id="6p6Gi00001a" role="1urrMF">
                           <ref role="1YBMHb" node="6p6Gi000002" resolve="subject" />

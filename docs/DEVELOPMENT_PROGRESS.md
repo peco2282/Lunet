@@ -2,6 +2,15 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## importとモジュール（2026-12-07、MPS未確認）
+
+- **構文**: `ImportDeclaration`（`import other`）を追加。`File`の先頭に置く文で、同じモデル内の別`File`を参照する。
+- **公開**: import先の直下の関数（native関数を含む）・record・class・interface。変数と実行文は取り込まない。推移的には公開せず、循環importは許可する。
+- **実行時**: 入口の`File`と、直接・間接のimport先を索引する（最大64）。実行するのは入口の文だけ。参照は自分の`File`か直接importした`File`の宣言に限り、importがある`File`では見える名前の重複を拒否する。import先の宣言が定義元の直下の変数を使う場合も拒否する。
+- **MPS**: 構造・Editor、`File`のbehavior（`visibleStatements`／`visibleMethods`）、候補scope 16か所を可視宣言へ変更、同一File前提の型規則4か所を「このFileかimport先」へ変更、`check_ImportDeclaration`（位置・自己import・重複・名前の衝突・import先の直下変数の利用）。
+- 検証: Javaテスト（新規`ModuleImportRuntimeTest`20件を含む）、Sandbox CLI（`mathLib`をimportした`phase16Triple` = 42、`phase16X` = 7）、XML／ID／registry整合。MPSのRebuild・Check Model・補完・表示は未確認で、未コミット。
+- 未対応: 別モデル、定数の公開、非公開の指定、選択import。
+
 ## 型引数の推論と未束縛メソッド参照（2026-12-07、MPS未確認）
 
 - **型引数の推論**: 型引数を省略したgenericメソッドの参照は、期待する関数型（変数の注釈、関数型引数、配列操作の関数など）から推論する。Interpreterは引数型を先に照合し、残った型引数だけを戻り型から決め、上限も検査する。期待する関数型がない場合は実行時エラー。MPSは型変数を作って周囲の制約で解く（「型引数の明示が必要」という診断は削除した）。

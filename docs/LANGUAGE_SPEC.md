@@ -26,7 +26,7 @@ for変数注釈にも外側nullable昇格を適用する。`Int`要素を`Int?`�
 
 Elvis `left ?: right`の静的規則: leftがT?ならrightはT、leftが非nullableのTならrightもT。結果はrightの型。rightがnullable型なら診断する（実行時に非nullであっても静的にnullableなら対象）。未知型は確定を待ち、左右欠損はガードする。実行は左を先に評価し、nullのときだけ右を評価する。実行されない右辺の不正をInterpreterが必ず検出するわけではない。NullableTypeは基底型が入力済みなら自身を型とする。TからT?への静的昇格は上記の対応箇所で実装し、for注釈はPhase 1.4cで対応。参照経由の未知要素型などは残る。
 
-RecordType.targetは同じ包含File直下のRecordDeclarationを参照する。保存された別File・入れ子宣言へのリンクも静的診断する。型ノードがまだFileに属さない編集途中や未解決targetはこの規則では保留する。
+RecordType.targetは同じ包含Fileか、そのFileがimportするFile直下のRecordDeclarationを参照する。importしていないFile・入れ子宣言へのリンクは静的診断する。型ノードがまだFileに属さない編集途中や未解決targetはこの規則では保留する。
 
 recordフィールドの参照・コピー更新は、受け手の推論型がRecordTypeに確定した後、target宣言とフィールドの親宣言をidentityで照合する。同名フィールドでも別宣言なら不一致。未入力のreceiver・targetはガードする。コピー更新の受け手は非nullableのRecordTypeに限り、同じフィールドidentityへの重複更新を診断する。更新値型は既存方程式でフィールド型と一致させる。classフィールドアクセスは既存経路を保持し、今回のrecord所属検査から除外する。コピー更新は元の値を変更せず、更新0件も許可する。
 
@@ -46,7 +46,7 @@ val name = maybeName ?: "guest"
 
 - 基本スカラーはInt / String / Bool。Intは符号付き32bit、オーバーフローとゼロ除算を拒否し、除算は0方向へ切り捨てる。文字列連結は専用式として実装済み。暗黙の文字列変換はしない。
 - valは再代入不可、varのみ代入可能。変数の型注釈は任意。通常のParameterと関数戻り値型は必須。明示SAM型のラムダ実装内では省略でき、契約から推論する。関数はBlock＋returnまたは単一式本体。
-- 関数は同じFile直下で宣言順非依存。再帰、位置引数、名前付き引数、既定値に対応する。既定式は省略時だけ評価。通常の関数は呼び出し元のローカルを捕捉しない。
+- 関数は同じFile直下とimport先File直下を、宣言順非依存で参照する。再帰、位置引数、名前付き引数、既定値に対応する。既定式は省略時だけ評価。通常の関数は呼び出し元のローカルを捕捉しない。
 - File / Blockの先行変数、親の先行変数、包含関数の引数が可視。自己・前方変数・別File・子Blockへの参照を拒否し、内側が外側を遮蔽する。重複宣言は診断対象。
 - if / else、if式、三項式、条件式を並べるwhen、while / do-while、配列または半開整数範囲を走査するfor、break / continueがある。条件はBool。式の分岐型は現在等置する。
 - isは実行時の型判定、asは明示型変換。不変val／Parameterへのisのthen分岐ではSmart Castを行う。一般の暗黙アップキャストは未実装。Genericsは明示型引数付き関数の限定仕様に対応する。
@@ -131,7 +131,7 @@ taskScopeはyieldまたは退出時に子タスクを回収し、失敗時には
 
 print / assert、文字列加工、配列集約・reverse / distinct / sorted等は既存の組み込みConceptとInterpreter処理として実装されている。標準ライブラリ向けのcallable抽象は`NativeFunctionDeclaration`（`native fn max(a: Int, b: Int): Int = "math.max"`）で、実行側の`NativeLibrary`に明示登録した関数だけを呼べる（reflectionは使わない）。標準関数は`math.max／min／clamp／pow／gcd／isqrt`、`string.reverse／padStart／isDigits／toInt／count／words／lines`、`array.sum／max／min／mean／indexOf／take／drop／rangeOf`（`Array<Int>`）、`random.next／between／shuffle`（シード引数による決定的な関数）、`time.isLeapYear／daysInMonth／dayOfWeek／daysBetween`（暦計算のみ）。関数は`::name`で関数値として参照できる（genericと既定引数付きは不可）。メソッドは`::receiver.method`で、レシーバを一度評価して束縛した関数値にできる（仮想ディスパッチ、レシーバのクラス型引数を置換した署名、ラムダのレシーバも可。nullableレシーバと既定引数付きは不可）。genericメソッドは`::receiver.method<Int>`のように型引数を明示するか、期待する関数型から推論して参照する。`::Type.method`はレシーバを先頭の引数に取る関数値になる。`::receiver?.method`はnullなレシーバに対してnull（nullable関数型）になる。パッケージ配布基盤は未実装。今後の公開APIはLunet固有の型・関数として定義する。
 
-現在の論理実行単位はFile。別File／別モデルをまたぐLunet import、Module、Package / Namespace、export / public / internal / private、モジュール初期化順序・循環依存の仕様は未実装。MPSの物理モデルやJava packageをLunetのモジュールと同一視しない。Phase 10で宣言identity・可視性・初期化失敗の扱いを設計し、Phase 12のローダー・パッケージ基盤はそれを再利用する。
+モジュールの単位はFile。`import other`（Fileの先頭の文）で、同じモデル内の別Fileの直下の関数・record・class・interfaceを使える。importは推移せず、循環を許し、import先の文は実行しない。変数は公開せず、import先の宣言は定義元の直下の変数を使えない。見える名前の重複は診断する（詳細は[MODULES_DESIGN.md](MODULES_DESIGN.md)）。別モデルのimport、Package / Namespace、export / public / internal / private、定数の公開と初期化順序は未実装。MPSの物理モデルやJava packageをLunetのモジュールと同一視しない。Phase 10で宣言identity・可視性・初期化失敗の扱いを設計し、Phase 12のローダー・パッケージ基盤はそれを再利用する。
 
 既存の単一File実行・Sandbox統合mainを維持する。SavedModelはローカル実参照を復元する限定ローダーで、live SNode Adapter / Run Configuration / テキストREPLは未実装。将来のMPS接続は管理されたread action内でidentityを維持したNodeスナップショットを作る。
 
