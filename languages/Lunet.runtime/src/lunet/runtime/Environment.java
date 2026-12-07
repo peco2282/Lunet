@@ -35,6 +35,7 @@ public final class Environment {
         }
         if (value instanceof Value.FunctionValue function) {
             Value.FunctionValue copy = new Value.FunctionValue(function.type, function.implementation, null);
+            copy.methodBindings = function.methodBindings;
             copies.put(value, copy);
             copy.captured = function.captured.snapshot(envs, copies, depth + 1);
             return copy;

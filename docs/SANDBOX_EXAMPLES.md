@@ -489,3 +489,7 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase15GenericCall | `phase15Generic(8)` | 8 |
 | phase15SafeRef | `::phase3MaybePair?.pick<Int>`（nullableなレシーバの安全な参照） | <function> |
 | phase15SafeCall | `phase15SafeRef?.(9)` | 9 |
+| phase15Unbound | `::Counter.increment`（レシーバを引数に取る関数値） | <function> |
+| phase15UnboundCall | `phase15Unbound(objectCounter)` | 4 |
+| phase15Inferred | `val f: (Int) -> Int = ::phase3Pair.pick`（型引数を推論） | <function> |
+| phase15InferredCall | `phase15Inferred(11)` | 11 |

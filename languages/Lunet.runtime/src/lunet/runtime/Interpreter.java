@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Set;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -455,6 +456,7 @@ public final class Interpreter {
                 case "FunctionLambdaExpression" -> createFunctionLambda(node, env);
                 case "FunctionReference" -> createFunctionReference(node);
                 case "MethodReference", "SafeMethodReference" -> createMethodReference(node, env);
+                case "UnboundMethodReference" -> createUnboundReference(node, env);
                 case "FunctionValueCall" -> callFunctionValue(node, env);
                 case "SafeFunctionValueCall" -> callFunctionValue(node, env);
                 case "ThisExpression" -> {
@@ -846,7 +848,8 @@ public final class Interpreter {
     }
 
     private Value evaluateArgument(Node expression, Node expected, Environment caller) {
-        if (expression != null && "FunctionLambdaExpression".equals(expression.kind()) && expected != null) {
+        if (expression != null && expected != null && ("FunctionLambdaExpression".equals(expression.kind())
+                || expression.kind().endsWith("MethodReference"))) {
             Environment contextual = new Environment(caller);
             contextual.bindContextualTypes(Map.of(expression, expected));
             return evaluateExpression(expression, contextual);
@@ -876,45 +879,82 @@ public final class Interpreter {
 
     /**
      * A bound method as a first-class value: the receiver is evaluated once, the implementation is chosen by its
-     * runtime class (virtual dispatch) and the generic class bindings of the receiver are kept with it. A generic
-     * method needs explicit type arguments. A safe reference ({@code ::x?.m}) of a null receiver is a typed null.
+     * runtime class (virtual dispatch) and the generic class bindings of the receiver are kept with it. Omitted
+     * method type arguments are inferred from the expected function type. A safe reference ({@code ::x?.m}) of a
+     * null receiver is a typed null.
      */
     private Value createMethodReference(Node node, Environment env) {
         boolean safe = "SafeMethodReference".equals(node.kind());
-        Node contract = require(node.target(), "method reference target");
-        List<Node> typeParameters = contract.children("typeParameters"), typeArguments = node.children("typeArguments");
-        if (typeParameters.isEmpty() ? !typeArguments.isEmpty() : typeArguments.size() != typeParameters.size()) {
-            throw new RuntimeError(typeParameters.isEmpty() ? "Method has no type parameters" : "Generic method references require explicit type arguments");
-        }
-        if (contract.children("params").stream().anyMatch(p -> p.child("defaultValue") != null)) {
-            throw new RuntimeError("Methods with defaults cannot be referenced as values");
-        }
+        Node contract = referenceTarget(node);
         Value receiver = evaluateExpression(require(node.child("receiver"), "method reference receiver"), env);
         Node contractOwner = parents.get(contract);
-        Map<Node, Node> methodBindings = typeParameters.isEmpty() ? Map.of() : TypeArguments.bind(typeParameters, typeArguments, env);
         if (receiver instanceof Value.NullValue nullable) {
             if (!safe) throw new RuntimeError("Method reference receiver is null");
             Node base = nullable.baseType();
             validateTypeShape(base, 0);
             Node declaration = base.target();
-            boolean belongs = declaration != null && switch (base.kind()) {
-                case "ClassType", "RecordType" -> ObjectSupport.lineage(declaration).contains(contractOwner)
-                        || ObjectSupport.interfaces(declaration).contains(contractOwner);
-                case "InterfaceType" -> declaration == contractOwner;
-                default -> false;
-            };
-            if (!belongs) throw new RuntimeError("Method does not belong to nullable receiver");
+            if (!declares(base, contractOwner)) throw new RuntimeError("Method does not belong to nullable receiver");
             Map<Node, Node> bindings = new IdentityHashMap<>(ObjectSupport.bindings(declaration, base.children("typeArguments")));
-            bindings.putAll(methodBindings);
+            bindings.putAll(TypeInference.referenceArguments(node, bindings, env, parents, 0, 0));
             return new Value.NullValue(methodSignature(contract, bindings));
         }
+        Map<Node, Node> classBindings = receiverBindings(receiver);
+        return bindMethod(contract, receiver, TypeInference.referenceArguments(node, classBindings, env, parents, 0, 0));
+    }
+
+    /** {@code ::Type.method}: the receiver is supplied by each call, which also decides the implementation. */
+    private Value createUnboundReference(Node node, Environment env) {
+        Node contract = referenceTarget(node);
+        Node owner = require(env.resolveType(require(node.child("type"), "method reference type")), "method reference type");
+        validateTypeShape(owner, 0);
+        Node declaration = owner.target();
+        if (!declares(owner, parents.get(contract))) throw new RuntimeError("Method does not belong to the referenced type");
+        Map<Node, Node> classBindings = ObjectSupport.bindings(declaration, owner.children("typeArguments"));
+        Map<Node, Node> methodBindings = TypeInference.referenceArguments(node, classBindings, env, parents, 1, 0);
+        Map<Node, Node> bindings = new IdentityHashMap<>(classBindings);
+        bindings.putAll(methodBindings);
+        Node bound = methodSignature(contract, bindings);
+        List<Node> types = new ArrayList<>();
+        types.add(owner);
+        types.addAll(bound.children("parameterTypes"));
+        Value.FunctionValue function = new Value.FunctionValue(FunctionTypes.of(types, bound.child("returnType")), node, globals);
+        function.methodBindings = methodBindings;
+        return function;
+    }
+
+    private Node referenceTarget(Node node) {
+        Node contract = require(node.target(), "method reference target");
+        if (contract.children("params").stream().anyMatch(p -> p.child("defaultValue") != null)) {
+            throw new RuntimeError("Methods with defaults cannot be referenced as values");
+        }
+        return contract;
+    }
+
+    private static boolean declares(Node type, Node methodOwner) {
+        Node declaration = type.target();
+        return declaration != null && switch (type.kind()) {
+            case "ClassType", "RecordType" -> ObjectSupport.lineage(declaration).contains(methodOwner)
+                    || ObjectSupport.interfaces(declaration).contains(methodOwner);
+            case "InterfaceType" -> declaration == methodOwner;
+            default -> false;
+        };
+    }
+
+    private static Map<Node, Node> receiverBindings(Value receiver) {
+        if (receiver instanceof Value.ObjectValue object) return ObjectSupport.bindings(object.declaration, object.typeArguments);
+        if (receiver instanceof Value.RecordValue record) return ObjectSupport.bindings(record.declaration(), record.typeArguments());
+        if (receiver instanceof Value.LambdaValue lambda && !lambda.declaration.children("typeParameters").isEmpty()) {
+            return ObjectSupport.bindings(lambda.declaration, lambda.typeArguments);
+        }
+        return Map.of();
+    }
+
+    private Value.FunctionValue bindMethod(Node contract, Value receiver, Map<Node, Node> methodBindings) {
+        Node contractOwner = parents.get(contract);
         Node implementation;
         Environment captured;
-        Map<Node, Node> classBindings;
         if (receiver instanceof Value.LambdaValue lambda) {
             if (contractOwner != lambda.declaration) throw new RuntimeError("Method does not belong to receiver");
-            classBindings = lambda.declaration.children("typeParameters").isEmpty() ? Map.of()
-                    : ObjectSupport.bindings(lambda.declaration, lambda.typeArguments);
             boolean single = contract == ObjectSupport.sam(lambda.declaration);
             implementation = single ? lambda.implementation : contract;
             captured = new Environment(single ? lambda.captured : globals);
@@ -925,19 +965,26 @@ public final class Interpreter {
             if (declaration == null || (!ObjectSupport.lineage(declaration).contains(contractOwner)
                     && !ObjectSupport.interfaces(declaration).contains(contractOwner))) throw new RuntimeError("Method does not belong to receiver");
             implementation = ObjectSupport.methods(declaration).get(ObjectSupport.slot(contract));
-            classBindings = receiver instanceof Value.ObjectValue object
-                    ? ObjectSupport.bindings(object.declaration, object.typeArguments)
-                    : receiver instanceof Value.RecordValue record
-                    ? ObjectSupport.bindings(record.declaration(), record.typeArguments()) : Map.of();
             captured = new Environment(globals);
             captured.bindReceiver(receiver);
         }
         if (implementation == null || !ObjectSupport.concrete(implementation)) throw new RuntimeError("Unimplemented abstract method");
         if (implementation.children("params").size() != contract.children("params").size()) throw new RuntimeError("Method argument count mismatch");
-        Map<Node, Node> bindings = new IdentityHashMap<>(classBindings);
+        Map<Node, Node> bindings = new IdentityHashMap<>(receiverBindings(receiver));
         bindings.putAll(methodBindings);
         captured.bindTypes(bindings);
         return new Value.FunctionValue(methodSignature(contract, bindings), implementation, captured);
+    }
+
+    /** Calls an unbound method reference: the first argument is the receiver. */
+    private Value invokeUnbound(Value.FunctionValue function, List<Value> values) {
+        tick();
+        Value.FunctionValue bound = bindMethod(function.implementation.target(), values.get(0), function.methodBindings);
+        return applyFunction(bound, values.subList(1, values.size()).toArray(Value[]::new));
+    }
+
+    private static boolean isUnbound(Node implementation) {
+        return "UnboundMethodReference".equals(implementation.kind());
     }
 
     /** Declared parameter and result types of a method with all class and method type arguments substituted. */
@@ -974,7 +1021,9 @@ public final class Interpreter {
         }
         if (!(value instanceof Value.FunctionValue function)) throw new RuntimeError("Expected function value");
         List<Node> args = node.children("arguments"), params = function.implementation.children("params");
-        if (args.size() != params.size() || args.size() != contract.children("parameterTypes").size()) {
+        boolean unbound = isUnbound(function.implementation);
+        int arity = unbound ? function.type.children("parameterTypes").size() : params.size();
+        if (args.size() != arity || args.size() != contract.children("parameterTypes").size()) {
             throw new RuntimeError("Function value argument count mismatch");
         }
         Environment local = new Environment(function.captured);
@@ -984,8 +1033,13 @@ public final class Interpreter {
             Value argument = evaluateArgument(args.get(i), contract.children("parameterTypes").get(i), env);
             checkType(contract.children("parameterTypes").get(i), argument, true);
             checkType(function.type.children("parameterTypes").get(i), argument, true);
-            local.define(params.get(i), argument);
+            if (!unbound) local.define(params.get(i), argument);
             supplied.add(argument);
+        }
+        if (unbound) {
+            Value unboundResult = invokeUnbound(function, supplied);
+            checkType(contract.child("returnType"), unboundResult, true);
+            return unboundResult;
         }
         if (isNative(function.implementation)) {
             Value nativeResult = invokeNative(function.implementation, supplied);
@@ -1663,6 +1717,13 @@ public final class Interpreter {
     }
 
     private Value applyFunction(Value.FunctionValue function, Value... arguments) {
+        if (isUnbound(function.implementation)) {
+            if (function.type.children("parameterTypes").size() != arguments.length) {
+                throw new RuntimeError("Array operation function parameter count mismatch");
+            }
+            for (int i = 0; i < arguments.length; i++) checkType(function.type.children("parameterTypes").get(i), arguments[i], true);
+            return invokeUnbound(function, Arrays.asList(arguments));
+        }
         List<Node> params = function.implementation.children("params");
         if (params.size() != arguments.length) throw new RuntimeError("Array operation function parameter count mismatch");
         Environment local = new Environment(function.captured);

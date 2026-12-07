@@ -72,7 +72,7 @@ Phase 1は2026-11-01時点でコード実装完了。Phase 2は部分実装（An
 | パイプライン                                                                           | 部分実装            | FunctionCall継承、関数参照／引数規則を再利用                    | `(21)                                                                  |> doubleNumber`。任意メソッド／ラムダ連鎖・エラー伝播は未対応 |
 | パターンマッチ                                                                          | 部分実装            | Result専用matchの明示結果型                             | 一般的な値・範囲・型・record分解・guard・網羅性なし                                        |
 | 拡張関数・分割代入・スコープ関数                                                                 | 未実装             | receiver・束縛・callable基盤が必要                       | let/run/apply/also/with/takeIf/takeUnlessなし                            |
-| 関数参照（`::name`・`::receiver.method`） | 実装済み（Java検証、MPS未確認） | FunctionReference／MethodReference／FunctionType値 | 既定引数付き・型引数省略のgenericメソッド・未束縛メソッド参照は未対応 |
+| 関数参照（`::name`・`::receiver.method`） | 実装済み（Java検証、MPS未確認） | FunctionReference／MethodReference／FunctionType値 | `::Type.method`も対応。既定引数付きは未対応 |
 | 可変長引数・合成・infix・文字列テンプレート・型alias・Spread                                      | 未実装             | 対応Conceptなし                                     | 既存の文字列連結は別Concept                                                      |
 | Result                                                                           | 部分実装            | Success / Failure / ResultMatch、結果型のみ           | 型引数なし。`?`伝播、map/mapError/flatMap/unwrapOrなし                            |
 | defer                                                                            | 部分実装            | Editorあり。配置・脱出制御の静的検査なし                         | LIFO、return／例外／break／continue、ネスト、残りのcleanup実行、suppressed保持。終了時環境で本体評価 |

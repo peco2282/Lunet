@@ -54,6 +54,8 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
         final Node type;
         final Node implementation;
         Environment captured;
+        /** Method type arguments of an unbound method reference, applied when it is called. */
+        java.util.Map<Node, Node> methodBindings = java.util.Map.of();
         FunctionValue(Node type, Node implementation, Environment captured) {
             this.type = type; this.implementation = implementation; this.captured = captured;
         }

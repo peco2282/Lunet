@@ -299,6 +299,7 @@ final class TypeInference {
             case "FunctionLambdaExpression" -> FunctionTypes.signature(expression, caller, parents, depth + 1);
             case "FunctionReference" -> FunctionTypes.reference(expression.target());
             case "MethodReference", "SafeMethodReference" -> methodReferenceType(expression, caller, depth);
+            case "UnboundMethodReference" -> unboundReferenceType(expression, caller, depth);
             case "FunctionValueCall", "SafeFunctionValueCall" -> {
                 Node function = caller.resolveType(expression(expression.child("function"), caller, depth + 1));
                 boolean safe = "SafeFunctionValueCall".equals(expression.kind());
@@ -378,16 +379,50 @@ final class TypeInference {
         };
     }
 
+    /**
+     * Method type arguments of a method reference: explicit ones, or inferred from the expected function type.
+     * {@code skip} is the number of leading expected parameters that are not method parameters (an unbound receiver).
+     */
+    static Map<Node, Node> referenceArguments(Node reference, Map<Node, Node> classBindings, Environment caller,
+                                              Map<Node, Node> parents, int skip, int depth) {
+        Node method = reference.target();
+        List<Node> parameters = method.children("typeParameters"), explicit = reference.children("typeArguments");
+        if (!explicit.isEmpty()) {
+            if (explicit.size() != parameters.size()) {
+                throw new RuntimeError(parameters.isEmpty() ? "Method has no type parameters" : "Method reference type argument count mismatch");
+            }
+            return TypeArguments.bind(parameters, explicit, caller);
+        }
+        if (parameters.isEmpty()) return Map.of();
+        Node expected = FunctionTypes.expected(reference, caller, parents, depth + 1);
+        List<Node> formals = method.children("params");
+        if (expected == null || expected.children("parameterTypes").size() != formals.size() + skip) {
+            throw new RuntimeError("Generic method references require explicit type arguments or an expected function type");
+        }
+        TypeInference inference = new TypeInference(parents);
+        inference.fixed = classBindings;
+        Map<Node, Node> inferred = new IdentityHashMap<>();
+        for (int i = 0; i < formals.size(); i++) {
+            inference.match(formals.get(i).child("typeAnnotation"), expected.children("parameterTypes").get(i + skip),
+                    parameters, inferred, caller, depth + 1);
+        }
+        // the result type only fills what the parameters left open, so an unspecified result cannot conflict
+        if (inferred.size() < parameters.size()) {
+            inference.match(method.child("returnType"), expected.child("returnType"), parameters, inferred, caller, depth + 1);
+        }
+        List<Node> actual = new ArrayList<>();
+        for (Node parameter : parameters) {
+            Node type = inferred.get(parameter);
+            if (type == null) throw new RuntimeError("Cannot infer type argument; provide explicit type arguments");
+            actual.add(type);
+        }
+        return TypeArguments.bind(parameters, actual, caller);
+    }
+
     /** The function type of a bound method: declared parameter and result types with the receiver's class and the method's type arguments. */
     private Node methodReferenceType(Node reference, Environment caller, int depth) {
         boolean safe = "SafeMethodReference".equals(reference.kind());
-        Node method = reference.target();
-        if (method == null) throw new RuntimeError("Unresolved method reference");
-        List<Node> typeParameters = method.children("typeParameters");
-        if (typeParameters.isEmpty() ? !reference.children("typeArguments").isEmpty()
-                : reference.children("typeArguments").size() != typeParameters.size()) {
-            throw new RuntimeError("Generic method references require explicit type arguments");
-        }
+        if (reference.target() == null) throw new RuntimeError("Unresolved method reference");
         if (reference.child("receiver") == null) throw new RuntimeError("Missing method reference receiver");
         Node receiver = caller.resolveType(expression(reference.child("receiver"), caller, depth + 1));
         if (receiver != null && "NullableType".equals(receiver.kind())) {
@@ -395,20 +430,33 @@ final class TypeInference {
             receiver = receiver.child("baseType");
         }
         if (receiver == null || receiver.target() == null) throw new RuntimeError("Cannot infer method reference receiver");
+        Node function = referenceSignature(reference, receiver, List.of(), caller, depth);
+        return safe ? wrapper("NullableType", "baseType", function) : function;
+    }
+
+    /** {@code ::Type.method}: the receiver becomes the first parameter of the function type. */
+    private Node unboundReferenceType(Node reference, Environment caller, int depth) {
+        if (reference.target() == null) throw new RuntimeError("Unresolved method reference");
+        Node owner = caller.resolveType(reference.child("type"));
+        if (owner == null || owner.target() == null) throw new RuntimeError("Unbound method reference requires a class, record or interface type");
+        return referenceSignature(reference, owner, List.of(owner), caller, depth);
+    }
+
+    private Node referenceSignature(Node reference, Node receiver, List<Node> leading, Environment caller, int depth) {
+        Node method = reference.target();
         Map<Node, Node> bindings = new IdentityHashMap<>(ObjectSupport.bindings(receiver.target(),
                 receiver.children("typeArguments").stream().map(caller::resolveType).toList()));
-        if (!typeParameters.isEmpty()) bindings.putAll(TypeArguments.bind(typeParameters, reference.children("typeArguments"), caller));
+        bindings.putAll(referenceArguments(reference, bindings, caller, parents, leading.size(), depth));
         Environment instantiated = new Environment(caller);
         instantiated.bindTypes(bindings);
-        List<Node> types = new ArrayList<>();
+        List<Node> types = new ArrayList<>(leading);
         for (Node parameter : method.children("params")) {
             if (parameter.child("defaultValue") != null) throw new RuntimeError("Methods with defaults cannot be referenced as values");
             if (parameter.child("typeAnnotation") == null) throw new RuntimeError("Missing parameter type");
             types.add(instantiated.resolveType(parameter.child("typeAnnotation")));
         }
         if (method.child("returnType") == null) throw new RuntimeError("Missing return type");
-        Node function = FunctionTypes.of(types, instantiated.resolveType(method.child("returnType")));
-        return safe ? wrapper("NullableType", "baseType", function) : function;
+        return FunctionTypes.of(types, instantiated.resolveType(method.child("returnType")));
     }
 
     private Node methodResult(Node call, Environment caller, int depth) {

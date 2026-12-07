@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 型引数の推論と未束縛メソッド参照（2026-12-07、MPS未確認）
+
+- **型引数の推論**: 型引数を省略したgenericメソッドの参照は、期待する関数型（変数の注釈、関数型引数、配列操作の関数など）から推論する。Interpreterは引数型を先に照合し、残った型引数だけを戻り型から決め、上限も検査する。期待する関数型がない場合は実行時エラー。MPSは型変数を作って周囲の制約で解く（「型引数の明示が必要」という診断は削除した）。
+- **未束縛参照**: `UnboundMethodReference`（`::Type.method`、エイリアス`unbound method ref`）を追加。型はレシーバを先頭の引数にした関数型（`::Counter.increment`は`(Counter) -> Int`、`::Cell<Int>.get`は`(Cell<Int>) -> Int`）。呼び先は呼出しごとに渡されたレシーバの実行時クラスで決まる。genericな型は型引数の指定が必要で、genericメソッドは明示または推論する。
+- **MPS**: 構造・Editor・behavior（`substituteWith`の複製）・scope（同じFile内で宣言されたメソッド。所属は型規則で検査する）・`typeof_UnboundMethodReference`を追加。
+- 検証: Javaテスト26本（`MethodReferenceRuntimeTest`は37件）、Sandbox CLI（`phase15UnboundCall` = 4、`phase15InferredCall` = 11）、XML／ID／registry整合。MPSのRebuild・Check Model・表示は未確認で、未コミット。特に、期待型からの型引数推論がMPSの型検査で解けるかは未確認。
+- 未対応: 期待する関数型がgeneric関数の型引数に依存する位置（型引数を省略した呼出しの引数）での推論、`::Type.method`の補完候補を型の所属だけに絞ること。
+
 ## メソッド参照の拡張（`?.`・generic・ラムダ受け手、2026-12-06、MPS未確認）
 
 - **`?.`参照**: `SafeMethodReference`（`::receiver?.method`、エイリアス`safe method ref`）を追加。レシーバがnullなら、関数型を基底型に持つ型付きのnull（型は`((..) -> R)?`）になり、`?.()`（`SafeFunctionValueCall`）で安全に呼べる。通常の`::receiver.method`はnullableなレシーバを診断し、実行時もnullなら拒否する。

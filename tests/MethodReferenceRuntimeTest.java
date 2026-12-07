@@ -122,7 +122,7 @@ public final class MethodReferenceRuntimeTest {
         error("Type mismatch",()->run(gen,genObj,idInt,var("r",n("FunctionValueCall").c("function",ref(idInt)).c("arguments",s("no")))));
         N idStr=var("f",n("MethodReference").t(generic).c("receiver",ref(genObj)).c("typeArguments",n("StringType"))).c("typeAnnotation",fn.apply(new Node[]{n("IntType"),n("IntType")}));
         error("Type mismatch",()->run(gen,genObj,idStr));
-        error("explicit type arguments",()->run(gen,genObj,var("z",n("MethodReference").t(generic).c("receiver",ref(genObj)).c("typeArguments",n("IntType"),n("IntType")))));
+        error("count mismatch",()->run(gen,genObj,var("z",n("MethodReference").t(generic).c("receiver",ref(genObj)).c("typeArguments",n("IntType"),n("IntType")))));
         // the same works through a generic class receiver and a safe reference
         N safeObj=var("sr",n("SafeMethodReference").t(generic).c("receiver",ref(genObj)).c("typeArguments",n("IntType")));
         eq(run(gen,genObj,safeObj,var("r",n("SafeFunctionValueCall").c("function",ref(safeObj)).c("arguments",i(3)))).get("r"),"3");
@@ -158,6 +158,30 @@ public final class MethodReferenceRuntimeTest {
         N dd=n("ClassDeclaration").p("name","Dd").c("methods",withDefault);
         N ddObj=var("o",n("ClassConstruction").c("type",type("ClassType",dd)).c("arguments"));
         error("defaults",()->run(dd,ddObj,var("z",n("MethodReference").t(withDefault).c("receiver",ref(ddObj)))));
+        // omitted type arguments are inferred from the expected function type
+        N inferId=var("f",n("MethodReference").t(generic).c("receiver",ref(genObj))).c("typeAnnotation",fn.apply(new Node[]{n("StringType"),n("StringType")}));
+        eq(run(gen,genObj,inferId,var("r",n("FunctionValueCall").c("function",ref(inferId)).c("arguments",s("ok")))).get("r"),"ok");
+        N mappedGeneric=var("m",n("ArrayMap").c("array",n("ArrayLiteral").c("elements",i(4),i(5))).c("function",n("MethodReference").t(generic).c("receiver",ref(genObj))));
+        eq(run(gen,genObj,mappedGeneric).get("m"),"[4, 5]");
+        N conflict=var("f",n("MethodReference").t(generic).c("receiver",ref(genObj))).c("typeAnnotation",fn.apply(new Node[]{n("StringType"),n("IntType")}));
+        error("Type mismatch",()->run(gen,genObj,conflict));
+        error("expected function type",()->run(gen,genObj,var("z",n("MethodReference").t(generic).c("receiver",ref(genObj)))));
+        // unbound references take the receiver as the first argument and dispatch on it
+        N unbound=var("u",n("UnboundMethodReference").t(read).c("type",type("ClassType",base))).c("typeAnnotation",fn.apply(new Node[]{type("ClassType",base),n("IntType"),n("IntType")}));
+        N baseObj=var("bo",n("ClassConstruction").c("type",type("ClassType",base)).c("arguments"));
+        eq(run(base,child,baseObj,unbound,var("r",n("FunctionValueCall").c("function",ref(unbound)).c("arguments",ref(baseObj),i(1)))).get("r"),"1");
+        eq(run(base,child,obj,unbound,var("r",n("FunctionValueCall").c("function",ref(unbound)).c("arguments",ref(obj),i(1)))).get("r"),"101");
+        error("Type mismatch",()->run(base,child,genObj,gen,unbound,var("r",n("FunctionValueCall").c("function",ref(unbound)).c("arguments",ref(genObj),i(1)))));
+        error("argument count",()->run(base,child,obj,unbound,var("r",n("FunctionValueCall").c("function",ref(unbound)).c("arguments",ref(obj)))));
+        // class type arguments are part of the referenced type, and the reference works with array operations
+        N cellGet=n("UnboundMethodReference").t(get).c("type",ct(cell,n("IntType")));
+        N gets=var("g",n("ArrayMap").c("array",n("ArrayLiteral").c("elements",ref(a),ref(b))).c("function",cellGet));
+        eq(run(cell,a,b,gets).get("g"),"[10, 20]");
+        error("Type argument count",()->run(cell,var("z",n("UnboundMethodReference").t(get).c("type",ct(cell)))));
+        error("does not belong",()->run(base,child,cell,var("z",n("UnboundMethodReference").t(get).c("type",type("ClassType",base)))));
+        // an unbound generic method infers its argument behind the receiver
+        N unboundId=var("u",n("UnboundMethodReference").t(generic).c("type",type("ClassType",gen))).c("typeAnnotation",fn.apply(new Node[]{type("ClassType",gen),n("IntType"),n("IntType")}));
+        eq(run(gen,genObj,unboundId,var("r",n("FunctionValueCall").c("function",ref(unboundId)).c("arguments",ref(genObj),i(6)))).get("r"),"6");
         System.out.println("PASS: " + assertions + " method reference assertions");
     }
 }

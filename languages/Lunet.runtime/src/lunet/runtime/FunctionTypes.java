@@ -76,7 +76,8 @@ final class FunctionTypes {
 
     static Node expected(Node lambda, Environment env, Map<Node, Node> parents, int depth) {
         limit(depth);
-        Node type = lambda.child("type");
+        // the "type" child of an unbound method reference names the receiver, not the expected function type
+        Node type = lambda.kind().endsWith("MethodReference") ? null : lambda.child("type");
         if (type != null) return env.resolveType(type);
         type = env.contextualType(lambda);
         if (type != null) {
