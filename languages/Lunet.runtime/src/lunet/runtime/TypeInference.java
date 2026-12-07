@@ -75,21 +75,14 @@ final class TypeInference {
             return TypeArguments.bind(parameters, call.children("typeArguments"), caller);
         }
         if (parameters.isEmpty()) throw new RuntimeError("Target has no type parameters");
-        List<Node> values = call.children("arguments"), formals = function.children("params");
-        if (formals.stream().anyMatch(p -> p.child("defaultValue") != null)) {
-            throw new RuntimeError("Generic calls currently do not support defaults");
-        }
-        if (values.size() != formals.size()) throw new RuntimeError("Generic value argument count mismatch");
-        if (values.stream().anyMatch(a -> "NamedArgument".equals(a.kind()))) {
-            if ("GenericFunctionCall".equals(call.kind())) {
-                throw new RuntimeError("Explicit generic calls currently require positional arguments");
-            }
-            values = inParameterOrder(values, formals);
-        }
+        List<Node> formals = function.children("params");
+        // aligned with the parameters; an omitted parameter with a default is null
+        List<Node> values = inParameterOrder(call.children("arguments"), formals);
         Map<Node, Node> inferred = new IdentityHashMap<>();
         List<Integer> postponed = new ArrayList<>();
         for (int i = 0; i < values.size(); i++) {
             Node value = values.get(i);
+            if (value == null) continue;
             if ("FunctionLambdaExpression".equals(value.kind()) && value.child("type") == null
                     && value.child("implementation") != null
                     && value.child("implementation").children("params").stream().anyMatch(p -> p.child("typeAnnotation") == null)) {
@@ -114,6 +107,15 @@ final class TypeInference {
             }
             if (!progress) throw new RuntimeError("Cannot infer lambda parameter type; add annotations or explicit type arguments");
         }
+        // what the arguments leave open may be fixed by the type the result is expected to have
+        if (inferred.size() < parameters.size() && Set.of("FunctionCall", "GenericFunctionCall").contains(call.kind())) {
+            Node expected = expectedResult(call, caller);
+            Node pattern = function.child("returnType");
+            if (expected != null && pattern != null) {
+                if ("NullableType".equals(expected.kind()) && !"NullableType".equals(pattern.kind())) expected = expected.child("baseType");
+                match(pattern, expected, parameters, inferred, caller, depth + 1);
+            }
+        }
         List<Node> actual = new ArrayList<>();
         for (Node parameter : parameters) {
             Node type = inferred.get(parameter);
@@ -123,8 +125,24 @@ final class TypeInference {
         return TypeArguments.bind(parameters, actual, caller);
     }
 
-    /** Reorders positional-then-named arguments to match the parameters, without evaluating them. */
+    /** The annotated variable, return statement or expression body that a call's value goes into. */
+    private Node expectedResult(Node call, Environment caller) {
+        Node parent = parents.get(call);
+        if (parent == null) return null;
+        Node type = null;
+        if (Set.of("VariableDeclaration", "MutableVariableDeclaration").contains(parent.kind()) && parent.child("value") == call) {
+            type = parent.child("typeAnnotation");
+        } else if ("ReturnStatement".equals(parent.kind())) {
+            for (Node owner = parents.get(parent); owner != null; owner = parents.get(owner)) {
+                if (ObjectSupport.callable(owner)) { type = owner.child("returnType"); break; }
+            }
+        } else if (ObjectSupport.callable(parent) && parent.child("expressionBody") == call) type = parent.child("returnType");
+        return type == null ? null : caller.resolveType(type);
+    }
+
+    /** Aligns positional-then-named arguments with the parameters, without evaluating them. */
     private static List<Node> inParameterOrder(List<Node> arguments, List<Node> formals) {
+        if (arguments.size() > formals.size()) throw new RuntimeError("Generic value argument count mismatch");
         Node[] ordered = new Node[formals.size()];
         boolean named = false;
         for (int i = 0; i < arguments.size(); i++) {
@@ -142,7 +160,12 @@ final class TypeInference {
             }
             ordered[position] = argument;
         }
-        return List.of(ordered);
+        for (int i = 0; i < ordered.length; i++) {
+            if (ordered[i] == null && formals.get(i).child("defaultValue") == null) {
+                throw new RuntimeError("Generic value argument count mismatch");
+            }
+        }
+        return Arrays.asList(ordered);
     }
 
     private Node lambdaContext(Node pattern, Node lambda, List<Node> parameters,

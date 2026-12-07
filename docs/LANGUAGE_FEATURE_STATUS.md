@@ -142,7 +142,7 @@ RuntimeTest 412 assertions、OopRuntimeTest 35 assertions、Phase2RuntimeTest 40
 
 配列要素型は不変で暗黙の混在型結合はない。Array<Int?>はInt?型の式を要素として作る。多段の別名・varから型が決まらない空配列には注釈を要求する。これらは未実装の暗黙変換を成功扱いにするものではなく、Phase 1の明示された仕様上の制約である。
 
-## Phase 2の現行状態（全体未完了）
+## Phase 2の項目（2026-11時点の記録。現状は下の残項目と開発進捗を参照）
 
 | 機能 | Phase | 実装状態 | Concept / Editor | Typesystem / Constraints | Interpreter | テスト | ユーザー検証 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -161,11 +161,12 @@ RuntimeTest 412 assertions、OopRuntimeTest 35 assertions、Phase2RuntimeTest 40
 
 ## 残項目と依存関係
 
-- generic class／record／method、宣言側in/out variance。関数型varianceと区別する。
-- 推論型に基づくメソッド候補の絞り込み、添字の??=。
-- 先行whenからの伝播と、代入位置を考慮したvarのフロー解析によるSmart Cast（入れ子の終了判定・when枝・再代入のないvarは対応済み）。
-- 依存／複数境界（record／class境界のメンバー解決は対応済み）。
-- 型引数を明示するgeneric呼出しの名前付き引数、既定引数、期待戻り値だけからの型引数推論、共通上位型探索。generic引数のBlockラムダには戻り値注釈を要求する。
+- 添字への`??=`: 配列が不変のため、仕様の決定が先。
+- 推論型に基づくメソッド・フィールドの補完候補の絞り込み（MPSの編集支援）。
+- 引数どうしの型が違うときの共通上位型の探索、generic呼出しへ渡す戻り値注釈なしのBlockラムダ。
+- 期待型からの型引数推論は、型注釈のある変数、return、式本体が対象。代入、別の呼出しの引数は対象外。
+- 7段以上の継承を持つclassの構築引数は、実行時にだけ検査する。
+- Smart Castの対象外: `this`起点の経路と`var`フィールド、ループの継続条件を越える解析、`do-while`と`for`の条件。
 
 再開手順は[開発進捗](DEVELOPMENT_PROGRESS.md)、現行の構文と制約は[言語仕様](LANGUAGE_SPEC.md)を参照。MPS未検証を理由に残実装の承認待ちにはしない。
 

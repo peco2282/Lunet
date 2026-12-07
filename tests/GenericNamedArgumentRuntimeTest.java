@@ -65,7 +65,8 @@ public final class GenericNamedArgumentRuntimeTest {
         eq(eval.apply(new Node[]{i(4),named.apply(b,s("x"))}),"4");
         error("Duplicate",()->eval.apply(new Node[]{i(4),named.apply(a,i(5))}));
         error("Positional argument after",()->eval.apply(new Node[]{named.apply(a,i(5)),s("x")}));
-        error("Explicit generic",()->run(first,var("r",n("GenericFunctionCall").t(first).c("typeArguments",n("IntType"),n("IntType")).c("arguments",named.apply(a,i(1)),named.apply(b,i(2))))));
+        eq(Value.display(run(first,var("r",n("GenericFunctionCall").t(first).c("typeArguments",n("IntType"),n("IntType")).c("arguments",named.apply(b,i(2)),named.apply(a,i(1))))).get("r")),"1");
+        error("Type mismatch",()->run(first,var("r",n("GenericFunctionCall").t(first).c("typeArguments",n("IntType"),n("StringType")).c("arguments",named.apply(a,i(1)),named.apply(b,i(2))))));
         if(args.length>0){var saved=new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]),"main"));
             eq(saved.get("phase2NamedGenericResult"),"7");}
         System.out.println("PASS: "+assertions+" generic named argument assertions");

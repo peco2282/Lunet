@@ -502,3 +502,7 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase18Narrowed | `box.value != null`で`Int?`フィールドを絞って`box.value + 1` | 42 |
 | phase18RecordsEqual | 同じ値のrecordの`==` | true |
 | phase18SameObject | 同じインスタンスの`==` | true |
+| phase19Named | `phase19Pick<Int>(extra: 3, first: 40)` | 40 |
+| phase19Default | `phase19Pick<Int>(41)`（既定引数を省略） | 41 |
+| phase19Inferred | `phase19Pick(42)`（型引数を推論） | 42 |
+| phase19EmptyInts | `val values: Array<Int> = phase19Empty()`（期待型から推論） | [] |

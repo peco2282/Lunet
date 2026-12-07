@@ -176,7 +176,10 @@ public final class ArrayTypeRuleTest {
             require((Boolean) xpath.evaluate(".//ref[@to='3ktp:" + target + "']",
                     genericCall, XPathConstants.BOOLEAN), "Generic substitution by declaration identity: " + target);
         }
-        for (String message : new String[] {"Generic type argument count mismatch", "Generic value argument count mismatch",
+        require((Boolean) xpath.evaluate("/model/node[property[@value='check_GenericFunctionCall_argument_count']]"
+                + "//property[@value='Generic value argument count mismatch']", model, XPathConstants.BOOLEAN),
+                "Explicit generic calls check their argument count with defaults");
+        for (String message : new String[] {"Generic type argument count mismatch",
                 "Generic function must belong to this File or an imported File"}) {
             require((Boolean) xpath.evaluate(".//property[@value='" + message + "']",
                     genericCall, XPathConstants.BOOLEAN), "Generic diagnostic: " + message);

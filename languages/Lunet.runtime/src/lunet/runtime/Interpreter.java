@@ -1274,12 +1274,6 @@ public final class Interpreter {
         Map<Node, Node> typeArguments = Map.of();
         if (generic) {
             typeArguments = TypeInference.arguments(call, caller, parents);
-            if ("GenericFunctionCall".equals(call.kind()) && args.stream().anyMatch(a -> "NamedArgument".equals(a.kind()))) {
-                throw new RuntimeError("Explicit generic calls currently require positional arguments");
-            }
-            if (params.stream().anyMatch(p -> p.child("defaultValue") != null)) {
-                throw new RuntimeError("Generic calls currently do not support defaults");
-            }
         }
         boolean hasNamed = args.stream().anyMatch(argument -> "NamedArgument".equals(argument.kind()));
         boolean hasDefaults = params.stream().anyMatch(parameter -> parameter.child("defaultValue") != null);

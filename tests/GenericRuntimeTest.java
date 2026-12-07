@@ -49,7 +49,7 @@ public final class GenericRuntimeTest {
         error("count",()->run(identity,val("v",call(identity,type("Int"),i(1)).c("typeArguments",type("Int"),type("String")))));
         error("parameter count",()->run(identity,val("v",call(identity,type("Int")))));
         eq(run(identity,val("v",n("FunctionCall").t(identity).c("arguments",i(1)))).get("v"),"1");
-        error("positional",()->run(identity,val("v",call(identity,type("Int"),n("NamedArgument").t(p).c("value",i(1))))));
+        eq(run(identity,val("v",call(identity,type("Int"),n("NamedArgument").t(p).c("value",i(1))))).get("v"),"1");
         N u=tp("T"),q=param("value",tt(u));N forward=function("forward",u,q,call(identity,tt(u),ref(q)));
         eq(run(identity,forward,val("v",call(forward,type("String"),s("nested")))).get("v"),"nested");
         eq(run(identity,forward,val("v",call(forward,type("Int"),i(17)))).get("v"),"17");
@@ -65,7 +65,28 @@ public final class GenericRuntimeTest {
                 n("ReturnStatement").c("value",call(recursive,tt(r),ref(v),n("BinaryExpression").p("operator","-").c("left",ref(count)).c("right",i(1)))))),
             n("ReturnStatement").c("value",ref(v))));
         eq(run(recursive,val("v",call(recursive,type("String"),s("recursive"),i(4)))).get("v"),"recursive");
-        p.c("defaultValue",i(0));error("defaults",()->run(identity,val("v",call(identity,type("Int"),i(1)))));p.c("defaultValue");
+        // generic functions take defaults, with explicit or inferred type arguments
+        p.c("defaultValue",i(7));
+        eq(run(identity,val("v",call(identity,type("Int")))).get("v"),"7");
+        eq(run(identity,val("v",call(identity,type("Int"),i(1)))).get("v"),"1");
+        error("Type mismatch",()->run(identity,val("v",call(identity,type("String")))));
+        p.c("defaultValue");
+        N a=tp("A"),b=tp("B"),first=param("first",tt(a)),extra=param("extra",type("Int")).c("defaultValue",i(2));
+        N pick=function("pick",a,first,ref(first)).c("params",first,extra);
+        eq(run(pick,val("v",n("FunctionCall").t(pick).c("arguments",s("x")))).get("v"),"x");
+        eq(run(pick,val("v",n("FunctionCall").t(pick).c("arguments",n("NamedArgument").t(extra).c("value",i(3)),n("NamedArgument").t(first).c("value",s("y"))))).get("v"),"y");
+        error("count mismatch",()->run(pick,val("v",n("FunctionCall").t(pick).c("arguments",n("NamedArgument").t(extra).c("value",i(3))))));
+        error("count mismatch",()->run(pick,val("v",n("FunctionCall").t(pick).c("arguments",i(1),i(2),i(3)))));
+        // a type argument that no value fixes comes from the expected result type
+        N element=tp("E");
+        N none=function("none",element,param("unused",type("Int")),n("ArrayLiteral").c("elements")).c("params")
+                .c("returnType",type("Array").c("elementType",tt(element)));
+        java.util.function.Supplier<N> callNone=()->n("FunctionCall").t(none).c("arguments");
+        N annotated=val("v",callNone.get()).c("typeAnnotation",type("Array").c("elementType",type("Int")));
+        eq(run(none,annotated).get("v"),"[]");
+        N wrapper=n("FunctionDeclaration").p("name","wrapped").c("returnType",type("Array").c("elementType",type("String"))).c("expressionBody",callNone.get());
+        eq(run(none,wrapper,val("v",n("FunctionCall").t(wrapper))).get("v"),"[]");
+        error("Cannot infer type argument",()->run(none,val("v",callNone.get())));
         identity.c("typeParameters",t,tp("T"));error("duplicate",()->run(identity,val("v",call(identity,type("Int"),i(1)).c("typeArguments",type("Int"),type("Int")))));identity.c("typeParameters",t);
         error("scope",()->run(identity,val("v",call(identity,tt(tp("T")),i(1)))));
         error("scope",()->run(identity,val("v",call(identity,type("Array").c("elementType",tt(t)),n("ArrayLiteral")))));

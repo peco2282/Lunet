@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## Phase 2の仕上げ：generic呼出しの引数と期待型推論（2026-12-07、MPS未確認）
+
+- **名前付き・既定引数**: 型引数を明示する呼出しと省略する呼出しの両方で、名前付き引数と既定引数を使える。generic関数の宣言に既定値を書ける。省略した引数にしか現れない型引数は、期待型か明示が必要。
+- **期待型からの推論**: 値の引数で決まらない型引数を、型注釈のある変数、return文、式本体の戻り型から決める（例: `val values: Array<Int> = empty()`）。引数で決まった型引数は上書きしない。
+- **MPS**: 呼出しの3規則の引数個数の前提を緩め、明示型引数の規則で名前付き引数をパラメータへ対応付け、`check_GenericFunctionCall_argument_count`を追加し、宣言の「既定値は不可」の診断を削除した。推論の2規則は、期待型のある位置では戻り値型にだけ現れる型引数を許す。
+- 検証: Javaテスト（`GenericRuntimeTest`67件）、Sandbox CLI（`phase19Named` = 40、`phase19Default` = 41、`phase19Inferred` = 42、`phase19EmptyInts` = []）、XML／ID／registry・優先順位。MPSのRebuild・Check Modelは未確認で、未コミット。
+
 ## 型規則の整理：絞り込みの共通化（2026-12-07、MPS未確認）
 
 - `typeof_VariableReference`と`typeof_RecordFieldAccess`に重複していたフロー走査を、`Expression`のbehaviorメソッド`narrowingFact()`へ移した。戻り値は、`is`で確定した型（`Type`）、非nullを示した条件式、または`null`。経路の起点`narrowingRoot()`と一致判定`samePath()`も`Expression`に置き、変数とフィールドで同じコードを使う。
@@ -418,8 +425,7 @@ SafeMethodCallの元Concept ID、Expression継承、Sandbox registry、生成des
 
 ## 現在のフェーズ
 
-Phase 1はコード実装完了。Phase 2は2.13（安全メソッド・早期return・配列型境界）まで実装を進めたが、**全体未完了**。
-ユーザーの依頼はPhase 2全体の完了であり、再承認は不要。MPS確認待ちを残りのコード実装の停止理由にしない。
+Phase 1はコード実装完了。Phase 2は、安全アクセス、Smart Cast、generic（class／record／interface／method、variance、境界、推論）、関数型とラムダ、関数・メソッド参照、nullableの比較まで実装した（2026-12-07）。残る項目は「残りと再開順序」のとおり。Phase 3以降の内容は定義していない。
 
 ## 最新の不具合修正: generic呼出しのラムダ引数型
 
@@ -481,14 +487,12 @@ Phase 1はコード実装完了。Phase 2は2.13（安全メソッド・早期re
 
 ## 残りと再開順序
 
-1. 安全メソッド呼出しのコードは追加済み。型境界由来の受け手解決と推論型による候補絞り込みは残る。
-2. generic class／record／methodと宣言側in/out variance。現在はFile直下のgeneric関数と関数型の反変／共変のみ。名義型の型引数、所属、メンバー型置換を一体で実装する必要がある。
-3. 境界型からの一般のメンバー解決、メンバー解決。配列演算／for／inは今回拡張済み。
-4. Smart Castのwhen、安定したvarの書込み解析、入れ子分岐の終了判定。直接returnのある先行ifは今回対応済み。
-5. 推論の拡張: 名前付き／既定引数、戻り値の期待型だけから決まる型引数、暗黙の共通上位型探索、generic呼出しに渡す戻り値注釈なしBlockラムダ。曖昧なケースは明示型引数／注釈が必要。
-6. ??=の添字対応（配列が不変のため仕様確認が先。fieldは2.14で対応）、依存／複数境界。既存の変数対象と閉じた単一境界は維持。
-
-Phase 2の10項目にコードが存在するかだけで完了にしない。関数型varianceの追加を、未実装の宣言側varianceの完了と扱わない。
+- 添字への`??=`: 配列が不変のため、仕様の決定が先。
+- 推論型に基づくメソッド・フィールドの補完候補の絞り込み（MPSの編集支援）。
+- 引数どうしの型が違うときの共通上位型の探索、generic呼出しへ渡す戻り値注釈なしのBlockラムダ。
+- 期待型からの型引数推論は、型注釈のある変数、return、式本体が対象。代入、別の呼出しの引数は対象外。
+- 7段以上の継承を持つclassの構築引数は、実行時にだけ検査する。
+- Smart Castの対象外: `this`起点の経路と`var`フィールド、ループの継続条件を越える解析、`do-while`と`for`の条件。
 
 ## ユーザーのMPS確認事項
 
