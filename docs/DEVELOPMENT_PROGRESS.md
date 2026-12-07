@@ -2,13 +2,21 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## フィールドの絞り込みとrecord・classの等値比較（2026-12-07、MPS未確認）
+
+- **フィールドの絞り込み**: 変数から始まる不変フィールドの経路（`a.b`、`a.b.c`）を、変数と同じ条件と経路（null検査、`is`、リテラルとの`==`、`?.`連鎖、if・when・while・早期return等）で絞り込む。`a?.b != null`は`a.b`も絞る。`var`フィールド（`MutableField`）を含む経路、`this`から始まる経路は絞り込まない。起点が`var`の場合は、変数の絞り込みと同じ代入の制限に従う。
+- **等値比較**: `==`／`!=`は、同じrecord型の値をフィールドの値で（入れ子と配列も含む）、classのインスタンスを同一性で比較する。null同士は等しい。別のrecord型、recordとclass、recordとInt等の比較と、順序比較は拒否する。関数値などを含むrecordは比較できない。
+- **MPS**: `RecordFieldAccess`のbehavior（`narrowingRoot`／`samePath`）、`typeof_RecordFieldAccess`へのフロー走査の組み込み（宣言型を型変数に受け、絞り込みがあればnullableを外す）、`check_ComparisonExpression_operands`のrecord・class対応。
+- 検証: Javaテスト（`SmartCastRuntimeTest`58件）、Sandbox CLI（`phase18Narrowed` = 42、`phase18RecordsEqual`／`phase18SameObject` = true）、XML／ID／registry・演算子の優先順位。MPSのRebuild・Check Modelは未確認で、未コミット。型変数を待つ`when concrete`の動作はMPS上で確認が必要。
+- 未対応: `this`起点の経路と`var`フィールドの絞り込み、record・classの等値比較以外のユーザー定義の比較。
+
 ## nullableの比較と`?.`連鎖の絞り込み（2026-12-07、MPS未確認）
 
 - **比較**: `ComparisonExpression`の`==`／`!=`は、同じ型（Int／String／Bool）のnullable同士、またはnullableと非nullを比較できる。両方nullなら等しく、片方だけnullなら等しくない。順序比較`< <= > >=`にnullは使えない。
 - **MPSの型検査（新規）**: `check_ComparisonExpression_operands`を追加した。これまで被演算子の型はMPSで検査していなかった。型の違うInt／String／Boolの比較、nullableや文字列・真偽値の順序比較を診断する。
 - **絞り込み**: 次の条件は、`?.`連鎖の途中のレシーバがすべてnullでないことを示し、先頭の変数を非nullに絞る。`a?.b != null`（または`== null`の否定）、`a?.b == リテラル`（または`!=`の否定）、`a?.b is T`（Tがnullableでない場合）。`?.`のフィールド参照・メソッド呼出し・関数値呼出し・メソッド参照をたどる。リテラルとの`==`は、変数そのもの（`x == 1`）も非nullに絞る。
 - 検証: Javaテスト（`SmartCastRuntimeTest`45件）、Sandbox CLI（`phase17Kept` = 7、`phase17BothAbsent` = true、`phase17AbsentDiffers` = true）、XML／ID／registry整合。MPSのRebuild・Check Modelは未確認で、未コミット。
-- 未対応: フィールドそのもの（`a.b`）の絞り込み、リテラルでない値との`==`による絞り込み、順序比較による絞り込み、record・classの等値比較。
+- 未対応: リテラルでない値との`==`による絞り込み、順序比較による絞り込み（フィールドの絞り込みとrecord・classの等値比較は後の項目で対応）。
 
 ## importとモジュール（2026-12-07、MPS未確認）
 

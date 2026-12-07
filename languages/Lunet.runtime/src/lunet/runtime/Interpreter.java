@@ -1852,6 +1852,54 @@ public final class Interpreter {
         throw new RuntimeError("Expected Array");
     }
 
+    private static boolean composite(Value value) {
+        return value instanceof Value.RecordValue || value instanceof Value.ObjectValue
+                || value instanceof Value.NullValue absent
+                && Set.of("RecordType", "ClassType", "InterfaceType").contains(absent.baseType().kind());
+    }
+
+    /** Records compare within one declaration, class instances among themselves; null for an absent interface value. */
+    private static Object compositeKind(Value value) {
+        if (value instanceof Value.RecordValue record) return record.declaration();
+        if (value instanceof Value.ObjectValue) return "class";
+        if (value instanceof Value.NullValue absent) {
+            return switch (absent.baseType().kind()) {
+                case "RecordType" -> absent.baseType().target();
+                case "ClassType" -> "class";
+                case "InterfaceType" -> null;
+                default -> "scalar";
+            };
+        }
+        return "scalar";
+    }
+
+    /** Records are equal by their fields, class instances only when they are the same object. */
+    private boolean equalValues(Value left, Value right, int depth) {
+        tick();
+        if (depth > 64) throw new RuntimeError("Comparison nesting limit exceeded");
+        if (left instanceof Value.NullValue || right instanceof Value.NullValue) {
+            return left instanceof Value.NullValue && right instanceof Value.NullValue;
+        }
+        if (left instanceof Value.ObjectValue || right instanceof Value.ObjectValue) return left == right;
+        if (left instanceof Value.RecordValue a && right instanceof Value.RecordValue b) {
+            return a.declaration() == b.declaration() && equalElements(a.fields(), b.fields(), depth);
+        }
+        if (left instanceof Value.ArrayValue a && right instanceof Value.ArrayValue b) {
+            return equalElements(a.values(), b.values(), depth);
+        }
+        if (left instanceof Value.IntValue || left instanceof Value.StringValue || left instanceof Value.BoolValue) {
+            return left.equals(right);
+        }
+        if (left.getClass() != right.getClass()) return false;
+        throw new RuntimeError("Comparison does not support this kind of value");
+    }
+
+    private boolean equalElements(List<Value> left, List<Value> right, int depth) {
+        if (left.size() != right.size()) return false;
+        for (int i = 0; i < left.size(); i++) if (!equalValues(left.get(i), right.get(i), depth + 1)) return false;
+        return true;
+    }
+
     /** The scalar type a comparison operand has, whether or not its value is present. */
     private static String comparedType(Value value) {
         if (value instanceof Value.IntValue) return "IntType";
@@ -1867,6 +1915,16 @@ public final class Interpreter {
         Value left = evaluateExpression(node.child("left"), env);
         Value right = evaluateExpression(node.child("right"), env);
         String operator = operator(node);
+        if (composite(left) || composite(right)) {
+            if (!operator.equals("==") && !operator.equals("!=")) {
+                throw new RuntimeError("Ordering comparisons require non-null Int operands");
+            }
+            Object leftKind = compositeKind(left), rightKind = compositeKind(right);
+            if (leftKind != null && rightKind != null && leftKind != rightKind) {
+                throw new RuntimeError("Comparison operands must have the same type");
+            }
+            return new Value.BoolValue(operator.equals("==") == equalValues(left, right, 0));
+        }
         if (left instanceof Value.NullValue || right instanceof Value.NullValue) {
             // two absent values are equal and an absent value differs from every present one
             if (!operator.equals("==") && !operator.equals("!=")) {

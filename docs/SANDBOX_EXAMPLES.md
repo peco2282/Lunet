@@ -499,3 +499,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase17Kept | `pair?.kept == 7`で`Pair<Int>?`を絞って`pair.kept` | 7 |
 | phase17BothAbsent | `(null as Int?) == (null as Int?)`相当 | true |
 | phase17AbsentDiffers | nullの`Int?`と`1`の`!=` | true |
+| phase18Narrowed | `box.value != null`で`Int?`フィールドを絞って`box.value + 1` | 42 |
+| phase18RecordsEqual | 同じ値のrecordの`==` | true |
+| phase18SameObject | 同じインスタンスの`==` | true |

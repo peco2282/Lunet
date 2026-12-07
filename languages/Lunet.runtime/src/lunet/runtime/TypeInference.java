@@ -368,7 +368,11 @@ final class TypeInference {
             case "RangeExpression" -> scalar("IntRangeType");
             case "RecordFieldAccess" -> {
                 if (expression.target() == null) throw new RuntimeError("Unresolved field in type inference");
-                yield memberType(expression, expression.target().child("typeAnnotation"), caller, depth);
+                Node declared = memberType(expression, expression.target().child("typeAnnotation"), caller, depth);
+                Node narrowed = refinedType(expression);
+                if (narrowed == null) yield declared;
+                if (narrowed != NON_NULL) yield narrowed;
+                yield declared != null && "NullableType".equals(declared.kind()) ? declared.child("baseType") : declared;
             }
             case "SafeFieldAccess" -> {
                 if (expression.target() == null) throw new RuntimeError("Unresolved field in type inference");
@@ -502,7 +506,7 @@ final class TypeInference {
 
     /** Same stable-declaration and branch facts as the MPS variable-reference rule. */
     private Node refinedType(Node reference) {
-        Node target = reference.target();
+        Node target = "VariableReference".equals(reference.kind()) ? reference.target() : pathRoot(reference);
         // A var is narrowed only where nothing assigns it between the check and the use. File-level vars
         // are excluded once reassigned, because any call may assign them.
         boolean flowVar = "MutableVariableDeclaration".equals(target == null ? "" : target.kind()) && reassigned(target);
@@ -556,11 +560,10 @@ final class TypeInference {
                 boolean truth = !positive.isEmpty();
                 Node condition = (truth ? positive : negative).removeFirst();
                 Node present = presentOperand(condition, truth);
-                if (present != null && refersTo(present, target)) nonNull = true;
+                if (present != null && proves(present, reference)) nonNull = true;
                 if (truth && "TypeTestExpression".equals(condition.kind())) {
                     Node operand = condition.child("operand");
-                    if (operand != null && "VariableReference".equals(operand.kind()) && operand.target() == target
-                            && condition.child("type") != null) return condition.child("type");
+                    if (operand != null && samePath(reference, operand) && condition.child("type") != null) return condition.child("type");
                 } else if ("LogicalNotExpression".equals(condition.kind())) {
                     enqueue(truth ? negative : positive, condition.child("operand"));
                 } else if ("LogicalBinaryExpression".equals(condition.kind())
@@ -601,14 +604,43 @@ final class TypeInference {
         return node != null && Set.of("IntLiteral", "StringLiteral", "BoolLiteral").contains(node.kind());
     }
 
+    /**
+     * The variable a field path starts from, when every field on the path is immutable; only such a path keeps its
+     * value between a check and a later read.
+     */
+    private static Node pathRoot(Node access) {
+        for (int depth = 0; access != null && depth < 128; depth++) {
+            if ("VariableReference".equals(access.kind())) return access.target();
+            if (!"RecordFieldAccess".equals(access.kind()) || access.target() == null
+                    || "MutableField".equals(access.target().kind())) return null;
+            access = access.child("receiver");
+        }
+        return null;
+    }
+
+    /** Whether {@code candidate} reads the same variable or the same field path as {@code subject}. */
+    private static boolean samePath(Node subject, Node candidate) {
+        for (int depth = 0; subject != null && candidate != null && depth < 128; depth++) {
+            if ("VariableReference".equals(subject.kind())) {
+                return "VariableReference".equals(candidate.kind()) && candidate.target() == subject.target();
+            }
+            if (!Set.of("RecordFieldAccess", "SafeFieldAccess").contains(candidate.kind())
+                    || candidate.target() != subject.target()) return false;
+            subject = subject.child("receiver");
+            candidate = candidate.child("receiver");
+        }
+        return false;
+    }
+
     /** A present result of a safe navigation chain proves that every receiver in the chain is present. */
-    private static boolean refersTo(Node expression, Node declaration) {
-        for (int depth = 0; expression != null && depth < 128; depth++) {
-            switch (expression.kind()) {
-                case "SafeFieldAccess", "SafeMethodCall", "SafeMethodReference" -> expression = expression.child("receiver");
-                case "SafeFunctionValueCall" -> expression = expression.child("function");
+    private static boolean proves(Node present, Node subject) {
+        for (int depth = 0; present != null && depth < 128; depth++) {
+            if (samePath(subject, present)) return true;
+            switch (present.kind()) {
+                case "SafeFieldAccess", "SafeMethodCall", "SafeMethodReference" -> present = present.child("receiver");
+                case "SafeFunctionValueCall" -> present = present.child("function");
                 default -> {
-                    return "VariableReference".equals(expression.kind()) && expression.target() == declaration;
+                    return false;
                 }
             }
         }

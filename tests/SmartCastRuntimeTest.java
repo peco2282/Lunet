@@ -182,6 +182,50 @@ public final class SmartCastRuntimeTest {
         eq(chain.apply(v->n("LogicalNotExpression").c("operand",n("NullCheckExpression").p("operator","==").c("operand",v))),"42");
         error("",()->chain.apply(v->cmp.apply("!=",new Node[]{v,i(0)})));
         error("",()->chain.apply(v->n("TypeTestExpression").c("operand",v).c("type",n("NullableType").c("baseType",n("IntType")))));
+        // immutable field paths narrow like variables; mutable fields do not
+        java.util.function.BiFunction<String,java.util.function.BiFunction<Node,Node,List<Node>>,String> paths=(fieldKind,make)->{
+            N v=n(fieldKind).p("name","v").c("typeAnnotation",n("NullableType").c("baseType",n("IntType")));
+            N declaration=fieldKind.equals("RecordField")?n("RecordDeclaration").p("name","Cell").c("fields",v):n("ClassDeclaration").p("name","Cell").c("fields",v);
+            String typeKind=fieldKind.equals("RecordField")?"RecordType":"ClassType";
+            N construct=n(fieldKind.equals("RecordField")?"RecordConstruction":"ClassConstruction").c("type",type(typeKind,declaration)).c("arguments",i(21));
+            N bound=n("TypeParameter").p("name","T").c("upperBound",n("IntType"));
+            N bx=n("Parameter").p("name","x").c("typeAnnotation",type("TypeParameterType",bound));
+            N take=n("FunctionDeclaration").p("name","take").c("typeParameters",bound).c("params",bx).c("returnType",n("IntType")).c("expressionBody",i(42));
+            N holder=var("cell",construct);
+            java.util.function.Supplier<N> access=()->n("RecordFieldAccess").t(v).c("receiver",ref(holder));
+            Node use=n("GenericFunctionCall").t(take).c("arguments",access.get());
+            List<Node> body=new ArrayList<>(); body.add(holder);
+            body.addAll(make.apply(access.get(),use));
+            body.add(ret(i(0)));
+            N main=n("FunctionDeclaration").p("name","main").c("returnType",n("IntType")).c("body",block(body.toArray(Node[]::new)));
+            return Value.display(run(declaration,take,main,var("r",n("FunctionCall").t(main))).get("r"));
+        };
+        java.util.function.BiFunction<Node,Node,List<Node>> checked=(condition,use)->List.of(n("IfStatement")
+                .c("condition",n("NullCheckExpression").p("operator","!=").c("operand",condition)).c("body",block(ret(use))));
+        eq(paths.apply("RecordField",checked),"42");
+        eq(paths.apply("RecordField",(condition,use)->List.of(n("IfStatement")
+                .c("condition",cmp.apply("==",new Node[]{condition,i(21)})).c("body",block(ret(use))))),"42");
+        eq(paths.apply("RecordField",(condition,use)->List.of(
+                n("IfStatement").c("condition",n("NullCheckExpression").p("operator","==").c("operand",condition)).c("body",block(ret(i(0)))),
+                ret(use))),"42");
+        error("",()->paths.apply("RecordField",(condition,use)->List.of(ret(use))));
+        error("",()->paths.apply("MutableField",checked));
+        // records are equal by value, class instances by identity
+        N px=n("RecordField").p("name","x").c("typeAnnotation",n("IntType"));
+        N point=n("RecordDeclaration").p("name","Point").c("fields",px);
+        N otherPoint=n("RecordDeclaration").p("name","Other").c("fields",n("RecordField").p("name","x").c("typeAnnotation",n("IntType")));
+        java.util.function.BiFunction<Node,Integer,N> pointOf=(d,v)->n("RecordConstruction").c("type",type("RecordType",d)).c("arguments",i(v));
+        eq(run(point,var("r",cmp.apply("==",new Node[]{pointOf.apply(point,1),pointOf.apply(point,1)}))).get("r"),"true");
+        eq(run(point,var("r",cmp.apply("==",new Node[]{pointOf.apply(point,1),pointOf.apply(point,2)}))).get("r"),"false");
+        eq(run(point,var("r",cmp.apply("!=",new Node[]{pointOf.apply(point,1),none.apply(type("RecordType",point))}))).get("r"),"true");
+        error("same type",()->run(point,otherPoint,var("r",cmp.apply("==",new Node[]{pointOf.apply(point,1),pointOf.apply(otherPoint,1)}))));
+        error("same type",()->run(point,var("r",cmp.apply("==",new Node[]{pointOf.apply(point,1),i(1)}))));
+        error("Ordering comparisons",()->run(point,var("r",cmp.apply("<",new Node[]{pointOf.apply(point,1),pointOf.apply(point,2)}))));
+        N empty=n("ClassDeclaration").p("name","Empty");
+        N one=var("one",n("ClassConstruction").c("type",type("ClassType",empty)).c("arguments"));
+        N two=var("two",n("ClassConstruction").c("type",type("ClassType",empty)).c("arguments"));
+        eq(run(empty,one,var("r",cmp.apply("==",new Node[]{ref(one),ref(one)}))).get("r"),"true");
+        eq(run(empty,one,two,var("r",cmp.apply("==",new Node[]{ref(one),ref(two)}))).get("r"),"false");
         if(args.length>0){var saved=new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]),"main"));
             eq(saved.get("phase2WhenSmart"),"22");eq(saved.get("phase2NestedExitSmart"),"32");eq(saved.get("phase2VarSmart"),"42");}
         System.out.println("PASS: "+assertions+" smart cast assertions");
