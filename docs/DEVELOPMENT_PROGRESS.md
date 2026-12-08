@@ -2,6 +2,15 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## データを持つ列挙子（2026-12-07、MPS未確認）
+
+- **宣言と値**: `enum Shape { Circle(radius: Int) Rect(width: Int, height: Int) Empty() }`。値は`Shape.Circle(5)`。列挙子のフィールドは型が必須で既定値は持てず、不変。同じenumを再帰的に持てる。表示は`Shape.Circle(5)`。
+- **matchでの取り出し**: `Circle(r: Int) => r * r`のように、フィールド順に束縛名と型を書く。束縛はその分岐の中だけで参照できる。束縛を全部省くこともできるが、書く場合は個数と型をフィールドに一致させる。
+- **比較**: 同じ列挙子で、すべてのフィールドが等しければ等しい。
+- **実装**: 新しいConceptは追加せず、`EnumEntry.fields`と`EnumCase.bindings`に既存の`Parameter`、`EnumValue.arguments`に式を持たせた。MPSは構造・Editor、変数scope（分岐の束縛）、型規則（引数の個数と型、束縛の個数と型、フィールドの重複と既定値）を追加した。
+- 検証: Javaテスト（`EnumRuntimeTest`41件）、Sandbox CLI（`phase21Circle` = 25、`phase21Rect` = 12、`phase21Value` = Phase21Shape.Circle(2)）、XML／ID／registry・優先順位。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+- 未対応: genericなenum、束縛の型の省略、入れ子のパターン、一部の束縛だけを書くこと。
+
 ## enumと網羅性つきの`match`（2026-12-07、MPS未確認）
 
 - **宣言と値**: `enum Color { Red Green Blue }`（File直下、列挙子は1つ以上、名前は重複不可）。値は`Color.Red`、型は`Color`。import先のenumも使える。列挙子はデータを持たない。
@@ -9,7 +18,7 @@
 - **その他**: `==`／`!=`は同じenumどうしで比較できる（順序比較は不可）。`is`、nullable、配列、genericの型引数にも使える。表示は`Color.Red`。
 - **MPS**: `EnumDeclaration`／`EnumEntry`／`EnumType`／`EnumValue`／`EnumMatch`／`EnumCase`の構造・Editor・scope、`File.visibleEnumEntries`、型規則（自己型、値の所属、分岐の結果型）、`check_EnumMatch_exhaustive`、`check_EnumDeclaration`、比較とimportの名前検査への対応。
 - 検証: Javaテスト（新規`EnumRuntimeTest`24件）、Sandbox CLI（`phase20Code` = 2、`phase20Label` = cool、`phase20Same` = true、`phase20Chosen` = Phase20Color.Green）、XML／ID／registry・優先順位。MPSのRebuild・Check Model・表示は未確認で、未コミット。
-- 未対応: 列挙子ごとのデータ（sealed型）、`match`の結果型の推論、ブロックを持つ分岐、enum以外の値のパターン、列挙子の一覧取得、`Color.Red`をまとめて入力する補完。
+- 未対応: `match`の結果型の推論、ブロックを持つ分岐、enum以外の値のパターン、列挙子の一覧取得、`Color.Red`をまとめて入力する補完。
 
 ## Phase 2の仕上げ：generic呼出しの引数と期待型推論（2026-12-07、MPS未確認）
 

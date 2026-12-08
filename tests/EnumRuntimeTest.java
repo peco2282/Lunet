@@ -89,6 +89,57 @@ public final class EnumRuntimeTest {
             N via = n("File").p("name", "via").c("statements", n("ImportDeclaration").t(shapes));
             run(n("ImportDeclaration").t(via), var("r", value(shape, other)));
         });
+        // entries with fields: construction, binding in a case, equality and display
+        java.util.function.BiFunction<String, Node, N> param = (name, t) -> n("Parameter").p("name", name).c("typeAnnotation", t);
+        N radius = param.apply("radius", n("IntType")), width = param.apply("width", n("IntType")), height = param.apply("height", n("IntType"));
+        N circle = n("EnumEntry").p("name", "Circle").c("fields", radius);
+        N rect = n("EnumEntry").p("name", "Rect").c("fields", width, height);
+        N none = entry("Nothing");
+        N figure = enumOf("Figure", circle, rect, none);
+        java.util.function.Function<Integer, N> circleOf = r -> value(figure, circle).c("arguments", i(r));
+        N rectOf = value(figure, rect).c("arguments", i(3), i(4));
+        eq(run(figure, var("c", circleOf.apply(5))).get("c"), "Figure.Circle(5)");
+        eq(run(figure, var("c", value(figure, none))).get("c"), "Figure.Nothing");
+        java.util.function.Function<Node, N> area = subject -> {
+            N r = param.apply("r", n("IntType")), w = param.apply("w", n("IntType")), h = param.apply("h", n("IntType"));
+            return match(subject, n("IntType"),
+                    when(circle, n("BinaryExpression").p("operator", "*").c("left", ref(r)).c("right", ref(r))).c("bindings", r),
+                    when(rect, n("BinaryExpression").p("operator", "*").c("left", ref(w)).c("right", ref(h))).c("bindings", w, h),
+                    when(none, i(0)));
+        };
+        eq(run(figure, var("a", area.apply(circleOf.apply(5)))).get("a"), "25");
+        eq(run(figure, var("a", area.apply(rectOf))).get("a"), "12");
+        // bindings may be omitted
+        eq(run(figure, var("a", match(circleOf.apply(2), n("IntType"), when(circle, i(1))).c("elseValue", i(0)))).get("a"), "1");
+        eq(run(figure, var("r", cmp("==", circleOf.apply(1), circleOf.apply(1)))).get("r"), "true");
+        eq(run(figure, var("r", cmp("==", circleOf.apply(1), circleOf.apply(2)))).get("r"), "false");
+        eq(run(figure, var("r", cmp("!=", circleOf.apply(1), value(figure, none)))).get("r"), "true");
+        error("argument count", () -> run(figure, var("c", value(figure, circle))));
+        error("Type mismatch", () -> run(figure, var("c", value(figure, circle).c("arguments", s("x")))));
+        N one = param.apply("one", n("IntType"));
+        error("binding count", () -> run(figure, var("a", match(circleOf.apply(1), n("IntType"), when(rect, ref(one)).c("bindings", one)).c("elseValue", i(0)))));
+        N wrong = param.apply("w", n("StringType"));
+        error("binding type", () -> run(figure, var("a", match(circleOf.apply(1), n("IntType"), when(circle, i(1)).c("bindings", wrong)).c("elseValue", i(0)))));
+        // a binding is visible only inside its own case
+        N leaked = param.apply("leaked", n("IntType"));
+        error("scope", () -> run(figure, var("a", match(rectOf, n("IntType"), when(circle, i(1)).c("bindings", leaked), when(rect, ref(leaked))).c("elseValue", i(0)))));
+        error("default", () -> run(enumOf("Bad", n("EnumEntry").p("name", "A").c("fields", param.apply("x", n("IntType")).c("defaultValue", i(1))))));
+        error("duplicate declaration name", () -> run(enumOf("Bad", n("EnumEntry").p("name", "A").c("fields", param.apply("x", n("IntType")), param.apply("x", n("IntType"))))));
+        // a recursive shape of data
+        N head = param.apply("head", n("IntType"));
+        N nil = entry("Nil"), cons = n("EnumEntry").p("name", "Cons");
+        N list = enumOf("IntList", nil, cons);
+        N tail = param.apply("tail", type(list));
+        cons.c("fields", head, tail);
+        N lp = param.apply("list", type(list));
+        N sum = n("FunctionDeclaration").p("name", "sum").c("params", lp).c("returnType", n("IntType"));
+        N h = param.apply("h", n("IntType")), rest = param.apply("rest", type(list));
+        sum.c("expressionBody", match(ref(lp), n("IntType"), when(nil, i(0)),
+                when(cons, n("BinaryExpression").p("operator", "+").c("left", ref(h))
+                        .c("right", n("FunctionCall").t(sum).c("arguments", ref(rest)))).c("bindings", h, rest)));
+        N two = value(list, cons).c("arguments", i(2), value(list, nil));
+        N chain = value(list, cons).c("arguments", i(40), two);
+        eq(run(list, sum, var("total", n("FunctionCall").t(sum).c("arguments", chain))).get("total"), "42");
         if (args.length > 0) {
             var saved = new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]), "main"));
             if (saved.containsKey("phase20Code")) eq(saved.get("phase20Code"), "2");

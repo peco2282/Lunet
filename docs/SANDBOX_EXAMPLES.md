@@ -510,3 +510,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase20Label | `else`を持つ`match`で`Blue` | cool |
 | phase20Same | `Phase20Color.Red == Phase20Color.Red` | true |
 | phase20Chosen | `Phase20Color.Green` | Phase20Color.Green |
+| phase21Circle | `Circle(r: Int) => r * r`で`Circle(5)` | 25 |
+| phase21Rect | `Rect(w: Int, h: Int) => w * h`で`Rect(3, 4)` | 12 |
+| phase21Value | データ付きの列挙子の値 | Phase21Shape.Circle(2) |

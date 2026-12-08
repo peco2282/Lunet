@@ -25,13 +25,19 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
                     .collect(java.util.stream.Collectors.joining(", ", name + "(", ")"));
         }
         if (value instanceof RangeValue range) return range.start() + "..<" + range.end();
-        if (value instanceof EnumValue constant) return constant.declaration().property("name") + "." + constant.entry().property("name");
+        if (value instanceof EnumValue constant) {
+            String name = constant.declaration().property("name") + "." + constant.entry().property("name");
+            return constant.fields().isEmpty() ? name
+                    : constant.fields().stream().map(Value::display).collect(java.util.stream.Collectors.joining(", ", name + "(", ")"));
+        }
         throw new RuntimeError("Cannot display value");
     }
 
     record IntValue(int value) implements Value {}
-    /** One constant of an enum; identity of the declaration and the entry decides equality. */
-    record EnumValue(Node declaration, Node entry) implements Value {}
+    /** One entry of an enum with the values of its fields, which are immutable. */
+    record EnumValue(Node declaration, Node entry, java.util.List<Value> fields) implements Value {
+        public EnumValue { fields = java.util.List.copyOf(fields); }
+    }
     record StringValue(String value) implements Value {
         public StringValue {
             if (value == null) throw new RuntimeError("Missing string value");

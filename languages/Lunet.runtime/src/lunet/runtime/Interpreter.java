@@ -180,6 +180,13 @@ public final class Interpreter {
                 if (name == null || name.isEmpty() || !typeNames.add(name)) throw new RuntimeError("Missing or duplicate type name");
                 if (declaration.children("entries").isEmpty()) throw new RuntimeError("An enum needs at least one entry");
                 checkNames(declaration.children("entries"), "EnumEntry");
+                for (Node entry : declaration.children("entries")) {
+                    for (Node field : entry.children("fields")) {
+                        if (!"Parameter".equals(field.kind()) || field.child("typeAnnotation") == null || field.child("defaultValue") != null) {
+                            throw new RuntimeError("An enum field needs a type and cannot have a default");
+                        }
+                    }
+                }
                 enums.add(declaration);
                 declaringModules.put(declaration, module);
             }
@@ -248,12 +255,14 @@ public final class Interpreter {
         }
         if (ObjectSupport.callable(node)) checkNames(node.children("params"), "Parameter");
         if ("RecordDeclaration".equals(node.kind())) checkNames(node.children("fields"), "RecordField");
+        if ("EnumEntry".equals(node.kind())) checkNames(node.children("fields"), "Parameter");
+        if ("EnumCase".equals(node.kind())) checkNames(node.children("bindings"), "Parameter");
         for (String role : List.of("statements", "params", "typeParameters", "typeArguments", "upperBound", "returnType", "body", "expressionBody", "elseBody",
                 "condition", "value", "typeAnnotation", "left", "right", "operand", "arguments", "function", "parameterTypes",
                 "elements", "array", "index", "iterable", "in", "start", "end", "defaultValue", "variable",
                 "target", "fields", "receiver", "branches", "type", "trueValue", "falseValue", "baseType", "resultType",
                 "updates", "parts", "expression", "initial", "successHandler", "failureHandler", "methods", "interfaces", "superType", "implementation",
-                "entries", "subject", "cases", "elseValue")) {
+                "entries", "subject", "cases", "elseValue", "bindings")) {
             for (Node child : node.children(role)) index(child, node, nesting + 1);
         }
     }
@@ -556,7 +565,7 @@ public final class Interpreter {
                 case "FunctionLambdaExpression" -> createFunctionLambda(node, env);
                 case "FunctionReference" -> createFunctionReference(node);
                 case "MethodReference", "SafeMethodReference" -> createMethodReference(node, env);
-                case "EnumValue" -> enumValue(node);
+                case "EnumValue" -> enumValue(node, env);
                 case "EnumMatch" -> enumMatch(node, env);
                 case "UnboundMethodReference" -> createUnboundReference(node, env);
                 case "FunctionValueCall" -> callFunctionValue(node, env);
@@ -800,13 +809,22 @@ public final class Interpreter {
         return new Value.BoolValue(matchesType(type, value));
     }
 
-    private Value enumValue(Node node) {
+    private Value enumValue(Node node, Environment env) {
         Node type = require(node.child("type"), "enum type");
         Node declaration = type.target();
         if (!"EnumType".equals(type.kind()) || !enums.contains(declaration)) throw new RuntimeError("Unresolved or out-of-file enum target");
         Node entry = require(node.target(), "enum entry");
         if (declaration.children("entries").stream().noneMatch(e -> e == entry)) throw new RuntimeError("Entry does not belong to the enum");
-        return new Value.EnumValue(declaration, entry);
+        List<Node> fields = entry.children("fields"), arguments = node.children("arguments");
+        if (fields.size() != arguments.size()) throw new RuntimeError("Enum value argument count mismatch");
+        List<Value> values = new ArrayList<>(fields.size());
+        for (int i = 0; i < fields.size(); i++) {
+            Node fieldType = require(fields.get(i).child("typeAnnotation"), "enum field type");
+            Value value = evaluateArgument(arguments.get(i), fieldType, env);
+            checkType(fieldType, value, true);
+            values.add(value);
+        }
+        return new Value.EnumValue(declaration, entry, values);
     }
 
     /** The cases are checked as a whole before one is chosen: no foreign or repeated entry, and none missing. */
@@ -817,12 +835,24 @@ public final class Interpreter {
         List<Node> entries = constant.declaration().children("entries");
         Set<Node> covered = Collections.newSetFromMap(new IdentityHashMap<>());
         Node chosen = null;
+        List<Node> chosenBindings = List.of();
         for (Node matchCase : node.children("cases")) {
             tick();
             Node entry = require(matchCase.target(), "case entry");
             if (entries.stream().noneMatch(e -> e == entry)) throw new RuntimeError("Case does not belong to the matched enum");
             if (!covered.add(entry)) throw new RuntimeError("Duplicate case: " + entry.property("name"));
-            if (entry == constant.entry()) chosen = require(matchCase.child("value"), "case value");
+            List<Node> bindings = matchCase.children("bindings"), fields = entry.children("fields");
+            if (!bindings.isEmpty()) {
+                if (bindings.size() != fields.size()) throw new RuntimeError("Case binding count mismatch: " + entry.property("name"));
+                for (int i = 0; i < bindings.size(); i++) {
+                    Node bound = require(bindings.get(i).child("typeAnnotation"), "binding type");
+                    if (!sameType(bound, fields.get(i).child("typeAnnotation"))) throw new RuntimeError("Case binding type mismatch");
+                }
+            }
+            if (entry == constant.entry()) {
+                chosen = require(matchCase.child("value"), "case value");
+                chosenBindings = bindings;
+            }
         }
         Node otherwise = node.child("elseValue");
         if (otherwise == null) {
@@ -830,7 +860,12 @@ public final class Interpreter {
                 if (!covered.contains(entry)) throw new RuntimeError("match is not exhaustive: missing " + entry.property("name"));
             }
         }
-        Value result = evaluateArgument(chosen != null ? chosen : otherwise, resultType, env);
+        Environment branch = env;
+        if (!chosenBindings.isEmpty()) {
+            branch = new Environment(env);
+            for (int i = 0; i < chosenBindings.size(); i++) branch.define(chosenBindings.get(i), constant.fields().get(i));
+        }
+        Value result = evaluateArgument(chosen != null ? chosen : otherwise, resultType, branch);
         checkType(resultType, result, true);
         return result;
     }
@@ -1457,6 +1492,11 @@ public final class Interpreter {
                     if (name.equals(param.property("name"))) return param == target;
                 }
             }
+            if ("EnumCase".equals(parent.kind()) && current == parent.child("value")) {
+                for (Node binding : parent.children("bindings")) {
+                    if (name.equals(binding.property("name"))) return binding == target;
+                }
+            }
             if ("ForStatement".equals(parent.kind()) && parent.child("variable") == target) {
                 return current == parent.child("body");
             }
@@ -1931,7 +1971,9 @@ public final class Interpreter {
             return left instanceof Value.NullValue && right instanceof Value.NullValue;
         }
         if (left instanceof Value.ObjectValue || right instanceof Value.ObjectValue) return left == right;
-        if (left instanceof Value.EnumValue a && right instanceof Value.EnumValue b) return a.entry() == b.entry();
+        if (left instanceof Value.EnumValue a && right instanceof Value.EnumValue b) {
+            return a.entry() == b.entry() && equalElements(a.fields(), b.fields(), depth);
+        }
         if (left instanceof Value.RecordValue a && right instanceof Value.RecordValue b) {
             return a.declaration() == b.declaration() && equalElements(a.fields(), b.fields(), depth);
         }
