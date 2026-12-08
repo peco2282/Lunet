@@ -513,3 +513,6 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase21Circle | `Circle(r: Int) => r * r`で`Circle(5)` | 25 |
 | phase21Rect | `Rect(w: Int, h: Int) => w * h`で`Rect(3, 4)` | 12 |
 | phase21Value | データ付きの列挙子の値 | Phase21Shape.Circle(2) |
+| phase22Some | `Phase22Option<Int>.Some(5)`を`match` | 5 |
+| phase22None | `Phase22Option<Int>.None()`を`match` | 0 |
+| phase22Text | `Phase22Option<String>.Some("x")` | Phase22Option.Some(x) |

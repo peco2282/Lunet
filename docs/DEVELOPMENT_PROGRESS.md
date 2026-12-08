@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## genericなenum（2026-12-08、MPS未確認）
+
+- **宣言と値**: `enum Option<T> { Some(value: T) None() }`。型は`Option<Int>`、値は`Option<Int>.Some(5)`。型引数は常に明示する。型引数は不変で、`out`／`in`は指定できない。上限境界は使える。
+- **match**: 束縛の型は、対象の型引数で置換した型を書く（`Option<Int>`なら`Some(v: Int)`）。generic関数の中では型パラメータ（`Some(v: U)`）を書け、引数のenum型から型引数を推論する。
+- **MPS**: 構造・Editor（`<…>`）、型パラメータの候補範囲、`EnumType.memberType`のbehavior、型引数の個数と上限の検査、構築引数と束縛の型置換、型パラメータの位置規則の対応。
+- 検証: Javaテスト（`EnumRuntimeTest`53件）、Sandbox CLI（`phase22Some` = 5、`phase22None` = 0、`phase22Text` = Phase22Option.Some(x)）、XML／ID／registry・優先順位。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+- 未対応: 値の型引数の推論（`Option.Some(5)`）、variance、型引数の異なる値の比較を静的に診断すること（実行時は等しくない）。
+
 ## データを持つ列挙子（2026-12-07、MPS未確認）
 
 - **宣言と値**: `enum Shape { Circle(radius: Int) Rect(width: Int, height: Int) Empty() }`。値は`Shape.Circle(5)`。列挙子のフィールドは型が必須で既定値は持てず、不変。同じenumを再帰的に持てる。表示は`Shape.Circle(5)`。
@@ -9,7 +17,7 @@
 - **比較**: 同じ列挙子で、すべてのフィールドが等しければ等しい。
 - **実装**: 新しいConceptは追加せず、`EnumEntry.fields`と`EnumCase.bindings`に既存の`Parameter`、`EnumValue.arguments`に式を持たせた。MPSは構造・Editor、変数scope（分岐の束縛）、型規則（引数の個数と型、束縛の個数と型、フィールドの重複と既定値）を追加した。
 - 検証: Javaテスト（`EnumRuntimeTest`41件）、Sandbox CLI（`phase21Circle` = 25、`phase21Rect` = 12、`phase21Value` = Phase21Shape.Circle(2)）、XML／ID／registry・優先順位。MPSのRebuild・Check Model・表示は未確認で、未コミット。
-- 未対応: genericなenum、束縛の型の省略、入れ子のパターン、一部の束縛だけを書くこと。
+- 未対応: 束縛の型の省略、入れ子のパターン、一部の束縛だけを書くこと（genericなenumは後の項目で対応）。
 
 ## enumと網羅性つきの`match`（2026-12-07、MPS未確認）
 

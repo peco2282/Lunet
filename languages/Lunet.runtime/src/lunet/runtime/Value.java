@@ -35,8 +35,11 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
 
     record IntValue(int value) implements Value {}
     /** One entry of an enum with the values of its fields, which are immutable. */
-    record EnumValue(Node declaration, Node entry, java.util.List<Value> fields) implements Value {
-        public EnumValue { fields = java.util.List.copyOf(fields); }
+    record EnumValue(Node declaration, Node entry, java.util.List<Node> typeArguments, java.util.List<Value> fields) implements Value {
+        public EnumValue {
+            typeArguments = java.util.List.copyOf(typeArguments);
+            fields = java.util.List.copyOf(fields);
+        }
     }
     record StringValue(String value) implements Value {
         public StringValue {

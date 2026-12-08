@@ -248,6 +248,11 @@ final class TypeInference {
                     parameters, inferred, caller, depth + 1);
         } else if ("ArrayType".equals(pattern.kind()) && "ArrayType".equals(actual.kind())) {
             match(pattern.child("elementType"), actual.child("elementType"), parameters, inferred, caller, depth + 1);
+        } else if ("EnumType".equals(pattern.kind()) && "EnumType".equals(actual.kind()) && pattern.target() == actual.target()) {
+            List<Node> formalArguments = pattern.children("typeArguments"), actualArguments = actual.children("typeArguments");
+            for (int i = 0; i < Math.min(formalArguments.size(), actualArguments.size()); i++) {
+                match(formalArguments.get(i), actualArguments.get(i), parameters, inferred, caller, depth + 1);
+            }
         } else if (("RecordType".equals(pattern.kind()) || "ClassType".equals(pattern.kind())) && pattern.kind().equals(actual.kind())
                 && actual.target() != null && ObjectSupport.lineage(actual.target()).contains(pattern.target())
                 || "InterfaceType".equals(pattern.kind()) && actual.target() != null

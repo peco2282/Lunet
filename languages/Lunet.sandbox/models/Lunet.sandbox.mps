@@ -461,7 +461,7 @@
         <child id="8304082404516800043" name="bindings" index="11Xq3o" />
         <child id="8304082404516800042" name="value" index="11Xq3p" />
       </concept>
-      <concept id="8304082404516800020" name="Lunet.structure.EnumType" flags="ng" index="11Xq3B">
+      <concept id="8304082404516800020" name="Lunet.structure.EnumType" flags="ng" index="11Xq3B"><child id="8304082404516800022" name="typeArguments" index="sbEnumTA" />
         <reference id="8304082404516800021" name="target" index="11Xq3A" />
       </concept>
       <concept id="8304082404516800030" name="Lunet.structure.EnumValue" flags="ng" index="11Xq3H">
@@ -473,7 +473,7 @@
         <property id="8304082404516800001" name="name" index="11Xq3M" />
         <child id="8304082404516800002" name="fields" index="11Xq3L" />
       </concept>
-      <concept id="8304082404516800010" name="Lunet.structure.EnumDeclaration" flags="ng" index="11Xq3T">
+      <concept id="8304082404516800010" name="Lunet.structure.EnumDeclaration" flags="ng" index="11Xq3T"><child id="8304082404516800013" name="typeParameters" index="sbEnumP" />
         <property id="8304082404516800011" name="name" index="11Xq3S" />
         <child id="8304082404516800012" name="entries" index="11Xq3Z" />
       </concept>
@@ -7903,6 +7903,11 @@
         </node>
       </node>
     </node>
+    <node concept="11Xq3T" id="6pEnGd0001" role="11gBsf"><property role="11Xq3S" value="Phase22Option" /><node concept="11$MtN" id="6pEnGt0001" role="sbEnumP"><property role="11$MtM" value="T" /></node><node concept="11Xq3N" id="6pEnGe0001" role="11Xq3Z"><property role="11Xq3M" value="Some" /><node concept="11Juxi" id="6pEnGf0001" role="11Xq3L"><property role="11Juxh" value="value" /><node concept="11$MtT" id="6pEnG00001" role="11Juxg"><ref role="11$MtS" node="6pEnGt0001" /></node></node></node><node concept="11Xq3N" id="6pEnGe0002" role="11Xq3Z"><property role="11Xq3M" value="None" /></node></node>
+    <node concept="11Juxl" id="6pEnGa0001" role="11gBsf"><property role="11Juxk" value="phase22OrZero" /><node concept="11Juxi" id="6pEnGp0001" role="11Juxr"><property role="11Juxh" value="option" /><node concept="11Xq3B" id="6pEnG00011" role="11Juxg"><ref role="11Xq3A" node="6pEnGd0001" /><node concept="11JIui" id="6pEnG00010" role="sbEnumTA"></node></node></node><node concept="11JIui" id="6pEnG00012" role="11Juxq"></node><node concept="11Xq31" id="6pEnG00009" role="11Juxt"><node concept="11glKN" id="6pEnG00002" role="11Xq30"><ref role="11glKM" node="6pEnGp0001" /></node><node concept="11JIui" id="6pEnG00003" role="11Xq37"></node><node concept="11Xq3r" id="6pEnG00006" role="11Xq36"><ref role="11Xq3q" node="6pEnGe0001" /><node concept="11Juxi" id="6pEnGb0001" role="11Xq3o"><property role="11Juxh" value="v" /><node concept="11JIui" id="6pEnG00004" role="11Juxg"></node></node><node concept="11glKN" id="6pEnG00005" role="11Xq3p"><ref role="11glKM" node="6pEnGb0001" /></node></node><node concept="11Xq3r" id="6pEnG00008" role="11Xq36"><ref role="11Xq3q" node="6pEnGe0002" /><node concept="11gBjS" id="6pEnG00007" role="11Xq3p"><property role="11gBjX" value="0" /></node></node></node></node>
+    <node concept="11gBjP" id="6pEnG00018" role="11gBsf"><property role="11gNPh" value="phase22Some" /><node concept="11IfOj" id="6pEnG00017" role="11gBjV"><ref role="11IfOi" node="6pEnGa0001" /><node concept="11Xq3H" id="6pEnG00016" role="11IfOh"><ref role="11Xq3j" node="6pEnGe0001" /><node concept="11Xq3B" id="6pEnG00015" role="11Xq3G"><ref role="11Xq3A" node="6pEnGd0001" /><node concept="11JIui" id="6pEnG00014" role="sbEnumTA"></node></node><node concept="11gBjS" id="6pEnG00013" role="11Xq3i"><property role="11gBjX" value="5" /></node></node></node></node>
+    <node concept="11gBjP" id="6pEnG00023" role="11gBsf"><property role="11gNPh" value="phase22None" /><node concept="11IfOj" id="6pEnG00022" role="11gBjV"><ref role="11IfOi" node="6pEnGa0001" /><node concept="11Xq3H" id="6pEnG00021" role="11IfOh"><ref role="11Xq3j" node="6pEnGe0002" /><node concept="11Xq3B" id="6pEnG00020" role="11Xq3G"><ref role="11Xq3A" node="6pEnGd0001" /><node concept="11JIui" id="6pEnG00019" role="sbEnumTA"></node></node></node></node></node>
+    <node concept="11gBjP" id="6pEnG00028" role="11gBsf"><property role="11gNPh" value="phase22Text" /><node concept="11Xq3H" id="6pEnG00027" role="11gBjV"><ref role="11Xq3j" node="6pEnGe0001" /><node concept="11Xq3B" id="6pEnG00026" role="11Xq3G"><ref role="11Xq3A" node="6pEnGd0001" /><node concept="11JIuh" id="6pEnG00025" role="sbEnumTA"></node></node><node concept="11gXbj" id="6pEnG00024" role="11Xq3i"><property role="11gXbi" value="x" /></node></node></node>
   </node>
   <node concept="11gBs5" id="6pImS00001">
     <property role="TrG5h" value="mathLib" />

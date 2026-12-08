@@ -317,4 +317,4 @@ nullable同士の比較: `==`／`!=`は同じ型（Int／String／Bool）のnull
 
 ## enumとmatch
 
-`enum Name { A B }`はFile直下の列挙型。値は`Name.A`。`match subject as T { A => expr ... else => expr }`は値を返す式で、結果型を明示する。`else`がなければ全列挙子の分岐が必要。不足、重複、別のenumの列挙子は診断し、実行時も拒否する。列挙子は不変のフィールドを持てる（`Circle(radius: Int)`、値は`Shape.Circle(5)`）。`match`の分岐は`Circle(r: Int) => ...`のようにフィールド順の束縛で値を取り出し、束縛はその分岐内だけで有効。同じenumどうしの`==`／`!=`は列挙子とフィールドを比較し、順序比較はできない。
+`enum Name { A B }`はFile直下の列挙型。値は`Name.A`。`match subject as T { A => expr ... else => expr }`は値を返す式で、結果型を明示する。`else`がなければ全列挙子の分岐が必要。不足、重複、別のenumの列挙子は診断し、実行時も拒否する。列挙子は不変のフィールドを持てる（`Circle(radius: Int)`、値は`Shape.Circle(5)`）。`match`の分岐は`Circle(r: Int) => ...`のようにフィールド順の束縛で値を取り出し、束縛はその分岐内だけで有効。同じenumどうしの`==`／`!=`は列挙子とフィールドを比較し、順序比較はできない。enumは型パラメータを持てる（`enum Option<T> { Some(value: T) None() }`、値は`Option<Int>.Some(5)`）。型引数は明示し、不変で、束縛の型は置換後の型を書く。

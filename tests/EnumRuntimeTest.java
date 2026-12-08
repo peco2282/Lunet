@@ -140,6 +140,38 @@ public final class EnumRuntimeTest {
         N two = value(list, cons).c("arguments", i(2), value(list, nil));
         N chain = value(list, cons).c("arguments", i(40), two);
         eq(run(list, sum, var("total", n("FunctionCall").t(sum).c("arguments", chain))).get("total"), "42");
+        // generic enums: type arguments are explicit, substituted into fields and bindings, and invariant
+        N tp = n("TypeParameter").p("name", "T");
+        java.util.function.Supplier<N> t = () -> n("TypeParameterType").t(tp);
+        N content = param.apply("value", t.get());
+        N some = n("EnumEntry").p("name", "Some").c("fields", content), empty = entry("None");
+        N option = enumOf("Option", some, empty).c("typeParameters", tp);
+        java.util.function.Function<Node, N> of = argument -> n("EnumType").t(option).c("typeArguments", argument);
+        java.util.function.BiFunction<Node, Node, N> someOf = (argument, v) -> n("EnumValue").t(some).c("type", of.apply(argument)).c("arguments", v);
+        java.util.function.Function<Node, N> noneOf = argument -> n("EnumValue").t(empty).c("type", of.apply(argument));
+        eq(run(option, var("v", someOf.apply(n("IntType"), i(5)))).get("v"), "Option.Some(5)");
+        error("Type mismatch", () -> run(option, var("v", someOf.apply(n("IntType"), s("x")))));
+        error("Type argument count", () -> run(option, var("v", n("EnumValue").t(empty).c("type", n("EnumType").t(option)))));
+        java.util.function.Function<Node, N> orZero = subject -> {
+            N v = param.apply("v", n("IntType"));
+            return match(subject, n("IntType"), when(some, ref(v)).c("bindings", v), when(empty, i(0)));
+        };
+        eq(run(option, var("r", orZero.apply(someOf.apply(n("IntType"), i(7))))).get("r"), "7");
+        eq(run(option, var("r", orZero.apply(noneOf.apply(n("IntType"))))).get("r"), "0");
+        error("binding type", () -> run(option, var("r", orZero.apply(someOf.apply(n("StringType"), s("x"))))));
+        error("Type mismatch", () -> run(option, var("v", noneOf.apply(n("IntType"))).c("typeAnnotation", of.apply(n("StringType")))));
+        eq(run(option, var("v", noneOf.apply(n("IntType"))).c("typeAnnotation", of.apply(n("IntType")))).get("v"), "Option.None");
+        eq(run(option, var("r", cmp("==", noneOf.apply(n("IntType")), noneOf.apply(n("StringType"))))).get("r"), "false");
+        // a generic function over the enum infers its argument from the value
+        N u = n("TypeParameter").p("name", "U");
+        java.util.function.Supplier<N> ut = () -> n("TypeParameterType").t(u);
+        N box = param.apply("box", of.apply(ut.get())), fallback = param.apply("fallback", ut.get());
+        N got = param.apply("got", ut.get());
+        N orElse = n("FunctionDeclaration").p("name", "orElse").c("typeParameters", u).c("params", box, fallback).c("returnType", ut.get())
+                .c("expressionBody", match(ref(box), ut.get(), when(some, ref(got)).c("bindings", got), when(empty, ref(fallback))));
+        eq(run(option, orElse, var("r", n("FunctionCall").t(orElse).c("arguments", someOf.apply(n("StringType"), s("a")), s("b")))).get("r"), "a");
+        eq(run(option, orElse, var("r", n("FunctionCall").t(orElse).c("arguments", noneOf.apply(n("IntType")), i(9)))).get("r"), "9");
+        error("invariant", () -> run(enumOf("Bad", entry("A")).c("typeParameters", n("OutTypeParameter").p("name", "T"))));
         if (args.length > 0) {
             var saved = new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]), "main"));
             if (saved.containsKey("phase20Code")) eq(saved.get("phase20Code"), "2");

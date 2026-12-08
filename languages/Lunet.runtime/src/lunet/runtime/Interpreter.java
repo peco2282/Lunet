@@ -180,6 +180,10 @@ public final class Interpreter {
                 if (name == null || name.isEmpty() || !typeNames.add(name)) throw new RuntimeError("Missing or duplicate type name");
                 if (declaration.children("entries").isEmpty()) throw new RuntimeError("An enum needs at least one entry");
                 checkNames(declaration.children("entries"), "EnumEntry");
+                for (Node parameter : declaration.children("typeParameters")) {
+                    if (TypeArguments.variance(parameter) != 0) throw new RuntimeError("Enum type parameters are invariant");
+                }
+                checkNames(declaration.children("typeParameters"), "TypeParameter");
                 for (Node entry : declaration.children("entries")) {
                     for (Node field : entry.children("fields")) {
                         if (!"Parameter".equals(field.kind()) || field.child("typeAnnotation") == null || field.child("defaultValue") != null) {
@@ -810,21 +814,26 @@ public final class Interpreter {
     }
 
     private Value enumValue(Node node, Environment env) {
-        Node type = require(node.child("type"), "enum type");
-        Node declaration = type.target();
-        if (!"EnumType".equals(type.kind()) || !enums.contains(declaration)) throw new RuntimeError("Unresolved or out-of-file enum target");
+        Node written = require(node.child("type"), "enum type");
+        Node declaration = written.target();
+        if (!"EnumType".equals(written.kind()) || !enums.contains(declaration)) throw new RuntimeError("Unresolved or out-of-file enum target");
+        Node type = env.resolveType(written);
+        TypeArguments.requireClosed(type, 0);
+        List<Node> typeArguments = type.children("typeArguments");
+        Environment instantiated = new Environment(null);
+        instantiated.bindTypes(ObjectSupport.bindings(declaration, typeArguments));
         Node entry = require(node.target(), "enum entry");
         if (declaration.children("entries").stream().noneMatch(e -> e == entry)) throw new RuntimeError("Entry does not belong to the enum");
         List<Node> fields = entry.children("fields"), arguments = node.children("arguments");
         if (fields.size() != arguments.size()) throw new RuntimeError("Enum value argument count mismatch");
         List<Value> values = new ArrayList<>(fields.size());
         for (int i = 0; i < fields.size(); i++) {
-            Node fieldType = require(fields.get(i).child("typeAnnotation"), "enum field type");
+            Node fieldType = instantiated.resolveType(require(fields.get(i).child("typeAnnotation"), "enum field type"));
             Value value = evaluateArgument(arguments.get(i), fieldType, env);
             checkType(fieldType, value, true);
             values.add(value);
         }
-        return new Value.EnumValue(declaration, entry, values);
+        return new Value.EnumValue(declaration, entry, typeArguments, values);
     }
 
     /** The cases are checked as a whole before one is chosen: no foreign or repeated entry, and none missing. */
@@ -833,6 +842,8 @@ public final class Interpreter {
         if (!(subject instanceof Value.EnumValue constant)) throw new RuntimeError("match requires a non-null enum value");
         Node resultType = require(resolveDeclaredType(node.child("type"), env), "match result type");
         List<Node> entries = constant.declaration().children("entries");
+        Environment instantiated = new Environment(null);
+        instantiated.bindTypes(ObjectSupport.bindings(constant.declaration(), constant.typeArguments()));
         Set<Node> covered = Collections.newSetFromMap(new IdentityHashMap<>());
         Node chosen = null;
         List<Node> chosenBindings = List.of();
@@ -846,7 +857,9 @@ public final class Interpreter {
                 if (bindings.size() != fields.size()) throw new RuntimeError("Case binding count mismatch: " + entry.property("name"));
                 for (int i = 0; i < bindings.size(); i++) {
                     Node bound = require(bindings.get(i).child("typeAnnotation"), "binding type");
-                    if (!sameType(bound, fields.get(i).child("typeAnnotation"))) throw new RuntimeError("Case binding type mismatch");
+                    if (!sameType(env.resolveType(bound), instantiated.resolveType(fields.get(i).child("typeAnnotation")))) {
+                        throw new RuntimeError("Case binding type mismatch");
+                    }
                 }
             }
             if (entry == constant.entry()) {
@@ -1972,7 +1985,8 @@ public final class Interpreter {
         }
         if (left instanceof Value.ObjectValue || right instanceof Value.ObjectValue) return left == right;
         if (left instanceof Value.EnumValue a && right instanceof Value.EnumValue b) {
-            return a.entry() == b.entry() && equalElements(a.fields(), b.fields(), depth);
+            return a.entry() == b.entry() && sameArguments(a.typeArguments(), b.typeArguments())
+                    && equalElements(a.fields(), b.fields(), depth);
         }
         if (left instanceof Value.RecordValue a && right instanceof Value.RecordValue b) {
             return a.declaration() == b.declaration() && equalElements(a.fields(), b.fields(), depth);
@@ -1985,6 +1999,12 @@ public final class Interpreter {
         }
         if (left.getClass() != right.getClass()) return false;
         throw new RuntimeError("Comparison does not support this kind of value");
+    }
+
+    private static boolean sameArguments(List<Node> left, List<Node> right) {
+        if (left.size() != right.size()) return false;
+        for (int i = 0; i < left.size(); i++) if (!ObjectSupport.sameType(left.get(i), right.get(i))) return false;
+        return true;
     }
 
     private boolean equalElements(List<Value> left, List<Value> right, int depth) {
@@ -2080,7 +2100,7 @@ public final class Interpreter {
         if (depth >= 128) throw new RuntimeError("Type nesting limit exceeded");
         return switch (type.kind()) {
             case "TypeParameterType" -> true;
-            case "RecordType", "ClassType", "InterfaceType" -> type.children("typeArguments").stream().anyMatch(t -> containsTypeParameter(t, depth + 1));
+            case "RecordType", "ClassType", "InterfaceType", "EnumType" -> type.children("typeArguments").stream().anyMatch(t -> containsTypeParameter(t, depth + 1));
             case "FunctionType" -> type.children("parameterTypes").stream().anyMatch(t -> containsTypeParameter(t, depth + 1))
                     || containsTypeParameter(type.child("returnType"), depth + 1);
             case "ArrayType" -> containsTypeParameter(typeChild(type), depth + 1);
@@ -2103,7 +2123,8 @@ public final class Interpreter {
             case "IntRangeType" -> value instanceof Value.RangeValue;
             case "StringType" -> value instanceof Value.StringValue;
             case "BoolType" -> value instanceof Value.BoolValue;
-            case "EnumType" -> value instanceof Value.EnumValue constant && constant.declaration() == type.target();
+            case "EnumType" -> value instanceof Value.EnumValue constant && constant.declaration() == type.target()
+                    && sameArguments(constant.typeArguments(), type.children("typeArguments"));
             case "ArrayType" -> value instanceof Value.ArrayValue array && array.values().stream()
                     .allMatch(element -> matchesType(typeChild(type), element));
             case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
@@ -2134,7 +2155,8 @@ public final class Interpreter {
             case "IntRangeType" -> value instanceof Value.RangeValue;
             case "StringType" -> value instanceof Value.StringValue;
             case "BoolType" -> value instanceof Value.BoolValue;
-            case "EnumType" -> value instanceof Value.EnumValue constant && constant.declaration() == type.target();
+            case "EnumType" -> value instanceof Value.EnumValue constant && constant.declaration() == type.target()
+                    && sameArguments(constant.typeArguments(), type.children("typeArguments"));
             case "ArrayType" -> value instanceof Value.ArrayValue array
                     && array.values().stream().allMatch(element -> matchesType(typeChild(type), element));
             case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
@@ -2155,8 +2177,8 @@ public final class Interpreter {
             validateTypeShape(base, depth + 1);
         } else if ("ArrayType".equals(type.kind())) {
             validateTypeShape(typeChild(type), depth + 1);
-        } else if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind()) || "InterfaceType".equals(type.kind()))
-                && type.target() != null) {
+        } else if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind()) || "InterfaceType".equals(type.kind())
+                || "EnumType".equals(type.kind())) && type.target() != null) {
             if (type.target().children("typeParameters").size() != type.children("typeArguments").size()) {
                 throw new RuntimeError("Type argument count mismatch");
             }
@@ -2176,7 +2198,7 @@ public final class Interpreter {
             case "TaskType", "ResultType" -> true;
             case "FunctionType" -> ObjectSupport.sameType(left, right);
             case "ClassType", "RecordType", "InterfaceType" -> ObjectSupport.sameType(left, right);
-            case "EnumType" -> left.target() != null && left.target() == right.target();
+            case "EnumType" -> ObjectSupport.sameType(left, right);
             case "ArrayType" -> sameType(typeChild(left), typeChild(right));
             case "NullableType" -> sameType(left.child("baseType"), right.child("baseType"));
             default -> false;

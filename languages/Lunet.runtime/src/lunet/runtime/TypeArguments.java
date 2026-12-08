@@ -21,8 +21,8 @@ final class TypeArguments {
             for (Node parameter : type.children("parameterTypes")) parameters.add(resolve(parameter, environment, depth + 1));
             return FunctionTypes.of(parameters, resolve(type.child("returnType"), environment, depth + 1));
         }
-        if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind()) || "InterfaceType".equals(type.kind()))
-                && !type.children("typeArguments").isEmpty()) {
+        if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind()) || "InterfaceType".equals(type.kind())
+                || "EnumType".equals(type.kind())) && !type.children("typeArguments").isEmpty()) {
             java.util.ArrayList<Node> arguments = new java.util.ArrayList<>();
             boolean changed = false;
             for (Node argument : type.children("typeArguments")) {
@@ -183,6 +183,10 @@ final class TypeArguments {
             }
             case "EnumType" -> {
                 if (type.target() == null || !"EnumDeclaration".equals(type.target().kind())) throw new RuntimeError("Invalid enum type argument target");
+                if (type.target().children("typeParameters").size() != type.children("typeArguments").size()) {
+                    throw new RuntimeError("Type argument count mismatch");
+                }
+                for (Node argument : type.children("typeArguments")) requireClosed(argument, depth + 1);
             }
             case "RecordType", "ClassType", "InterfaceType" -> {
                 if (type.target() == null) throw new RuntimeError("Unresolved type argument");
