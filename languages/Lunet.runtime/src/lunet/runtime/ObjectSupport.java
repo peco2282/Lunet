@@ -257,7 +257,8 @@ final class ObjectSupport {
             }
             case "ArrayType" -> sameType(a.child("elementType"), b.child("elementType"), depth + 1);
             case "NullableType" -> sameType(a.child("baseType"), b.child("baseType"), depth + 1);
-            case "AnyType", "IntType", "IntRangeType", "StringType", "BoolType", "TaskType", "ResultType" -> true;
+            case "AnyType", "IntType", "IntRangeType", "StringType", "BoolType", "TaskType", "NothingType" -> true;
+            case "ResultType" -> sameTypes(a.children("typeArguments"), b.children("typeArguments"));
             default -> false;
         };
     }

@@ -17,6 +17,13 @@ final class TypeInference {
     }
     private static Node scalar(String kind) { return new Type(kind, null, null, null); }
     static Node named(String kind) { return scalar(kind); }
+    private record ResultTypeNode(List<Node> arguments) implements Node {
+        public String kind() { return "ResultType"; }
+        public String property(String name) { return null; }
+        public Node target() { return null; }
+        public List<Node> children(String name) { return "typeArguments".equals(name) ? arguments : List.of(); }
+    }
+    static Node result(Node value, Node error) { return new ResultTypeNode(List.of(value, error)); }
     static Node nullableAny() { return wrapper("NullableType", "baseType", scalar("AnyType")); }
     private static Node wrapper(String kind, String role, Node nested) {
         return new Type(kind, role, nested, null);
@@ -248,6 +255,12 @@ final class TypeInference {
                     parameters, inferred, caller, depth + 1);
         } else if ("ArrayType".equals(pattern.kind()) && "ArrayType".equals(actual.kind())) {
             match(pattern.child("elementType"), actual.child("elementType"), parameters, inferred, caller, depth + 1);
+        } else if ("ResultType".equals(pattern.kind()) && "ResultType".equals(actual.kind())) {
+            List<Node> formalArguments = pattern.children("typeArguments"), actualArguments = actual.children("typeArguments");
+            for (int i = 0; i < Math.min(formalArguments.size(), actualArguments.size()); i++) {
+                if ("NothingType".equals(actualArguments.get(i).kind())) continue;
+                match(formalArguments.get(i), actualArguments.get(i), parameters, inferred, caller, depth + 1);
+            }
         } else if ("EnumType".equals(pattern.kind()) && "EnumType".equals(actual.kind()) && pattern.target() == actual.target()) {
             List<Node> formalArguments = pattern.children("typeArguments"), actualArguments = actual.children("typeArguments");
             for (int i = 0; i < Math.min(formalArguments.size(), actualArguments.size()); i++) {
@@ -392,7 +405,20 @@ final class TypeInference {
                 if (left == null || !"NullableType".equals(left.kind())) throw new RuntimeError("Elvis requires nullable input");
                 yield left.child("baseType");
             }
-            case "SuccessExpression", "FailureExpression" -> scalar("ResultType");
+            case "SuccessExpression", "FailureExpression" -> {
+                // the side a constructor does not determine is Nothing, which fits every type
+                Node payload = expression(expression.child("value"), caller, depth + 1);
+                Node nothing = scalar("NothingType");
+                boolean success = "SuccessExpression".equals(expression.kind());
+                yield result(success ? payload : nothing, success ? nothing : payload);
+            }
+            case "TryExpression" -> {
+                Node operand = caller.resolveType(expression(expression.child("operand"), caller, depth + 1));
+                if (operand == null || !"ResultType".equals(operand.kind()) || operand.children("typeArguments").size() != 2) {
+                    throw new RuntimeError("Cannot infer the type of ?; the operand needs a Result<T, E> type");
+                }
+                yield operand.children("typeArguments").get(0);
+            }
             case "AsyncExpression" -> scalar("TaskType");
             case "RangeExpression" -> scalar("IntRangeType");
             case "RecordFieldAccess" -> {

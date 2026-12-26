@@ -516,3 +516,5 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase22Some | `Phase22Option<Int>.Some(5)`を`match` | 5 |
 | phase22None | `Phase22Option<Int>.None()`を`match` | 0 |
 | phase22Text | `Phase22Option<String>.Some("x")` | Phase22Option.Some(x) |
+| phase23Doubled | `?`で成功値を取り出して2倍 | Success(42) |
+| phase23Rejected | `?`で失敗をそのまま返す | Failure(negative) |

@@ -103,6 +103,7 @@ public final class Interpreter {
         for (Node module : modules.keySet()) registerDeclarations(module, declaringModules);
         ObjectSupport.validate(objectDeclarations);
         validateImports(modules, declaringModules);
+        for (Node node : parents.keySet()) if ("TryExpression".equals(node.kind())) checkPropagation(node);
         Map<String, Value> result = new LinkedHashMap<>();
         try {
             for (Node statement : file.children("statements")) {
@@ -511,6 +512,7 @@ public final class Interpreter {
                 case "BinaryExpression" -> arithmetic(node, env);
                 case "StringConcatenation" -> concatenate(node, env);
                 case "AsyncExpression" -> startTask(node, env);
+                case "TryExpression" -> propagate(node, env);
                 case "SuccessExpression" -> new Value.ResultValue(true, evaluateExpression(node.child("value"), env));
                 case "FailureExpression" -> new Value.ResultValue(false, evaluateExpression(node.child("value"), env));
                 case "ResultMatchExpression" -> matchResult(node, env);
@@ -677,6 +679,29 @@ public final class Interpreter {
             fields.set(index, replacement);
         }
         return new Value.RecordValue(record.declaration(), record.typeArguments(), fields);
+    }
+
+    /** {@code operand?}: the payload of a success; a failure leaves the enclosing function as its result. */
+    private Value propagate(Node node, Environment env) {
+        Value value = evaluateExpression(require(node.child("operand"), "? operand"), env);
+        if (!(value instanceof Value.ResultValue result)) throw new RuntimeError("? requires a Result");
+        if (result.success()) return result.value();
+        throw new ReturnSignal(result);
+    }
+
+    /** A {@code ?} needs a function to return from: one that returns a Result, not a default, task or cleanup. */
+    private void checkPropagation(Node node) {
+        for (Node child = node, owner = parents.get(node); owner != null; child = owner, owner = parents.get(owner)) {
+            if (Set.of("AsyncExpression", "DeferStatement").contains(owner.kind()) || "Parameter".equals(owner.kind())) {
+                throw new RuntimeError("? cannot leave a default value, task or deferred block");
+            }
+            if (ObjectSupport.callable(owner)) {
+                Node declared = owner.child("returnType");
+                if (declared != null && !"ResultType".equals(declared.kind())) throw new RuntimeError("? requires a function returning Result");
+                return;
+            }
+        }
+        throw new RuntimeError("? outside function");
     }
 
     private Value matchResult(Node node, Environment env) {
@@ -2100,7 +2125,7 @@ public final class Interpreter {
         if (depth >= 128) throw new RuntimeError("Type nesting limit exceeded");
         return switch (type.kind()) {
             case "TypeParameterType" -> true;
-            case "RecordType", "ClassType", "InterfaceType", "EnumType" -> type.children("typeArguments").stream().anyMatch(t -> containsTypeParameter(t, depth + 1));
+            case "RecordType", "ClassType", "InterfaceType", "EnumType", "ResultType" -> type.children("typeArguments").stream().anyMatch(t -> containsTypeParameter(t, depth + 1));
             case "FunctionType" -> type.children("parameterTypes").stream().anyMatch(t -> containsTypeParameter(t, depth + 1))
                     || containsTypeParameter(type.child("returnType"), depth + 1);
             case "ArrayType" -> containsTypeParameter(typeChild(type), depth + 1);
@@ -2117,7 +2142,8 @@ public final class Interpreter {
             case "AnyType" -> !(value instanceof Value.NullValue);
             case "FunctionType" -> value instanceof Value.FunctionValue function && TypeRelations.subtype(function.type, type);
             case "ClassType", "InterfaceType" -> ObjectSupport.matches(type, value);
-            case "ResultType" -> value instanceof Value.ResultValue;
+            case "ResultType" -> value instanceof Value.ResultValue result && (type.children("typeArguments").isEmpty()
+                    || matchesType(type.children("typeArguments").get(result.success() ? 0 : 1), result.value()));
             case "TaskType" -> value instanceof Value.TaskValue;
             case "IntType" -> value instanceof Value.IntValue;
             case "IntRangeType" -> value instanceof Value.RangeValue;
@@ -2149,7 +2175,8 @@ public final class Interpreter {
             case "AnyType" -> !(value instanceof Value.NullValue);
             case "FunctionType" -> value instanceof Value.FunctionValue function && TypeRelations.subtype(function.type, type);
             case "ClassType", "InterfaceType" -> ObjectSupport.matches(type, value);
-            case "ResultType" -> value instanceof Value.ResultValue;
+            case "ResultType" -> value instanceof Value.ResultValue result && (type.children("typeArguments").isEmpty()
+                    || matchesType(type.children("typeArguments").get(result.success() ? 0 : 1), result.value()));
             case "TaskType" -> value instanceof Value.TaskValue;
             case "IntType" -> value instanceof Value.IntValue;
             case "IntRangeType" -> value instanceof Value.RangeValue;
@@ -2183,6 +2210,10 @@ public final class Interpreter {
                 throw new RuntimeError("Type argument count mismatch");
             }
             for (Node argument : type.children("typeArguments")) validateTypeShape(argument, depth + 1);
+        } else if ("ResultType".equals(type.kind())) {
+            List<Node> arguments = type.children("typeArguments");
+            if (!arguments.isEmpty() && arguments.size() != 2) throw new RuntimeError("Result takes a value type and an error type");
+            for (Node argument : arguments) validateTypeShape(argument, depth + 1);
         } else if ("FunctionType".equals(type.kind())) {
             for (Node parameter : type.children("parameterTypes")) validateTypeShape(parameter, depth + 1);
             validateTypeShape(type.child("returnType"), depth + 1);
@@ -2195,7 +2226,8 @@ public final class Interpreter {
         if (!left.kind().equals(right.kind())) return false;
         return switch (left.kind()) {
             case "IntType", "IntRangeType", "StringType", "BoolType", "AnyType" -> true;
-            case "TaskType", "ResultType" -> true;
+            case "TaskType", "NothingType" -> true;
+            case "ResultType" -> ObjectSupport.sameType(left, right);
             case "FunctionType" -> ObjectSupport.sameType(left, right);
             case "ClassType", "RecordType", "InterfaceType" -> ObjectSupport.sameType(left, right);
             case "EnumType" -> ObjectSupport.sameType(left, right);

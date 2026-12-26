@@ -20,6 +20,16 @@ final class TypeRelations {
         if ("NullableType".equals(actual.kind())) return false;
         if ("AnyType".equals(expected.kind())) return true;
         if (ObjectSupport.sameType(actual, expected)) return true;
+        if ("NothingType".equals(actual.kind())) return true;
+        if ("ResultType".equals(actual.kind()) && "ResultType".equals(expected.kind())) {
+            var written = expected.children("typeArguments");
+            var found = actual.children("typeArguments");
+            // an untyped Result accepts every Result, but says too little to stand for a typed one
+            if (written.isEmpty()) return true;
+            if (found.size() != written.size()) return false;
+            for (int i = 0; i < found.size(); i++) if (!subtype(found.get(i), written.get(i), depth + 1)) return false;
+            return true;
+        }
         if (actual.kind().equals(expected.kind()) && ("RecordType".equals(actual.kind()) || "InterfaceType".equals(actual.kind()))
                 && actual.target() != null && actual.target() == expected.target()) {
             return ObjectSupport.conforms(expected.target(), actual.children("typeArguments"), expected.children("typeArguments"));

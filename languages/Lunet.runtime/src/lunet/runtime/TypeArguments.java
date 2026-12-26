@@ -22,7 +22,7 @@ final class TypeArguments {
             return FunctionTypes.of(parameters, resolve(type.child("returnType"), environment, depth + 1));
         }
         if (("RecordType".equals(type.kind()) || "ClassType".equals(type.kind()) || "InterfaceType".equals(type.kind())
-                || "EnumType".equals(type.kind())) && !type.children("typeArguments").isEmpty()) {
+                || "EnumType".equals(type.kind()) || "ResultType".equals(type.kind())) && !type.children("typeArguments").isEmpty()) {
             java.util.ArrayList<Node> arguments = new java.util.ArrayList<>();
             boolean changed = false;
             for (Node argument : type.children("typeArguments")) {
@@ -201,7 +201,10 @@ final class TypeArguments {
                 }
                 for (Node argument : type.children("typeArguments")) requireClosed(argument, depth + 1);
             }
-            case "IntType", "StringType", "BoolType", "AnyType", "IntRangeType", "ResultType", "TaskType" -> { }
+            case "IntType", "StringType", "BoolType", "AnyType", "IntRangeType", "TaskType", "NothingType" -> { }
+            case "ResultType" -> {
+                for (Node argument : type.children("typeArguments")) requireClosed(argument, depth + 1);
+            }
             default -> throw new RuntimeError("Unsupported type argument: " + type.kind());
         }
     }

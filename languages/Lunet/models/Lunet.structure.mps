@@ -1287,7 +1287,9 @@
     <property role="EcuMT" value="8304082404514200000" />
     <property role="TrG5h" value="ResultType" />
     <ref role="1TJDcQ" node="7cY1JcMvw00" resolve="Type" />
-  </node>
+  <node concept="1TJgyj" id="6pRsl000001" role="1TKVEi"><property role="IQ2ns" value="8304082404516900001" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="typeArguments" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="7cY1JcMvw00" /></node></node>
+<node concept="1TIwiD" id="6pRsl000020"><property role="EcuMT" value="8304082404516900020" /><property role="34LRSv" value="Nothing" /><property role="TrG5h" value="NothingType" /><ref role="1TJDcQ" node="7cY1JcMvw00" resolve="Type" /></node>
+<node concept="1TIwiD" id="6pRsl000010"><property role="EcuMT" value="8304082404516900010" /><property role="34LRSv" value="try ?" /><property role="TrG5h" value="TryExpression" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pRsl000011" role="1TKVEi"><property role="IQ2ns" value="8304082404516900011" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="operand" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node></node>
   <node concept="1TIwiD" id="cY1JcMvSUC0">
     <property role="EcuMT" value="8304082404514200010" />
     <property role="TrG5h" value="SuccessExpression" />
