@@ -214,12 +214,9 @@
         <child id="8304082404514200032" name="successHandler" index="11BvWj" />
         <child id="8304082404514200031" name="value" index="11BvWG" />
       </concept>
-      <concept id="8304082404517000000" name="Lunet.structure.ResultMap" flags="ng" index="sbResultMap"><child id="8304082404517000001" name="operand" index="sbResultMapO" /><child id="8304082404517000002" name="function" index="sbResultMapA" /></concept>
-      <concept id="8304082404517000010" name="Lunet.structure.ResultMapError" flags="ng" index="sbResultMapError"><child id="8304082404517000011" name="operand" index="sbResultMapErrorO" /><child id="8304082404517000012" name="function" index="sbResultMapErrorA" /></concept>
-      <concept id="8304082404517000020" name="Lunet.structure.ResultFlatMap" flags="ng" index="sbResultFlatMap"><child id="8304082404517000021" name="operand" index="sbResultFlatMapO" /><child id="8304082404517000022" name="function" index="sbResultFlatMapA" /></concept>
-      <concept id="8304082404517000030" name="Lunet.structure.ResultUnwrapOr" flags="ng" index="sbResultUnwrapOr"><child id="8304082404517000031" name="operand" index="sbResultUnwrapOrO" /><child id="8304082404517000032" name="value" index="sbResultUnwrapOrA" /></concept>
-      <concept id="8304082404516900010" name="Lunet.structure.TryExpression" flags="ng" index="sbTry"><child id="8304082404516900011" name="operand" index="sbTryO" /></concept>
-      <concept id="8304082404514200000" name="Lunet.structure.ResultType" flags="ng" index="11BvWN"><child id="8304082404516900001" name="typeArguments" index="sbRsTA" /></concept>
+      <concept id="8304082404514200000" name="Lunet.structure.ResultType" flags="ng" index="11BvWN">
+        <child id="8304082404516900001" name="typeArguments" index="11WMDi" />
+      </concept>
       <concept id="8304082404514200010" name="Lunet.structure.SuccessExpression" flags="ng" index="11BvWT">
         <child id="8304082404514200011" name="value" index="11BvWS" />
       </concept>
@@ -452,6 +449,25 @@
       <concept id="8304082404511900003" name="Lunet.structure.BoolType" flags="ng" index="11JIug" />
       <concept id="8304082404511900002" name="Lunet.structure.StringType" flags="ng" index="11JIuh" />
       <concept id="8304082404511900001" name="Lunet.structure.IntType" flags="ng" index="11JIui" />
+      <concept id="8304082404517000020" name="Lunet.structure.ResultFlatMap" flags="ng" index="11WbmB">
+        <child id="8304082404517000022" name="function" index="11Wbm_" />
+        <child id="8304082404517000021" name="operand" index="11WbmA" />
+      </concept>
+      <concept id="8304082404517000030" name="Lunet.structure.ResultUnwrapOr" flags="ng" index="11WbmH">
+        <child id="8304082404517000032" name="value" index="11Wbmj" />
+        <child id="8304082404517000031" name="operand" index="11WbmG" />
+      </concept>
+      <concept id="8304082404517000000" name="Lunet.structure.ResultMap" flags="ng" index="11WbmN">
+        <child id="8304082404517000002" name="function" index="11WbmL" />
+        <child id="8304082404517000001" name="operand" index="11WbmM" />
+      </concept>
+      <concept id="8304082404517000010" name="Lunet.structure.ResultMapError" flags="ng" index="11WbmT">
+        <child id="8304082404517000011" name="operand" index="11WbmS" />
+        <child id="8304082404517000012" name="function" index="11WbmZ" />
+      </concept>
+      <concept id="8304082404516900010" name="Lunet.structure.TryExpression" flags="ng" index="11WMDp">
+        <child id="8304082404516900011" name="operand" index="11WMDo" />
+      </concept>
       <concept id="8304082404516700000" name="Lunet.structure.ImportDeclaration" flags="ng" index="11X1Aj">
         <reference id="8304082404516700001" name="target" index="11X1Ai" />
       </concept>
@@ -466,8 +482,9 @@
         <child id="8304082404516800043" name="bindings" index="11Xq3o" />
         <child id="8304082404516800042" name="value" index="11Xq3p" />
       </concept>
-      <concept id="8304082404516800020" name="Lunet.structure.EnumType" flags="ng" index="11Xq3B"><child id="8304082404516800022" name="typeArguments" index="sbEnumTA" />
+      <concept id="8304082404516800020" name="Lunet.structure.EnumType" flags="ng" index="11Xq3B">
         <reference id="8304082404516800021" name="target" index="11Xq3A" />
+        <child id="8304082404516800022" name="typeArguments" index="11Xq3_" />
       </concept>
       <concept id="8304082404516800030" name="Lunet.structure.EnumValue" flags="ng" index="11Xq3H">
         <reference id="8304082404516800032" name="target" index="11Xq3j" />
@@ -478,8 +495,9 @@
         <property id="8304082404516800001" name="name" index="11Xq3M" />
         <child id="8304082404516800002" name="fields" index="11Xq3L" />
       </concept>
-      <concept id="8304082404516800010" name="Lunet.structure.EnumDeclaration" flags="ng" index="11Xq3T"><child id="8304082404516800013" name="typeParameters" index="sbEnumP" />
+      <concept id="8304082404516800010" name="Lunet.structure.EnumDeclaration" flags="ng" index="11Xq3T">
         <property id="8304082404516800011" name="name" index="11Xq3S" />
+        <child id="8304082404516800013" name="typeParameters" index="11Xq3Y" />
         <child id="8304082404516800012" name="entries" index="11Xq3Z" />
       </concept>
       <concept id="8304082404516600020" name="Lunet.structure.UnboundMethodReference" flags="ng" index="11XDSB">
@@ -7908,26 +7926,396 @@
         </node>
       </node>
     </node>
-    <node concept="11Xq3T" id="6pEnGd0001" role="11gBsf"><property role="11Xq3S" value="Phase22Option" /><node concept="11$MtN" id="6pEnGt0001" role="sbEnumP"><property role="11$MtM" value="T" /></node><node concept="11Xq3N" id="6pEnGe0001" role="11Xq3Z"><property role="11Xq3M" value="Some" /><node concept="11Juxi" id="6pEnGf0001" role="11Xq3L"><property role="11Juxh" value="value" /><node concept="11$MtT" id="6pEnG00001" role="11Juxg"><ref role="11$MtS" node="6pEnGt0001" /></node></node></node><node concept="11Xq3N" id="6pEnGe0002" role="11Xq3Z"><property role="11Xq3M" value="None" /></node></node>
-    <node concept="11Juxl" id="6pEnGa0001" role="11gBsf"><property role="11Juxk" value="phase22OrZero" /><node concept="11Juxi" id="6pEnGp0001" role="11Juxr"><property role="11Juxh" value="option" /><node concept="11Xq3B" id="6pEnG00011" role="11Juxg"><ref role="11Xq3A" node="6pEnGd0001" /><node concept="11JIui" id="6pEnG00010" role="sbEnumTA"></node></node></node><node concept="11JIui" id="6pEnG00012" role="11Juxq"></node><node concept="11Xq31" id="6pEnG00009" role="11Juxt"><node concept="11glKN" id="6pEnG00002" role="11Xq30"><ref role="11glKM" node="6pEnGp0001" /></node><node concept="11JIui" id="6pEnG00003" role="11Xq37"></node><node concept="11Xq3r" id="6pEnG00006" role="11Xq36"><ref role="11Xq3q" node="6pEnGe0001" /><node concept="11Juxi" id="6pEnGb0001" role="11Xq3o"><property role="11Juxh" value="v" /><node concept="11JIui" id="6pEnG00004" role="11Juxg"></node></node><node concept="11glKN" id="6pEnG00005" role="11Xq3p"><ref role="11glKM" node="6pEnGb0001" /></node></node><node concept="11Xq3r" id="6pEnG00008" role="11Xq36"><ref role="11Xq3q" node="6pEnGe0002" /><node concept="11gBjS" id="6pEnG00007" role="11Xq3p"><property role="11gBjX" value="0" /></node></node></node></node>
-    <node concept="11gBjP" id="6pEnG00018" role="11gBsf"><property role="11gNPh" value="phase22Some" /><node concept="11IfOj" id="6pEnG00017" role="11gBjV"><ref role="11IfOi" node="6pEnGa0001" /><node concept="11Xq3H" id="6pEnG00016" role="11IfOh"><ref role="11Xq3j" node="6pEnGe0001" /><node concept="11Xq3B" id="6pEnG00015" role="11Xq3G"><ref role="11Xq3A" node="6pEnGd0001" /><node concept="11JIui" id="6pEnG00014" role="sbEnumTA"></node></node><node concept="11gBjS" id="6pEnG00013" role="11Xq3i"><property role="11gBjX" value="5" /></node></node></node></node>
-    <node concept="11gBjP" id="6pEnG00023" role="11gBsf"><property role="11gNPh" value="phase22None" /><node concept="11IfOj" id="6pEnG00022" role="11gBjV"><ref role="11IfOi" node="6pEnGa0001" /><node concept="11Xq3H" id="6pEnG00021" role="11IfOh"><ref role="11Xq3j" node="6pEnGe0002" /><node concept="11Xq3B" id="6pEnG00020" role="11Xq3G"><ref role="11Xq3A" node="6pEnGd0001" /><node concept="11JIui" id="6pEnG00019" role="sbEnumTA"></node></node></node></node></node>
-    <node concept="11gBjP" id="6pEnG00028" role="11gBsf"><property role="11gNPh" value="phase22Text" /><node concept="11Xq3H" id="6pEnG00027" role="11gBjV"><ref role="11Xq3j" node="6pEnGe0001" /><node concept="11Xq3B" id="6pEnG00026" role="11Xq3G"><ref role="11Xq3A" node="6pEnGd0001" /><node concept="11JIuh" id="6pEnG00025" role="sbEnumTA"></node></node><node concept="11gXbj" id="6pEnG00024" role="11Xq3i"><property role="11gXbi" value="x" /></node></node></node>
-    <node concept="11Juxl" id="6pRsSf0001" role="11gBsf"><property role="11Juxk" value="phase23Check" /><node concept="11Juxi" id="6pRsSp0001" role="11Juxr"><property role="11Juxh" value="value" /><node concept="11JIui" id="6pRsS00001" role="11Juxg"></node></node><node concept="11BvWN" id="6pRsS00004" role="11Juxq"><node concept="11JIui" id="6pRsS00002" role="sbRsTA"></node><node concept="11JIuh" id="6pRsS00003" role="sbRsTA"></node></node><node concept="11J6VN" id="6pRsS00016" role="11Juxp"><node concept="11IReQ" id="6pRsS00012" role="11J6VM"><node concept="11IReN" id="6pRsS00007" role="11IReP"><property role="11IReL" value="&lt;" /><node concept="11glKN" id="6pRsS00005" role="11IReM"><ref role="11glKM" node="6pRsSp0001" /></node><node concept="11gBjS" id="6pRsS00006" role="11IReK"><property role="11gBjX" value="0" /></node></node><node concept="11J6VN" id="6pRsS00011" role="11IReO"><node concept="11Juxo" id="6pRsS00010" role="11J6VM"><node concept="11BvWB" id="6pRsS00009" role="11Juxv"><node concept="11gXbj" id="6pRsS00008" role="11BvWA"><property role="11gXbi" value="negative" /></node></node></node></node></node><node concept="11Juxo" id="6pRsS00015" role="11J6VM"><node concept="11BvWT" id="6pRsS00014" role="11Juxv"><node concept="11glKN" id="6pRsS00013" role="11BvWS"><ref role="11glKM" node="6pRsSp0001" /></node></node></node></node></node>
-    <node concept="11Juxl" id="6pRsSf0002" role="11gBsf"><property role="11Juxk" value="phase23Double" /><node concept="11Juxi" id="6pRsSp0002" role="11Juxr"><property role="11Juxh" value="value" /><node concept="11JIui" id="6pRsS00017" role="11Juxg"></node></node><node concept="11BvWN" id="6pRsS00020" role="11Juxq"><node concept="11JIui" id="6pRsS00018" role="sbRsTA"></node><node concept="11JIuh" id="6pRsS00019" role="sbRsTA"></node></node><node concept="11BvWT" id="6pRsS00026" role="11Juxt"><node concept="11gXbn" id="6pRsS00025" role="11BvWS"><property role="11gXbl" value="*" /><node concept="sbTry" id="6pRsS00023" role="11gXbm"><node concept="11IfOj" id="6pRsS00022" role="sbTryO"><ref role="11IfOi" node="6pRsSf0001" /><node concept="11glKN" id="6pRsS00021" role="11IfOh"><ref role="11glKM" node="6pRsSp0002" /></node></node></node><node concept="11gBjS" id="6pRsS00024" role="11gXbk"><property role="11gBjX" value="2" /></node></node></node></node>
-    <node concept="11gBjP" id="6pRsS00029" role="11gBsf"><property role="11gNPh" value="phase23Doubled" /><node concept="11IfOj" id="6pRsS00028" role="11gBjV"><ref role="11IfOi" node="6pRsSf0002" /><node concept="11gBjS" id="6pRsS00027" role="11IfOh"><property role="11gBjX" value="21" /></node></node></node>
-    <node concept="11gBjP" id="6pRsS00032" role="11gBsf"><property role="11gNPh" value="phase23Rejected" /><node concept="11IfOj" id="6pRsS00031" role="11gBjV"><ref role="11IfOi" node="6pRsSf0002" /><node concept="11gBjS" id="6pRsS00030" role="11IfOh"><property role="11gBjX" value="-1" /></node></node></node>
-    <node concept="11gBjP" id="6pRoS00011" role="11gBsf"><property role="11gNPh" value="phase24Mapped" /><node concept="sbResultMap" id="6pRoS00010" role="11gBjV"><node concept="11IfOj" id="6pRoS00004" role="sbResultMapO"><ref role="11IfOi" node="6pRsSf0001" /><node concept="11gBjS" id="6pRoS00003" role="11IfOh"><property role="11gBjX" value="5" /></node></node><node concept="11zVep" id="6pRoS00009" role="sbResultMapA"><node concept="11AS3f" id="6pRoS00008" role="11zVev"><node concept="11Juxi" id="6pRoS00001" role="11Juxr"><property role="11Juxh" value="v" /><node concept="11JIui" id="6pRoS00002" role="11Juxg"></node></node><node concept="11gXbn" id="6pRoS00007" role="11Juxt"><property role="11gXbl" value="*" /><node concept="11glKN" id="6pRoS00005" role="11gXbm"><ref role="11glKM" node="6pRoS00001" /></node><node concept="11gBjS" id="6pRoS00006" role="11gXbk"><property role="11gBjX" value="10" /></node></node></node></node></node></node>
-    <node concept="11gBjP" id="6pRoS00016" role="11gBsf"><property role="11gNPh" value="phase24Flat" /><node concept="sbResultFlatMap" id="6pRoS00015" role="11gBjV"><node concept="11IfOj" id="6pRoS00013" role="sbResultFlatMapO"><ref role="11IfOi" node="6pRsSf0001" /><node concept="11gBjS" id="6pRoS00012" role="11IfOh"><property role="11gBjX" value="5" /></node></node><node concept="11YSPN" id="6pRoS00014" role="sbResultFlatMapA"><ref role="11YSPM" node="6pRsSf0002" /></node></node></node>
-    <node concept="11gBjP" id="6pRoS00025" role="11gBsf"><property role="11gNPh" value="phase24Error" /><node concept="sbResultMapError" id="6pRoS00024" role="11gBjV"><node concept="11IfOj" id="6pRoS00020" role="sbResultMapErrorO"><ref role="11IfOi" node="6pRsSf0001" /><node concept="11gBjS" id="6pRoS00019" role="11IfOh"><property role="11gBjX" value="-1" /></node></node><node concept="11zVep" id="6pRoS00023" role="sbResultMapErrorA"><node concept="11AS3f" id="6pRoS00022" role="11zVev"><node concept="11Juxi" id="6pRoS00017" role="11Juxr"><property role="11Juxh" value="m" /><node concept="11JIuh" id="6pRoS00018" role="11Juxg"></node></node><node concept="11gXbj" id="6pRoS00021" role="11Juxt"><property role="11gXbi" value="rejected" /></node></node></node></node></node>
-    <node concept="11gBjP" id="6pRoS00030" role="11gBsf"><property role="11gNPh" value="phase24Fallback" /><node concept="sbResultUnwrapOr" id="6pRoS00029" role="11gBjV"><node concept="11IfOj" id="6pRoS00027" role="sbResultUnwrapOrO"><ref role="11IfOi" node="6pRsSf0001" /><node concept="11gBjS" id="6pRoS00026" role="11IfOh"><property role="11gBjX" value="-1" /></node></node><node concept="11gBjS" id="6pRoS00028" role="sbResultUnwrapOrA"><property role="11gBjX" value="0" /></node></node></node>
-    <node concept="11Juxl" id="6pThS00006" role="11gBsf"><property role="11Juxk" value="phase25Take" /><node concept="11Juxi" id="6pThS00008" role="11Juxr"><property role="11Juxh" value="x" /><node concept="11JIui" id="6pThS00009" role="11Juxg"></node></node><node concept="11JIui" id="6pThS00010" role="11Juxq"></node><node concept="11glKN" id="6pThS00011" role="11Juxt"><ref role="11glKM" node="6pThS00008" /></node></node>
-    <node concept="11Juxl" id="6pThS00014" role="11gBsf"><property role="11Juxk" value="phase25Same" /><node concept="11$MtN" id="6pThS00012" role="11$MtH"><property role="11$MtM" value="T" /></node><node concept="11Juxi" id="6pThS00013" role="11Juxr"><property role="11Juxh" value="value" /><node concept="11$MtT" id="6pThS00015" role="11Juxg"><ref role="11$MtS" node="6pThS00012" /></node></node><node concept="11$MtT" id="6pThS00016" role="11Juxq"><ref role="11$MtS" node="6pThS00012" /></node><node concept="11glKN" id="6pThS00017" role="11Juxt"><ref role="11glKM" node="6pThS00013" /></node></node>
-    <node concept="11ASvr" id="6pThS00001" role="11gBsf"><property role="11ASvq" value="Phase25Holder" /><node concept="11ASs3" id="6pThS00003" role="11ASvo"><property role="11Juxk" value="read" /><node concept="11JIui" id="6pThS00032" role="11Juxq"></node><node concept="11J6VN" id="6pThS00033" role="11Juxp"><node concept="11IReQ" id="6pThS00025" role="11J6VM"><node concept="11Yhjj" id="6pThS00021" role="11IReP"><property role="11Yhji" value="==" /><node concept="11G9Jr" id="6pThS00020" role="11Yhjg"><ref role="11G9Jp" node="6pThS00002" /><node concept="11AS9v" id="6pThS00019" role="11G9Jq"><node concept="11AShb" id="6pThS00018" role="11AS9u"><ref role="11ASha" node="6pThS00001" /></node></node></node></node><node concept="11J6VN" id="6pThS00024" role="11IReO"><node concept="11Juxo" id="6pThS00023" role="11J6VM"><node concept="11gBjS" id="6pThS00022" role="11Juxv"><property role="11gBjX" value="0" /></node></node></node></node><node concept="11Juxo" id="6pThS00031" role="11J6VM"><node concept="11IfOj" id="6pThS00030" role="11Juxv"><ref role="11IfOi" node="6pThS00006" /><node concept="11IfOj" id="6pThS00029" role="11IfOh"><ref role="11IfOi" node="6pThS00014" /><node concept="11G9Jr" id="6pThS00028" role="11IfOh"><ref role="11G9Jp" node="6pThS00002" /><node concept="11AS9v" id="6pThS00027" role="11G9Jq"><node concept="11AShb" id="6pThS00026" role="11AS9u"><ref role="11ASha" node="6pThS00001" /></node></node></node></node></node></node></node></node><node concept="11G9JT" id="6pThS00002" role="11ASvp"><property role="11G9JS" value="held" /><node concept="11E3zj" id="6pThS00035" role="11G9JZ"><node concept="11JIui" id="6pThS00034" role="11E3zi"></node></node></node></node>
-    <node concept="11gBjP" id="6pThS00040" role="11gBsf"><property role="11gNPh" value="phase25Narrowed" /><node concept="11ASkn" id="6pThS00039" role="11gBjV"><ref role="11ASkl" node="6pThS00003" /><node concept="11ASlN" id="6pThS00038" role="11ASkm"><node concept="11AShb" id="6pThS00036" role="11ASlM"><ref role="11ASha" node="6pThS00001" /></node><node concept="11gBjS" id="6pThS00037" role="11ASlL"><property role="11gBjX" value="7" /></node></node></node></node>
-    <node concept="11Juxl" id="6pThS00042" role="11gBsf"><property role="11Juxk" value="phase25None" /><node concept="11$MtN" id="6pThS00041" role="11$MtH"><property role="11$MtM" value="R" /></node><node concept="11E3zj" id="6pThS00044" role="11Juxq"><node concept="11$MtT" id="6pThS00043" role="11E3zi"><ref role="11$MtS" node="6pThS00041" /></node></node><node concept="11E3zp" id="6pThS00047" role="11Juxt"><node concept="11E3zj" id="6pThS00046" role="11E3zo"><node concept="11$MtT" id="6pThS00045" role="11E3zi"><ref role="11$MtS" node="6pThS00041" /></node></node></node></node>
-    <node concept="11Juxl" id="6pThS00049" role="11gBsf"><property role="11Juxk" value="phase25OrZero" /><node concept="11Juxi" id="6pThS00048" role="11Juxr"><property role="11Juxh" value="slot" /><node concept="11E3zj" id="6pThS00051" role="11Juxg"><node concept="11JIui" id="6pThS00050" role="11E3zi"></node></node></node><node concept="11JIui" id="6pThS00052" role="11Juxq"></node><node concept="11gBjS" id="6pThS00053" role="11Juxt"><property role="11gBjX" value="0" /></node></node>
-    <node concept="11gBjP" id="6pThS00056" role="11gBsf"><property role="11gNPh" value="phase25Expected" /><node concept="11IfOj" id="6pThS00055" role="11gBjV"><ref role="11IfOi" node="6pThS00049" /><node concept="11IfOj" id="6pThS00054" role="11IfOh"><ref role="11IfOi" node="6pThS00042" /></node></node></node>
+    <node concept="11Xq3T" id="6pEnGd0001" role="11gBsf">
+      <property role="11Xq3S" value="Phase22Option" />
+      <node concept="11$MtN" id="6pEnGt0001" role="11Xq3Y">
+        <property role="11$MtM" value="T" />
+      </node>
+      <node concept="11Xq3N" id="6pEnGe0001" role="11Xq3Z">
+        <property role="11Xq3M" value="Some" />
+        <node concept="11Juxi" id="6pEnGf0001" role="11Xq3L">
+          <property role="11Juxh" value="value" />
+          <node concept="11$MtT" id="6pEnG00001" role="11Juxg">
+            <ref role="11$MtS" node="6pEnGt0001" />
+          </node>
+        </node>
+      </node>
+      <node concept="11Xq3N" id="6pEnGe0002" role="11Xq3Z">
+        <property role="11Xq3M" value="None" />
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pEnGa0001" role="11gBsf">
+      <property role="11Juxk" value="phase22OrZero" />
+      <node concept="11Juxi" id="6pEnGp0001" role="11Juxr">
+        <property role="11Juxh" value="option" />
+        <node concept="11Xq3B" id="6pEnG00011" role="11Juxg">
+          <ref role="11Xq3A" node="6pEnGd0001" />
+          <node concept="11JIui" id="6pEnG00010" role="11Xq3_" />
+        </node>
+      </node>
+      <node concept="11JIui" id="6pEnG00012" role="11Juxq" />
+      <node concept="11Xq31" id="6pEnG00009" role="11Juxt">
+        <node concept="11glKN" id="6pEnG00002" role="11Xq30">
+          <ref role="11glKM" node="6pEnGp0001" />
+        </node>
+        <node concept="11JIui" id="6pEnG00003" role="11Xq37" />
+        <node concept="11Xq3r" id="6pEnG00006" role="11Xq36">
+          <ref role="11Xq3q" node="6pEnGe0001" />
+          <node concept="11Juxi" id="6pEnGb0001" role="11Xq3o">
+            <property role="11Juxh" value="v" />
+            <node concept="11JIui" id="6pEnG00004" role="11Juxg" />
+          </node>
+          <node concept="11glKN" id="6pEnG00005" role="11Xq3p">
+            <ref role="11glKM" node="6pEnGb0001" />
+          </node>
+        </node>
+        <node concept="11Xq3r" id="6pEnG00008" role="11Xq36">
+          <ref role="11Xq3q" node="6pEnGe0002" />
+          <node concept="11gBjS" id="6pEnG00007" role="11Xq3p">
+            <property role="11gBjX" value="0" />
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pEnG00018" role="11gBsf">
+      <property role="11gNPh" value="phase22Some" />
+      <node concept="11IfOj" id="6pEnG00017" role="11gBjV">
+        <ref role="11IfOi" node="6pEnGa0001" />
+        <node concept="11Xq3H" id="6pEnG00016" role="11IfOh">
+          <ref role="11Xq3j" node="6pEnGe0001" />
+          <node concept="11Xq3B" id="6pEnG00015" role="11Xq3G">
+            <ref role="11Xq3A" node="6pEnGd0001" />
+            <node concept="11JIui" id="6pEnG00014" role="11Xq3_" />
+          </node>
+          <node concept="11gBjS" id="6pEnG00013" role="11Xq3i">
+            <property role="11gBjX" value="5" />
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pEnG00023" role="11gBsf">
+      <property role="11gNPh" value="phase22None" />
+      <node concept="11IfOj" id="6pEnG00022" role="11gBjV">
+        <ref role="11IfOi" node="6pEnGa0001" />
+        <node concept="11Xq3H" id="6pEnG00021" role="11IfOh">
+          <ref role="11Xq3j" node="6pEnGe0002" />
+          <node concept="11Xq3B" id="6pEnG00020" role="11Xq3G">
+            <ref role="11Xq3A" node="6pEnGd0001" />
+            <node concept="11JIui" id="6pEnG00019" role="11Xq3_" />
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pEnG00028" role="11gBsf">
+      <property role="11gNPh" value="phase22Text" />
+      <node concept="11Xq3H" id="6pEnG00027" role="11gBjV">
+        <ref role="11Xq3j" node="6pEnGe0001" />
+        <node concept="11Xq3B" id="6pEnG00026" role="11Xq3G">
+          <ref role="11Xq3A" node="6pEnGd0001" />
+          <node concept="11JIuh" id="6pEnG00025" role="11Xq3_" />
+        </node>
+        <node concept="11gXbj" id="6pEnG00024" role="11Xq3i">
+          <property role="11gXbi" value="x" />
+        </node>
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pRsSf0001" role="11gBsf">
+      <property role="11Juxk" value="phase23Check" />
+      <node concept="11Juxi" id="6pRsSp0001" role="11Juxr">
+        <property role="11Juxh" value="value" />
+        <node concept="11JIui" id="6pRsS00001" role="11Juxg" />
+      </node>
+      <node concept="11BvWN" id="6pRsS00004" role="11Juxq">
+        <node concept="11JIui" id="6pRsS00002" role="11WMDi" />
+        <node concept="11JIuh" id="6pRsS00003" role="11WMDi" />
+      </node>
+      <node concept="11J6VN" id="6pRsS00016" role="11Juxp">
+        <node concept="11IReQ" id="6pRsS00012" role="11J6VM">
+          <node concept="11IReN" id="6pRsS00007" role="11IReP">
+            <property role="11IReL" value="&lt;" />
+            <node concept="11glKN" id="6pRsS00005" role="11IReM">
+              <ref role="11glKM" node="6pRsSp0001" />
+            </node>
+            <node concept="11gBjS" id="6pRsS00006" role="11IReK">
+              <property role="11gBjX" value="0" />
+            </node>
+          </node>
+          <node concept="11J6VN" id="6pRsS00011" role="11IReO">
+            <node concept="11Juxo" id="6pRsS00010" role="11J6VM">
+              <node concept="11BvWB" id="6pRsS00009" role="11Juxv">
+                <node concept="11gXbj" id="6pRsS00008" role="11BvWA">
+                  <property role="11gXbi" value="negative" />
+                </node>
+              </node>
+            </node>
+          </node>
+        </node>
+        <node concept="11Juxo" id="6pRsS00015" role="11J6VM">
+          <node concept="11BvWT" id="6pRsS00014" role="11Juxv">
+            <node concept="11glKN" id="6pRsS00013" role="11BvWS">
+              <ref role="11glKM" node="6pRsSp0001" />
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pRsSf0002" role="11gBsf">
+      <property role="11Juxk" value="phase23Double" />
+      <node concept="11Juxi" id="6pRsSp0002" role="11Juxr">
+        <property role="11Juxh" value="value" />
+        <node concept="11JIui" id="6pRsS00017" role="11Juxg" />
+      </node>
+      <node concept="11BvWN" id="6pRsS00020" role="11Juxq">
+        <node concept="11JIui" id="6pRsS00018" role="11WMDi" />
+        <node concept="11JIuh" id="6pRsS00019" role="11WMDi" />
+      </node>
+      <node concept="11BvWT" id="6pRsS00026" role="11Juxt">
+        <node concept="11gXbn" id="6pRsS00025" role="11BvWS">
+          <property role="11gXbl" value="*" />
+          <node concept="11WMDp" id="6pRsS00023" role="11gXbm">
+            <node concept="11IfOj" id="6pRsS00022" role="11WMDo">
+              <ref role="11IfOi" node="6pRsSf0001" />
+              <node concept="11glKN" id="6pRsS00021" role="11IfOh">
+                <ref role="11glKM" node="6pRsSp0002" />
+              </node>
+            </node>
+          </node>
+          <node concept="11gBjS" id="6pRsS00024" role="11gXbk">
+            <property role="11gBjX" value="2" />
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pRsS00029" role="11gBsf">
+      <property role="11gNPh" value="phase23Doubled" />
+      <node concept="11IfOj" id="6pRsS00028" role="11gBjV">
+        <ref role="11IfOi" node="6pRsSf0002" />
+        <node concept="11gBjS" id="6pRsS00027" role="11IfOh">
+          <property role="11gBjX" value="21" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pRsS00032" role="11gBsf">
+      <property role="11gNPh" value="phase23Rejected" />
+      <node concept="11IfOj" id="6pRsS00031" role="11gBjV">
+        <ref role="11IfOi" node="6pRsSf0002" />
+        <node concept="11gBjS" id="6pRsS00030" role="11IfOh">
+          <property role="11gBjX" value="-1" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pRoS00011" role="11gBsf">
+      <property role="11gNPh" value="phase24Mapped" />
+      <node concept="11WbmN" id="6pRoS00010" role="11gBjV">
+        <node concept="11IfOj" id="6pRoS00004" role="11WbmM">
+          <ref role="11IfOi" node="6pRsSf0001" />
+          <node concept="11gBjS" id="6pRoS00003" role="11IfOh">
+            <property role="11gBjX" value="5" />
+          </node>
+        </node>
+        <node concept="11zVep" id="6pRoS00009" role="11WbmL">
+          <node concept="11AS3f" id="6pRoS00008" role="11zVev">
+            <node concept="11Juxi" id="6pRoS00001" role="11Juxr">
+              <property role="11Juxh" value="v" />
+              <node concept="11JIui" id="6pRoS00002" role="11Juxg" />
+            </node>
+            <node concept="11gXbn" id="6pRoS00007" role="11Juxt">
+              <property role="11gXbl" value="*" />
+              <node concept="11glKN" id="6pRoS00005" role="11gXbm">
+                <ref role="11glKM" node="6pRoS00001" />
+              </node>
+              <node concept="11gBjS" id="6pRoS00006" role="11gXbk">
+                <property role="11gBjX" value="10" />
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pRoS00016" role="11gBsf">
+      <property role="11gNPh" value="phase24Flat" />
+      <node concept="11WbmB" id="6pRoS00015" role="11gBjV">
+        <node concept="11IfOj" id="6pRoS00013" role="11WbmA">
+          <ref role="11IfOi" node="6pRsSf0001" />
+          <node concept="11gBjS" id="6pRoS00012" role="11IfOh">
+            <property role="11gBjX" value="5" />
+          </node>
+        </node>
+        <node concept="11YSPN" id="6pRoS00014" role="11Wbm_">
+          <ref role="11YSPM" node="6pRsSf0002" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pRoS00025" role="11gBsf">
+      <property role="11gNPh" value="phase24Error" />
+      <node concept="11WbmT" id="6pRoS00024" role="11gBjV">
+        <node concept="11IfOj" id="6pRoS00020" role="11WbmS">
+          <ref role="11IfOi" node="6pRsSf0001" />
+          <node concept="11gBjS" id="6pRoS00019" role="11IfOh">
+            <property role="11gBjX" value="-1" />
+          </node>
+        </node>
+        <node concept="11zVep" id="6pRoS00023" role="11WbmZ">
+          <node concept="11AS3f" id="6pRoS00022" role="11zVev">
+            <node concept="11Juxi" id="6pRoS00017" role="11Juxr">
+              <property role="11Juxh" value="m" />
+              <node concept="11JIuh" id="6pRoS00018" role="11Juxg" />
+            </node>
+            <node concept="11gXbj" id="6pRoS00021" role="11Juxt">
+              <property role="11gXbi" value="rejected" />
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pRoS00030" role="11gBsf">
+      <property role="11gNPh" value="phase24Fallback" />
+      <node concept="11WbmH" id="6pRoS00029" role="11gBjV">
+        <node concept="11IfOj" id="6pRoS00027" role="11WbmG">
+          <ref role="11IfOi" node="6pRsSf0001" />
+          <node concept="11gBjS" id="6pRoS00026" role="11IfOh">
+            <property role="11gBjX" value="-1" />
+          </node>
+        </node>
+        <node concept="11gBjS" id="6pRoS00028" role="11Wbmj">
+          <property role="11gBjX" value="0" />
+        </node>
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pThS00006" role="11gBsf">
+      <property role="11Juxk" value="phase25Take" />
+      <node concept="11Juxi" id="6pThS00008" role="11Juxr">
+        <property role="11Juxh" value="x" />
+        <node concept="11JIui" id="6pThS00009" role="11Juxg" />
+      </node>
+      <node concept="11JIui" id="6pThS00010" role="11Juxq" />
+      <node concept="11glKN" id="6pThS00011" role="11Juxt">
+        <ref role="11glKM" node="6pThS00008" />
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pThS00014" role="11gBsf">
+      <property role="11Juxk" value="phase25Same" />
+      <node concept="11$MtN" id="6pThS00012" role="11$MtH">
+        <property role="11$MtM" value="T" />
+      </node>
+      <node concept="11Juxi" id="6pThS00013" role="11Juxr">
+        <property role="11Juxh" value="value" />
+        <node concept="11$MtT" id="6pThS00015" role="11Juxg">
+          <ref role="11$MtS" node="6pThS00012" />
+        </node>
+      </node>
+      <node concept="11$MtT" id="6pThS00016" role="11Juxq">
+        <ref role="11$MtS" node="6pThS00012" />
+      </node>
+      <node concept="11glKN" id="6pThS00017" role="11Juxt">
+        <ref role="11glKM" node="6pThS00013" />
+      </node>
+    </node>
+    <node concept="11ASvr" id="6pThS00001" role="11gBsf">
+      <property role="11ASvq" value="Phase25Holder" />
+      <node concept="11ASs3" id="6pThS00003" role="11ASvo">
+        <property role="11Juxk" value="read" />
+        <node concept="11JIui" id="6pThS00032" role="11Juxq" />
+        <node concept="11J6VN" id="6pThS00033" role="11Juxp">
+          <node concept="11IReQ" id="6pThS00025" role="11J6VM">
+            <node concept="11Yhjj" id="6pThS00021" role="11IReP">
+              <property role="11Yhji" value="==" />
+              <node concept="11G9Jr" id="6pThS00020" role="11Yhjg">
+                <ref role="11G9Jp" node="6pThS00002" />
+                <node concept="11AS9v" id="6pThS00019" role="11G9Jq">
+                  <node concept="11AShb" id="6pThS00018" role="11AS9u">
+                    <ref role="11ASha" node="6pThS00001" />
+                  </node>
+                </node>
+              </node>
+            </node>
+            <node concept="11J6VN" id="6pThS00024" role="11IReO">
+              <node concept="11Juxo" id="6pThS00023" role="11J6VM">
+                <node concept="11gBjS" id="6pThS00022" role="11Juxv">
+                  <property role="11gBjX" value="0" />
+                </node>
+              </node>
+            </node>
+          </node>
+          <node concept="11Juxo" id="6pThS00031" role="11J6VM">
+            <node concept="11IfOj" id="6pThS00030" role="11Juxv">
+              <ref role="11IfOi" node="6pThS00006" />
+              <node concept="11IfOj" id="6pThS00029" role="11IfOh">
+                <ref role="11IfOi" node="6pThS00014" />
+                <node concept="11G9Jr" id="6pThS00028" role="11IfOh">
+                  <ref role="11G9Jp" node="6pThS00002" />
+                  <node concept="11AS9v" id="6pThS00027" role="11G9Jq">
+                    <node concept="11AShb" id="6pThS00026" role="11AS9u">
+                      <ref role="11ASha" node="6pThS00001" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="11G9JT" id="6pThS00002" role="11ASvp">
+        <property role="11G9JS" value="held" />
+        <node concept="11E3zj" id="6pThS00035" role="11G9JZ">
+          <node concept="11JIui" id="6pThS00034" role="11E3zi" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pThS00040" role="11gBsf">
+      <property role="11gNPh" value="phase25Narrowed" />
+      <node concept="11ASkn" id="6pThS00039" role="11gBjV">
+        <ref role="11ASkl" node="6pThS00003" />
+        <node concept="11ASlN" id="6pThS00038" role="11ASkm">
+          <node concept="11AShb" id="6pThS00036" role="11ASlM">
+            <ref role="11ASha" node="6pThS00001" />
+          </node>
+          <node concept="11gBjS" id="6pThS00037" role="11ASlL">
+            <property role="11gBjX" value="7" />
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pThS00042" role="11gBsf">
+      <property role="11Juxk" value="phase25None" />
+      <node concept="11$MtN" id="6pThS00041" role="11$MtH">
+        <property role="11$MtM" value="R" />
+      </node>
+      <node concept="11E3zj" id="6pThS00044" role="11Juxq">
+        <node concept="11$MtT" id="6pThS00043" role="11E3zi">
+          <ref role="11$MtS" node="6pThS00041" />
+        </node>
+      </node>
+      <node concept="11E3zp" id="6pThS00047" role="11Juxt">
+        <node concept="11E3zj" id="6pThS00046" role="11E3zo">
+          <node concept="11$MtT" id="6pThS00045" role="11E3zi">
+            <ref role="11$MtS" node="6pThS00041" />
+          </node>
+        </node>
+      </node>
+    </node>
+    <node concept="11Juxl" id="6pThS00049" role="11gBsf">
+      <property role="11Juxk" value="phase25OrZero" />
+      <node concept="11Juxi" id="6pThS00048" role="11Juxr">
+        <property role="11Juxh" value="slot" />
+        <node concept="11E3zj" id="6pThS00051" role="11Juxg">
+          <node concept="11JIui" id="6pThS00050" role="11E3zi" />
+        </node>
+      </node>
+      <node concept="11JIui" id="6pThS00052" role="11Juxq" />
+      <node concept="11gBjS" id="6pThS00053" role="11Juxt">
+        <property role="11gBjX" value="0" />
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pThS00056" role="11gBsf">
+      <property role="11gNPh" value="phase25Expected" />
+      <node concept="11IfOj" id="6pThS00055" role="11gBjV">
+        <ref role="11IfOi" node="6pThS00049" />
+        <node concept="11IfOj" id="6pThS00054" role="11IfOh">
+          <ref role="11IfOi" node="6pThS00042" />
+        </node>
+      </node>
+    </node>
   </node>
   <node concept="11gBs5" id="6pImS00001">
     <property role="TrG5h" value="mathLib" />

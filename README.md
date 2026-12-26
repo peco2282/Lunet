@@ -360,6 +360,18 @@ for i in 0..<5 {
 | `languages/Lunet.sandbox/models/Lunet.sandbox.mps` | サンプルAST |
 | `tests/` | Javaランタイムテストと保存モデルの構造契約テスト（MPS型推論実行とは別） |
 
+## MPSから直接実行
+
+エディタのFile内でAlt+Enterを押し、「Run Lunet File」を選ぶと、保存前の内容を含むモデルを実行して結果をダイアログに表示します。
+
+初回とランタイムの変更後は、jarを作り直してからMPSでRebuildします（引数はMPSのインストール先）。jarはGitに含めません。
+
+```powershell
+python languages/Lunet.runtime/build_jar.py "<MPSのインストール先>"
+```
+
+`Lunet.runtime`モジュールは`lib/lunet-runtime.jar`をライブラリとして参照します。インテンションを追加・更新した後に一覧へ出ない場合は、MPSを再起動してください。
+
 ## 保存済みモデルを実行する
 
 JDK 17以降（`java`と`javac`をPATHに設定）とPython 3が必要です。プロジェクトルートで実行します。

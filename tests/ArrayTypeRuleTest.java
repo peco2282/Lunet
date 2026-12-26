@@ -37,6 +37,9 @@ public final class ArrayTypeRuleTest {
         // language (including unrelated new concepts) from being loaded by MPS.
         var behaviorModel = factory.newDocumentBuilder().parse(Path.of("languages/Lunet/models/Lunet.behavior.mps").toFile());
         var statementLists = new ArrayList<Object>();
+        // MPS renames import indices when it saves a model, so read the behavior model's from the imports
+        String behaviorImport = xpath.evaluate("/model/imports/import[contains(@ref,'(Lunet.behavior)')]/@index", model);
+        require(!behaviorImport.isEmpty(), "Typesystem imports the behavior model");
         for (var document : new Object[] {model, behaviorModel}) {
             var lists = (NodeList) xpath.evaluate("//node[@concept='3clFbS']", document, XPathConstants.NODESET);
             for (int i = 0; i < lists.getLength(); i++) statementLists.add(lists.item(i));
@@ -112,7 +115,7 @@ public final class ArrayTypeRuleTest {
                     + "/ancestor::node[@concept='3clFbJ']/node[@role='3clFbw']//ref[@to='3ktp:7cY1JcMvA03']",
                     model, XPathConstants.BOOLEAN), "Contextual inference preserves explicit lambda annotations: " + name);
             require((Boolean) xpath.evaluate("/model/node[property[@value='" + name
-                    + "']]//ref[@role='37wK5l'][starts-with(@to,'bh1b:')]",
+                    + "']]//ref[@role='37wK5l'][starts-with(@to,'" + behaviorImport + ":')]",
                     model, XPathConstants.BOOLEAN), "Generic signatures use the shared substitution: " + name);
         }
         require(!(Boolean) xpath.evaluate("//node[@concept='arrayExpr']", model, XPathConstants.BOOLEAN),
@@ -162,7 +165,7 @@ public final class ArrayTypeRuleTest {
         require(!(Boolean) xpath.evaluate("/model/node[property[@value='typeof_FunctionCall_inferred']]//ref[@to='3ktp:6p3Gt000023']",
                 model, XPathConstants.BOOLEAN), "Ordinary calls do not access a GenericFunctionCall-only link");
         var genericCall = xpath.evaluate("/model/node[property[@value='typeof_GenericFunctionCall']]", model, XPathConstants.NODE);
-        require((Boolean) xpath.evaluate("count(.//ref[@to='bh1b:6prSu000074']) >= 2",
+        require((Boolean) xpath.evaluate("count(.//ref[@to='" + behaviorImport + ":6prSu000074']) >= 2",
                 genericCall, XPathConstants.BOOLEAN), "Return and parameter types use the shared substitution");
         var behavior = factory.newDocumentBuilder().parse(Path.of("languages/Lunet/models/Lunet.behavior.mps").toFile());
         String substitute = "//node[@id='6prSu000074']";
@@ -205,7 +208,7 @@ public final class ArrayTypeRuleTest {
                     flowWalk, XPathConstants.BOOLEAN), "Smart Cast identity/branch/stable target: " + target);
         }
         for (String name : new String[] {"typeof_VariableReference", "typeof_RecordFieldAccess"}) {
-            require((Boolean) xpath.evaluate("/model/node[property[@value='" + name + "']]//ref[@to='bh1b:6pFlN000010']",
+            require((Boolean) xpath.evaluate("/model/node[property[@value='" + name + "']]//ref[@to='" + behaviorImport + ":6pFlN000010']",
                     model, XPathConstants.BOOLEAN), "Shared narrowing is used by " + name);
         }
         require((Boolean) xpath.evaluate(".//node[@id='7cY1JcMvx59']", smartCast, XPathConstants.BOOLEAN),
@@ -277,7 +280,7 @@ public final class ArrayTypeRuleTest {
         require((Boolean) xpath.evaluate("count(/model/node[property[@value='typeof_NullableType']]"
                 + "//node[@concept='1Z5TYs']) = 1", model, XPathConstants.BOOLEAN), "Nullable self type");
         require((Boolean) xpath.evaluate("/model/node[property[@value='check_RecordType_scope']]"
-                + "//ref[@to='bh1b:6pImB000010']", model, XPathConstants.BOOLEAN), "Record scope uses the File's visible declarations");
+                + "//ref[@to='" + behaviorImport + ":6pImB000010']", model, XPathConstants.BOOLEAN), "Record scope uses the File's visible declarations");
         for (String name : new String[] {"check_RecordFieldAccess_owner", "check_RecordFieldUpdate_owner",
                 "check_RecordUpdate_receiver"}) {
             var recordRule = xpath.evaluate("/model/node[property[@value='" + name + "']]", model, XPathConstants.NODE);

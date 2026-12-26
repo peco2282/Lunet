@@ -19,3 +19,6 @@ __pycache__/
 .idea/workspace.xml
 .idea/shelf/
 .mps/git_toolbox_prj.xml
+
+# MPSへ取り込むランタイムjar（build_jar.pyで作る）
+languages/Lunet.runtime/lib/

@@ -632,7 +632,7 @@
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="typeParameters" />
       <property role="20lbJX" value="fLJekj5/_0__n" />
-      <ref role="20lvS9" node="6p3Gt000000" />
+      <ref role="20lvS9" node="6p3Gt000000" resolve="TypeParameter" />
     </node>
   </node>
   <node concept="1TIwiD" id="7cY1JcMvR10">
@@ -667,7 +667,7 @@
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="typeArguments" />
       <property role="20lbJX" value="fLJekj5/_0__n" />
-      <ref role="20lvS9" node="7cY1JcMvw00" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
     </node>
   </node>
   <node concept="1TIwiD" id="7cY1JcMvR30">
@@ -1287,13 +1287,113 @@
     <property role="EcuMT" value="8304082404514200000" />
     <property role="TrG5h" value="ResultType" />
     <ref role="1TJDcQ" node="7cY1JcMvw00" resolve="Type" />
-  <node concept="1TJgyj" id="6pRsl000001" role="1TKVEi"><property role="IQ2ns" value="8304082404516900001" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="typeArguments" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="7cY1JcMvw00" /></node></node>
-<node concept="1TIwiD" id="6pRsl000020"><property role="EcuMT" value="8304082404516900020" /><property role="34LRSv" value="Nothing" /><property role="TrG5h" value="NothingType" /><ref role="1TJDcQ" node="7cY1JcMvw00" resolve="Type" /></node>
-<node concept="1TIwiD" id="6pRsl000010"><property role="EcuMT" value="8304082404516900010" /><property role="34LRSv" value="try ?" /><property role="TrG5h" value="TryExpression" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pRsl000011" role="1TKVEi"><property role="IQ2ns" value="8304082404516900011" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="operand" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node></node>
-<node concept="1TIwiD" id="6pRop000000"><property role="EcuMT" value="8304082404517000000" /><property role="34LRSv" value="result map" /><property role="TrG5h" value="ResultMap" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pRop000001" role="1TKVEi"><property role="IQ2ns" value="8304082404517000001" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="operand" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node><node concept="1TJgyj" id="6pRop000002" role="1TKVEi"><property role="IQ2ns" value="8304082404517000002" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="function" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node></node>
-<node concept="1TIwiD" id="6pRop000010"><property role="EcuMT" value="8304082404517000010" /><property role="34LRSv" value="result mapError" /><property role="TrG5h" value="ResultMapError" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pRop000011" role="1TKVEi"><property role="IQ2ns" value="8304082404517000011" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="operand" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node><node concept="1TJgyj" id="6pRop000012" role="1TKVEi"><property role="IQ2ns" value="8304082404517000012" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="function" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node></node>
-<node concept="1TIwiD" id="6pRop000020"><property role="EcuMT" value="8304082404517000020" /><property role="34LRSv" value="result flatMap" /><property role="TrG5h" value="ResultFlatMap" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pRop000021" role="1TKVEi"><property role="IQ2ns" value="8304082404517000021" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="operand" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node><node concept="1TJgyj" id="6pRop000022" role="1TKVEi"><property role="IQ2ns" value="8304082404517000022" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="function" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node></node>
-<node concept="1TIwiD" id="6pRop000030"><property role="EcuMT" value="8304082404517000030" /><property role="34LRSv" value="unwrapOr" /><property role="TrG5h" value="ResultUnwrapOr" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pRop000031" role="1TKVEi"><property role="IQ2ns" value="8304082404517000031" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="operand" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node><node concept="1TJgyj" id="6pRop000032" role="1TKVEi"><property role="IQ2ns" value="8304082404517000032" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="value" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node></node>
+    <node concept="1TJgyj" id="6pRsl000001" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516900001" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="typeArguments" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pRsl000020">
+    <property role="EcuMT" value="8304082404516900020" />
+    <property role="34LRSv" value="Nothing" />
+    <property role="TrG5h" value="NothingType" />
+    <ref role="1TJDcQ" node="7cY1JcMvw00" resolve="Type" />
+  </node>
+  <node concept="1TIwiD" id="6pRsl000010">
+    <property role="EcuMT" value="8304082404516900010" />
+    <property role="34LRSv" value="try ?" />
+    <property role="TrG5h" value="TryExpression" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pRsl000011" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516900011" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="operand" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pRop000000">
+    <property role="EcuMT" value="8304082404517000000" />
+    <property role="34LRSv" value="result map" />
+    <property role="TrG5h" value="ResultMap" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pRop000001" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404517000001" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="operand" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pRop000002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404517000002" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="function" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pRop000010">
+    <property role="EcuMT" value="8304082404517000010" />
+    <property role="34LRSv" value="result mapError" />
+    <property role="TrG5h" value="ResultMapError" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pRop000011" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404517000011" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="operand" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pRop000012" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404517000012" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="function" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pRop000020">
+    <property role="EcuMT" value="8304082404517000020" />
+    <property role="34LRSv" value="result flatMap" />
+    <property role="TrG5h" value="ResultFlatMap" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pRop000021" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404517000021" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="operand" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pRop000022" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404517000022" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="function" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pRop000030">
+    <property role="EcuMT" value="8304082404517000030" />
+    <property role="34LRSv" value="unwrapOr" />
+    <property role="TrG5h" value="ResultUnwrapOr" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pRop000031" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404517000031" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="operand" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pRop000032" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404517000032" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="value" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
   <node concept="1TIwiD" id="cY1JcMvSUC0">
     <property role="EcuMT" value="8304082404514200010" />
     <property role="TrG5h" value="SuccessExpression" />
@@ -1464,7 +1564,7 @@
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="typeParameters" />
       <property role="20lbJX" value="fLJekj5/_0__n" />
-      <ref role="20lvS9" node="6p3Gt000000" />
+      <ref role="20lvS9" node="6p3Gt000000" resolve="TypeParameter" />
     </node>
   </node>
   <node concept="1TIwiD" id="e1JcMvOOFI0">
@@ -1513,7 +1613,7 @@
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="typeParameters" />
       <property role="20lbJX" value="fLJekj5/_0__n" />
-      <ref role="20lvS9" node="6p3Gt000000" />
+      <ref role="20lvS9" node="6p3Gt000000" resolve="TypeParameter" />
     </node>
   </node>
   <node concept="1TIwiD" id="e1JcMvOOAC0">
@@ -1551,7 +1651,7 @@
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="typeArguments" />
       <property role="20lbJX" value="fLJekj5/_0__n" />
-      <ref role="20lvS9" node="7cY1JcMvw00" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
     </node>
   </node>
   <node concept="1TIwiD" id="e1JcMvOOIT0">
@@ -1569,7 +1669,7 @@
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="typeArguments" />
       <property role="20lbJX" value="fLJekj5/_0__n" />
-      <ref role="20lvS9" node="7cY1JcMvw00" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
     </node>
   </node>
   <node concept="1TIwiD" id="e1JcMvOOCC0">
@@ -1620,7 +1720,7 @@
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="typeArguments" />
       <property role="20lbJX" value="fLJekj5/_0__n" />
-      <ref role="20lvS9" node="7cY1JcMvw00" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
     </node>
   </node>
   <node concept="1TIwiD" id="e1JcMvOOLX0">
@@ -1871,16 +1971,241 @@
       <ref role="20lvS9" node="7cY1JcMvA06" resolve="FunctionDeclaration" />
     </node>
   </node>
-<node concept="1TIwiD" id="6pMrf000000"><property role="EcuMT" value="8304082404516600000" /><property role="34LRSv" value="method ref" /><property role="TrG5h" value="MethodReference" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pMrf000001" role="1TKVEi"><property role="IQ2ns" value="8304082404516600001" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="receiver" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" /></node><node concept="1TJgyj" id="6pMrf000002" role="1TKVEi"><property role="IQ2ns" value="8304082404516600002" /><property role="20kJfa" value="target" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="e1JcMvOOMD0" resolve="MethodDeclaration" /></node><node concept="1TJgyj" id="6pMrf000003" role="1TKVEi"><property role="IQ2ns" value="8304082404516600003" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="typeArguments" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="7cY1JcMvw00" /></node></node>
-<node concept="1TIwiD" id="6pMrf000010"><property role="EcuMT" value="8304082404516600010" /><property role="34LRSv" value="safe method ref" /><property role="TrG5h" value="SafeMethodReference" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pMrf000011" role="1TKVEi"><property role="IQ2ns" value="8304082404516600011" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="receiver" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" /></node><node concept="1TJgyj" id="6pMrf000012" role="1TKVEi"><property role="IQ2ns" value="8304082404516600012" /><property role="20kJfa" value="target" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="e1JcMvOOMD0" resolve="MethodDeclaration" /></node><node concept="1TJgyj" id="6pMrf000013" role="1TKVEi"><property role="IQ2ns" value="8304082404516600013" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="typeArguments" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="7cY1JcMvw00" /></node></node>
-<node concept="1TIwiD" id="6pMrf000020"><property role="EcuMT" value="8304082404516600020" /><property role="34LRSv" value="unbound method ref" /><property role="TrG5h" value="UnboundMethodReference" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pMrf000021" role="1TKVEi"><property role="IQ2ns" value="8304082404516600021" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="type" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMvw00" /></node><node concept="1TJgyj" id="6pMrf000022" role="1TKVEi"><property role="IQ2ns" value="8304082404516600022" /><property role="20kJfa" value="target" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="e1JcMvOOMD0" resolve="MethodDeclaration" /></node><node concept="1TJgyj" id="6pMrf000023" role="1TKVEi"><property role="IQ2ns" value="8304082404516600023" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="typeArguments" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="7cY1JcMvw00" /></node></node>
-<node concept="1TIwiD" id="6pImp000000"><property role="EcuMT" value="8304082404516700000" /><property role="34LRSv" value="import" /><property role="TrG5h" value="ImportDeclaration" /><ref role="1TJDcQ" node="7cY1JcMv77Y" resolve="Statement" /><node concept="1TJgyj" id="6pImp000001" role="1TKVEi"><property role="IQ2ns" value="8304082404516700001" /><property role="20kJfa" value="target" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv77Q" resolve="File" /></node></node>
-<node concept="1TIwiD" id="6pEnm000000"><property role="EcuMT" value="8304082404516800000" /><property role="TrG5h" value="EnumEntry" /><ref role="1TJDcQ" to="tpck:gw2VY9q" resolve="BaseConcept" /><node concept="1TJgyi" id="6pEnm000001" role="1TKVEl"><property role="IQ2nx" value="8304082404516800001" /><property role="TrG5h" value="name" /><ref role="AX2Wp" to="tpck:fKAOsGN" resolve="string" /></node><node concept="1TJgyj" id="6pEnm000002" role="1TKVEi"><property role="IQ2ns" value="8304082404516800002" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="fields" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="7cY1JcMvA01" /></node></node>
-<node concept="1TIwiD" id="6pEnm000010"><property role="EcuMT" value="8304082404516800010" /><property role="34LRSv" value="enum" /><property role="TrG5h" value="EnumDeclaration" /><ref role="1TJDcQ" node="7cY1JcMv77Y" resolve="Statement" /><node concept="1TJgyi" id="6pEnm000011" role="1TKVEl"><property role="IQ2nx" value="8304082404516800011" /><property role="TrG5h" value="name" /><ref role="AX2Wp" to="tpck:fKAOsGN" resolve="string" /></node><node concept="1TJgyj" id="6pEnm000012" role="1TKVEi"><property role="IQ2ns" value="8304082404516800012" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="entries" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="6pEnm000000" /></node><node concept="1TJgyj" id="6pEnm000013" role="1TKVEi"><property role="IQ2ns" value="8304082404516800013" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="typeParameters" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="6p3Gt000000" /></node></node>
-<node concept="1TIwiD" id="6pEnm000020"><property role="EcuMT" value="8304082404516800020" /><property role="34LRSv" value="enum type" /><property role="TrG5h" value="EnumType" /><ref role="1TJDcQ" node="7cY1JcMvw00" resolve="Type" /><node concept="1TJgyj" id="6pEnm000021" role="1TKVEi"><property role="IQ2ns" value="8304082404516800021" /><property role="20kJfa" value="target" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="6pEnm000010" /></node><node concept="1TJgyj" id="6pEnm000022" role="1TKVEi"><property role="IQ2ns" value="8304082404516800022" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="typeArguments" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="7cY1JcMvw00" /></node></node>
-<node concept="1TIwiD" id="6pEnm000030"><property role="EcuMT" value="8304082404516800030" /><property role="34LRSv" value="enum value" /><property role="TrG5h" value="EnumValue" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pEnm000031" role="1TKVEi"><property role="IQ2ns" value="8304082404516800031" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="type" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="6pEnm000020" /></node><node concept="1TJgyj" id="6pEnm000032" role="1TKVEi"><property role="IQ2ns" value="8304082404516800032" /><property role="20kJfa" value="target" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="6pEnm000000" /></node><node concept="1TJgyj" id="6pEnm000033" role="1TKVEi"><property role="IQ2ns" value="8304082404516800033" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="arguments" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="7cY1JcMv783" /></node></node>
-<node concept="1TIwiD" id="6pEnm000040"><property role="EcuMT" value="8304082404516800040" /><property role="TrG5h" value="EnumCase" /><ref role="1TJDcQ" to="tpck:gw2VY9q" resolve="BaseConcept" /><node concept="1TJgyj" id="6pEnm000041" role="1TKVEi"><property role="IQ2ns" value="8304082404516800041" /><property role="20kJfa" value="target" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="6pEnm000000" /></node><node concept="1TJgyj" id="6pEnm000042" role="1TKVEi"><property role="IQ2ns" value="8304082404516800042" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="value" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node><node concept="1TJgyj" id="6pEnm000043" role="1TKVEi"><property role="IQ2ns" value="8304082404516800043" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="bindings" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="7cY1JcMvA01" /></node></node>
-<node concept="1TIwiD" id="6pEnm000050"><property role="EcuMT" value="8304082404516800050" /><property role="34LRSv" value="match" /><property role="TrG5h" value="EnumMatch" /><ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" /><node concept="1TJgyj" id="6pEnm000051" role="1TKVEi"><property role="IQ2ns" value="8304082404516800051" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="subject" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMv783" /></node><node concept="1TJgyj" id="6pEnm000052" role="1TKVEi"><property role="IQ2ns" value="8304082404516800052" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="type" /><property role="20lbJX" value="fLJekj4/_1" /><ref role="20lvS9" node="7cY1JcMvw00" /></node><node concept="1TJgyj" id="6pEnm000053" role="1TKVEi"><property role="IQ2ns" value="8304082404516800053" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="cases" /><property role="20lbJX" value="fLJekj5/_0__n" /><ref role="20lvS9" node="6pEnm000040" /></node><node concept="1TJgyj" id="6pEnm000054" role="1TKVEi"><property role="IQ2ns" value="8304082404516800054" /><property role="20lmBu" value="fLJjDmT/aggregation" /><property role="20kJfa" value="elseValue" /><ref role="20lvS9" node="7cY1JcMv783" /></node></node>
+  <node concept="1TIwiD" id="6pMrf000000">
+    <property role="EcuMT" value="8304082404516600000" />
+    <property role="34LRSv" value="method ref" />
+    <property role="TrG5h" value="MethodReference" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pMrf000001" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516600001" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="receiver" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pMrf000002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516600002" />
+      <property role="20kJfa" value="target" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="e1JcMvOOMD0" resolve="MethodDeclaration" />
+    </node>
+    <node concept="1TJgyj" id="6pMrf000003" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516600003" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="typeArguments" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pMrf000010">
+    <property role="EcuMT" value="8304082404516600010" />
+    <property role="34LRSv" value="safe method ref" />
+    <property role="TrG5h" value="SafeMethodReference" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pMrf000011" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516600011" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="receiver" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pMrf000012" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516600012" />
+      <property role="20kJfa" value="target" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="e1JcMvOOMD0" resolve="MethodDeclaration" />
+    </node>
+    <node concept="1TJgyj" id="6pMrf000013" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516600013" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="typeArguments" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pMrf000020">
+    <property role="EcuMT" value="8304082404516600020" />
+    <property role="34LRSv" value="unbound method ref" />
+    <property role="TrG5h" value="UnboundMethodReference" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pMrf000021" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516600021" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="type" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
+    </node>
+    <node concept="1TJgyj" id="6pMrf000022" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516600022" />
+      <property role="20kJfa" value="target" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="e1JcMvOOMD0" resolve="MethodDeclaration" />
+    </node>
+    <node concept="1TJgyj" id="6pMrf000023" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516600023" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="typeArguments" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pImp000000">
+    <property role="EcuMT" value="8304082404516700000" />
+    <property role="34LRSv" value="import" />
+    <property role="TrG5h" value="ImportDeclaration" />
+    <ref role="1TJDcQ" node="7cY1JcMv77Y" resolve="Statement" />
+    <node concept="1TJgyj" id="6pImp000001" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516700001" />
+      <property role="20kJfa" value="target" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv77Q" resolve="File" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pEnm000000">
+    <property role="EcuMT" value="8304082404516800000" />
+    <property role="TrG5h" value="EnumEntry" />
+    <ref role="1TJDcQ" to="tpck:gw2VY9q" resolve="BaseConcept" />
+    <node concept="1TJgyi" id="6pEnm000001" role="1TKVEl">
+      <property role="IQ2nx" value="8304082404516800001" />
+      <property role="TrG5h" value="name" />
+      <ref role="AX2Wp" to="tpck:fKAOsGN" resolve="string" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800002" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="fields" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="7cY1JcMvA01" resolve="Parameter" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pEnm000010">
+    <property role="EcuMT" value="8304082404516800010" />
+    <property role="34LRSv" value="enum" />
+    <property role="TrG5h" value="EnumDeclaration" />
+    <ref role="1TJDcQ" node="7cY1JcMv77Y" resolve="Statement" />
+    <node concept="1TJgyi" id="6pEnm000011" role="1TKVEl">
+      <property role="IQ2nx" value="8304082404516800011" />
+      <property role="TrG5h" value="name" />
+      <ref role="AX2Wp" to="tpck:fKAOsGN" resolve="string" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000012" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800012" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="entries" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="6pEnm000000" resolve="EnumEntry" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000013" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800013" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="typeParameters" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="6p3Gt000000" resolve="TypeParameter" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pEnm000020">
+    <property role="EcuMT" value="8304082404516800020" />
+    <property role="34LRSv" value="enum type" />
+    <property role="TrG5h" value="EnumType" />
+    <ref role="1TJDcQ" node="7cY1JcMvw00" resolve="Type" />
+    <node concept="1TJgyj" id="6pEnm000021" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800021" />
+      <property role="20kJfa" value="target" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="6pEnm000010" resolve="EnumDeclaration" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000022" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800022" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="typeArguments" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pEnm000030">
+    <property role="EcuMT" value="8304082404516800030" />
+    <property role="34LRSv" value="enum value" />
+    <property role="TrG5h" value="EnumValue" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pEnm000031" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800031" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="type" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="6pEnm000020" resolve="EnumType" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000032" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800032" />
+      <property role="20kJfa" value="target" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="6pEnm000000" resolve="EnumEntry" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000033" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800033" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="arguments" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pEnm000040">
+    <property role="EcuMT" value="8304082404516800040" />
+    <property role="TrG5h" value="EnumCase" />
+    <ref role="1TJDcQ" to="tpck:gw2VY9q" resolve="BaseConcept" />
+    <node concept="1TJgyj" id="6pEnm000041" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800041" />
+      <property role="20kJfa" value="target" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="6pEnm000000" resolve="EnumEntry" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000042" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800042" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="value" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000043" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800043" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="bindings" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="7cY1JcMvA01" resolve="Parameter" />
+    </node>
+  </node>
+  <node concept="1TIwiD" id="6pEnm000050">
+    <property role="EcuMT" value="8304082404516800050" />
+    <property role="34LRSv" value="match" />
+    <property role="TrG5h" value="EnumMatch" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pEnm000051" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800051" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="subject" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000052" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800052" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="type" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000053" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800053" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="cases" />
+      <property role="20lbJX" value="fLJekj5/_0__n" />
+      <ref role="20lvS9" node="6pEnm000040" resolve="EnumCase" />
+    </node>
+    <node concept="1TJgyj" id="6pEnm000054" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404516800054" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="elseValue" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
   <node concept="Az7Fb" id="6pNcc000002">
     <property role="3F6X1D" value="8304082404516500002" />
     <property role="TrG5h" value="NullCheckOperator" />
@@ -1989,7 +2314,7 @@
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="typeArguments" />
       <property role="20lbJX" value="fLJekj5/_0__n" />
-      <ref role="20lvS9" node="7cY1JcMvw00" />
+      <ref role="20lvS9" node="7cY1JcMvw00" resolve="Type" />
     </node>
   </node>
   <node concept="1TIwiD" id="6pcNa000000">
@@ -2021,13 +2346,13 @@
     <property role="EcuMT" value="8304082404515700000" />
     <property role="TrG5h" value="TemplatePart" />
     <property role="R5$K7" value="true" />
-    <ref role="1TJDcQ" to="tpck:gw2VY9q" />
+    <ref role="1TJDcQ" to="tpck:gw2VY9q" resolve="BaseConcept" />
   </node>
   <node concept="1TIwiD" id="6pCtmCon002">
     <property role="EcuMT" value="8304082404515700010" />
     <property role="TrG5h" value="TemplateText" />
     <property role="34LRSv" value="text" />
-    <ref role="1TJDcQ" node="6pCtmCon001" />
+    <ref role="1TJDcQ" node="6pCtmCon001" resolve="TemplatePart" />
     <node concept="1TJgyi" id="6pCtmMem001" role="1TKVEl">
       <property role="IQ2nx" value="8304082404515700011" />
       <property role="TrG5h" value="value" />
@@ -2038,26 +2363,26 @@
     <property role="EcuMT" value="8304082404515700020" />
     <property role="TrG5h" value="TemplateExpression" />
     <property role="34LRSv" value="${" />
-    <ref role="1TJDcQ" node="6pCtmCon001" />
+    <ref role="1TJDcQ" node="6pCtmCon001" resolve="TemplatePart" />
     <node concept="1TJgyj" id="6pCtmMem002" role="1TKVEi">
       <property role="IQ2ns" value="8304082404515700021" />
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="expression" />
       <property role="20lbJX" value="fLJekj4/_1" />
-      <ref role="20lvS9" node="7cY1JcMv783" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
     </node>
   </node>
   <node concept="1TIwiD" id="6pCtmCon004">
     <property role="EcuMT" value="8304082404515700030" />
     <property role="TrG5h" value="StringTemplate" />
     <property role="34LRSv" value="$&quot;" />
-    <ref role="1TJDcQ" node="7cY1JcMv783" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
     <node concept="1TJgyj" id="6pCtmMem003" role="1TKVEi">
       <property role="IQ2ns" value="8304082404515700031" />
       <property role="20lmBu" value="fLJjDmT/aggregation" />
       <property role="20kJfa" value="parts" />
       <property role="20lbJX" value="fLJekj5/_0__n" />
-      <ref role="20lvS9" node="6pCtmCon001" />
+      <ref role="20lvS9" node="6pCtmCon001" resolve="TemplatePart" />
     </node>
   </node>
   <node concept="1TIwiD" id="6pDhoCon001">
@@ -2187,13 +2512,13 @@
       <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
     </node>
   </node>
-  <node concept="1TIwiD" id="6pVar0000010">
+  <node concept="1TIwiD" id="9Var0000010">
     <property role="EcuMT" value="8304082404515900001" />
     <property role="34LRSv" value="out" />
     <property role="TrG5h" value="OutTypeParameter" />
     <ref role="1TJDcQ" node="6p3Gt000000" resolve="TypeParameter" />
   </node>
-  <node concept="1TIwiD" id="6pVar0000020">
+  <node concept="1TIwiD" id="9Var0000020">
     <property role="EcuMT" value="8304082404515900002" />
     <property role="34LRSv" value="in" />
     <property role="TrG5h" value="InTypeParameter" />

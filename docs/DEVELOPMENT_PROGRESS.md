@@ -2,6 +2,21 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## MPSから直接実行（2026-12-26）
+
+- **済み**: エディタのノード（`SNode`）を写し取る`lunet.mps.SNodeSnapshot`、実行して結果をダイアログに出す`lunet.mps.LunetRunner`（`languages/Lunet.runtime/mps-src/`）、jarを作る`build_jar.py`。
+- **検証**: `tests/mps/SNodeSnapshotTest.java`（代役の`SNode`で、保存ファイルからの実行と出力が一致）。実際のMPS上では未確認。
+- **MPS**: `Lunet.runtime`にjarをライブラリとして追加し、言語に`intentions`アスペクトの「Run Lunet File」を追加した。File内でAlt+Enterから実行する。
+- **MPSで確認**: ユーザーがRebuildと再起動の後、「Run Lunet File」で`main`の実行結果がダイアログに出ることを確認した。未保存の編集が反映されることは未確認。
+
+jarの作り方（引数はMPSのインストール先）:
+
+```powershell
+python languages/Lunet.runtime/build_jar.py "<MPSのインストール先>"
+```
+
+テストは`lib/lunet-runtime.jar`とMPSの`lib/mps-openapi.jar`をクラスパスに指定してコンパイル・実行し、引数にSandboxのモデルを渡す。ランタイムを変更したらjarを作り直す。
+
 ## `this`経路の絞り込みと期待型の拡大（2026-12-26、MPS未確認）
 
 - **`this`の絞り込み**: `if (this.held == null) { return 0 }`の後は、不変フィールドの`this.held`を非nullとして扱う。可変フィールドは従来どおり絞り込まない。
