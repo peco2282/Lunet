@@ -522,3 +522,5 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase24Flat | 関数参照を`flatMap` | Success(10) |
 | phase24Error | 失敗のエラーに`mapError` | Failure(rejected) |
 | phase24Fallback | 失敗に`unwrapOr(0)` | 0 |
+| phase25Narrowed | nullチェック後の`this.held`を型引数推論に使う | 7 |
+| phase25Expected | 引数の型から型引数を決める | 0 |

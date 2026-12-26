@@ -176,7 +176,7 @@ fn forward<U>(value: U): U => identity<U>(value)
 
 TypeParameterは関数直下の独自nameを持つ宣言。TypeParameterTypeは宣言への必須実参照を持ち、最寄りの通常関数のtypeParametersがscopeに入る。LambdaBodyは型パラメータを宣言せず、包含する通常関数の型スコープを引き継ぐ。別関数の同名Tは別の型であり、名前文字列で照合しない。重複名・空名を診断する。関数はFile直下に限る。
 
-GenericFunctionCallはFunctionDeclarationへの必須参照と、typeArguments／argumentsのリストを持つ。対象は同じFile直下に限り、前方参照・再帰を許す。型引数・値引数の個数を照合し、不一致時にリスト範囲外へアクセスしない。型引数を省略したGenericFunctionCallと通常FunctionCallは値引数から推論する。型引数を省略した通常のFunctionCallは名前付き引数に対応する。型引数の明示・省略のどちらでも名前付き引数と既定引数を使える。値の引数で決まらない型引数は、型注釈のある変数、return文、式本体の戻り型から推論する。
+GenericFunctionCallはFunctionDeclarationへの必須参照と、typeArguments／argumentsのリストを持つ。対象は同じFile直下に限り、前方参照・再帰を許す。型引数・値引数の個数を照合し、不一致時にリスト範囲外へアクセスしない。型引数を省略したGenericFunctionCallと通常FunctionCallは値引数から推論する。型引数を省略した通常のFunctionCallは名前付き引数に対応する。型引数の明示・省略のどちらでも名前付き引数と既定引数を使える。値の引数で決まらない型引数は、型注釈のある変数、return文、式本体の戻り型、代入先の型注釈、型引数を持たない関数の引数型から推論する。
 
 静的な照合は、引数・戻り値のArray／Nullable／FunctionTypeの全子構造をたどり、葉がTypeParameterTypeなら、そのtargetの宣言位置に対応する実型引数を使用して外側の型構造を組み直す。それ以外の具体型は既存の方向付き互換性を使う。呼出し型は置換後の戻り値型。宣言のTや元モデルを呼出しごとに書き換えず、異なる呼出しを干渉させない。
 
@@ -313,7 +313,7 @@ Smart Castの対象: 不変のval／Parameterと、ローカルのvarの条件�
 
 null検査: `x == null`／`x != null`はBoolを返す（オペランドはnullableか型パラメータ）。`x != null`が真、または`x == null`が偽の経路では、`x`はnullableを外した型として扱われる（Smart Castと同じ経路・制限）。
 
-nullable同士の比較: `==`／`!=`は同じ型（Int／String／Bool）のnullable値も比較でき、両方nullなら等しい。順序比較は非nullのIntだけ。`a?.b != null`、`a?.b == リテラル`、`a?.b is T`（Tは非nullable）は、`?.`連鎖の先頭の変数を非nullに絞る。変数から始まる不変フィールドの経路（`a.b`）も同じ条件で絞り込む（`var`フィールドと`this`起点は対象外）。`==`／`!=`は同じrecord型の値をフィールドの値で、classのインスタンスを同一性で比較する。
+nullable同士の比較: `==`／`!=`は同じ型（Int／String／Bool）のnullable値も比較でき、両方nullなら等しい。順序比較は非nullのIntだけ。`a?.b != null`、`a?.b == リテラル`、`a?.b is T`（Tは非nullable）は、`?.`連鎖の先頭の変数を非nullに絞る。変数から始まる不変フィールドの経路（`a.b`）も同じ条件で絞り込む（`this`から始まる経路も同じ。`var`フィールドは対象外）。`==`／`!=`は同じrecord型の値をフィールドの値で、classのインスタンスを同一性で比較する。
 
 ## enumとmatch
 

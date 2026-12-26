@@ -161,6 +161,24 @@ public final class SmartCastRuntimeTest {
         error("Ordering comparisons",()->run(var("r",cmp.apply("<",new Node[]{none.apply(n("IntType")),i(1)}))));
         error("same type",()->run(var("r",cmp.apply("==",new Node[]{none.apply(n("StringType")),i(1)}))));
         error("same type",()->run(var("r",cmp.apply("==",new Node[]{none.apply(n("StringType")),none.apply(n("IntType"))}))));
+        // this.field narrows like a variable path when the field is immutable
+        java.util.function.Function<Boolean,String> own=guarded->{
+            N v=n("RecordField").p("name","v").c("typeAnnotation",n("NullableType").c("baseType",n("IntType")));
+            N declaration=n("ClassDeclaration").p("name","Own").c("fields",v);
+            N bound=n("TypeParameter").p("name","T").c("upperBound",n("IntType"));
+            N bx=n("Parameter").p("name","x").c("typeAnnotation",type("TypeParameterType",bound));
+            N take=n("FunctionDeclaration").p("name","take").c("typeParameters",bound).c("params",bx).c("returnType",n("IntType")).c("expressionBody",ref(bx));
+            java.util.function.Supplier<N> access=()->field(self(declaration),v);
+            Node use=n("GenericFunctionCall").t(take).c("arguments",access.get());
+            List<Node> body=new ArrayList<>();
+            if(guarded) body.add(n("IfStatement").c("condition",n("NullCheckExpression").p("operator","==").c("operand",access.get())).c("body",block(ret(i(0)))));
+            body.add(ret(use));
+            N probe=n("MethodDeclaration").p("name","probe").c("returnType",n("IntType")).c("body",block(body.toArray(Node[]::new)));
+            declaration.c("methods",probe);
+            return Value.display(run(declaration,take,var("r",call(construct(declaration,i(21)),probe))).get("r"));
+        };
+        eq(own.apply(true),"21");
+        error("",()->own.apply(false));
         // a present result of a safe navigation chain proves the receiver present
         N field=n("RecordField").p("name","v").c("typeAnnotation",n("IntType"));
         N boxRecord=n("RecordDeclaration").p("name","Box").c("fields",field);

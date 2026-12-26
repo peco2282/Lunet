@@ -67,6 +67,19 @@ public final class GenericNamedArgumentRuntimeTest {
         error("Positional argument after",()->eval.apply(new Node[]{named.apply(a,i(5)),s("x")}));
         eq(Value.display(run(first,var("r",n("GenericFunctionCall").t(first).c("typeArguments",n("IntType"),n("IntType")).c("arguments",named.apply(b,i(2)),named.apply(a,i(1))))).get("r")),"1");
         error("Type mismatch",()->run(first,var("r",n("GenericFunctionCall").t(first).c("typeArguments",n("IntType"),n("StringType")).c("arguments",named.apply(a,i(1)),named.apply(b,i(2))))));
+        // a type argument that only the result mentions comes from where the value goes
+        N r=n("TypeParameter").p("name","R");
+        N none=n("FunctionDeclaration").p("name","none").c("typeParameters",r)
+            .c("returnType",n("NullableType").c("baseType",type("TypeParameterType",r)))
+            .c("expressionBody",n("NullLiteral").c("type",n("NullableType").c("baseType",type("TypeParameterType",r))));
+        N slot=n("Parameter").p("name","slot").c("typeAnnotation",n("NullableType").c("baseType",n("IntType")));
+        N take=n("FunctionDeclaration").p("name","take").c("params",slot).c("returnType",n("IntType")).c("expressionBody",i(9));
+        java.util.function.Supplier<N> missing=()->n("FunctionCall").t(none);
+        eq(run(none,take,var("x",n("FunctionCall").t(take).c("arguments",missing.get()))).get("x"),"9");
+        eq(run(none,take,var("x",n("FunctionCall").t(take).c("arguments",named.apply(slot,missing.get())))).get("x"),"9");
+        N held=n("MutableVariableDeclaration").p("name","held").c("typeAnnotation",n("NullableType").c("baseType",n("IntType"))).c("value",i(1));
+        eq(run(none,held,n("AssignmentStatement").c("target",ref(held)).c("value",missing.get())).get("held"),"null");
+        error("Cannot infer",()->run(none,var("x",missing.get())));
         if(args.length>0){var saved=new Interpreter().executeFile(SavedModel.load(java.nio.file.Path.of(args[0]),"main"));
             eq(saved.get("phase2NamedGenericResult"),"7");}
         System.out.println("PASS: "+assertions+" generic named argument assertions");

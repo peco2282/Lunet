@@ -132,7 +132,7 @@ final class TypeInference {
         return TypeArguments.bind(parameters, actual, caller);
     }
 
-    /** The annotated variable, return statement or expression body that a call's value goes into. */
+    /** The declared type of wherever a call's value goes: a variable, assignment, parameter or result. */
     private Node expectedResult(Node call, Environment caller) {
         Node parent = parents.get(call);
         if (parent == null) return null;
@@ -144,7 +144,23 @@ final class TypeInference {
                 if (ObjectSupport.callable(owner)) { type = owner.child("returnType"); break; }
             }
         } else if (ObjectSupport.callable(parent) && parent.child("expressionBody") == call) type = parent.child("returnType");
+        else if ("AssignmentStatement".equals(parent.kind()) && parent.child("value") == call) {
+            Node target = parent.child("target");
+            if (target != null && target.target() != null) type = target.target().child("typeAnnotation");
+        } else if ("NamedArgument".equals(parent.kind())) {
+            if (parent.target() != null && argumentOfPlainCall(parents.get(parent))) type = parent.target().child("typeAnnotation");
+        } else if (argumentOfPlainCall(parent)) {
+            int position = parent.children("arguments").indexOf(call);
+            List<Node> formals = parent.target().children("params");
+            if (position >= 0 && position < formals.size()) type = formals.get(position).child("typeAnnotation");
+        }
         return type == null ? null : caller.resolveType(type);
+    }
+
+    /** A callee with its own type parameters cannot say what its arguments are expected to be. */
+    private static boolean argumentOfPlainCall(Node call) {
+        return call != null && "FunctionCall".equals(call.kind()) && call.target() != null
+                && call.target().children("typeParameters").isEmpty();
     }
 
     /** Aligns positional-then-named arguments with the parameters, without evaluating them. */
@@ -585,6 +601,7 @@ final class TypeInference {
         // are excluded once reassigned, because any call may assign them.
         boolean flowVar = "MutableVariableDeclaration".equals(target == null ? "" : target.kind()) && reassigned(target);
         if (target == null || !("VariableDeclaration".equals(target.kind()) || "Parameter".equals(target.kind())
+                || "ThisExpression".equals(target.kind())
                 || "MutableVariableDeclaration".equals(target.kind())
                         && (!flowVar || "Block".equals(parents.get(target) == null ? "" : parents.get(target).kind())))) return null;
         boolean lambdaCrossed = false;
@@ -685,6 +702,8 @@ final class TypeInference {
     private static Node pathRoot(Node access) {
         for (int depth = 0; access != null && depth < 128; depth++) {
             if ("VariableReference".equals(access.kind())) return access.target();
+            // this never changes, so it can start a path like a val
+            if ("ThisExpression".equals(access.kind())) return access;
             if (!"RecordFieldAccess".equals(access.kind()) || access.target() == null
                     || "MutableField".equals(access.target().kind())) return null;
             access = access.child("receiver");
@@ -698,6 +717,7 @@ final class TypeInference {
             if ("VariableReference".equals(subject.kind())) {
                 return "VariableReference".equals(candidate.kind()) && candidate.target() == subject.target();
             }
+            if ("ThisExpression".equals(subject.kind())) return "ThisExpression".equals(candidate.kind());
             if (!Set.of("RecordFieldAccess", "SafeFieldAccess").contains(candidate.kind())
                     || candidate.target() != subject.target()) return false;
             subject = subject.child("receiver");
