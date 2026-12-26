@@ -518,3 +518,7 @@ MPS確認: IntRangeの表示・入力・補完、参照移動・rename追従、S
 | phase22Text | `Phase22Option<String>.Some("x")` | Phase22Option.Some(x) |
 | phase23Doubled | `?`で成功値を取り出して2倍 | Success(42) |
 | phase23Rejected | `?`で失敗をそのまま返す | Failure(negative) |
+| phase24Mapped | 成功値に`map` | Success(50) |
+| phase24Flat | 関数参照を`flatMap` | Success(10) |
+| phase24Error | 失敗のエラーに`mapError` | Failure(rejected) |
+| phase24Fallback | 失敗に`unwrapOr(0)` | 0 |

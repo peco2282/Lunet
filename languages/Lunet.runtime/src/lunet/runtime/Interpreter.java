@@ -513,6 +513,8 @@ public final class Interpreter {
                 case "StringConcatenation" -> concatenate(node, env);
                 case "AsyncExpression" -> startTask(node, env);
                 case "TryExpression" -> propagate(node, env);
+                case "ResultMap", "ResultMapError", "ResultFlatMap" -> transformResult(node, env);
+                case "ResultUnwrapOr" -> unwrapOr(node, env);
                 case "SuccessExpression" -> new Value.ResultValue(true, evaluateExpression(node.child("value"), env));
                 case "FailureExpression" -> new Value.ResultValue(false, evaluateExpression(node.child("value"), env));
                 case "ResultMatchExpression" -> matchResult(node, env);
@@ -702,6 +704,35 @@ public final class Interpreter {
             }
         }
         throw new RuntimeError("? outside function");
+    }
+
+    /** map and flatMap act on a success, mapError on a failure; the other side passes through unchanged. */
+    private Value transformResult(Node node, Environment env) {
+        Value.ResultValue result = resultValue(evaluateExpression(require(node.child("operand"), "Result operand"), env));
+        Value.FunctionValue function = functionValue(evaluateExpression(require(node.child("function"), "function"), env));
+        boolean onSuccess = !"ResultMapError".equals(node.kind());
+        if (result.success() != onSuccess) return result;
+        Value answer = applyFunction(function, result.value());
+        if ("ResultFlatMap".equals(node.kind())) return resultValue(answer);
+        return new Value.ResultValue(onSuccess, answer);
+    }
+
+    /** The fallback is evaluated only for a failure. */
+    private Value unwrapOr(Node node, Environment env) {
+        Value.ResultValue result = resultValue(evaluateExpression(require(node.child("operand"), "Result operand"), env));
+        if (result.success()) return result.value();
+        Value fallback = evaluateExpression(require(node.child("value"), "fallback"), env);
+        Node operand = env.resolveType(TypeInference.typeOf(node.child("operand"), env, parents, 0));
+        if (operand != null && operand.children("typeArguments").size() == 2
+                && !"NothingType".equals(operand.children("typeArguments").get(0).kind())) {
+            checkType(operand.children("typeArguments").get(0), fallback, true);
+        }
+        return fallback;
+    }
+
+    private static Value.ResultValue resultValue(Value value) {
+        if (value instanceof Value.ResultValue result) return result;
+        throw new RuntimeError("Expected a Result");
     }
 
     private Value matchResult(Node node, Environment env) {

@@ -321,4 +321,4 @@ nullable同士の比較: `==`／`!=`は同じ型（Int／String／Bool）のnull
 
 ## ResultとTry
 
-`Result<T, E>`は値の型とエラーの型を持つ（引数なしの`Result`も使える）。`Success(x)`と`Failure(e)`は、決まらない側が`Nothing`のResultになる。`expr?`は成功なら値を取り出し、失敗なら包含する関数からそのResultを返す。`?`は戻り値がResultの関数の中でだけ使え、失敗の型は関数のエラー型に適合する必要がある。
+`Result<T, E>`は値の型とエラーの型を持つ（引数なしの`Result`も使える）。`Success(x)`と`Failure(e)`は、決まらない側が`Nothing`のResultになる。`expr?`は成功なら値を取り出し、失敗なら包含する関数からそのResultを返す。`?`は戻り値がResultの関数の中でだけ使え、失敗の型は関数のエラー型に適合する必要がある。型引数のある`Result`には`map`／`mapError`／`flatMap`／`unwrapOr`があり、対象にならない側はそのまま通る。`unwrapOr`の代替値は失敗のときだけ評価する。

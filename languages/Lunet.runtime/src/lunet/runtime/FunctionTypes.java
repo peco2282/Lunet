@@ -108,6 +108,14 @@ final class FunctionTypes {
             int index = parent.children("arguments").indexOf(lambda);
             if (function != null && "FunctionType".equals(function.kind()) && index >= 0
                     && index < function.children("parameterTypes").size()) type = function.children("parameterTypes").get(index);
+        } else if (Set.of("ResultMap", "ResultMapError", "ResultFlatMap").contains(parent.kind())
+                && parent.child("function") == lambda) {
+            Node operand = env.resolveType(TypeInference.typeOf(parent.child("operand"), env, parents, depth + 1));
+            if (operand != null && "ResultType".equals(operand.kind()) && operand.children("typeArguments").size() == 2) {
+                Node input = operand.children("typeArguments").get("ResultMapError".equals(parent.kind()) ? 1 : 0);
+                // the body decides the result type
+                return of(List.of(env.resolveType(input)), TypeInference.nullableAny());
+            }
         } else if (Set.of("ArrayMap", "ArrayFilter", "ArrayAny", "ArrayAll", "ArrayFind", "ArrayFold").contains(parent.kind())
                 && parent.child("function") == lambda) {
             Node array = env.resolveType(TypeInference.typeOf(parent.child("array"), env, parents, depth + 1));

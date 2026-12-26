@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## Resultの操作（2026-12-26、MPS未確認）
+
+- **追加**: `r.map(f)`（成功値に適用）、`r.mapError(f)`（エラーに適用）、`r.flatMap(f)`（`f`がResultを返す）、`r.unwrapOr(x)`（失敗のときだけ`x`を評価）。対象は型引数のある`Result<T, E>`。`f`はラムダか関数参照。
+- **MPS**: `ResultMap`／`ResultMapError`／`ResultFlatMap`／`ResultUnwrapOr`の構造・Editor・型規則。型注釈のないラムダの引数は対象の型引数から決める（MPSでの推論は未確認）。
+- 検証: Javaテスト（`ResultRuntimeTest`30件）、Sandbox CLI（`phase24Mapped` = Success(50)、`phase24Flat` = Success(10)、`phase24Error` = Failure(rejected)、`phase24Fallback` = 0）、XML／ID／registry・優先順位・ブロック内の変数参照。MPSのRebuild・Check Model・表示は未確認で、未コミット。
+- 未対応: 型引数のない`Result`への操作、`isSuccess`などの判定。
+
 ## 型引数を持つResultと`?`（2026-12-26、MPS未確認）
 
 - **型**: `ResultType`に`typeArguments`（0個か2個）を追加し、`Result<Int, String>`と書けるようにした。引数なしの`Result`はすべてのResultを受け取るが、型引数のある`Result`へは代入できない。
@@ -9,7 +16,7 @@
 - **`?`**: `expr?`（`TryExpression`、エイリアス`try ?`）は、成功なら値を取り出し、失敗ならそのResultを包含する関数の戻り値として返す。関数の中でだけ使え、戻り値型はResultでエラー型が合う必要がある。既定引数、`async`、`defer`の中では使えない。
 - **MPS**: 構造・Editor、`typeof`（Success／Failure／`?`）、`subtype_ResultType_arguments`、型引数の個数検査、型パラメータの位置と推論の走査への`Result`の追加、`match`の対象検査を型引数付きにも対応。
 - 検証: Javaテスト（新規`ResultRuntimeTest`18件）、Sandbox CLI（`phase23Doubled` = Success(42)、`phase23Rejected` = Failure(negative)）、XML／ID／registry・優先順位。MPSのRebuild・Check Model・表示は未確認で、未コミット。
-- 未対応: `map`／`mapError`／`unwrapOr`などの操作、既存の`match`の束縛型をResultの型引数と照合する静的検査、型引数を持たない`Result`への`?`。
+- 未対応: 既存の`match`の束縛型をResultの型引数と照合する静的検査、型引数を持たない`Result`への`?`。
 
 ## genericなenum（2026-12-08、MPS未確認）
 

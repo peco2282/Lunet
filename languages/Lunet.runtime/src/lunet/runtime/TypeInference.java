@@ -412,6 +412,25 @@ final class TypeInference {
                 boolean success = "SuccessExpression".equals(expression.kind());
                 yield result(success ? payload : nothing, success ? nothing : payload);
             }
+            case "ResultMap", "ResultMapError", "ResultFlatMap", "ResultUnwrapOr" -> {
+                Node operand = caller.resolveType(expression(expression.child("operand"), caller, depth + 1));
+                if (operand == null || !"ResultType".equals(operand.kind()) || operand.children("typeArguments").size() != 2) {
+                    throw new RuntimeError("Result operations need a Result<T, E> type");
+                }
+                Node value = operand.children("typeArguments").get(0), error = operand.children("typeArguments").get(1);
+                if ("ResultUnwrapOr".equals(expression.kind())) {
+                    yield "NothingType".equals(value.kind()) ? expression(expression.child("value"), caller, depth + 1) : value;
+                }
+                Node function = expression.child("function");
+                Node answer = caller.resolveType("FunctionLambdaExpression".equals(function.kind())
+                        ? FunctionTypes.signature(function, caller, parents, depth + 1).child("returnType")
+                        : expression(function, caller, depth + 1).child("returnType"));
+                yield switch (expression.kind()) {
+                    case "ResultMap" -> result(answer, error);
+                    case "ResultMapError" -> result(value, answer);
+                    default -> answer;
+                };
+            }
             case "TryExpression" -> {
                 Node operand = caller.resolveType(expression(expression.child("operand"), caller, depth + 1));
                 if (operand == null || !"ResultType".equals(operand.kind()) || operand.children("typeArguments").size() != 2) {

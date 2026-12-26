@@ -74,7 +74,7 @@ Phase 1は2026-11-01時点でコード実装完了。Phase 2は部分実装（An
 | 拡張関数・分割代入・スコープ関数                                                                 | 未実装             | receiver・束縛・callable基盤が必要                       | let/run/apply/also/with/takeIf/takeUnlessなし                            |
 | 関数参照（`::name`・`::receiver.method`） | 実装済み（Java検証、MPS未確認） | FunctionReference／MethodReference／FunctionType値 | `::Type.method`も対応。既定引数付きは未対応 |
 | 可変長引数・合成・infix・文字列テンプレート・型alias・Spread                                      | 未実装             | 対応Conceptなし                                     | 既存の文字列連結は別Concept                                                      |
-| Result | 型引数と`?`を実装（Java検証、MPS未確認） | Success / Failure / ResultMatch / TryExpression、`Result<T,E>` | map/mapError/flatMap/unwrapOrは未対応 |
+| Result | 型引数と`?`を実装（Java検証、MPS未確認） | Success / Failure / ResultMatch / TryExpression、`Result<T,E>` | map/mapError/flatMap/unwrapOrも実装（型引数のあるResultが対象） |
 | defer                                                                            | 部分実装            | Editorあり。配置・脱出制御の静的検査なし                         | LIFO、return／例外／break／continue、ネスト、残りのcleanup実行、suppressed保持。終了時環境で本体評価 |
 | with / useリソース管理                                                                 | 未実装             | resource / close契約なし                            | recordのwithコピー更新とは別                                                    |
 | 契約                                                                               | 部分実装            | assertのBool検査あり                                 | assertあり。require/check/事後条件/不変条件なし                                     |

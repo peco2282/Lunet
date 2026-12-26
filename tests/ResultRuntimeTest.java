@@ -100,6 +100,43 @@ public final class ResultRuntimeTest {
         eq(run(keep, typed, var("r", call(keep, ref(typed), i(0)))).get("r"), "Success(7)");
         // a success alone says nothing about the error type
         error("Cannot infer type argument", () -> run(keep, var("r", call(keep, success(i(3)), i(0)))));
+        // map, mapError, flatMap and unwrapOr
+        java.util.function.BiFunction<N, Node, N> lambda = (p, body) -> n("FunctionLambdaExpression")
+                .c("implementation", n("LambdaBody").c("params", p).c("expressionBody", body));
+        java.util.function.BiFunction<String, Node[], N> op = (kind, parts) ->
+                n(kind).c("operand", parts[0]).c("ResultUnwrapOr".equals(kind) ? "value" : "function", parts[1]);
+        java.util.function.Supplier<N> good = () -> var("g", success(i(4))).c("typeAnnotation", intOrText.get());
+        java.util.function.Supplier<N> bad = () -> var("b", failure(s("no"))).c("typeAnnotation", intOrText.get());
+        java.util.function.BiFunction<String, N, N> times = (name, p) -> n("BinaryExpression").p("operator", "*").c("left", ref(p)).c("right", i(10));
+        N v1 = n("Parameter").p("name", "v"), g1 = good.get(), b1 = bad.get();
+        eq(run(g1, var("r", op.apply("ResultMap", new Node[]{ref(g1), lambda.apply(v1, times.apply("", v1))}))).get("r"), "Success(40)");
+        N v2 = n("Parameter").p("name", "v");
+        eq(run(b1, var("r", op.apply("ResultMap", new Node[]{ref(b1), lambda.apply(v2, times.apply("", v2))}))).get("r"), "Failure(no)");
+        N msg = n("Parameter").p("name", "m");
+        N b2 = bad.get(), g2 = good.get();
+        eq(run(b2, var("r", op.apply("ResultMapError", new Node[]{ref(b2), lambda.apply(msg, n("StringLiteral").p("value", "wrapped"))}))).get("r"), "Failure(wrapped)");
+        N msg2 = n("Parameter").p("name", "m");
+        eq(run(g2, var("r", op.apply("ResultMapError", new Node[]{ref(g2), lambda.apply(msg2, ref(msg2))}))).get("r"), "Success(4)");
+        N q = param("q", n("IntType")), g3 = good.get(), b3 = bad.get();
+        N half = fn("half", intOrText.get(), success(n("BinaryExpression").p("operator", "/").c("left", ref(q)).c("right", i(2))), q);
+        N reference = n("FunctionReference").t(half);
+        eq(run(half, g3, var("r", op.apply("ResultFlatMap", new Node[]{ref(g3), reference}))).get("r"), "Success(2)");
+        eq(run(half, b3, var("r", op.apply("ResultFlatMap", new Node[]{ref(b3), n("FunctionReference").t(half)}))).get("r"), "Failure(no)");
+        N g4 = good.get(), b4 = bad.get();
+        N zero = n("BinaryExpression").p("operator", "/").c("left", i(1)).c("right", i(0));
+        eq(run(g4, var("r", op.apply("ResultUnwrapOr", new Node[]{ref(g4), zero}))).get("r"), "4");
+        eq(run(b4, var("r", op.apply("ResultUnwrapOr", new Node[]{ref(b4), i(-1)}))).get("r"), "-1");
+        N b5 = bad.get();
+        error("Type mismatch", () -> run(b5, var("r", op.apply("ResultUnwrapOr", new Node[]{ref(b5), s("x")}))));
+        error("Expected a Result", () -> run(var("r", op.apply("ResultUnwrapOr", new Node[]{i(1), i(2)}))));
+        // the operations chain, and their static types feed a ?
+        N g5 = good.get(), v5 = n("Parameter").p("name", "v");
+        N chained = op.apply("ResultFlatMap", new Node[]{
+                op.apply("ResultMap", new Node[]{ref(g5), lambda.apply(v5, times.apply("", v5))}), n("FunctionReference").t(half)});
+        eq(run(half, g5, var("r", chained)).get("r"), "Success(20)");
+        N g6 = good.get();
+        N unwrap = fn("unwrap", intOrText.get(), success(attempt(op.apply("ResultFlatMap", new Node[]{success(i(8)), n("FunctionReference").t(half)}))));
+        eq(run(half, unwrap, var("r", call(unwrap))).get("r"), "Success(4)");
         System.out.println("PASS: " + assertions + " result assertions");
     }
 }
