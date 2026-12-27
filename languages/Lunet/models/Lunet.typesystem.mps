@@ -7332,6 +7332,67 @@
       </node>
     </node>
   </node>
+  <node concept="1YbPZF" id="6pNeg200001">
+    <property role="TrG5h" value="typeof_NegateExpression" />
+    <node concept="1YaCAy" id="6pNeg200002" role="1YuTPh">
+      <property role="TrG5h" value="negation" />
+      <ref role="1YaFvo" to="3ktp:6pNeg00001" resolve="NegateExpression" />
+    </node>
+    <node concept="3clFbS" id="6pNeg200003" role="18ibNy">
+      <node concept="1Z5TYs" id="6pNeg200004" role="3cqZAp">
+        <node concept="mw_s8" id="6pNeg200005" role="1ZfhK$">
+          <node concept="1Z2H0r" id="6pNeg200006" role="mwGJk">
+            <node concept="1YBJjd" id="6pNeg200007" role="1Z2MuG">
+              <ref role="1YBMHb" node="6pNeg200002" resolve="negation" />
+            </node>
+          </node>
+        </node>
+        <node concept="mw_s8" id="6pNeg200008" role="1ZfhKB">
+          <node concept="2pJPEk" id="6pNeg200009" role="mwGJk">
+            <node concept="2pJPED" id="6pNeg200010" role="2pJPEn">
+              <ref role="2pJxaS" to="3ktp:7cY1JcMvw01" resolve="IntType" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="3clFbJ" id="6pNeg200011" role="3cqZAp">
+        <node concept="3y3z36" id="6pNeg200012" role="3clFbw">
+          <node concept="2OqwBi" id="6pNeg200013" role="3uHU7B">
+            <node concept="1YBJjd" id="6pNeg200014" role="2Oq$k0">
+              <ref role="1YBMHb" node="6pNeg200002" resolve="negation" />
+            </node>
+            <node concept="3TrEf2" id="6pNeg200015" role="2OqNvi">
+              <ref role="3Tt5mk" to="3ktp:6pNeg00002" resolve="operand" />
+            </node>
+          </node>
+          <node concept="10Nm6u" id="6pNeg200016" role="3uHU7w" />
+        </node>
+        <node concept="3clFbS" id="6pNeg200017" role="3clFbx">
+          <node concept="1Z5TYs" id="6pNeg200018" role="3cqZAp">
+            <node concept="mw_s8" id="6pNeg200019" role="1ZfhK$">
+              <node concept="1Z2H0r" id="6pNeg200020" role="mwGJk">
+                <node concept="2OqwBi" id="6pNeg200021" role="1Z2MuG">
+                  <node concept="1YBJjd" id="6pNeg200022" role="2Oq$k0">
+                    <ref role="1YBMHb" node="6pNeg200002" resolve="negation" />
+                  </node>
+                  <node concept="3TrEf2" id="6pNeg200023" role="2OqNvi">
+                    <ref role="3Tt5mk" to="3ktp:6pNeg00002" resolve="operand" />
+                  </node>
+                </node>
+              </node>
+            </node>
+            <node concept="mw_s8" id="6pNeg200024" role="1ZfhKB">
+              <node concept="2pJPEk" id="6pNeg200025" role="mwGJk">
+                <node concept="2pJPED" id="6pNeg200026" role="2pJPEn">
+                  <ref role="2pJxaS" to="3ktp:7cY1JcMvw01" resolve="IntType" />
+                </node>
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+  </node>
   <node concept="1YbPZF" id="cY1JcMvH100">
     <property role="TrG5h" value="typeof_ArrayLength" />
     <node concept="1YaCAy" id="cY1JcMvH101" role="1YuTPh">

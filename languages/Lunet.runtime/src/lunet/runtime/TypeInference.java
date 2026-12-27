@@ -383,7 +383,7 @@ final class TypeInference {
                 yield "ArrayType".equals(caller.resolveType(left).kind()) ? left : scalar("IntType");
             }
             case "ArrayLength", "ArraySize", "ArrayReduction", "StringLength", "IntAbsolute", "IntSign",
-                 "RemainderExpression" -> scalar("IntType");
+                 "RemainderExpression", "NegateExpression" -> scalar("IntType");
             case "StringTrim", "StringLowercase", "StringUppercase", "ToStringExpression",
                  "StringConcatenation", "StringRemovePrefix", "StringRemoveSuffix", "StringRepeat", "ArrayJoin" -> scalar("StringType");
             case "StringSplit" -> wrapper("ArrayType", "elementType", scalar("StringType"));

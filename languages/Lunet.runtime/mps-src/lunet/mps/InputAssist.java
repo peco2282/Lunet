@@ -18,6 +18,11 @@ public final class InputAssist {
         while (true) {
             SNode parent = current.getParent();
             if (parent == null) return current;
+            // A prefix minus binds tighter than any operator typed after its operand.
+            if (parent.getConcept().getName().equals("NegateExpression")) {
+                current = parent;
+                continue;
+            }
             SContainmentLink link = current.getContainmentLink();
             String role = link == null ? "" : link.getName();
             if (!role.equals("right") && !role.equals("end")) return current;

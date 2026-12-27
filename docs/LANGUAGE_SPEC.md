@@ -63,6 +63,7 @@ Array<T>は専用の型Concept。通常の配列は不変の列であり、Shape
 | 明示`Array<T>` | elementTypeがあればtypeof(type)=type。入れ子を保持 | 注釈を値と再帰照合 |
 | `a[i]` | typeof(a)=Array<typeof(access)>、typeof(i)=Int | 配列と添字を評価、0基準。負数・範囲外・非配列を拒否 |
 | `Int op Int` | 左・右・結果Int | `+ - * /` |
+| `-Int` | オペランド・結果Int | 単項マイナス。`-2147483648`の反転はオーバーフローエラー |
 | `Array<Int> op Int` | 結果Array<Int> | 各要素と右スカラーで演算 |
 | `Array<Int> op Array<Int>` | 結果Array<Int> | 同じ長さの要素同士で演算 |
 

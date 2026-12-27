@@ -85,6 +85,13 @@ public final class InputAssistTest {
         expect("(((8 / 4) / 2) + 1)", "8", "/", "4", "/", "2", "+", "1");
         expect("((a < (b + 1)) && (c == d))", "a", "<", "b", "+", "1", "&&", "c", "==", "d");
         expect("((a && b) || (c && d))", "a", "&&", "b", "||", "c", "&&", "d");
+        Tree negate = node("NegateExpression", null), five = node("IntLiteral", "5");
+        five.parent = negate;
+        five.role = "operand";
+        for (String operator : new String[] {"+", "*", "&&"}) {
+            if (InputAssist.leftOperand(five.proxy, operator) != negate.proxy) throw new AssertionError("-5 " + operator);
+            checks++;
+        }
         System.out.println("PASS " + checks + " typing sequences");
     }
 }

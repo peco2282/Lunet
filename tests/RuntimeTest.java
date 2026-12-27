@@ -272,6 +272,9 @@ public final class RuntimeTest {
             equal(run(variable("result", binary("LogicalBinaryExpression", op, bool(left), bad))).get("result"),
                     new Value.BoolValue(left));
         }
+        equal(run(variable("result", n("NegateExpression").c("operand", n("NegateExpression").c("operand", n("NegateExpression").c("operand", integer(5)))))).get("result"), new Value.IntValue(-5));
+        error("Integer overflow", () -> run(variable("bad", n("NegateExpression").c("operand", integer(Integer.MIN_VALUE)))));
+        error("Missing expression", () -> run(variable("bad", n("NegateExpression"))));
         equal(run(variable("result", n("LogicalNotExpression").c("operand", bool(true)))).get("result"), new Value.BoolValue(false));
         error("Expected Bool", () -> run(variable("bad", binary("LogicalBinaryExpression", "&&", bool(true), integer(1)))));
         for (String op : List.of("==", "!=", "<", "<=", ">", ">=")) {

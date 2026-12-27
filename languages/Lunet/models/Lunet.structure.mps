@@ -420,6 +420,19 @@
       <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
     </node>
   </node>
+  <node concept="1TIwiD" id="6pNeg00001">
+    <property role="EcuMT" value="8304082404529000000" />
+    <property role="TrG5h" value="NegateExpression" />
+    <property role="34LRSv" value="-" />
+    <ref role="1TJDcQ" node="7cY1JcMv783" resolve="Expression" />
+    <node concept="1TJgyj" id="6pNeg00002" role="1TKVEi">
+      <property role="IQ2ns" value="8304082404529000001" />
+      <property role="20lmBu" value="fLJjDmT/aggregation" />
+      <property role="20kJfa" value="operand" />
+      <property role="20lbJX" value="fLJekj4/_1" />
+      <ref role="20lvS9" node="7cY1JcMv783" resolve="Expression" />
+    </node>
+  </node>
   <node concept="1TIwiD" id="7cY1JcMvG20">
     <property role="EcuMT" value="8304082404512600000" />
     <property role="TrG5h" value="ArrayLiteral" />

@@ -10,6 +10,9 @@
       <concept id="8304082404511800000" name="Lunet.structure.VariableReference" flags="ng" index="11glKN">
         <reference id="8304082404511800001" name="target" index="11glKM" />
       </concept>
+      <concept id="8304082404529000000" name="Lunet.structure.NegateExpression" flags="ng" index="6pNgx">
+        <child id="8304082404529000001" name="operand" index="6pNgy" />
+      </concept>
       <concept id="8304082404511609350" name="Lunet.structure.VariableDeclaration" flags="ng" index="11gBjP">
         <property id="8304082404511660962" name="name" index="11gNPh" />
         <child id="8304082404511609352" name="value" index="11gBjV" />
@@ -8313,6 +8316,20 @@
         <ref role="11IfOi" node="6pThS00049" />
         <node concept="11IfOj" id="6pThS00054" role="11IfOh">
           <ref role="11IfOi" node="6pThS00042" />
+        </node>
+      </node>
+    </node>
+    <node concept="11gBjP" id="6pNegS0001" role="11gBsf">
+      <property role="11gNPh" value="phase26Negative" />
+      <node concept="11gXbn" id="6pNegS0002" role="11gBjV">
+        <property role="11gXbl" value="*" />
+        <node concept="6pNgx" id="6pNegS0003" role="11gXbm">
+          <node concept="11gBjS" id="6pNegS0004" role="6pNgy">
+            <property role="11gBjX" value="5" />
+          </node>
+        </node>
+        <node concept="11gBjS" id="6pNegS0005" role="11gXbk">
+          <property role="11gBjX" value="2" />
         </node>
       </node>
     </node>

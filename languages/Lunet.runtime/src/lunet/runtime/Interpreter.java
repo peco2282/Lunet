@@ -575,6 +575,11 @@ public final class Interpreter {
                     yield left;
                 }
                 case "InExpression" -> contains(node, env);
+                case "NegateExpression" -> {
+                    int operand = integer(evaluateExpression(node.child("operand"), env));
+                    if (operand == Integer.MIN_VALUE) throw new RuntimeError("Integer overflow");
+                    yield new Value.IntValue(-operand);
+                }
                 case "LogicalNotExpression" -> new Value.BoolValue(!bool(evaluateExpression(node.child("operand"), env)));
                 case "LogicalBinaryExpression" -> {
                     boolean left = bool(evaluateExpression(node.child("left"), env));
