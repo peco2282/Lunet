@@ -372,6 +372,8 @@ for i in 0..<5 {
 
 `var`には`+= -= *= /= %=`が使えます（Int専用）。文の空欄で`+=`などを打ち、代入先と値を入力します（MPS未確認）。
 
+`else`と型の注釈は後から追加できます。`if`の中でAlt+Enter →「Add Else Block」（または`if`の閉じ括弧の後ろで`else`）、変数宣言でAlt+Enter →「Add Type Annotation」を選び、現れた欄に型名を入力します（MPS未確認）。
+
 ## MPSから直接実行
 
 エディタのFile内でAlt+Enterを押し、「Run Lunet File」を選ぶと、保存前の内容を含むモデルを実行して結果をダイアログに表示します。

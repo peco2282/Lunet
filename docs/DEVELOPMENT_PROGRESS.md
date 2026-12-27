@@ -8,6 +8,12 @@
 - 別Conceptにしないため、可変性・スコープ・Smart Castの失効は通常の代入と同じ扱い。
 - Sandboxの`phase27Total`（= 30）。
 
+## elseと型注釈の作成（2026-12-27、Add Else Blockの表示をユーザーが確認。型注釈の追加とelseの入力は未確認）
+
+- Intention「Add Else Block」（IfStatement）と「Add Type Annotation」（val／var）。すでにある場合は表示しない。
+- `if`の右端で`else`を打つ変換も追加（elseがないときだけ）。
+- 型注釈は抽象の`Type`の空欄を作り、型名の入力を待つ。ParameterとFunctionDeclarationは対象外（型が必須）。
+
 ## 参照候補の表示名（2026-12-27、ユーザーが変数の候補で確認）
 
 - 呼び名の追加後、参照の補完候補が`val`などで表示され選べなくなっていた。変数・引数・関数・record・class・interface・enum・フィールド・型パラメータの`getPresentation`で独自の`name`を返すようにした（`Lunet.behavior`）。
