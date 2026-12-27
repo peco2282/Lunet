@@ -514,6 +514,15 @@ public final class RuntimeTest {
                 .c("typeAnnotation", n("NullableType").c("baseType", n("IntType"))).c("value", integer(1));
         equal(run(promotedSlot, n("AssignmentStatement").c("target", ref(promotedSlot)).c("value", integer(2))).get("slot"), "2");
         error("Type mismatch", () -> run(promotedSlot, n("AssignmentStatement").c("target", ref(promotedSlot)).c("value", string("bad"))));
+        N total = n("MutableVariableDeclaration").p("name", "total").c("value", integer(17));
+        for (String[] step : new String[][] {{"+=", "3", "20"}, {"-=", "3", "14"}, {"*=", "3", "51"}, {"/=", "3", "5"}, {"%=", "3", "2"}}) {
+            equal(run(total, n("AssignmentStatement").p("operator", step[0]).c("target", ref(total))
+                    .c("value", integer(Integer.parseInt(step[1])))).get("total"), new Value.IntValue(Integer.parseInt(step[2])));
+        }
+        error("Division by zero", () -> run(total, n("AssignmentStatement").p("operator", "/=").c("target", ref(total)).c("value", integer(0))));
+        error("Remainder by zero", () -> run(total, n("AssignmentStatement").p("operator", "%=").c("target", ref(total)).c("value", integer(0))));
+        error("Int overflow", () -> run(total, n("AssignmentStatement").p("operator", "*=").c("target", ref(total)).c("value", integer(Integer.MAX_VALUE))));
+        error("Expected Int", () -> run(total, n("AssignmentStatement").p("operator", "+=").c("target", ref(total)).c("value", string("a"))));
         equal(run(variable("v", n("ElvisExpression").c("left", integer(9))
                 .c("right", arithmetic("/", integer(1), integer(0))))).get("v"), "9");
         equal(run(variable("v", n("ElvisExpression").c("left", n("NullLiteral")

@@ -9,6 +9,7 @@
   </languages>
   <imports>
     <import index="3ktp" ref="r:43e98fcd-fe7b-4f03-aaaa-523ad2b3d6d9(Lunet.structure)" implicit="true" />
+    <import index="tpcu" ref="r:00000000-0000-4000-0000-011c89590282(jetbrains.mps.lang.core.behavior)" implicit="true" />
   </imports>
   <registry>
     <language id="af65afd8-f0dd-4942-87d9-63a55f2a9db1" name="jetbrains.mps.lang.behavior">
@@ -18,7 +19,9 @@
         <child id="1225194240801" name="constructor" index="13h7CW" />
       </concept>
       <concept id="1225194413805" name="jetbrains.mps.lang.behavior.structure.ConceptConstructorDeclaration" flags="in" index="13hLZK" />
-      <concept id="1225194472830" name="jetbrains.mps.lang.behavior.structure.ConceptMethodDeclaration" flags="ng" index="13i0hz" />
+      <concept id="1225194472830" name="jetbrains.mps.lang.behavior.structure.ConceptMethodDeclaration" flags="ng" index="13i0hz">
+        <reference id="1225194472831" name="overriddenMethod" index="13i0hy" />
+      </concept>
       <concept id="1225194691553" name="jetbrains.mps.lang.behavior.structure.ThisNodeExpression" flags="nn" index="13iPFW" />
       <concept id="3235159848334022093" name="jetbrains.mps.lang.behavior.structure.Node_ConceptMethodCall" flags="nn" index="3zqWPK" />
     </language>
@@ -112,6 +115,7 @@
       </concept>
       <concept id="1146644602865" name="jetbrains.mps.baseLanguage.structure.PublicVisibility" flags="nn" index="3Tm1VV" />
       <concept id="1080120340718" name="jetbrains.mps.baseLanguage.structure.AndExpression" flags="nn" index="1Wc70l" />
+      <concept id="1225271177708" name="jetbrains.mps.baseLanguage.structure.StringType" flags="in" index="17QB3L" />
     </language>
     <language id="7866978e-a0f0-4cc7-81bc-4d213d9375e1" name="jetbrains.mps.lang.smodel">
       <concept id="1177026924588" name="jetbrains.mps.lang.smodel.structure.RefConcept_Reference" flags="nn" index="chp4Y">
@@ -9392,6 +9396,248 @@
     </node>
     <node concept="13hLZK" id="6pMrC00327" role="13h7CW">
       <node concept="3clFbS" id="6pMrC00328" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00001">
+    <ref role="13h7C2" to="3ktp:7cY1JcMv786" resolve="VariableDeclaration" />
+    <node concept="13i0hz" id="6pPre00002" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00003" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00004" role="3clF47">
+        <node concept="3clFbF" id="6pPre00005" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00006" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00007" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00008" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:7cY1JcMvjIy" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00009" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00010" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00011" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00013">
+    <ref role="13h7C2" to="3ktp:7cY1JcMvM00" resolve="MutableVariableDeclaration" />
+    <node concept="13i0hz" id="6pPre00014" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00015" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00016" role="3clF47">
+        <node concept="3clFbF" id="6pPre00017" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00018" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00019" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00020" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:7cY1JcMvM02" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00021" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00022" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00023" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00025">
+    <ref role="13h7C2" to="3ktp:7cY1JcMvA01" resolve="Parameter" />
+    <node concept="13i0hz" id="6pPre00026" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00027" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00028" role="3clF47">
+        <node concept="3clFbF" id="6pPre00029" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00030" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00031" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00032" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:7cY1JcMvA02" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00033" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00034" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00035" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00037">
+    <ref role="13h7C2" to="3ktp:7cY1JcMvA06" resolve="FunctionDeclaration" />
+    <node concept="13i0hz" id="6pPre00038" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00039" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00040" role="3clF47">
+        <node concept="3clFbF" id="6pPre00041" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00042" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00043" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00044" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:7cY1JcMvA07" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00045" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00046" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00047" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00049">
+    <ref role="13h7C2" to="3ktp:7cY1JcMvR00" resolve="RecordDeclaration" />
+    <node concept="13i0hz" id="6pPre00050" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00051" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00052" role="3clF47">
+        <node concept="3clFbF" id="6pPre00053" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00054" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00055" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00056" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:7cY1JcMvR01" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00057" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00058" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00059" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00061">
+    <ref role="13h7C2" to="3ktp:7cY1JcMvR10" resolve="RecordField" />
+    <node concept="13i0hz" id="6pPre00062" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00063" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00064" role="3clF47">
+        <node concept="3clFbF" id="6pPre00065" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00066" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00067" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00068" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:7cY1JcMvR11" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00069" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00070" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00071" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00073">
+    <ref role="13h7C2" to="3ktp:e1JcMvOOCL0" resolve="ClassDeclaration" />
+    <node concept="13i0hz" id="6pPre00074" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00075" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00076" role="3clF47">
+        <node concept="3clFbF" id="6pPre00077" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00078" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00079" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00080" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:e1JcMvOOCL1" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00081" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00082" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00083" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00085">
+    <ref role="13h7C2" to="3ktp:e1JcMvOOIF0" resolve="InterfaceDeclaration" />
+    <node concept="13i0hz" id="6pPre00086" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00087" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00088" role="3clF47">
+        <node concept="3clFbF" id="6pPre00089" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00090" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00091" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00092" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:e1JcMvOOIF1" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00093" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00094" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00095" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00097">
+    <ref role="13h7C2" to="3ktp:6pEnm000010" resolve="EnumDeclaration" />
+    <node concept="13i0hz" id="6pPre00098" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00099" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00100" role="3clF47">
+        <node concept="3clFbF" id="6pPre00101" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00102" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00103" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00104" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:6pEnm000011" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00105" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00106" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00107" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00109">
+    <ref role="13h7C2" to="3ktp:6pEnm000000" resolve="EnumEntry" />
+    <node concept="13i0hz" id="6pPre00110" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00111" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00112" role="3clF47">
+        <node concept="3clFbF" id="6pPre00113" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00114" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00115" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00116" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:6pEnm000001" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00117" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00118" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00119" role="2VODD2" />
+    </node>
+  </node>
+  <node concept="13h7C7" id="6pPre00121">
+    <ref role="13h7C2" to="3ktp:6p3Gt000000" resolve="TypeParameter" />
+    <node concept="13i0hz" id="6pPre00122" role="13h7CS">
+      <property role="TrG5h" value="getPresentation" />
+      <ref role="13i0hy" to="tpcu:hEwIMiw" resolve="getPresentation" />
+      <node concept="3Tm1VV" id="6pPre00123" role="1B3o_S" />
+      <node concept="3clFbS" id="6pPre00124" role="3clF47">
+        <node concept="3clFbF" id="6pPre00125" role="3cqZAp">
+          <node concept="2OqwBi" id="6pPre00126" role="3clFbG">
+            <node concept="13iPFW" id="6pPre00127" role="2Oq$k0" />
+            <node concept="3TrcHB" id="6pPre00128" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:6p3Gt000001" resolve="name" />
+            </node>
+          </node>
+        </node>
+      </node>
+      <node concept="17QB3L" id="6pPre00129" role="3clF45" />
+    </node>
+    <node concept="13hLZK" id="6pPre00130" role="13h7CW">
+      <node concept="3clFbS" id="6pPre00131" role="2VODD2" />
     </node>
   </node>
 </model>

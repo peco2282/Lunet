@@ -589,6 +589,11 @@
     <property role="TrG5h" value="AssignmentStatement" />
     <property role="34LRSv" value="assign" />
     <ref role="1TJDcQ" node="7cY1JcMv77Y" resolve="Statement" />
+    <node concept="1TJgyi" id="6pCmp00001" role="1TKVEl">
+      <property role="IQ2nx" value="8304082404529100001" />
+      <property role="TrG5h" value="operator" />
+      <ref role="AX2Wp" to="tpck:fKAOsGN" resolve="string" />
+    </node>
     <node concept="1TJgyj" id="7cY1JcMvM11" role="1TKVEi">
       <property role="IQ2ns" value="8304082404512700005" />
       <property role="20lmBu" value="fLJjDmT/aggregation" />

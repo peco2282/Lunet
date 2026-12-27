@@ -344,7 +344,11 @@ public final class Interpreter {
                     if (annotation != null && !"NullableType".equals(annotation.kind())) throw new RuntimeError("??= requires a nullable variable");
                     if (!(env.get(declaration) instanceof Value.NullValue)) break;
                 }
+                String compound = "AssignmentStatement".equals(node.kind()) ? node.property("operator") : null;
+                // `x += f()` reads x before it runs f.
+                Value current = compound == null ? null : env.get(declaration);
                 Value value = evaluateExpression(node.child("value"), env);
+                if (compound != null) value = compoundValue(current, value, compound);
                 if ("NullCoalescingAssignment".equals(node.kind()) && value instanceof Value.NullValue) {
                     throw new RuntimeError("??= fallback must be non-null");
                 }
@@ -1642,6 +1646,19 @@ public final class Interpreter {
             }
         } else throw new RuntimeError("Array arithmetic requires an Int or Array<Int>");
         return new Value.ArrayValue(result);
+    }
+
+    private static Value compoundValue(Value current, Value value, String operator) {
+        int left = integer(current);
+        int right = integer(value);
+        return switch (operator) {
+            case "+=", "-=", "*=", "/=" -> intOperation(left, right, operator.substring(0, 1));
+            case "%=" -> {
+                if (right == 0) throw new RuntimeError("Remainder by zero");
+                yield new Value.IntValue(left % right);
+            }
+            default -> throw new RuntimeError("Unknown assignment operator");
+        };
     }
 
     private static Value.IntValue intOperation(int left, int right, String operator) {

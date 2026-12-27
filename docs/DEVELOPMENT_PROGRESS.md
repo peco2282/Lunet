@@ -2,6 +2,16 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 複合代入（2026-12-27、ユーザーがMPSで入力を確認）
+
+- `AssignmentStatement`に任意の`operator`プロパティ（`+= -= *= /= %=`）を追加。代入先とvalueはInt。代入先を読んでから値を評価し、ゼロ除算とオーバーフローは実行時エラー。
+- 別Conceptにしないため、可変性・スコープ・Smart Castの失効は通常の代入と同じ扱い。
+- Sandboxの`phase27Total`（= 30）。
+
+## 参照候補の表示名（2026-12-27、ユーザーが変数の候補で確認）
+
+- 呼び名の追加後、参照の補完候補が`val`などで表示され選べなくなっていた。変数・引数・関数・record・class・interface・enum・フィールド・型パラメータの`getPresentation`で独自の`name`を返すようにした（`Lunet.behavior`）。
+
 ## 単項マイナス（2026-12-27、Rebuild・Check Modelはユーザー確認済み、入力操作は未確認）
 
 - `NegateExpression`（`-operand`）を追加。Int専用、結果はInt。実行時はオーバーフローを検査する。二項演算子より強く結合する。

@@ -7393,6 +7393,72 @@
       </node>
     </node>
   </node>
+  <node concept="1YbPZF" id="6pCmpT00001">
+    <property role="TrG5h" value="typeof_AssignmentStatement_compound" />
+    <node concept="1YaCAy" id="6pCmpT00002" role="1YuTPh">
+      <property role="TrG5h" value="assignment" />
+      <ref role="1YaFvo" to="3ktp:7cY1JcMvM10" resolve="AssignmentStatement" />
+    </node>
+    <node concept="3clFbS" id="6pCmpT00003" role="18ibNy">
+      <node concept="3clFbJ" id="6pCmpT00011" role="3cqZAp">
+        <node concept="3y3z36" id="6pCmpT00012" role="3clFbw">
+          <node concept="2OqwBi" id="6pCmpT00013" role="3uHU7B">
+            <node concept="1YBJjd" id="6pCmpT00014" role="2Oq$k0">
+              <ref role="1YBMHb" node="6pCmpT00002" resolve="assignment" />
+            </node>
+            <node concept="3TrcHB" id="6pCmpT00015" role="2OqNvi">
+              <ref role="3TsBF5" to="3ktp:6pCmp00001" resolve="operator" />
+            </node>
+          </node>
+          <node concept="10Nm6u" id="6pCmpT00016" role="3uHU7w" />
+        </node>
+        <node concept="3clFbS" id="6pCmpT00017" role="3clFbx">
+          <node concept="1Z5TYs" id="6pCmpT00018" role="3cqZAp">
+            <node concept="mw_s8" id="6pCmpT00019" role="1ZfhK$">
+              <node concept="1Z2H0r" id="6pCmpT00020" role="mwGJk">
+                <node concept="2OqwBi" id="6pCmpT00021" role="1Z2MuG">
+                  <node concept="1YBJjd" id="6pCmpT00022" role="2Oq$k0">
+                    <ref role="1YBMHb" node="6pCmpT00002" resolve="assignment" />
+                  </node>
+                  <node concept="3TrEf2" id="6pCmpT00023" role="2OqNvi">
+                    <ref role="3Tt5mk" to="3ktp:7cY1JcMvM11" resolve="target" />
+                  </node>
+                </node>
+              </node>
+            </node>
+            <node concept="mw_s8" id="6pCmpT00024" role="1ZfhKB">
+              <node concept="2pJPEk" id="6pCmpT00025" role="mwGJk">
+                <node concept="2pJPED" id="6pCmpT00026" role="2pJPEn">
+                  <ref role="2pJxaS" to="3ktp:7cY1JcMvw01" resolve="IntType" />
+                </node>
+              </node>
+            </node>
+          </node>
+          <node concept="1Z5TYs" id="6pCmpV00027" role="3cqZAp">
+            <node concept="mw_s8" id="6pCmpV00028" role="1ZfhK$">
+              <node concept="1Z2H0r" id="6pCmpV00029" role="mwGJk">
+                <node concept="2OqwBi" id="6pCmpV00030" role="1Z2MuG">
+                  <node concept="1YBJjd" id="6pCmpV00031" role="2Oq$k0">
+                    <ref role="1YBMHb" node="6pCmpT00002" resolve="assignment" />
+                  </node>
+                  <node concept="3TrEf2" id="6pCmpV00032" role="2OqNvi">
+                    <ref role="3Tt5mk" to="3ktp:7cY1JcMvM12" resolve="value" />
+                  </node>
+                </node>
+              </node>
+            </node>
+            <node concept="mw_s8" id="6pCmpV00033" role="1ZfhKB">
+              <node concept="2pJPEk" id="6pCmpV00034" role="mwGJk">
+                <node concept="2pJPED" id="6pCmpV00035" role="2pJPEn">
+                  <ref role="2pJxaS" to="3ktp:7cY1JcMvw01" resolve="IntType" />
+                </node>
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+    </node>
+  </node>
   <node concept="1YbPZF" id="cY1JcMvH100">
     <property role="TrG5h" value="typeof_ArrayLength" />
     <node concept="1YaCAy" id="cY1JcMvH101" role="1YuTPh">

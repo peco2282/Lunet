@@ -7,11 +7,11 @@
   <imports />
   <registry>
     <language id="0e7af343-d0a5-43e1-97c9-6f714d8802f4" name="Lunet">
+      <concept id="8304082404529000000" name="Lunet.structure.NegateExpression" flags="ng" index="10IWyN">
+        <child id="8304082404529000001" name="operand" index="10IWyM" />
+      </concept>
       <concept id="8304082404511800000" name="Lunet.structure.VariableReference" flags="ng" index="11glKN">
         <reference id="8304082404511800001" name="target" index="11glKM" />
-      </concept>
-      <concept id="8304082404529000000" name="Lunet.structure.NegateExpression" flags="ng" index="6pNgx">
-        <child id="8304082404529000001" name="operand" index="6pNgy" />
       </concept>
       <concept id="8304082404511609350" name="Lunet.structure.VariableDeclaration" flags="ng" index="11gBjP">
         <property id="8304082404511660962" name="name" index="11gNPh" />
@@ -379,6 +379,7 @@
         <child id="8304082404512700008" name="condition" index="11GL2r" />
       </concept>
       <concept id="8304082404512700004" name="Lunet.structure.AssignmentStatement" flags="ng" index="11GL2n">
+        <property id="8304082404529100001" name="operator" index="10Il8i" />
         <child id="8304082404512700006" name="value" index="11GL2l" />
         <child id="8304082404512700005" name="target" index="11GL2m" />
       </concept>
@@ -8323,14 +8324,38 @@
       <property role="11gNPh" value="phase26Negative" />
       <node concept="11gXbn" id="6pNegS0002" role="11gBjV">
         <property role="11gXbl" value="*" />
-        <node concept="6pNgx" id="6pNegS0003" role="11gXbm">
-          <node concept="11gBjS" id="6pNegS0004" role="6pNgy">
+        <node concept="10IWyN" id="6pNegS0003" role="11gXbm">
+          <node concept="11gBjS" id="6pNegS0004" role="10IWyM">
             <property role="11gBjX" value="5" />
           </node>
         </node>
         <node concept="11gBjS" id="6pNegS0005" role="11gXbk">
           <property role="11gBjX" value="2" />
         </node>
+      </node>
+    </node>
+    <node concept="11GL2j" id="6pCmpS0001" role="11gBsf">
+      <property role="11GL2i" value="phase27Total" />
+      <node concept="11gBjS" id="6pCmpS0002" role="11GL2h">
+        <property role="11gBjX" value="10" />
+      </node>
+    </node>
+    <node concept="11GL2n" id="6pCmpS0010" role="11gBsf">
+      <property role="10Il8i" value="+=" />
+      <node concept="11glKN" id="6pCmpS0011" role="11GL2m">
+        <ref role="11glKM" node="6pCmpS0001" />
+      </node>
+      <node concept="11gBjS" id="6pCmpS0012" role="11GL2l">
+        <property role="11gBjX" value="5" />
+      </node>
+    </node>
+    <node concept="11GL2n" id="6pCmpS0020" role="11gBsf">
+      <property role="10Il8i" value="*=" />
+      <node concept="11glKN" id="6pCmpS0021" role="11GL2m">
+        <ref role="11glKM" node="6pCmpS0001" />
+      </node>
+      <node concept="11gBjS" id="6pCmpS0022" role="11GL2l">
+        <property role="11gBjX" value="2" />
       </node>
     </node>
   </node>
