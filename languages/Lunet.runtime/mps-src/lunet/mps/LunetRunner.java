@@ -41,7 +41,7 @@ public final class LunetRunner {
                 new Interpreter(output::println).executeFile(file)
                         .forEach((name, value) -> output.println(name + " = " + Value.display(value)));
             } catch (RuntimeError error) {
-                output.println("Lunet: " + error.getMessage());
+                output.println("Lunet: " + error.describe());
             } catch (RuntimeException | StackOverflowError failure) {
                 output.println("Lunet internal error: " + failure);
             }

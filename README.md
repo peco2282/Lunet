@@ -364,6 +364,8 @@ for i in 0..<5 {
 
 エディタのFile内でAlt+Enterを押し、「Run Lunet File」を選ぶと、保存前の内容を含むモデルを実行して結果をダイアログに表示します。
 
+実行中にエラーになると、停止した場所（`main > half > BinaryExpression`のような包含関係）も表示します。
+
 初回とランタイムの変更後は、jarを作り直してからMPSでRebuildします（引数はMPSのインストール先）。jarはGitに含めません。
 
 ```powershell

@@ -14,7 +14,7 @@ public final class Main {
             new Interpreter().executeFile(SavedModel.load(Path.of(args[0]), args.length == 2 ? args[1] : "main"))
                     .forEach((name, value) -> System.out.println(name + " = " + Value.display(value)));
         } catch (RuntimeError error) {
-            System.err.println("Lunet: " + error.getMessage());
+            System.err.println("Lunet: " + error.describe());
             System.exit(1);
         }
     }

@@ -293,6 +293,26 @@ public final class Interpreter {
     }
 
     private void executeStatement(Node node, Environment env) {
+        try {
+            runStatement(node, env);
+        } catch (RuntimeError error) {
+            error.locate(place(node));
+            throw error;
+        }
+    }
+
+    /** The named declarations around the node, then the node's kind. */
+    private String place(Node node) {
+        StringBuilder names = new StringBuilder();
+        Node current = node;
+        for (int level = 0; current != null && level < 256; level++, current = parents.get(current)) {
+            String name = current.property("name");
+            if (name != null && !name.isEmpty()) names.insert(0, name + " > ");
+        }
+        return node == null ? names.toString() : names.append(node.kind()).toString();
+    }
+
+    private void runStatement(Node node, Environment env) {
         tick();
         require(node, "statement");
         switch (node.kind()) {
@@ -592,6 +612,9 @@ public final class Interpreter {
                 case "SafeFieldAccess" -> safeField(node, env);
                 default -> throw new RuntimeError("Unsupported expression: " + node.kind());
             };
+        } catch (RuntimeError error) {
+            error.locate(place(node));
+            throw error;
         } finally {
             depth--;
         }

@@ -137,6 +137,17 @@ public final class ResultRuntimeTest {
         N g6 = good.get();
         N unwrap = fn("unwrap", intOrText.get(), success(attempt(op.apply("ResultFlatMap", new Node[]{success(i(8)), n("FunctionReference").t(half)}))));
         eq(run(half, unwrap, var("r", call(unwrap))).get("r"), "Success(4)");
+        // an error says where it happened, innermost first place wins
+        N broken = fn("broken", n("IntType"), n("BinaryExpression").p("operator", "/").c("left", i(1)).c("right", i(0)));
+        try {
+            run(broken, var("boom", call(broken)));
+            throw new AssertionError("Expected a failure");
+        } catch (RuntimeError failure) {
+            if (!"main > broken > BinaryExpression".equals(failure.location())) throw new AssertionError(failure.location());
+            if (!failure.describe().equals(failure.getMessage() + "\n  at main > broken > BinaryExpression")) {
+                throw new AssertionError(failure.describe());
+            }
+        }
         System.out.println("PASS: " + assertions + " result assertions");
     }
 }

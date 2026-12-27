@@ -2,6 +2,12 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 実行時エラーの場所表示（2026-12-26）
+
+- 実行中のエラーに、停止した場所を外側から並べて表示する（例: `at main > half > BinaryExpression`）。`run.py`と「Run Lunet File」の両方。
+- 表示するのはプログラム上の包含関係で、呼び出し履歴ではない。実行前の検査で出るエラーには付かない。エディタ上の該当ノードへの移動は未対応。
+- 検証: Javaテスト。MPS上の表示は未確認（jarの作り直しとRebuildが必要）。
+
 ## MPSから直接実行（2026-12-26）
 
 - **済み**: エディタのノード（`SNode`）を写し取る`lunet.mps.SNodeSnapshot`、実行して結果をダイアログに出す`lunet.mps.LunetRunner`（`languages/Lunet.runtime/mps-src/`）、jarを作る`build_jar.py`。
