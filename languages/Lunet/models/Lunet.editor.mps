@@ -10,6 +10,7 @@
     <import index="3ktp" ref="r:43e98fcd-fe7b-4f03-aaaa-523ad2b3d6d9(Lunet.structure)" implicit="true" />
     <import index="tpck" ref="r:00000000-0000-4000-0000-011c89590288(jetbrains.mps.lang.core.structure)" implicit="true" />
     <import index="wyt6" ref="6354ebe7-c22a-4a0f-ac54-50b52ab9b065/java:java.lang(JDK/)" implicit="true" />
+    <import index="lo6" ref="020871ef-3e2b-480c-889a-a4dd95eaa004/java:lunet.mps(Lunet.runtime/)" />
   </imports>
   <registry>
     <language id="18bc6592-03a6-4e29-a83a-7ff23bde13ba" name="jetbrains.mps.lang.editor">
@@ -210,6 +211,10 @@
       <concept id="1202948039474" name="jetbrains.mps.baseLanguage.structure.InstanceMethodCallOperation" flags="nn" index="liA8E" />
       <concept id="1068580123137" name="jetbrains.mps.baseLanguage.structure.BooleanConstant" flags="nn" index="3clFbT">
         <property id="1068580123138" name="value" index="3clFbU" />
+      </concept>
+      <concept id="1070534934090" name="jetbrains.mps.baseLanguage.structure.CastExpression" flags="nn" index="10QFUN">
+        <child id="1070534934091" name="type" index="10QFUM" />
+        <child id="1070534934092" name="expression" index="10QFUP" />
       </concept>
     </language>
     <language id="7866978e-a0f0-4cc7-81bc-4d213d9375e1" name="jetbrains.mps.lang.smodel">
@@ -6479,6 +6484,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00016" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00017" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00001" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00002" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00003" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00004" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00005" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00006" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00007" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00008" role="37wK5m">
+                      <property role="Xl_RC" value="+" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00018" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00019" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -6511,7 +6537,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00030" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00031" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00032" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00032" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00002" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00033" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00034" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00019" resolve="created" />
@@ -6530,7 +6558,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00040" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00041" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00041" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00002" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -6565,6 +6595,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00054" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00055" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00010" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00011" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00012" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00013" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00014" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00015" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00016" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00017" role="37wK5m">
+                      <property role="Xl_RC" value="-" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00056" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00057" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -6597,7 +6648,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00068" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00069" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00070" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00070" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00011" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00071" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00072" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00057" resolve="created" />
@@ -6616,7 +6669,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00078" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00079" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00079" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00011" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -6651,6 +6706,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00092" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00093" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00019" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00020" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00021" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00022" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00023" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00024" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00025" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00026" role="37wK5m">
+                      <property role="Xl_RC" value="*" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00094" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00095" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -6683,7 +6759,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00106" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00107" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00108" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00108" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00020" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00109" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00110" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00095" resolve="created" />
@@ -6702,7 +6780,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00116" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00117" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00117" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00020" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -6737,6 +6817,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00130" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00131" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00028" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00029" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00030" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00031" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00032" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00033" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00034" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00035" role="37wK5m">
+                      <property role="Xl_RC" value="/" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00132" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00133" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -6769,7 +6870,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00144" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00145" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00146" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00146" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00029" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00147" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00148" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00133" resolve="created" />
@@ -6788,7 +6891,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00154" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00155" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00155" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00029" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -6823,6 +6928,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00168" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00169" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00037" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00038" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00039" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00040" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00041" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00042" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00043" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00044" role="37wK5m">
+                      <property role="Xl_RC" value="==" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00170" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00171" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -6855,7 +6981,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00182" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00183" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00184" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00184" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00038" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00185" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00186" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00171" resolve="created" />
@@ -6874,7 +7002,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00192" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00193" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00193" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00038" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -6909,6 +7039,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00206" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00207" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00046" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00047" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00048" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00049" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00050" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00051" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00052" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00053" role="37wK5m">
+                      <property role="Xl_RC" value="!=" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00208" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00209" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -6941,7 +7092,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00220" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00221" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00222" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00222" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00047" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00223" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00224" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00209" resolve="created" />
@@ -6960,7 +7113,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00230" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00231" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00231" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00047" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -6995,6 +7150,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00244" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00245" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00055" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00056" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00057" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00058" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00059" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00060" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00061" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00062" role="37wK5m">
+                      <property role="Xl_RC" value="&lt;" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00246" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00247" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -7027,7 +7203,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00258" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00259" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00260" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00260" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00056" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00261" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00262" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00247" resolve="created" />
@@ -7046,7 +7224,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00268" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00269" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00269" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00056" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -7081,6 +7261,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00282" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00283" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00064" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00065" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00066" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00067" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00068" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00069" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00070" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00071" role="37wK5m">
+                      <property role="Xl_RC" value="&lt;=" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00284" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00285" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -7113,7 +7314,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00296" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00297" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00298" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00298" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00065" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00299" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00300" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00285" resolve="created" />
@@ -7132,7 +7335,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00306" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00307" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00307" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00065" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -7167,6 +7372,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00320" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00321" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00073" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00074" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00075" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00076" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00077" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00078" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00079" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00080" role="37wK5m">
+                      <property role="Xl_RC" value="&gt;" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00322" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00323" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -7199,7 +7425,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00334" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00335" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00336" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00336" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00074" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00337" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00338" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00323" resolve="created" />
@@ -7218,7 +7446,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00344" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00345" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00345" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00074" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -7253,6 +7483,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00358" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00359" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00082" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00083" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00084" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00085" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00086" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00087" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00088" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00089" role="37wK5m">
+                      <property role="Xl_RC" value="&gt;=" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00360" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00361" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -7285,7 +7536,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00372" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00373" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00374" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00374" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00083" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00375" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00376" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00361" resolve="created" />
@@ -7304,7 +7557,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00382" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00383" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00383" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00083" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -7339,6 +7594,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00396" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00397" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00091" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00092" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00093" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00094" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00095" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00096" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00097" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00098" role="37wK5m">
+                      <property role="Xl_RC" value="&amp;&amp;" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00398" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00399" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -7371,7 +7647,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00410" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00411" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00412" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00412" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00092" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00413" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00414" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00399" resolve="created" />
@@ -7390,7 +7668,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00420" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00421" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00421" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00092" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -7425,6 +7705,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00434" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00435" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00100" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00101" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00102" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00103" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00104" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00105" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00106" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00107" role="37wK5m">
+                      <property role="Xl_RC" value="||" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00436" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00437" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -7457,7 +7758,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00448" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00449" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00450" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00450" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00101" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00451" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00452" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00437" resolve="created" />
@@ -7476,7 +7779,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00458" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00459" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00459" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00101" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -7511,6 +7816,27 @@
         </node>
         <node concept="IWg2L" id="6pKin00472" role="IWgqQ">
           <node concept="3clFbS" id="6pKin00473" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00109" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00110" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00111" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00112" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00113" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00114" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00115" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00116" role="37wK5m">
+                      <property role="Xl_RC" value="%" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin00474" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin00475" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -7528,7 +7854,9 @@
             </node>
             <node concept="3clFbF" id="6pKin00480" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin00481" role="3clFbG">
-                <node concept="7Obwk" id="6pKin00482" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin00482" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00110" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin00483" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin00484" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin00475" resolve="created" />
@@ -7547,7 +7875,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin00490" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin00491" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin00491" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00110" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -8931,6 +9261,27 @@
         </node>
         <node concept="IWg2L" id="6pKin01206" role="IWgqQ">
           <node concept="3clFbS" id="6pKin01207" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00118" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00119" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00120" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00121" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00122" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00123" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00124" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00125" role="37wK5m">
+                      <property role="Xl_RC" value="?:" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin01208" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin01209" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -8948,7 +9299,9 @@
             </node>
             <node concept="3clFbF" id="6pKin01214" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin01215" role="3clFbG">
-                <node concept="7Obwk" id="6pKin01216" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin01216" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00119" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin01217" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin01218" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin01209" resolve="created" />
@@ -8967,7 +9320,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin01224" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin01225" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin01225" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00119" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -9002,6 +9357,27 @@
         </node>
         <node concept="IWg2L" id="6pKin01238" role="IWgqQ">
           <node concept="3clFbS" id="6pKin01239" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00127" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00128" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00129" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00130" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00131" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00132" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00133" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00134" role="37wK5m">
+                      <property role="Xl_RC" value="in" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin01240" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin01241" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -9019,7 +9395,9 @@
             </node>
             <node concept="3clFbF" id="6pKin01246" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin01247" role="3clFbG">
-                <node concept="7Obwk" id="6pKin01248" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin01248" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00128" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin01249" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin01250" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin01241" resolve="created" />
@@ -9038,7 +9416,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin01256" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin01257" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin01257" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00128" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -9073,6 +9453,27 @@
         </node>
         <node concept="IWg2L" id="6pKin01270" role="IWgqQ">
           <node concept="3clFbS" id="6pKin01271" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00136" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00137" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00138" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00139" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00140" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00141" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00142" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00143" role="37wK5m">
+                      <property role="Xl_RC" value=".." />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin01272" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin01273" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -9090,7 +9491,9 @@
             </node>
             <node concept="3clFbF" id="6pKin01278" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin01279" role="3clFbG">
-                <node concept="7Obwk" id="6pKin01280" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin01280" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00137" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin01281" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin01282" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin01273" resolve="created" />
@@ -9109,7 +9512,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin01288" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin01289" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin01289" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00137" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -9215,6 +9620,27 @@
         </node>
         <node concept="IWg2L" id="6pKin01334" role="IWgqQ">
           <node concept="3clFbS" id="6pKin01335" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00145" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00146" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00147" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00148" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00149" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00150" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00151" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00152" role="37wK5m">
+                      <property role="Xl_RC" value="is" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin01336" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin01337" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -9232,7 +9658,9 @@
             </node>
             <node concept="3clFbF" id="6pKin01342" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin01343" role="3clFbG">
-                <node concept="7Obwk" id="6pKin01344" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin01344" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00146" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin01345" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin01346" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin01337" resolve="created" />
@@ -9251,7 +9679,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin01352" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin01353" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin01353" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00146" resolve="left" />
+</node>
                 </node>
               </node>
             </node>
@@ -9357,6 +9787,27 @@
         </node>
         <node concept="IWg2L" id="6pKin01398" role="IWgqQ">
           <node concept="3clFbS" id="6pKin01399" role="2VODD2">
+            <node concept="3cpWs8" id="6pKip00154" role="3cqZAp">
+              <node concept="3cpWsn" id="6pKip00155" role="3cpWs9">
+                <property role="TrG5h" value="left" />
+                <node concept="3Tqbb2" id="6pKip00156" role="1tU5fm">
+                  <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                </node>
+                <node concept="10QFUN" id="6pKip00157" role="33vP2m">
+                  <node concept="3Tqbb2" id="6pKip00158" role="10QFUM">
+                    <ref role="ehGHo" to="3ktp:7cY1JcMv783" resolve="Expression" />
+                  </node>
+                  <node concept="2YIFZM" id="6pKip00159" role="10QFUP">
+                    <ref role="37wK5l" to="lo6:~InputAssist.leftOperand(org.jetbrains.mps.openapi.model.SNode,java.lang.String)" resolve="leftOperand" />
+                    <ref role="1Pybhc" to="lo6:~InputAssist" resolve="InputAssist" />
+                    <node concept="7Obwk" id="6pKip00160" role="37wK5m" />
+                    <node concept="Xl_RD" id="6pKip00161" role="37wK5m">
+                      <property role="Xl_RC" value="concat" />
+                    </node>
+                  </node>
+                </node>
+              </node>
+            </node>
             <node concept="3cpWs8" id="6pKin01400" role="3cqZAp">
               <node concept="3cpWsn" id="6pKin01401" role="3cpWs9">
                 <property role="TrG5h" value="created" />
@@ -9374,7 +9825,9 @@
             </node>
             <node concept="3clFbF" id="6pKin01406" role="3cqZAp">
               <node concept="2OqwBi" id="6pKin01407" role="3clFbG">
-                <node concept="7Obwk" id="6pKin01408" role="2Oq$k0" />
+                <node concept="37vLTw" id="6pKin01408" role="2Oq$k0">
+<ref role="3cqZAo" node="6pKip00155" resolve="left" />
+</node>
                 <node concept="1P9Npp" id="6pKin01409" role="2OqNvi">
                   <node concept="37vLTw" id="6pKin01410" role="1P9ThW">
                     <ref role="3cqZAo" node="6pKin01401" resolve="created" />
@@ -9393,7 +9846,9 @@
                   </node>
                 </node>
                 <node concept="2oxUTD" id="6pKin01416" role="2OqNvi">
-                  <node concept="7Obwk" id="6pKin01417" role="2oxUTC" />
+                  <node concept="37vLTw" id="6pKin01417" role="2oxUTC">
+<ref role="3cqZAo" node="6pKip00155" resolve="left" />
+</node>
                 </node>
               </node>
             </node>

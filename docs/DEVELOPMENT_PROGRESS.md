@@ -8,7 +8,8 @@
 - **整数の入力**: 式の空欄で数字（9桁まで）を打つと整数Literalになる。
 - **実装**: `Lunet.editor`にExpressionのTransformationMenuとSubstituteMenu_Contribution。定義の形はMPS付属サンプル（formulaLanguage、agreement、math）に合わせた。
 - 検証: XML／ID／registry／参照の整合性のみ。MPSのRebuild・Check Model・実際の入力操作は未確認。
-- 制限: 演算子の優先順位は考慮せず、打った位置の式を左辺にする。文字列の後の`+`は整数用の演算になり型エラーになる（文字列連結は別の式）。`x`の左側からの入力、`!`の前置は未対応。
+- 優先順位（MPSで`10 - 2 - 3`が5になることをユーザーが確認）: 打った演算子以上の結合の強さを持つ式の右端にいる場合、その式全体を左辺にする（`lunet.mps.InputAssist`、18個の演算子変換から呼ぶ）。`tests/mps/InputAssistTest.java`で入力順7例を確認。式の途中（左辺の末尾）へ弱い演算子を打っても外側へは広がらない。
+- 制限: 文字列の後の`+`は整数用の演算になり型エラーになる（文字列連結は別の式）。`x`の左側からの入力、`!`の前置は未対応。
 
 - 追加: 46個の概念に呼び名（`conceptAlias`）を付与し、`true`／`false` の入力候補（`Expression_BoolLiteral`）を追加した。型名を使わずに入力できることは、Rebuild後にユーザーが確認した。
 - 追加（MPS未確認）: 残りの36概念に呼び名を付与し、式の後ろで打つ変換を26個追加した（`.trim`などのメソッド名19個と`?:`・`in`・`..`・`[`・`is`・`as`・`concat`）。
