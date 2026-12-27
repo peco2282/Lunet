@@ -2,6 +2,18 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 式の入力補助（2026-12-27、一部MPS確認）
+
+- **演算子の入力**: 式の右端で`+ - * / % == != < <= > >= && ||`を打つと、その式を左辺にした式に置き換える（例: `x`の後ろで`/`）。
+- **整数の入力**: 式の空欄で数字（9桁まで）を打つと整数Literalになる。
+- **実装**: `Lunet.editor`にExpressionのTransformationMenuとSubstituteMenu_Contribution。定義の形はMPS付属サンプル（formulaLanguage、agreement、math）に合わせた。
+- 検証: XML／ID／registry／参照の整合性のみ。MPSのRebuild・Check Model・実際の入力操作は未確認。
+- 制限: 演算子の優先順位は考慮せず、打った位置の式を左辺にする。文字列の後の`+`は整数用の演算になり型エラーになる（文字列連結は別の式）。`x`の左側からの入力、`!`の前置は未対応。
+
+- 追加: 46個の概念に呼び名（`conceptAlias`）を付与し、`true`／`false` の入力候補（`Expression_BoolLiteral`）を追加した。型名を使わずに入力できることは、Rebuild後にユーザーが確認した。
+- 追加（MPS未確認）: 残りの36概念に呼び名を付与し、式の後ろで打つ変換を26個追加した（`.trim`などのメソッド名19個と`?:`・`in`・`..`・`[`・`is`・`as`・`concat`）。
+- 二度目の追加分は、ユーザーのRebuild・Check Modelで言語定義のエラーなし。式の後ろで打つ変換の実際の入力操作は未確認。
+
 ## 実行時エラーの場所表示（2026-12-26）
 
 - 実行中のエラーに、停止した場所を外側から並べて表示する（例: `at main > half > BinaryExpression`）。`run.py`と「Run Lunet File」の両方。
