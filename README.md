@@ -380,6 +380,8 @@ for i in 0..<5 {
 python languages/Lunet.runtime/run.py examples/hello.ln
 ```
 
+`build_cli.py`で作る`dist/lunet.cmd`を使うと、毎回のコンパイルなしで実行できます。
+
 MPS版のSandboxで使っている文法は、すべてテキストで書けます（例: `examples/tour.ln`）。型は実行前に検査します。1行ずつの入力とコマンドライン引数も読めます（例: `examples/greet.ln`）。詳しくは[テキスト構文](docs/TEXT_SYNTAX.md)を参照してください。
 
 ## MPSから直接実行

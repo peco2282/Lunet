@@ -1,0 +1,39 @@
+""".ln を単独で実行する jar と起動コマンドを作る開発用スクリプトです。MPSは使いません。"""
+
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+
+def main():
+    module = Path(__file__).resolve().parent
+    # MPS用のjar（lib/、build_jar.py）とは別の場所に出力する
+    target = module / "dist"
+    sources = sorted((module / "src").rglob("*.java"))
+    with tempfile.TemporaryDirectory(prefix="lunet-cli-", dir=module) as output:
+        try:
+            subprocess.run(["javac", "-encoding", "UTF-8", "--release", "17", "-d", output, *map(str, sources)],
+                           check=True)
+        except FileNotFoundError:
+            print("JDK 17以降のjavacをPATHに設定してください。", file=sys.stderr)
+            return 2
+        except subprocess.CalledProcessError as error:
+            return error.returncode
+        target.mkdir(exist_ok=True)
+        with zipfile.ZipFile(target / "lunet.jar", "w", zipfile.ZIP_DEFLATED) as jar:
+            jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nMain-Class: lunet.runtime.Main\n\n")
+            for compiled in sorted(Path(output).rglob("*.class")):
+                jar.write(compiled, compiled.relative_to(output).as_posix())
+    (target / "lunet.cmd").write_bytes(b'@java -jar "%~dp0lunet.jar" %*\r\n')
+    launcher = target / "lunet"
+    launcher.write_bytes(b'#!/bin/sh\nexec java -jar "$(dirname "$0")/lunet.jar" "$@"\n')
+    os.chmod(launcher, 0o755)
+    print(target)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

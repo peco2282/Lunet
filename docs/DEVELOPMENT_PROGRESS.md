@@ -2,6 +2,10 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## .ln の単独実行（2026-12-29）
+
+- `build_cli.py`が`dist/lunet.jar`と起動コマンドを作る。MPS用の`lib/lunet-runtime.jar`とは別。Windowsの`lunet.cmd`とGit Bashの`lunet`で実行を確認。LinuxとmacOSは未確認。
+
 ## .ln の入力と引数（2026-12-29）
 
 - ネイティブ関数`io.hasLine`、`io.readLine`、`io.args`を追加。標準ライブラリには含めず、`.ln`の実行入口が`NativeLibrary.withConsole`で登録する。

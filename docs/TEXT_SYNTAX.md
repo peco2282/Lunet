@@ -8,6 +8,18 @@ python languages/Lunet.runtime/run.py examples/tour.ln
 
 出力されるのは`print`の内容だけです。ソースファイルの文字コードはUTF-8です。
 
+`run.py`は毎回コンパイルします。何度も実行する場合は、一度だけjarを作ります。作った後の実行には、Java 17以降だけが必要です。
+
+```powershell
+python languages/Lunet.runtime/build_cli.py
+```
+
+```powershell
+.\languages\Lunet.runtime\dist\lunet.cmd examples/tour.ln
+```
+
+Windows以外では`dist/lunet`を使います。ランタイムを変更した後は、作り直します。
+
 ## 基本
 
 - 文は改行か`;`で区切ります。`()`の中では式を複数行に分けられます。
