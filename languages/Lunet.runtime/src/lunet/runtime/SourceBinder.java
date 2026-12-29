@@ -25,6 +25,12 @@ final class SourceBinder {
     /** Inside a generic declaration, type arguments stay open and inference is not decisive. */
     private boolean generic;
 
+    private static final int MAX_ERRORS = 20;
+    /** One message per mistake found so far; checking goes on with the next statement. */
+    private final List<String> errors = new ArrayList<>();
+    /** The file whose statements are being checked. */
+    private String file;
+
     private SourceBinder() {}
 
     static void bind(List<SourceNode> files) {
@@ -46,11 +52,26 @@ final class SourceBinder {
         binder.root.bindTypes(typeParameters);
         binder.declarations(declarations);
         for (SourceNode file : files) {
-            try {
-                for (Node statement : file.children("statements")) binder.statement((SourceNode) statement, binder.root);
-            } catch (RuntimeError problem) {
-                throw SourceParser.inFile(file.property("source"), problem);
-            }
+            binder.file = file.property("source");
+            for (Node statement : file.children("statements")) binder.check((SourceNode) statement, binder.root);
+        }
+        if (!binder.errors.isEmpty()) throw new RuntimeError(String.join("\n", binder.errors));
+    }
+
+    /** Checks one statement, keeping its mistake so that the rest can still be checked. */
+    private void check(SourceNode node, Environment env) {
+        Node outerReturn = returnType, outerYield = yieldType;
+        boolean outerGeneric = generic;
+        try {
+            statement(node, env);
+        } catch (RuntimeError problem) {
+            returnType = outerReturn;
+            yieldType = outerYield;
+            generic = outerGeneric;
+            String message = SourceParser.inFile(file, problem).getMessage();
+            // a type that could not be told is usually a consequence of an earlier mistake
+            if (!errors.isEmpty() && message.contains("Cannot tell")) return;
+            if (errors.size() < MAX_ERRORS && !errors.contains(message)) errors.add(message);
         }
     }
 
@@ -186,7 +207,7 @@ final class SourceBinder {
     }
 
     private void block(SourceNode block, Environment env) {
-        for (Node statement : block.children("statements")) statement((SourceNode) statement, env);
+        for (Node statement : block.children("statements")) check((SourceNode) statement, env);
     }
 
     private void condition(SourceNode condition, String keyword, Environment env) {

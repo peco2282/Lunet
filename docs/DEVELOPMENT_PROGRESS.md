@@ -2,6 +2,10 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## .ln の型エラーをまとめて表示（2026-12-29）
+
+- `SourceBinder`が文ごとに型エラーを集め、最大20件を表示する。前の誤りが原因で型が分からないだけの報告は省く。Javaテストで確認。
+
 ## .ln の単独実行（2026-12-29）
 
 - `build_cli.py`が`dist/lunet.jar`と起動コマンドを作る。MPS用の`lib/lunet-runtime.jar`とは別。Windowsの`lunet.cmd`とGit Bashの`lunet`で実行を確認。LinuxとmacOSは未確認。

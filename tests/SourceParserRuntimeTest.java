@@ -45,6 +45,7 @@ public final class SourceParserRuntimeTest {
         positions();
         files();
         console();
+        several();
         fails("return 1", "only allowed inside a function");
         fails("break", "only allowed inside a loop");
         fails("while true { fn f(): Int = 1 }", "top level");
@@ -183,6 +184,29 @@ public final class SourceParserRuntimeTest {
         } catch (java.io.IOException error) {
             throw new java.io.UncheckedIOException(error);
         }
+    }
+
+    /** Type mistakes in separate statements are all reported, one line each. */
+    private static void several() {
+        reports("val a: Int = true\nfn f(): Int { val b: String = 1\n return \"x\" }\nval c = 1",
+                "Line 1, column 14", "Line 2, column 31", "Line 3, column 9");
+        reports("val a: Int = \"x\"\nval b = 1 + true", "Line 1", "Line 2");
+        // the second statement fails only because of the first
+        reports("val a = [1].map((x) => x + true)\nprint(a.sum())", "Line 1");
+    }
+
+    private static void reports(String source, String... starts) {
+        try {
+            SourceParser.parse(source);
+        } catch (lunet.runtime.RuntimeError error) {
+            String[] lines = error.getMessage().split("\n");
+            boolean same = lines.length == starts.length;
+            for (int i = 0; same && i < lines.length; i++) same = lines[i].startsWith(starts[i]);
+            if (!same) throw new AssertionError(source + " -> " + error.getMessage());
+            checks++;
+            return;
+        }
+        throw new AssertionError(source + " was accepted");
     }
 
     /** Input and arguments exist only when the host provides them. */
