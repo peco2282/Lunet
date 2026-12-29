@@ -57,14 +57,38 @@ public final class SourceParserRuntimeTest {
         fails("val a = " + "-".repeat(5000) + "1", "nested too deeply");
         fails("if true {".repeat(5000), "nested too deeply");
 
-        // type rules are not checked before running; these are the runtime's checks
-        fails("val a = 1 + \"x\"", "Expected Int");
-        fails("val a: Int = \"x\"", "");
-        fails("if 1 { print(1) }", "");
+        // type errors are reported before anything runs, with their position
+        fails("print(1)\nval a = 1 + true", "Line 2, column 13: Right side of + must be Int, not Bool");
+        fails("val a = 1 + \"x\"", "concat, not +");
+        fails("val a: Int = \"x\"", "Value of 'a' must be Int, not String");
+        fails("var a = 1\na = \"x\"", "Value of 'a' must be Int");
+        fails("var a = \"x\"\na += 1", "Left side of += must be Int");
+        fails("var a = 1\na += true", "Right side of +=");
+        fails("if 1 { print(1) }", "Condition of if must be Bool");
+        fails("while 1 { }", "Condition of while");
+        fails("val a = -true", "Operand of -");
+        fails("val a = !1", "Operand of !");
+        fails("val a = 1 concat \"x\"", "Left side of concat");
+        fails("val a = true && 1", "Right side of &&");
+        fails("val a = \"a\" < \"b\"", "Left side of <");
+        fails("val a = 1 == true", "Cannot compare Int with Bool");
+        fails("fn f(a: Int): Int = a\nval r = f()", "Wrong argument count");
+        fails("val r = f(\"x\")\nfn f(a: Int): Int = a", "Argument 1 of 'f' must be Int");
+        fails("fn f(): Int = 1\nval r: String = f()", "must be String, not Int");
+        fails("fn f(): Int = \"x\"", "Body of 'f'");
+        fails("fn f(): Int { return \"x\" }", "Return value must be Int");
+        // an error inside code that would never run is still found
+        fails("if false { val a: Int = true }", "must be Int");
+        fails("fn f(): Int { }", "without return");
+        fails("fn f(n: Int): Int { if n > 0 { return 1 } }", "without return");
+        fails("fn f(): Int { while true { break }\n }", "without return");
+        fails("val a = " + "1 + ".repeat(5000) + "1", "nested too deeply");
+        value("fn f(n: Int): Int { if n > 0 { return 1 } else { return 2 } }\nval r = f(0)", "r", "2");
+        value("fn f(): Int { while true { while true { break }\n return 3 } }\nval r = f()", "r", "3");
+
+        // what remains for the run itself
         fails("val a = 1 / 0", "Division by zero");
         fails("val a = 2147483647 + 1", "Int overflow");
-        fails("fn f(a: Int): Int = a\nval r = f()", "argument count");
-        fails("fn f(): Int { }\nval r = f()", "without return");
         fails("while true { }", "");
         System.out.println("PASS SourceParser " + checks);
     }

@@ -2,12 +2,18 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## .ln の実行前の型検査（2026-12-29）
+
+- `SourceTypeChecker`が演算子、条件、代入、引数、戻り値、全経路returnを検査し、行と列を表示する。JavaテストとCLIで確認。
+- MPSの型規則とは別の実装。対応する文法を増やすときは、ここにも規則を足す。
+- 未対応: 複数エラーの同時表示、実行時エラーの行番号。
+
 ## テキスト構文 .ln の最初の版（2026-12-29）
 
 - 長期目標は単独で使える言語。MPSなしで`.ln`を実行する`SourceParser`を追加し、既存のInterpreterで実行する。
 - 対応: val／var、代入と複合代入、print、if／else if／else、while、break／continue、直下の関数、Int／String／Bool。
 - 検証: JavaテストとCLIの実行例。MPSには関係しない。
-- 未対応: 配列、record、class、enum、generics、ラムダ、import、nullable、for、静的な型検査、実行時エラーの行番号。
+- 未対応: 配列、record、class、enum、generics、ラムダ、import、nullable、for、実行時エラーの行番号（静的な型検査は上の節で追加）。
 
 ## 複合代入（2026-12-27、ユーザーがMPSで入力を確認）
 

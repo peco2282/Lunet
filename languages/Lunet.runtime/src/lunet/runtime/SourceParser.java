@@ -14,7 +14,7 @@ import java.util.Map;
 
 /**
  * テキストの .ln ファイルを、インタプリタが実行できる Node に変換します（構文は docs/TEXT_SYNTAX.md）。
- * 名前はここで解決して実参照にします。型は検査せず、実行時の検査に任せます。
+ * 名前はここで解決して実参照にし、読み込みの最後に SourceTypeChecker で型を検査します。
  */
 public final class SourceParser {
     private static final int MAX_SOURCE = 1_000_000;
@@ -149,6 +149,7 @@ public final class SourceParser {
             if (function == null) throw error(pending.name, "Unknown function: " + pending.name.text);
             pending.call.target = function;
         }
+        SourceTypeChecker.check(file);
         return file;
     }
 
@@ -167,12 +168,12 @@ public final class SourceParser {
             case "break", "continue" -> {
                 advance();
                 if (loops == 0) throw error(token, token.text + " is only allowed inside a loop");
-                yield new SourceNode(token.text.equals("break") ? "BreakStatement" : "ContinueStatement");
+                yield new SourceNode(token.text.equals("break") ? "BreakStatement" : "ContinueStatement").at(token);
             }
             case "return" -> {
                 advance();
                 if (!inFunction) throw error(token, "return is only allowed inside a function");
-                yield new SourceNode("ReturnStatement").add("value", expression());
+                yield new SourceNode("ReturnStatement").at(token).add("value", expression());
             }
             case "print" -> {
                 advance();
@@ -181,7 +182,7 @@ public final class SourceParser {
                 SourceNode value = expression();
                 parentheses--;
                 expect(")");
-                yield new SourceNode("PrintStatement").add("value", value);
+                yield new SourceNode("PrintStatement").at(token).add("value", value);
             }
             default -> assignment();
         };
@@ -197,7 +198,7 @@ public final class SourceParser {
     private SourceNode variable(String kind) {
         advance();
         Token name = name();
-        SourceNode declaration = new SourceNode(kind).with("name", name.text);
+        SourceNode declaration = new SourceNode(kind).at(name).with("name", name.text);
         if (accept(":")) declaration.add("typeAnnotation", type());
         expect("=");
         // The initial value is parsed first, so a declaration cannot refer to itself.
@@ -225,7 +226,7 @@ public final class SourceParser {
         }
         SourceNode target = new SourceNode("VariableReference");
         target.target = declaration;
-        SourceNode statement = new SourceNode("AssignmentStatement").add("target", target);
+        SourceNode statement = new SourceNode("AssignmentStatement").at(name).add("target", target);
         if (!operator.text.equals("=")) statement.with("operator", operator.text);
         return statement.add("value", expression());
     }
@@ -233,7 +234,7 @@ public final class SourceParser {
     private SourceNode function() {
         advance();
         Token name = name();
-        SourceNode function = new SourceNode("FunctionDeclaration").with("name", name.text);
+        SourceNode function = new SourceNode("FunctionDeclaration").at(name).with("name", name.text);
         if (functions.put(name.text, function) != null) throw error(name, "Duplicate function name: " + name.text);
         expect("(");
         parentheses++;
@@ -266,13 +267,13 @@ public final class SourceParser {
 
     private SourceNode ifStatement() {
         enter();
-        advance();
-        SourceNode statement = new SourceNode("IfStatement").add("condition", expression()).add("body", block());
+        Token keyword = advance();
+        SourceNode statement = new SourceNode("IfStatement").at(keyword).add("condition", expression()).add("body", block());
         if (peek().text.equals("else") && peek().kind == Kind.NAME) {
             advance();
             // `else if` is an else block holding one if.
             statement.add("elseBody", peek().text.equals("if")
-                    ? new SourceNode("Block").add("statements", ifStatement())
+                    ? new SourceNode("Block").at(peek()).add("statements", ifStatement())
                     : block());
         }
         nesting--;
@@ -280,8 +281,8 @@ public final class SourceParser {
     }
 
     private SourceNode whileStatement() {
-        advance();
-        SourceNode statement = new SourceNode("WhileStatement").add("condition", expression());
+        Token keyword = advance();
+        SourceNode statement = new SourceNode("WhileStatement").at(keyword).add("condition", expression());
         loops++;
         statement.add("body", block());
         loops--;
@@ -290,8 +291,9 @@ public final class SourceParser {
 
     private SourceNode block() {
         enter();
+        Token brace = peek();
         expect("{");
-        SourceNode block = new SourceNode("Block");
+        SourceNode block = new SourceNode("Block").at(brace);
         scopes.push(new HashMap<>());
         while (!accept("}")) {
             if (peek().kind == Kind.END) throw error(peek(), "Missing '}'");
@@ -333,7 +335,7 @@ public final class SourceParser {
                 case "concat" -> "StringConcatenation";
                 default -> "BinaryExpression";
             };
-            SourceNode node = new SourceNode(kind).add("left", left).add("right", right);
+            SourceNode node = new SourceNode(kind).at(token).add("left", left).add("right", right);
             if (!kind.equals("RemainderExpression") && !kind.equals("StringConcatenation")) {
                 node.with("operator", token.text);
             }
@@ -356,8 +358,9 @@ public final class SourceParser {
     private SourceNode unary() {
         enter();
         SourceNode result;
-        if (accept("-")) result = new SourceNode("NegateExpression").add("operand", unary());
-        else if (accept("!")) result = new SourceNode("LogicalNotExpression").add("operand", unary());
+        Token token = peek();
+        if (accept("-")) result = new SourceNode("NegateExpression").at(token).add("operand", unary());
+        else if (accept("!")) result = new SourceNode("LogicalNotExpression").at(token).add("operand", unary());
         else result = primary();
         nesting--;
         return result;
@@ -371,9 +374,9 @@ public final class SourceParser {
             } catch (NumberFormatException error) {
                 throw error(token, "Int literal is out of range: " + token.text);
             }
-            return new SourceNode("IntLiteral").with("value", token.text);
+            return new SourceNode("IntLiteral").at(token).with("value", token.text);
         }
-        if (token.kind == Kind.STRING) return new SourceNode("StringLiteral").with("value", token.text);
+        if (token.kind == Kind.STRING) return new SourceNode("StringLiteral").at(token).with("value", token.text);
         if (token.kind == Kind.SYMBOL && token.text.equals("(")) {
             parentheses++;
             SourceNode inner = expression();
@@ -382,13 +385,13 @@ public final class SourceParser {
             return inner;
         }
         if (token.text.equals("true") || token.text.equals("false")) {
-            return new SourceNode("BoolLiteral").with("value", token.text);
+            return new SourceNode("BoolLiteral").at(token).with("value", token.text);
         }
         if (token.kind != Kind.NAME || KEYWORDS.contains(token.text)) throw error(token, "Expected a value");
         Token next = peek();
         if (next.text.equals("(") && next.kind == Kind.SYMBOL && (!next.newlineBefore || parentheses > 0)) {
             advance();
-            SourceNode call = new SourceNode("FunctionCall");
+            SourceNode call = new SourceNode("FunctionCall").at(token);
             calls.add(new PendingCall(call, token));
             parentheses++;
             if (!peek().text.equals(")") || peek().kind != Kind.SYMBOL) {
@@ -399,7 +402,7 @@ public final class SourceParser {
             expect(")");
             return call;
         }
-        SourceNode reference = new SourceNode("VariableReference");
+        SourceNode reference = new SourceNode("VariableReference").at(token);
         reference.target = lookup(token);
         return reference;
     }
@@ -451,7 +454,10 @@ public final class SourceParser {
         return new RuntimeError("Line " + line + ", column " + column + ": " + message);
     }
 
-    private static final class SourceNode implements Node {
+    static final class SourceNode implements Node {
+        /** Where the node was written, for errors found after parsing. */
+        int line;
+        int column;
         private final String kind;
         private final Map<String, String> properties = new HashMap<>();
         private final Map<String, List<Node>> children = new LinkedHashMap<>();
@@ -459,6 +465,12 @@ public final class SourceParser {
 
         private SourceNode(String kind) {
             this.kind = kind;
+        }
+
+        private SourceNode at(Token token) {
+            line = token.line;
+            column = token.column;
+            return this;
         }
 
         private SourceNode with(String name, String value) {
