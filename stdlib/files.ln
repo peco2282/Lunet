@@ -1,0 +1,7 @@
+// ファイルの読み書き。.ln を --allow-files を付けて実行するときだけ使えます。
+
+native fn readFile(path: String): String = "io.readFile"
+native fn writeFile(path: String, text: String): Bool = "io.writeFile"
+native fn appendFile(path: String, text: String): Bool = "io.appendFile"
+native fn fileExists(path: String): Bool = "io.fileExists"
+native fn listFiles(directory: String): Array<String> = "io.listFiles"

@@ -25,6 +25,7 @@ public final class SourceParser {
     private static final int MAX_SOURCE = 1_000_000;
     private static final int MAX_NESTING = 100;
     private static final int MAX_FILES = 64;
+    private static final int MAX_ERRORS = 20;
     private static final Set<String> KEYWORDS = Set.of("val", "var", "fn", "if", "then", "else", "while", "do", "for",
             "in", "break", "continue", "return", "print", "assert", "true", "false", "null", "when", "match", "enum",
             "record", "class", "interface", "abstract", "override", "native", "import", "defer", "async", "await",
@@ -109,12 +110,10 @@ public final class SourceParser {
     }
 
     private static Node finish(SourceParser entry, List<SourceParser> modules) {
-        for (SourceParser module : modules) {
-            try {
-                module.parseFile();
-            } catch (RuntimeError error) {
-                throw inFile(module.file.property("source"), error);
-            }
+        List<String> errors = new ArrayList<>();
+        for (SourceParser module : modules) module.parseFile(errors);
+        if (!errors.isEmpty()) {
+            throw new RuntimeError(String.join("\n", errors.subList(0, Math.min(errors.size(), MAX_ERRORS))));
         }
         List<SourceNode> files = new ArrayList<>();
         // imported files are bound first, so their declarations are complete when the entry file uses them
@@ -164,7 +163,16 @@ public final class SourceParser {
         }
     }
 
-    private void parseFile() {
+    /** Parses the file, noting one mistake per top-level statement and going on with the next one. */
+    private void parseFile(List<String> errors) {
+        try {
+            parseStatements(errors);
+        } catch (RuntimeError error) {
+            errors.add(inFile(file.property("source"), error).getMessage());
+        }
+    }
+
+    private void parseStatements(List<String> errors) {
         for (SourceParser module : imports) {
             module.ownTypes.forEach((name, type) -> importName(types, name, type));
             module.ownFunctions.forEach((name, function) -> importName(functions, name, function));
@@ -181,9 +189,54 @@ public final class SourceParser {
             file.add("statements", new SourceNode("ImportDeclaration").at(keyword).to(imports.get(imported++).file));
             endStatement();
         }
+        Set<String> lost = new java.util.HashSet<>();
         while (peek().kind != Kind.END) {
-            file.add("statements", statement(true));
-            endStatement();
+            int start = position;
+            try {
+                file.add("statements", statement(true));
+                endStatement();
+            } catch (RuntimeError error) {
+                // a variable whose declaration failed is not reported again where it is used
+                String message = error.getMessage();
+                if (lost.stream().noneMatch(name -> message.endsWith("Unknown variable: " + name))) {
+                    errors.add(inFile(file.property("source"), error).getMessage());
+                }
+                String first = tokens.get(start).text;
+                if ((first.equals("val") || first.equals("var")) && start + 1 < tokens.size()) {
+                    lost.add(tokens.get(start + 1).text);
+                }
+                resume(start);
+            }
+        }
+    }
+
+    /** Skips to the next line outside all brackets that can begin a top-level statement. */
+    private void resume(int start) {
+        while (scopes.size() > 1) scopes.pop();
+        typeScopes.clear();
+        owner = null;
+        inFunction = false;
+        loops = parentheses = nesting = 0;
+        Deque<String> open = new ArrayDeque<>();
+        for (position = start; peek().kind != Kind.END; position++) {
+            Token token = peek();
+            if (position > start && open.isEmpty() && token.newlineBefore && token.kind == Kind.NAME
+                    && !token.text.equals("else")) return;
+            if (token.kind != Kind.SYMBOL) continue;
+            switch (token.text) {
+                case "{", "(", "[" -> open.push(token.text);
+                case ")" -> {
+                    if ("(".equals(open.peek())) open.pop();
+                }
+                case "]" -> {
+                    if ("[".equals(open.peek())) open.pop();
+                }
+                // a closing brace also ends whatever was left open inside it
+                case "}" -> {
+                    while (!open.isEmpty() && !open.pop().equals("{")) { }
+                }
+                default -> { }
+            }
         }
     }
 
@@ -373,7 +426,14 @@ public final class SourceParser {
         if (start.kind != Kind.NAME) throw error(start, "Expected a statement");
         SourceNode target = postfix(true);
         Token operator = peek();
-        if (operator.kind != Kind.SYMBOL || !List.of("=", "??=", "+=", "-=", "*=", "/=", "%=").contains(operator.text)) {
+        boolean assigns = operator.kind == Kind.SYMBOL
+                && List.of("=", "??=", "+=", "-=", "*=", "/=", "%=").contains(operator.text);
+        // a call may stand on its own, for what it does
+        if (!assigns && (target.kind.endsWith("Call") || target.kind.equals("TryExpression")
+                || target.kind.equals("Member") && target.properties.containsKey("call"))) {
+            return new SourceNode("ExpressionStatement").at(start).add("value", target);
+        }
+        if (!assigns) {
             throw error(start, "Expected a statement (a value on its own is not one; use print or val)");
         }
         advance();

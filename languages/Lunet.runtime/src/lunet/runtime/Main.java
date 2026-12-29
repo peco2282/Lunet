@@ -12,6 +12,7 @@ public final class Main {
             Usage: lunet [options] <source.ln> [arguments...]
                    lunet <saved-model.mps> [File-name=main]
             Options:
+              --allow-files    let the program read and write files
               --check          report errors without running
               --max-steps <n>  execution step limit (default 100000)
               --version        print the version
@@ -20,13 +21,14 @@ public final class Main {
     private Main() {}
 
     public static void main(String[] args) {
-        boolean check = false;
+        boolean check = false, files = false;
         int maxSteps = 100_000;
         int at = 0;
         // options come before the file; everything after it belongs to the program
         while (at < args.length && args[at].startsWith("--")) {
             switch (args[at]) {
                 case "--check" -> check = true;
+                case "--allow-files" -> files = true;
                 case "--max-steps" -> maxSteps = ++at < args.length ? positive(args[at]) : usageError();
                 case "--version" -> {
                     System.out.println("lunet " + VERSION);
@@ -46,7 +48,7 @@ public final class Main {
                 Node file = SourceParser.load(Path.of(args[at]));
                 if (check) return;
                 // A source program shows only what it prints.
-                new Interpreter(maxSteps, Interpreter.MAX_DEPTH).withNatives(NativeLibrary.standard().withConsole(console(),
+                new Interpreter(maxSteps, Interpreter.MAX_DEPTH).withNatives(NativeLibrary.standard().withFiles(files).withConsole(console(),
                         Arrays.asList(args).subList(at + 1, args.length))).executeFile(file);
                 return;
             }

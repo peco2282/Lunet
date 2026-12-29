@@ -1,0 +1,59 @@
+// キーと値の対応表。順序は追加順で、検索は先頭から順に調べます（件数に比例して遅くなります）。
+
+class Map<K, V>(var keys: Array<K>, var values: Array<V>) {
+    fn size(): Int = this.keys.length
+
+    fn has(key: K): Bool = key in this.keys
+
+    fn position(key: K): Int {
+        for i in 0 ..< this.keys.length {
+            if this.keys[i] == key {
+                return i
+            }
+        }
+        return -1
+    }
+
+    fn get(key: K): V? {
+        val at = this.position(key)
+        if at < 0 {
+            return null as V?
+        }
+        return this.values[at]
+    }
+
+    fn put(key: K, value: V): Int {
+        val at = this.position(key)
+        if at < 0 {
+            this.keys = this.keys.append(key)
+            this.values = this.values.append(value)
+        } else {
+            this.values = this.values.updated(at, value)
+        }
+        return this.size()
+    }
+
+    fn remove(key: K): Bool {
+        val at = this.position(key)
+        if at < 0 {
+            return false
+        }
+        this.keys = collect as Array<K> {
+            for i in 0 ..< this.keys.length {
+                if i != at {
+                    yield this.keys[i]
+                }
+            }
+        }
+        this.values = collect as Array<V> {
+            for i in 0 ..< this.values.length {
+                if i != at {
+                    yield this.values[i]
+                }
+            }
+        }
+        return true
+    }
+}
+
+fn emptyMap<K, V>(): Map<K, V> = Map<K, V>([], [])

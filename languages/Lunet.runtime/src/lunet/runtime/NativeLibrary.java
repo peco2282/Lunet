@@ -2,6 +2,10 @@ package lunet.runtime;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -214,6 +218,50 @@ public final class NativeLibrary {
                 }),
                 function("io.readLine", List.of(), STRING, a -> text(readLine(input))),
                 function("io.args", List.of(), STRINGS, a -> new Value.ArrayValue(values)));
+    }
+
+    /**
+     * A copy that knows the file functions. Unless {@code allowed}, they fail when called, so a program that
+     * declares them can still be checked. Paths are relative to the working directory.
+     */
+    public NativeLibrary withFiles(boolean allowed) {
+        return with(
+                file(allowed, "io.readFile", List.of(STRING), STRING, a -> {
+                    Path path = Path.of(s(a, 0));
+                    if (Files.size(path) > MAX_INPUT) throw new RuntimeError("File is too large: " + s(a, 0));
+                    return text(Files.readString(path));
+                }),
+                file(allowed, "io.writeFile", List.of(STRING, STRING), BOOL, a -> {
+                    Files.writeString(Path.of(s(a, 0)), s(a, 1));
+                    return new Value.BoolValue(true);
+                }),
+                file(allowed, "io.appendFile", List.of(STRING, STRING), BOOL, a -> {
+                    Files.writeString(Path.of(s(a, 0)), s(a, 1), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                    return new Value.BoolValue(true);
+                }),
+                file(allowed, "io.fileExists", List.of(STRING), BOOL,
+                        a -> new Value.BoolValue(Files.isRegularFile(Path.of(s(a, 0))))),
+                file(allowed, "io.listFiles", List.of(STRING), STRINGS, a -> {
+                    try (var entries = Files.list(Path.of(s(a, 0)))) {
+                        return new Value.ArrayValue(entries.map(p -> p.getFileName().toString()).sorted()
+                                .limit(10_000).map(NativeLibrary::text).toList());
+                    }
+                }));
+    }
+
+    private interface FileBody {
+        Value apply(List<Value> arguments) throws IOException;
+    }
+
+    private static NativeFunction file(boolean allowed, String symbol, List<String> parameters, String result, FileBody body) {
+        return function(symbol, parameters, result, a -> {
+            if (!allowed) throw new RuntimeError("File access is off; run with --allow-files");
+            try {
+                return body.apply(a);
+            } catch (IOException | InvalidPathException e) {
+                throw new RuntimeError(symbol.substring(3) + " failed: " + s(a, 0));
+            }
+        });
     }
 
     /** One line without its line break; reading past the end of the input is an error. */

@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## .ln に辞書、配列の追加、ファイル操作（2026-12-29）
+
+- `.ln`だけの配列操作`append`、`concat`、`updated`と、呼び出しだけの文を追加。MPSの構造にはない。
+- `stdlib/map.ln`の`Map<K, V>`（配列2本で線形探索）、`stdlib/files.ln`（`--allow-files`が必要）。
+- 文法の誤りと未定義の名前を、ファイル直下の文ごとにまとめて表示する。
+- 修正: genericなclass／record内で`this`の`Array<K>`型フィールドを使えなかった。`collect as Array<T>`の型パラメータが実行時に解決されなかった。
+- 残る制限: 戻り値のない関数は書けない。辞書は線形探索。MPS側は未確認。
+
 ## .ln を単独の言語として一通り揃える（2026-12-29）
 
 - 定義の誤り（未実装のメソッドなど）もまとめて表示する。
@@ -9,7 +17,7 @@
 - ホスト関数`string.substring`、`string.indexOf`、`string.replace`を追加。宣言をまとめた`stdlib/std.ln`と`stdlib/io.ln`を追加。MPSでは宣言すれば呼べるが未確認。
 - `tests/run_tests.py`、`examples/stdlib.ln`、VS Codeの色分け（`editors/vscode`。JSONの読込のみ確認し、VS Code上の表示は未確認）。
 - `.ln`の評価の深さを128から10,000に引き上げた（単純な再帰で約3,000回）。保存済みモデルとMPSは128のまま。Windowsで確認。
-- 残る制限: 文法の誤りと未定義名は最初の1件だけ、辞書型とファイル入出力はない。LinuxとmacOSは未確認。
+- 残る制限: （文法の誤り、辞書、ファイル入出力は上の節で対応）。LinuxとmacOSは未確認。
 
 ## .ln の型エラーをまとめて表示（2026-12-29）
 

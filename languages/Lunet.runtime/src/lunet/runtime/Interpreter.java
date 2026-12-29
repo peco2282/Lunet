@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 public final class Interpreter {
     /** The deepest evaluation a host may ask for; .ln programs run with this. */
     public static final int MAX_DEPTH = 10_000;
+    private static final int MAX_ARRAY = 100_000;
     /** Depths above this need more Java stack than a thread has by default. */
     private static final int DEFAULT_DEPTH = 128;
     private static final long DEEP_STACK = 512L << 20;
@@ -442,6 +443,7 @@ public final class Interpreter {
             case "NullCoalescingFieldAssignment" -> assignFieldIfNull(node, env);
             case "Block" -> executeBlock(node, env);
             case "ReturnStatement" -> throw new ReturnSignal(evaluateExpression(node.child("value"), env));
+            case "ExpressionStatement" -> evaluateExpression(require(node.child("value"), "expression"), env);
             case "PrintStatement" -> {
                 String message = Value.display(evaluateExpression(node.child("value"), env));
                 synchronized (output) { output.accept(message); }
@@ -578,6 +580,7 @@ public final class Interpreter {
                 case "ArrayAccess" -> arrayAccess(node, env);
                 case "ArrayReduction" -> reduceArray(node, env);
                 case "ArrayReverse" -> reverseArray(node, env);
+                case "ArrayAppend", "ArrayConcat", "ArrayUpdated" -> growArray(node, env);
                 case "ArrayMap", "ArrayFilter" -> transformArray(node, env);
                 case "ArrayAny", "ArrayAll", "ArrayFind" -> searchArray(node, env);
                 case "ArrayFold" -> foldArray(node, env);
@@ -726,7 +729,7 @@ public final class Interpreter {
 
     private Value evaluateYieldScope(Node node, Environment env) {
         boolean collecting = "CollectExpression".equals(node.kind());
-        Node annotation = require(node.child("resultType"), "scope result type");
+        Node annotation = require(resolveDeclaredType(node.child("resultType"), env), "scope result type");
         if (collecting && !"ArrayType".equals(annotation.kind())) throw new RuntimeError("collect requires Array result type");
         YieldFrame frame = new YieldFrame(node, collecting ? typeChild(annotation) : annotation, collecting);
         int firstTask = tasks.size();
@@ -2098,6 +2101,24 @@ public final class Interpreter {
         catch (LoopSignal signal) { throw new RuntimeError("Loop control outside function lambda"); }
         checkType(function.type.child("returnType"), result, true);
         return result;
+    }
+
+    /** Arrays stay immutable: each of these makes a new one. Only .ln programs have them. */
+    private Value growArray(Node node, Environment env) {
+        List<Value> source = array(evaluateExpression(node.child("array"), env)).values();
+        List<Value> result = new ArrayList<>(source);
+        if ("ArrayConcat".equals(node.kind())) {
+            result.addAll(array(evaluateExpression(node.child("other"), env)).values());
+        } else if ("ArrayUpdated".equals(node.kind())) {
+            int index = integer(evaluateExpression(node.child("index"), env));
+            if (index < 0 || index >= result.size()) throw new RuntimeError("Array index out of bounds: " + index);
+            result.set(index, evaluateExpression(node.child("value"), env));
+        } else {
+            result.add(evaluateExpression(node.child("value"), env));
+        }
+        if (result.size() > MAX_ARRAY) throw new RuntimeError("Array is too long");
+        for (int i = 0; i < result.size(); i += 16) tick();
+        return new Value.ArrayValue(result);
     }
 
     private Value reverseArray(Node node, Environment env) {

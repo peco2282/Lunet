@@ -47,6 +47,9 @@ public final class SourceParserRuntimeTest {
         console();
         several();
         deep();
+        reading();
+        statements();
+        fileAccess();
         fails("return 1", "only allowed inside a function");
         fails("break", "only allowed inside a loop");
         fails("while true { fn f(): Int = 1 }", "top level");
@@ -164,6 +167,55 @@ public final class SourceParserRuntimeTest {
         } catch (lunet.runtime.RuntimeError error) {
             if (!error.getMessage().contains("Evaluation depth limit")) throw new AssertionError(error.getMessage());
             checks++;
+        }
+    }
+
+    /** Mistakes in separate top-level statements are all found while reading; what follows from one is not. */
+    private static void reading() {
+        reports("val a = )\nfn f(): Int {\n  val b = \n}\nprint(missing)", "Line 1", "Line 4", "Line 5");
+        reports("val a = missing\nprint(a)\nval b = 1 +\n", "Line 1", "Line 4");
+        reports("class C {\n fn x( }\nval ok = 1\nprint(nothing)", "Line 2", "Line 4");
+    }
+
+    /** A call may be a statement; a computed value alone may not. Arrays grow by making new ones. */
+    private static void statements() {
+        var printed = run("fn say(s: String): Int { print(s)\n return 0 }\nsay(\"hi\")\n"
+                + "val xs = [1].append(2).concat([3]).updated(0, 9)\nprint(xs)");
+        if (!printed.equals(List.of("hi", "[9, 2, 3]"))) throw new AssertionError(printed.toString());
+        checks++;
+        reports("val xs = [1]\nxs.append(2)", "Line 2");
+        reports("val xs = [1].append(true)", "Line 1");
+        fails("print([1].updated(3, 0))", "out of bounds");
+    }
+
+    /** Files are reachable only when the host allows it. */
+    private static void fileAccess() {
+        try {
+            var directory = java.nio.file.Files.createTempDirectory("lunet-files-");
+            var target = directory.resolve("a.txt");
+            String path = "\"" + target.toString().replace("\\", "/") + "\"";
+            String source = "native fn write(p: String, t: String): Bool = \"io.writeFile\"\n"
+                    + "native fn add(p: String, t: String): Bool = \"io.appendFile\"\n"
+                    + "native fn read(p: String): String = \"io.readFile\"\n"
+                    + "write(" + path + ", \"a\")\nadd(" + path + ", \"b\")\nprint(read(" + path + "))";
+            var printed = new java.util.ArrayList<String>();
+            new Interpreter(printed::add).withNatives(lunet.runtime.NativeLibrary.standard().withFiles(true))
+                    .executeFile(SourceParser.parse(source));
+            java.nio.file.Files.delete(target);
+            if (!printed.equals(List.of("ab"))) throw new AssertionError(printed.toString());
+            try {
+                new Interpreter().withNatives(lunet.runtime.NativeLibrary.standard().withFiles(false))
+                        .executeFile(SourceParser.parse(source));
+                throw new AssertionError("files were written without permission");
+            } catch (lunet.runtime.RuntimeError error) {
+                if (!error.getMessage().contains("--allow-files") || java.nio.file.Files.exists(target)) {
+                    throw new AssertionError(error.getMessage());
+                }
+            }
+            java.nio.file.Files.delete(directory);
+            checks++;
+        } catch (java.io.IOException error) {
+            throw new java.io.UncheckedIOException(error);
         }
     }
 

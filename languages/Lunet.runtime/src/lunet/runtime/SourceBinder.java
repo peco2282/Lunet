@@ -169,6 +169,14 @@ final class SourceBinder {
             }
             case "FieldAssignment", "NullCoalescingFieldAssignment" -> fieldAssignment(node, env);
             case "PrintStatement" -> expression(node.node("value"), null, env);
+            case "ExpressionStatement" -> {
+                SourceNode value = node.node("value");
+                expression(value, null, env);
+                // a built-in member only computes a value, so dropping it is a mistake
+                if (!value.kind.endsWith("Call") && !value.kind.equals("TryExpression")) {
+                    throw error(value, "The result is not used; assign or print it");
+                }
+            }
             case "AssertStatement" -> condition(node.node("condition"), "assert", env);
             case "ReturnStatement" -> {
                 SourceNode value = node.node("value");
@@ -1123,10 +1131,14 @@ final class SourceBinder {
                 case "find" -> "ArrayFind";
                 case "fold" -> "ArrayFold";
                 case "join" -> "ArrayJoin";
+                case "append" -> "ArrayAppend";
+                case "concat" -> "ArrayConcat";
+                case "updated" -> "ArrayUpdated";
                 default -> null;
             };
             if (Set.of("map", "filter", "any", "all", "find", "join").contains(name)) arity = 1;
-            if (name.equals("fold")) arity = 2;
+            if (name.equals("append") || name.equals("concat")) arity = 1;
+            if (name.equals("fold") || name.equals("updated")) arity = 2;
             if (name.equals("join")) role = "left";
         } else if (owner.equals("ResultType")) {
             kind = switch (name) {
@@ -1155,6 +1167,19 @@ final class SourceBinder {
             Node success = type.children("typeArguments").size() == 2 ? type.children("typeArguments").get(0) : null;
             if (success != null && "NothingType".equals(success.kind())) success = null;
             require(values.get(0), success, expression((SourceNode) values.get(0), success, env), "Fallback");
+        } else if (kind.equals("ArrayAppend") || kind.equals("ArrayUpdated")) {
+            Node element = type.child("elementType");
+            if (kind.equals("ArrayUpdated")) {
+                Node wanted = scalar("IntType");
+                node.add("index", values.get(0));
+                require(values.get(0), wanted, expression((SourceNode) values.get(0), wanted, env), "Index of " + name);
+            }
+            Node value = values.get(values.size() - 1);
+            node.add("value", value);
+            require(value, element, expression((SourceNode) value, element, env), "Element of " + name);
+        } else if (kind.equals("ArrayConcat")) {
+            node.add("other", values.get(0));
+            require(values.get(0), type, expression((SourceNode) values.get(0), type, env), "Argument of " + name);
         } else if (kind.equals("ArrayFold")) {
             node.add("initial", values.get(0));
             node.add("function", values.get(1));

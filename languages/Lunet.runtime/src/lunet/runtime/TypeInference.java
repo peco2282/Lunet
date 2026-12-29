@@ -1,5 +1,6 @@
 package lunet.runtime;
 
+import java.util.Map;
 import java.util.*;
 
 /** Call-local inference from declared expression types. Never evaluates an expression. */
@@ -399,7 +400,7 @@ final class TypeInference {
                 Node element = array.child("elementType");
                 yield element != null && "NullableType".equals(element.kind()) ? element : wrapper("NullableType", "baseType", element);
             }
-            case "ArrayReverse", "ArrayDistinct", "ArraySorted", "ArrayFilter" -> expression(operand(expression), caller, depth + 1);
+            case "ArrayReverse", "ArrayDistinct", "ArraySorted", "ArrayFilter", "ArrayAppend", "ArrayConcat", "ArrayUpdated" -> expression(operand(expression), caller, depth + 1);
             case "ArrayAccess" -> {
                 Node array = caller.resolveType(expression(operand(expression), caller, depth + 1));
                 if (!"ArrayType".equals(array.kind())) throw new RuntimeError("Expected array during type inference");
@@ -538,7 +539,7 @@ final class TypeInference {
 
     private Node referenceSignature(Node reference, Node receiver, List<Node> leading, Environment caller, int depth) {
         Node method = reference.target();
-        Map<Node, Node> bindings = new IdentityHashMap<>(ObjectSupport.bindings(receiver.target(),
+        Map<Node, Node> bindings = new IdentityHashMap<>(bindings(receiver.target(),
                 receiver.children("typeArguments").stream().map(caller::resolveType).toList()));
         bindings.putAll(referenceArguments(reference, bindings, caller, parents, leading.size(), depth));
         Environment instantiated = new Environment(caller);
@@ -557,12 +558,27 @@ final class TypeInference {
         Node receiver = caller.resolveType(expression(call.child("receiver"), caller, depth + 1));
         if (receiver != null && "NullableType".equals(receiver.kind())) receiver = receiver.child("baseType");
         if (receiver == null || receiver.target() == null) throw new RuntimeError("Cannot infer generic method receiver");
-        Map<Node, Node> bindings = new IdentityHashMap<>(ObjectSupport.bindings(receiver.target(),
+        Map<Node, Node> bindings = new IdentityHashMap<>(bindings(receiver.target(),
                 receiver.children("typeArguments").stream().map(caller::resolveType).toList()));
         bindings.putAll(methodArguments(call, bindings, caller, parents));
         Environment instantiated = new Environment(caller);
         instantiated.bindTypes(bindings);
         return instantiated.resolveType(call.target().child("returnType"));
+    }
+
+    /**
+     * Inside generic code a receiver's arguments may still be type parameters, as in {@code this}; they are
+     * substituted as they are, since bounds were checked where the parameters were declared.
+     */
+    private static Map<Node, Node> bindings(Node declaration, List<Node> arguments) {
+        List<Node> parameters = declaration.children("typeParameters");
+        if (parameters.size() == arguments.size()
+                && arguments.stream().anyMatch(a -> TypeArguments.mentionsTypeParameter(a, 0))) {
+            Map<Node, Node> result = new java.util.IdentityHashMap<>();
+            for (int i = 0; i < parameters.size(); i++) result.put(parameters.get(i), arguments.get(i));
+            return result;
+        }
+        return ObjectSupport.bindings(declaration, arguments);
     }
 
     /** Substitutes a generic record's type arguments, taken from the receiver's declared type, into a field type. */
@@ -581,7 +597,7 @@ final class TypeInference {
             throw new RuntimeError("Cannot infer generic record field type; provide explicit type arguments");
         }
         Environment instantiated = new Environment(caller);
-        instantiated.bindTypes(ObjectSupport.bindings(receiver.target(),
+        instantiated.bindTypes(bindings(receiver.target(),
                 receiver.children("typeArguments").stream().map(caller::resolveType).toList()));
         return instantiated.resolveType(declared);
     }

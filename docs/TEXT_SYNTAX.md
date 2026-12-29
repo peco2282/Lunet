@@ -24,6 +24,7 @@ Windows以外では`dist/lunet`を使います。ランタイムを変更した�
 
 | 指定 | 動作 |
 | --- | --- |
+| `--allow-files` | ファイルの読み書きを許可する |
 | `--check` | 実行せず、エラーだけを調べる |
 | `--max-steps <n>` | 実行ステップの上限を変える（指定がなければ10万） |
 | `--version` / `--help` | 版と使い方を表示する |
@@ -59,6 +60,8 @@ defer { }      cancel task       yield value
 
 `when`の`else`は必須です。
 
+関数やメソッドの呼び出しは、`counts.put("a", 1)`のようにそれだけで文にできます。返した値は捨てます。`xs.append(1)`のような組み込みのメンバーは値を作るだけなので、代入か`print`が必要です。
+
 ## 式
 
 弱い順に並べます。
@@ -85,7 +88,7 @@ defer { }      cancel task       yield value
 ### 組み込みのメンバー
 
 - 文字列: `trim() lowercase() uppercase() length() isBlank() startsWith(s) endsWith(s) contains(s) removePrefix(s) removeSuffix(s) repeat(n) split(s)`
-- 配列: `length sum() min() max() reversed() distinct() sorted() map(f) filter(f) any(f) all(f) find(f) fold(初期値, f) join(区切り)`
+- 配列: `length sum() min() max() reversed() distinct() sorted() map(f) filter(f) any(f) all(f) find(f) fold(初期値, f) join(区切り)`、`append(値) concat(配列) updated(位置, 値)`（後ろの3つは`.ln`だけで、新しい配列を返します。最大10万要素）
 - `Int`: `abs() sign()`。どの型にも`toString()`があります。
 - `Result`: `map(f) mapError(f) flatMap(f) unwrapOr(値)`
 
@@ -137,6 +140,32 @@ print(replace("a-b-c", "-", "+"))        // a+b+c
 
 importすると、そこで宣言している関数名（`max`、`count`、`args`など）は、そのファイルで定義できなくなります。必要な関数だけを使いたい場合は、`native fn`の行を自分のファイルに書きます。実行例は`examples/stdlib.ln`です。
 
+## 辞書
+
+`stdlib/map.ln`の`Map<K, V>`を`import`して使います。
+
+```
+import "../stdlib/map.ln"
+
+val counts = emptyMap<String, Int>()
+counts.put("a", (counts.get("a") ?: 0) + 1)
+print(counts.has("a"))       // true
+counts.remove("a")
+print(counts.size())         // 0
+```
+
+`keys`と`values`は追加順の配列です。検索は先頭から順に調べるので、件数が多いと遅くなり、実行ステップの上限に当たります（`--max-steps`で増やします）。実行例は`examples/map.ln`です。
+
+## ファイルの読み書き
+
+`stdlib/files.ln`に`readFile`、`writeFile`、`appendFile`、`fileExists`、`listFiles`があります。`--allow-files`を付けて実行したときだけ動き、付けないと呼び出した時点でエラーになります。付けた場合、プログラムは実行した人が触れるファイルをすべて読み書きできます。信頼できないプログラムには付けないでください。
+
+```powershell
+python languages/Lunet.runtime/run.py --allow-files main.ln
+```
+
+相対パスは、実行した場所が基準です。内容はUTF-8で、読めるのは約1MBまでです。
+
 ## 型の定義
 
 ```
@@ -164,7 +193,7 @@ val m = Mapper<Int> { (x) => x * 3 }
 
 ## エラー
 
-文法の誤り、存在しない名前、型の誤りは、何も実行する前に行と列を付けて表示します。型の誤りと、型の定義どうしの誤り（未実装のメソッドなど）は、最大20件をまとめて表示します。定義の誤りがある間は、文の型は調べません。文法の誤りと存在しない名前は、最初の1件です。
+文法の誤り、存在しない名前、型の誤りは、何も実行する前に行と列を付けて表示します。型の誤りと、型の定義どうしの誤り（未実装のメソッドなど）は、最大20件をまとめて表示します。定義の誤りがある間は、文の型は調べません。文法の誤りと存在しない名前は、ファイル直下の文（関数や型の定義は1つ全体）ごとに1件ずつ表示します。これらがある間は、型は調べません。文字列の閉じ忘れなど、字句の誤りは最初の1件です。
 
 ```
 Lunet: main.ln:2:13: Right side of + must be Int, not Bool
