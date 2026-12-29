@@ -41,6 +41,7 @@ public final class SourceParserRuntimeTest {
         fails("fn f(): Int = 1\nfn f(): Int = 2", "Duplicate function name: f");
         fails("val a = g()", "Unknown function: g");
         fails("if true { fn f(): Int = 1 }", "top level");
+        language();
         fails("return 1", "only allowed inside a function");
         fails("break", "only allowed inside a loop");
         fails("while true { fn f(): Int = 1 }", "top level");
@@ -59,7 +60,7 @@ public final class SourceParserRuntimeTest {
 
         // type errors are reported before anything runs, with their position
         fails("print(1)\nval a = 1 + true", "Line 2, column 13: Right side of + must be Int, not Bool");
-        fails("val a = 1 + \"x\"", "concat, not +");
+        fails("val a = 1 + \"x\"", "Left side of + must be String, not Int");
         fails("val a: Int = \"x\"", "Value of 'a' must be Int, not String");
         fails("var a = 1\na = \"x\"", "Value of 'a' must be Int");
         fails("var a = \"x\"\na += 1", "Left side of += must be Int");
@@ -68,7 +69,7 @@ public final class SourceParserRuntimeTest {
         fails("while 1 { }", "Condition of while");
         fails("val a = -true", "Operand of -");
         fails("val a = !1", "Operand of !");
-        fails("val a = 1 concat \"x\"", "Left side of concat");
+        fails("val a = 1 concat \"x\"", "Left side of +");
         fails("val a = true && 1", "Right side of &&");
         fails("val a = \"a\" < \"b\"", "Left side of <");
         fails("val a = 1 == true", "Cannot compare Int with Bool");
@@ -91,6 +92,56 @@ public final class SourceParserRuntimeTest {
         fails("val a = 2147483647 + 1", "Int overflow");
         fails("while true { }", "");
         System.out.println("PASS SourceParser " + checks);
+    }
+
+    /** One case for each part of the grammar beyond the basics, and the mistakes it should report. */
+    private static void language() {
+        value("var i = 0\ndo { i += 1 } while i < 3\nval r = i", "r", "3");
+        value("var s = 0\nfor x in [1, 2, 3] { s += x }\nfor i in 0 ..< 3 { s += i }\nval r = s", "r", "9");
+        value("var r = \"\"\nwhen { 1 > 2 -> { r = \"a\" } 2 > 1 -> { r = \"b\" } else -> { r = \"c\" } }", "r", "b");
+        value("\"n=\" + \"x\"", "n=x");
+        value("val n = 2\nval r = $\"n is ${n + 1}\"", "r", "n is 3");
+        value("[1, 2, 3].map((x) => x * 2).filter((x) => x > 2).fold(0, (a, b) => a + b)", "10");
+        value("\" a,b \".trim().split(\",\").join(\"-\")", "a-b");
+        value("if 1 in [1] then 2 else 3", "2");
+        value("val a: Int? = null\nval r = a ?: 7", "r", "7");
+        value("val a: Int? = 4\nvar r = 0\nif a != null { r = a + 1 }", "r", "5");
+        value("record P(x: Int, y: Int)\nval p = P(1, 2)\nval q = p with { y = 5 }\nval r = q.x + q.y", "r", "6");
+        value("record Box<T>(v: T) { fn get(): T = this.v }\nval r = Box(3).get() + 1", "r", "4");
+        value("interface Speaker { fn speak(): String }\n"
+                + "abstract class Animal(val name: String) implements Speaker { override fn speak(): String = this.name }\n"
+                + "class Dog(var count: Int) extends Animal {}\nval d = Dog(\"pochi\", 0)\nd.count = 2\n"
+                + "val s: Speaker = d\nval r = s.speak() + d.count.toString()", "r", "pochi2");
+        value("enum Shape { Circle(r: Int), Square(side: Int), Empty }\n"
+                + "fn area(s: Shape): Int = match s { Circle(r) => r * r * 3, Square(x) => x * x, Empty => 0 }\n"
+                + "val r = area(Shape.Circle(2)) + area(Shape.Square(3)) + area(Shape.Empty)", "r", "21");
+        value("fn half(n: Int): Result<Int, String> { if n % 2 == 0 { return Success(n / 2) }\n return Failure(\"odd\") }\n"
+                + "fn quarter(n: Int): Result<Int, String> { val h = half(n)?\n return half(h) }\n"
+                + "val r = match quarter(6) { Success(v) => v.toString(), Failure(e) => e }", "r", "odd");
+        value("fn id<T>(x: T): T = x\nfn add(a: Int, b: Int = 10): Int = a + b\nval r = id(add(1)) + add(b = 2, a = id<Int>(3))", "r", "16");
+        value("fn twice(f: (Int) -> Int, x: Int): Int = f(f(x))\nfn inc(n: Int): Int = n + 1\nval r = twice(::inc, 5)", "r", "7");
+        value("class C(val base: Int) { fn plus(n: Int): Int = this.base + n }\nval f = ::C(1).plus\n"
+                + "val g = ::C.plus\nval r = f(2) + g(C(10), 3)", "r", "16");
+        value("fun interface M { fn apply(n: Int): Int }\nval m = M { (x) => x * 3 }\nval r = m.apply(4)", "r", "12");
+        value("val t = async 6 * 7\nval r = await t as Int", "r", "42");
+        value("val r = collect as Array<Int> { for i in 0 ..< 3 { yield i } }", "r", "[0, 1, 2]");
+        value("var r = 0\nif true { defer { r = r * 2 }\n r = 5 }", "r", "10");
+        value("fn sq(n: Int): Int = n * n\nval r = 3 |> sq", "r", "9");
+        value("val x: Any = 3\nval r = x is Int ? (x as Int) + 1 : 0", "r", "4");
+
+        fails("val a: Int? = null\nval b = a + 1", "must be Int, not Int?");
+        fails("record P(x: Int)\nval p: P? = null\nval a = p.x", "may be null");
+        fails("record P(x: Int)\nval a = P(1).z", "has no member 'z'");
+        fails("record P(x: Int)\nval a = P(\"x\")", "Field 'x' must be Int");
+        fails("class C(val x: Int) {}\nval c = C(1)\nc.x = 2", "immutable field");
+        fails("enum E { A, B }\nval r = match E.A { A => 1 }", "not exhaustive: missing B");
+        fails("interface I { fn f(): Int }\nclass C implements I {}", "Unimplemented");
+        fails("val a = [1].map((x) => x + 1).filter((x) => x)", "");
+        fails("fn f(x: Int): Int = x\nval a = f(y = 1)", "no parameter y");
+        fails("val a = \"x\".size()", "has no member");
+        fails("fn id<T: Int>(x: T): T = x\nval a = id(\"x\")", "bound");
+        fails("val a = null", "null as T?");
+        fails("assert(1 == 2)", "");
     }
 
     private static List<String> run(String source) {

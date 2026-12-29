@@ -1,45 +1,109 @@
 # テキスト構文（.ln）
 
-`.ln`ファイルは、MPSを使わずに実行できます。現在は言語の一部だけに対応しています。
+`.ln`ファイルは、MPSを使わずに実行できます。MPS版のSandboxで使っている文法は、すべてテキストで書けます。意味は[言語仕様](LANGUAGE_SPEC.md)と同じで、ここでは書き方を説明します。
 
 ```powershell
-python languages/Lunet.runtime/run.py examples/hello.ln
+python languages/Lunet.runtime/run.py examples/tour.ln
 ```
 
 出力されるのは`print`の内容だけです。文字コードはUTF-8です。
 
-## 書き方
+## 基本
 
-```
-// 行コメント
-val name = "Lunet"
-var count: Int = 0
-
-fn add(a: Int, b: Int): Int {
-    return a + b
-}
-
-fn double(n: Int): Int = n * 2
-
-while count < 3 {
-    count += 1
-}
-
-if count == 3 {
-    print("done: " concat name)
-} else if count > 3 {
-    print(add(count, 1))
-} else {
-    print(double(count))
-}
-```
-
-- 文は改行か`;`で区切ります。`()`の中では式を複数行に分けられます。外では、演算子を行末に置いても次の行へは続きません。
-- 型は`Int`、`String`、`Bool`です。引数と戻り値の型は必須、変数の型は任意です。
-- 演算子は、弱い順に`||`、`&&`、`== !=`、`< <= > >=`、`+ - concat`、`* / %`、単項`- !`です。
-- 文字列の連結は`+`ではなく`concat`です。文字列の中では`\n` `\t` `\"` `\\`が使えます。
-- 関数はファイル直下にだけ書けます。後ろで定義した関数も呼べます。
+- 文は改行か`;`で区切ります。`()`の中では式を複数行に分けられます。
+- コメントは`//`です。
+- 変数は`val`（変更不可）と`var`です。型は`val n: Int = 1`のように書け、省略もできます。
 - 変数は使う前に宣言します。`{}`の中の変数は外から見えません。内側の同名の変数は外側を隠します。
+- 型と関数はファイル直下にだけ書けます。後ろで定義したものも使えます。
+- `import "lib.ln"`で、別のファイルの型と関数を使えます。パスは書いたファイルからの相対です。変数は共有しません。
+
+## 型
+
+`Int` `String` `Bool` `Any` `IntRange` `Task` `Nothing`、`Array<T>`、`Result<T, E>`、関数型`(Int, Int) -> Int`、nullableの`T?`（`?`は型に続けて書きます）。
+
+## 文
+
+```
+x = 1          x += 1          x ??= 1          object.field = 1
+print(x)       assert(x > 0)   return x
+if a { } else if b { } else { }
+when { a -> { } b -> { } else -> { } }
+while a { }    do { } while a    break    continue
+for n in values { }    for i in 0 ..< 10 { }
+defer { }      cancel task       yield value
+```
+
+`when`の`else`は必須です。
+
+## 式
+
+弱い順に並べます。
+
+| 演算子 | 意味 |
+| --- | --- |
+| `c ? a : b`、`x \|> f` | 条件式、パイプ |
+| `\|\|`、`&&` | 論理 |
+| `== !=`、`< <= > >=`、`in`、`is` | 比較、包含、型テスト |
+| `?:` | null時の代わりの値 |
+| `.. ..<` | 範囲 |
+| `+ - concat`、`* / %` | 算術と文字列の連結 |
+| 単項`- !` | |
+| `.` `?.` `[i]` `(…)` `?(…)` `?` `as T` `with { }` | 後置 |
+
+- `+`は、片方が文字列なら連結です。両方とも文字列である必要があります（暗黙の変換はありません）。`concat`も同じ意味です。
+- 文字列テンプレートは`$"合計は${a + b}"`です。
+- `if c then a else b`も書けます。
+- nullは、型が決まらない場所では`null as Int?`と書きます。
+- `as`は実行時に検査するキャストです。`??=`と`?.`は[言語仕様](LANGUAGE_SPEC.md)のとおりです。
+- `x?`は`Result`の失敗をそのまま返します。
+- `collect as Array<Int> { yield 1 }`、`async 式`、`await t as Int`、`taskScope as Int { … yield v }`。
+
+### 組み込みのメンバー
+
+- 文字列: `trim() lowercase() uppercase() length() isBlank() startsWith(s) endsWith(s) contains(s) removePrefix(s) removeSuffix(s) repeat(n) split(s)`
+- 配列: `length sum() min() max() reversed() distinct() sorted() map(f) filter(f) any(f) all(f) find(f) fold(初期値, f) join(区切り)`
+- `Int`: `abs() sign()`。どの型にも`toString()`があります。
+- `Result`: `map(f) mapError(f) flatMap(f) unwrapOr(値)`
+
+## 関数とラムダ
+
+```
+fn add(a: Int, b: Int = 10): Int = a + b      // 本体は `= 式` か `{ … return … }`
+fn first<T: Named & Aged>(items: Array<T>): T = items[0]
+native fn reverse(s: String): String = "string.reverse"
+
+add(b = 2, a = 1)          // 名前付き引数
+first<Int>([1])            // 型引数の明示
+values.map((n) => n * 2)   // ラムダ。型が分かる場所では引数の型を省略できます
+val f = (n: Int) => n + 1
+val g = function<(Int) -> Int> { (n) => n * 10 }
+::add      ::object.method      ::object?.method      ::Type.method
+```
+
+## 型の定義
+
+```
+record Point(x: Int, y: Int) { fn sum(): Int = this.x + this.y }
+interface Speaker { fn speak(): String }
+fun interface Mapper<T> { fn apply(value: T): T }
+abstract class Animal(val name: String) implements Speaker { abstract fn legs(): Int }
+class Dog(var barks: Int) extends Animal {
+    override fn legs(): Int = 4
+    override fn speak(): String = this.name
+}
+enum Shape<T> { Circle(r: T), Empty }
+
+val p = Point(1, 2) with { y = 5 }
+val dog = Dog("Pochi", 0)            // 引数は、継承したフィールドが先です
+val s = Shape<Int>.Circle(2)
+val n = match s { Circle(r) => r, else => 0 }
+val m = Mapper<Int> { (x) => x * 3 }
+```
+
+- フィールドは指定がなければ変更できません。classでは`var`で変更できます。
+- メンバーは`this.name`のように参照します。
+- 型パラメータには`out`、`in`、上限`T: A & B`を付けられます。
+- `match`は列挙子をすべて書くか、`else`が必要です。`Result`は`Success(v)`と`Failure(e)`で分けます。結果の型が決まらない場合は`match s as Int { … }`と書きます。
 
 ## エラー
 
@@ -49,17 +113,6 @@ if count == 3 {
 Lunet: Line 2, column 13: Right side of + must be Int, not Bool
 ```
 
-## 型の規則
-
-- `+ - * / %`と単項`-`は`Int`、`concat`は`String`、`&& || !`は`Bool`だけを受け付けます。暗黙の型変換はありません。
-- `< <= > >=`は`Int`どうし、`== !=`は同じ型どうしを比べます。
-- `if`と`while`の条件は`Bool`です。
-- 注釈のない変数の型は、初期値の型です。代入する値は同じ型にします。
-- 引数の個数と型、戻り値の型を検査します。
-- ブロックで書いた関数は、すべての経路で`return`する必要があります。`break`のない`while true`は、次の行に進まないものとして扱います。
+型の検査はMPSの型規則とは別の実装です。静的に型が決まらない一部の箇所は通し、実行時の検査に任せます。このため、MPSで赤くなるコードがすべてここでエラーになるとは限りません。
 
 ゼロ除算、整数の桁あふれ、10万ステップの上限超えは、実行中のエラーです（行番号は付きません）。
-
-## 未対応
-
-配列、record、class、interface、enum、generics、ラムダ、nullable、`for`、`when`、import、引数の既定値と名前付き引数。

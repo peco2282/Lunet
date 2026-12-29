@@ -1,0 +1,1268 @@
+package lunet.runtime;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+
+/**
+ * .ln の AST を実行前に仕上げます。左辺の型で決まるメンバー参照などを解決し、型を検査します。
+ * 型の計算はインタプリタと同じ TypeInference を使います。型が分からない箇所は通し、実行時の検査に任せます。
+ * MPS の型規則とは別の実装です。
+ */
+final class SourceBinder {
+    private static final Set<String> SCALARS = Set.of("IntType", "StringType", "BoolType");
+    private static final Set<String> NOMINAL = Set.of("RecordType", "ClassType", "InterfaceType");
+
+    private final Map<Node, Node> parents = new IdentityHashMap<>();
+    private final Environment root = new Environment(null);
+    /** The declared result of the enclosing function or lambda; null when unknown. */
+    private Node returnType;
+    private Node yieldType;
+    /** Inside a generic declaration, type arguments stay open and inference is not decisive. */
+    private boolean generic;
+
+    private SourceBinder() {}
+
+    static void bind(List<SourceNode> files) {
+        SourceBinder binder = new SourceBinder();
+        Map<Node, Node> typeParameters = new IdentityHashMap<>();
+        List<SourceNode> declarations = new ArrayList<>();
+        for (SourceNode file : files) {
+            binder.index(file, null, 0, typeParameters);
+            for (Node statement : file.children("statements")) {
+                if (ObjectSupport.isClass(statement) || ObjectSupport.isInterface(statement)
+                        || "RecordDeclaration".equals(statement.kind())) declarations.add((SourceNode) statement);
+            }
+        }
+        // inside generic code a type parameter stands for itself
+        binder.root.bindTypes(typeParameters);
+        binder.declarations(declarations);
+        for (SourceNode file : files) {
+            for (Node statement : file.children("statements")) binder.statement((SourceNode) statement, binder.root);
+        }
+    }
+
+    private void index(Node node, Node parent, int nesting, Map<Node, Node> typeParameters) {
+        if (nesting > 128) throw error(node, "Code is nested too deeply");
+        parents.put(node, parent);
+        if (TypeArguments.isTypeParameter(node)) {
+            SourceNode self = new SourceNode("TypeParameterType").to(node);
+            typeParameters.put(node, self);
+        }
+        for (List<Node> children : ((SourceNode) node).children.values()) {
+            for (Node child : children) index(child, node, nesting + 1, typeParameters);
+        }
+    }
+
+    private void declarations(List<SourceNode> declarations) {
+        for (SourceNode declaration : declarations) {
+            for (Node method : declaration.children("methods")) {
+                if (method.property("override") == null) continue;
+                SourceNode overridden = (SourceNode) method;
+                overridden.target = inheritedMethod(declaration, method.property("name"));
+                if (overridden.target == null) throw error(method, "Nothing to override: " + method.property("name"));
+            }
+        }
+        Set<Node> all = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        all.addAll(declarations);
+        for (SourceNode declaration : declarations) {
+            try {
+                ObjectSupport.validate(java.util.Collections.singleton((Node) declaration).equals(all) ? all
+                        : closure(declaration, all));
+            } catch (RuntimeError problem) {
+                throw error(declaration, problem.getMessage());
+            }
+        }
+    }
+
+    /** The declaration to validate, with everything it inherits from. */
+    private static Set<Node> closure(Node declaration, Set<Node> all) {
+        Set<Node> result = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        result.add(declaration);
+        for (Node ancestor : ObjectSupport.lineage(declaration)) if (all.contains(ancestor)) result.add(ancestor);
+        for (Node contract : ObjectSupport.interfaces(declaration)) if (all.contains(contract)) result.add(contract);
+        return result;
+    }
+
+    private static Node inheritedMethod(Node declaration, String name) {
+        List<Node> lineage = ObjectSupport.lineage(declaration);
+        for (int i = lineage.size() - 2; i >= 0; i--) {
+            for (Node method : lineage.get(i).children("methods")) {
+                if (name.equals(method.property("name"))) return method;
+            }
+        }
+        for (Node contract : ObjectSupport.interfaces(declaration)) {
+            for (Node method : contract.children("methods")) {
+                if (name.equals(method.property("name"))) return method;
+            }
+        }
+        return null;
+    }
+
+    // ---- statements ----
+
+    private void statement(SourceNode node, Environment env) {
+        switch (node.kind) {
+            case "VariableDeclaration", "MutableVariableDeclaration" -> {
+                Node annotation = node.child("typeAnnotation");
+                SourceNode value = node.node("value");
+                Node actual = expression(value, annotation, env);
+                if (annotation != null) require(value, annotation, actual, "Value of '" + node.property("name") + "'");
+            }
+            case "AssignmentStatement" -> assignment(node, env);
+            case "NullCoalescingAssignment" -> {
+                SourceNode target = node.node("target");
+                Node declared = declaredType((SourceNode) target.target(), env);
+                if (declared != null && !"NullableType".equals(declared.kind())) {
+                    throw error(node, "??= needs a nullable variable");
+                }
+                SourceNode value = node.node("value");
+                Node base = declared == null ? null : declared.child("baseType");
+                require(value, base, expression(value, base, env), "Right side of ??=");
+            }
+            case "FieldAssignment", "NullCoalescingFieldAssignment" -> fieldAssignment(node, env);
+            case "PrintStatement" -> expression(node.node("value"), null, env);
+            case "AssertStatement" -> condition(node.node("condition"), "assert", env);
+            case "ReturnStatement" -> {
+                SourceNode value = node.node("value");
+                require(value, returnType, expression(value, returnType, env), "Return value");
+            }
+            case "YieldStatement" -> {
+                if (yieldType == null) throw error(node, "yield is only allowed inside collect or taskScope");
+                SourceNode value = node.node("value");
+                require(value, yieldType, expression(value, yieldType, env), "Yielded value");
+            }
+            case "CancelStatement" -> requireKind(node.node("operand"), "TaskType", "Task", "cancel", env);
+            case "DeferStatement" -> block(node.node("body"), env);
+            case "Block" -> block(node, env);
+            case "IfStatement" -> {
+                condition(node.node("condition"), "if", env);
+                block(node.node("body"), env);
+                if (node.child("elseBody") != null) block(node.node("elseBody"), env);
+            }
+            case "WhenStatement" -> {
+                for (Node branch : node.children("branches")) {
+                    condition(((SourceNode) branch).node("condition"), "when", env);
+                    block(((SourceNode) branch).node("body"), env);
+                }
+                block(node.node("elseBody"), env);
+            }
+            case "WhileStatement", "DoWhileStatement" -> {
+                condition(node.node("condition"), "while", env);
+                block(node.node("body"), env);
+            }
+            case "ForStatement" -> forStatement(node, env);
+            case "FunctionDeclaration" -> function(node, env);
+            case "RecordDeclaration", "ClassDeclaration", "AbstractClassDeclaration", "InterfaceDeclaration",
+                    "FunctionalInterfaceDeclaration" -> {
+                boolean outer = generic;
+                generic = !node.children("typeParameters").isEmpty();
+                for (Node method : node.children("methods")) {
+                    if (ObjectSupport.concrete(method)) function((SourceNode) method, env);
+                }
+                generic = outer;
+            }
+            case "EnumDeclaration", "NativeFunctionDeclaration", "ImportDeclaration", "BreakStatement",
+                    "ContinueStatement" -> { }
+            default -> throw error(node, "Unsupported statement: " + node.kind);
+        }
+    }
+
+    private void block(SourceNode block, Environment env) {
+        for (Node statement : block.children("statements")) statement((SourceNode) statement, env);
+    }
+
+    private void condition(SourceNode condition, String keyword, Environment env) {
+        require(condition, scalar("BoolType"), expression(condition, scalar("BoolType"), env), "Condition of " + keyword);
+    }
+
+    private void assignment(SourceNode node, Environment env) {
+        SourceNode declaration = (SourceNode) node.node("target").target();
+        Node declared = declaredType(declaration, env);
+        SourceNode value = node.node("value");
+        String operator = node.property("operator");
+        if (operator == null) {
+            require(value, declared, expression(value, declared, env), "Value of '" + declaration.property("name") + "'");
+        } else {
+            require(node, scalar("IntType"), declared, "Left side of " + operator);
+            require(value, scalar("IntType"), expression(value, scalar("IntType"), env), "Right side of " + operator);
+        }
+    }
+
+    private void fieldAssignment(SourceNode node, Environment env) {
+        Node receiver = expression(node.node("receiver"), null, env);
+        String name = node.property("name");
+        Node base = strip(receiver);
+        if (receiver == null || base == null || !"ClassType".equals(base.kind())) {
+            throw error(node, "Only a var field of a class can be assigned");
+        }
+        if ("NullableType".equals(receiver.kind())) throw error(node, "The object may be null");
+        Node field = field(base.target(), name);
+        if (field == null) throw error(node, base.target().property("name") + " has no field '" + name + "'");
+        if (!"MutableField".equals(field.kind())) throw error(node, "Cannot assign the immutable field '" + name + "'");
+        node.target = field;
+        Node type = memberType(base, field.child("typeAnnotation"));
+        if (node.kind.equals("NullCoalescingFieldAssignment")) {
+            if (type != null && !"NullableType".equals(type.kind())) throw error(node, "??= needs a nullable field");
+            type = type == null ? null : type.child("baseType");
+        }
+        SourceNode value = node.node("value");
+        require(value, type, expression(value, type, env), "Value of field '" + name + "'");
+    }
+
+    private void forStatement(SourceNode node, Environment env) {
+        SourceNode iterable = node.node("iterable");
+        Node type = widen(expression(iterable, null, env));
+        Node element = null;
+        if (type != null) {
+            if ("ArrayType".equals(type.kind())) element = type.child("elementType");
+            else if ("IntRangeType".equals(type.kind())) element = scalar("IntType");
+            else throw error(iterable, "for needs an array or a range, not " + name(type));
+        }
+        SourceNode variable = node.node("variable");
+        Node annotation = variable.child("typeAnnotation");
+        if (annotation != null) require(variable, annotation, element, "Loop variable");
+        else if (element != null) {
+            SourceNode copy = SourceNode.copy(element);
+            variable.add("typeAnnotation", copy);
+            parents.put(copy, variable);
+        }
+        block(node.node("body"), env);
+    }
+
+    private void function(SourceNode node, Environment env) {
+        Node outerReturn = returnType, outerYield = yieldType;
+        boolean outerGeneric = generic;
+        generic |= !node.children("typeParameters").isEmpty();
+        returnType = node.child("returnType");
+        yieldType = null;
+        for (Node parameter : node.children("params")) {
+            SourceNode value = ((SourceNode) parameter).node("defaultValue");
+            if (value != null) {
+                Node declared = parameter.child("typeAnnotation");
+                require(value, declared, expression(value, declared, env), "Default of '" + parameter.property("name") + "'");
+            }
+        }
+        SourceNode body = node.node("expressionBody");
+        if (body != null) {
+            require(body, returnType, expression(body, returnType, env), "Body of '" + node.property("name") + "'");
+        } else {
+            block(node.node("body"), env);
+            if (!returns(node.child("body"))) {
+                throw error(node, "Function '" + node.property("name") + "' may finish without return");
+            }
+        }
+        returnType = outerReturn;
+        yieldType = outerYield;
+        generic = outerGeneric;
+    }
+
+    /** Whether control can never fall past this statement or block. */
+    private static boolean returns(Node node) {
+        return switch (node.kind()) {
+            case "ReturnStatement" -> true;
+            case "Block" -> node.children("statements").stream().anyMatch(SourceBinder::returns);
+            case "IfStatement" -> node.child("elseBody") != null
+                    && returns(node.child("body")) && returns(node.child("elseBody"));
+            case "WhenStatement" -> returns(node.child("elseBody"))
+                    && node.children("branches").stream().allMatch(b -> returns(b.child("body")));
+            case "DoWhileStatement" -> returns(node.child("body"));
+            case "WhileStatement" -> "BoolLiteral".equals(node.child("condition").kind())
+                    && "true".equals(node.child("condition").property("value")) && !breaks(node.child("body"));
+            default -> false;
+        };
+    }
+
+    /** Whether a break leaves the loop whose body this is; a nested loop keeps its own breaks. */
+    private static boolean breaks(Node node) {
+        if (node == null) return false;
+        return switch (node.kind()) {
+            case "BreakStatement" -> true;
+            case "Block" -> node.children("statements").stream().anyMatch(SourceBinder::breaks);
+            case "IfStatement" -> breaks(node.child("body")) || breaks(node.child("elseBody"));
+            case "WhenStatement" -> breaks(node.child("elseBody"))
+                    || node.children("branches").stream().anyMatch(b -> breaks(b.child("body")));
+            default -> false;
+        };
+    }
+
+    // ---- expressions ----
+
+    /** Completes the expression and returns its type, or null when it cannot be told before running. */
+    private Node expression(SourceNode node, Node expected, Environment env) {
+        switch (node.kind) {
+            case "Member" -> {
+                return member(node, env);
+            }
+            case "NullLiteral" -> {
+                return nullLiteral(node, expected, env);
+            }
+            case "ArrayLiteral" -> {
+                return arrayLiteral(node, expected, env);
+            }
+            case "BinaryExpression", "StringConcatenation", "RemainderExpression" -> {
+                return arithmetic(node, env);
+            }
+            case "ComparisonExpression" -> {
+                return comparison(node, env);
+            }
+            case "LogicalBinaryExpression" -> {
+                for (String role : List.of("left", "right")) {
+                    requireKind(node.node(role), "BoolType", "Bool", role.equals("left") ? "Left side of "
+                            + node.property("operator") : "Right side of " + node.property("operator"), env);
+                }
+                return scalar("BoolType");
+            }
+            case "LogicalNotExpression" -> {
+                requireKind(node.node("operand"), "BoolType", "Bool", "Operand of !", env);
+                return scalar("BoolType");
+            }
+            case "NegateExpression" -> {
+                requireKind(node.node("operand"), "IntType", "Int", "Operand of -", env);
+                return scalar("IntType");
+            }
+            case "RangeExpression" -> {
+                requireKind(node.node("start"), "IntType", "Int", "Start of a range", env);
+                requireKind(node.node("end"), "IntType", "Int", "End of a range", env);
+                return scalar("IntRangeType");
+            }
+            case "InExpression" -> {
+                Node item = expression(node.node("left"), null, env);
+                Node container = widen(expression(node.node("right"), null, env));
+                if (container != null) {
+                    if ("IntRangeType".equals(container.kind())) require(node.node("left"), scalar("IntType"), item, "Left side of in");
+                    else if (!"ArrayType".equals(container.kind())) {
+                        throw error(node, "in needs an array or a range, not " + name(container));
+                    }
+                }
+                return scalar("BoolType");
+            }
+            case "ConditionalExpression", "IfExpression" -> {
+                return conditional(node, expected, env);
+            }
+            case "ElvisExpression" -> {
+                Node left = expression(node.node("left"), null, env);
+                Node base = left == null ? expected : strip(left);
+                Node right = expression(node.node("right"), base, env);
+                require(node.node("right"), base, right, "Right side of ?:");
+                return base != null ? base : right;
+            }
+            case "TypeTestExpression" -> {
+                expression(node.node("operand"), null, env);
+                return scalar("BoolType");
+            }
+            case "CheckedCastExpression" -> {
+                expression(node.node("operand"), null, env);
+                return node.child("type");
+            }
+            case "StringTemplate" -> {
+                for (Node part : node.children("parts")) {
+                    SourceNode value = ((SourceNode) part).node("expression");
+                    if (value != null) expression(value, null, env);
+                }
+                return scalar("StringType");
+            }
+            case "FunctionCall", "PipelineCall", "GenericFunctionCall" -> {
+                return call(node, env);
+            }
+            case "RecordConstruction", "ClassConstruction" -> {
+                return construction(node, env);
+            }
+            case "EnumValue" -> {
+                return enumValue(node, expected, env);
+            }
+            case "EnumMatch" -> {
+                return match(node, expected, env);
+            }
+            case "LambdaExpression" -> {
+                return interfaceLambda(node, env);
+            }
+            case "FunctionLambdaExpression" -> {
+                return functionLambda(node, expected, env);
+            }
+            case "FunctionValueCall", "SafeFunctionValueCall" -> {
+                return valueCall(node, env);
+            }
+            case "MethodReference", "SafeMethodReference", "UnboundMethodReference" -> {
+                return methodReference(node, expected, env);
+            }
+            case "SuccessExpression", "FailureExpression" -> {
+                Node side = null;
+                if (expected != null && "ResultType".equals(strip(expected).kind())
+                        && strip(expected).children("typeArguments").size() == 2) {
+                    side = strip(expected).children("typeArguments").get(node.kind.startsWith("Success") ? 0 : 1);
+                }
+                SourceNode value = node.node("value");
+                require(value, side, expression(value, side, env), "Value of " + node.kind.replace("Expression", ""));
+                return typeOf(node, env);
+            }
+            case "AsyncExpression" -> {
+                expression(node.node("operand"), null, env);
+                return scalar("TaskType");
+            }
+            case "AwaitExpression" -> {
+                requireKind(node.node("operand"), "TaskType", "Task", "await", env);
+                return node.child("resultType");
+            }
+            case "CollectExpression", "TaskScopeExpression" -> {
+                Node result = node.child("resultType");
+                boolean collect = node.kind.startsWith("Collect");
+                if (collect && !"ArrayType".equals(result.kind())) throw error(node, "collect needs an Array type");
+                Node outer = yieldType;
+                yieldType = collect ? result.child("elementType") : result;
+                block(node.node("body"), env);
+                yieldType = outer;
+                return result;
+            }
+            case "TryExpression" -> {
+                Node operand = expression(node.node("operand"), null, env);
+                if (operand != null && !"ResultType".equals(operand.kind())) throw error(node, "? needs a Result, not " + name(operand));
+                if (returnType != null && !"ResultType".equals(returnType.kind())) {
+                    throw error(node, "? needs a function returning Result");
+                }
+                return typeOf(node, env);
+            }
+            case "RecordUpdateExpression" -> {
+                return recordUpdate(node, env);
+            }
+            case "ArrayAccess" -> {
+                Node array = widen(expression(node.node("array"), null, env));
+                requireKind(node.node("index"), "IntType", "Int", "Index", env);
+                if (array == null) return null;
+                if (!"ArrayType".equals(array.kind())) throw error(node, "[] needs an array, not " + name(array));
+                return array.child("elementType");
+            }
+            default -> {
+                for (List<Node> children : node.children.values()) {
+                    for (Node child : children) {
+                        if (!child.kind().endsWith("Type")) expression((SourceNode) child, null, env);
+                    }
+                }
+                return typeOf(node, env);
+            }
+        }
+    }
+
+    private Node nullLiteral(SourceNode node, Node expected, Environment env) {
+        Node written = node.child("type");
+        if (written != null) {
+            if (!"NullableType".equals(written.kind())) throw error(node, "null needs a nullable type");
+            return written;
+        }
+        if (expected == null) throw error(node, "Write the type of this null: null as T?");
+        if (!"NullableType".equals(expected.kind())) throw error(node, "Expected " + name(expected) + ", not null");
+        SourceNode copy = SourceNode.copy(expected);
+        node.add("type", copy);
+        parents.put(copy, node);
+        return copy;
+    }
+
+    private Node arrayLiteral(SourceNode node, Node expected, Environment env) {
+        Node array = expected == null ? null : strip(expected);
+        Node element = array != null && "ArrayType".equals(array.kind()) ? array.child("elementType") : null;
+        List<Node> found = new ArrayList<>();
+        for (Node value : node.children("elements")) {
+            Node type = expression((SourceNode) value, element, env);
+            require(value, element, type, "Array element");
+            if (type != null && SCALARS.contains(type.kind())) found.add(type);
+        }
+        if (element != null) return array;
+        if (found.stream().map(Node::kind).distinct().count() > 1) throw error(node, "Array elements have different types");
+        return typeOf(node, env);
+    }
+
+    private Node arithmetic(SourceNode node, Environment env) {
+        SourceNode leftNode = node.node("left"), rightNode = node.node("right");
+        Node left = expression(leftNode, null, env), right = expression(rightNode, null, env);
+        String operator = node.kind.equals("RemainderExpression") ? "%"
+                : node.kind.equals("StringConcatenation") ? "+" : node.property("operator");
+        boolean text = node.kind.equals("StringConcatenation") || (operator.equals("+")
+                && (left != null && "StringType".equals(left.kind()) || right != null && "StringType".equals(right.kind())));
+        if (text) {
+            node.kind = "StringConcatenation";
+            node.properties.remove("operator");
+            require(leftNode, scalar("StringType"), left, "Left side of +");
+            require(rightNode, scalar("StringType"), right, "Right side of +");
+            return scalar("StringType");
+        }
+        if (node.kind.equals("BinaryExpression") && left != null && "ArrayType".equals(left.kind())) {
+            require(leftNode, TypeInferenceTypes.array("IntType"), left, "Left side of " + operator);
+            if (right != null && !"IntType".equals(right.kind())) {
+                require(rightNode, TypeInferenceTypes.array("IntType"), right, "Right side of " + operator);
+            }
+            return left;
+        }
+        // an unknown left side may be an array, so it decides nothing
+        if (node.kind.equals("BinaryExpression") && left == null) return null;
+        require(leftNode, scalar("IntType"), left, "Left side of " + operator);
+        require(rightNode, scalar("IntType"), right, "Right side of " + operator);
+        return scalar("IntType");
+    }
+
+    private Node comparison(SourceNode node, Environment env) {
+        SourceNode leftNode = node.node("left"), rightNode = node.node("right");
+        String operator = node.property("operator");
+        boolean equality = operator.equals("==") || operator.equals("!=");
+        boolean leftNull = bareNull(leftNode), rightNull = bareNull(rightNode);
+        if (equality && (leftNull || rightNull) && !(leftNull && rightNull)) {
+            SourceNode operand = leftNull ? rightNode : leftNode;
+            node.kind = "NullCheckExpression";
+            node.children.clear();
+            node.add("operand", operand);
+            expression(operand, null, env);
+            return scalar("BoolType");
+        }
+        if (!equality) {
+            require(leftNode, scalar("IntType"), expression(leftNode, null, env), "Left side of " + operator);
+            require(rightNode, scalar("IntType"), expression(rightNode, null, env), "Right side of " + operator);
+            return scalar("BoolType");
+        }
+        Node left = expression(leftNode, null, env), right = expression(rightNode, left, env);
+        if (left != null && right != null && !assignable(strip(left), strip(right)) && !assignable(strip(right), strip(left))) {
+            throw error(node, "Cannot compare " + name(left) + " with " + name(right));
+        }
+        return scalar("BoolType");
+    }
+
+    private static boolean bareNull(Node node) {
+        return "NullLiteral".equals(node.kind()) && node.child("type") == null;
+    }
+
+    private Node conditional(SourceNode node, Node expected, Environment env) {
+        condition(node.node("condition"), node.kind.equals("IfExpression") ? "if" : "?", env);
+        SourceNode first = node.node("trueValue"), second = node.node("falseValue");
+        Node left = expression(first, expected, env);
+        Node right = expression(second, expected != null ? expected : left, env);
+        if (expected != null) {
+            require(first, expected, left, "First branch");
+            require(second, expected, right, "Second branch");
+            return expected;
+        }
+        if (left != null && right != null && !assignable(left, right) && !assignable(right, left)) {
+            throw error(node, "Branches have different types: " + name(left) + " and " + name(right));
+        }
+        return left != null ? left : right;
+    }
+
+    private Node call(SourceNode node, Environment env) {
+        Node function = node.target();
+        List<Node> parameters = function.children("params"), arguments = node.children("arguments");
+        String name = function.property("name");
+        Node[] matched = new Node[parameters.size()];
+        int next = 0;
+        boolean named = false;
+        for (Node argument : arguments) {
+            int at = next++;
+            SourceNode value = (SourceNode) argument;
+            if ("NamedArgument".equals(argument.kind())) {
+                named = true;
+                at = -1;
+                for (int i = 0; i < parameters.size(); i++) {
+                    if (parameters.get(i).property("name").equals(argument.property("name"))) at = i;
+                }
+                if (at < 0) throw error(argument, "'" + name + "' has no parameter " + argument.property("name"));
+                value.target = parameters.get(at);
+                value = value.node("value");
+            } else if (named) {
+                throw error(argument, "A positional argument cannot follow a named one");
+            }
+            if (at >= parameters.size()) throw error(node, argumentCount(name, parameters.size(), arguments.size()));
+            if (matched[at] != null) throw error(argument, "Argument given twice: " + parameters.get(at).property("name"));
+            matched[at] = value;
+        }
+        for (int i = 0; i < matched.length; i++) {
+            if (matched[i] == null && parameters.get(i).child("defaultValue") == null) {
+                throw error(node, argumentCount(name, parameters.size(), arguments.size()));
+            }
+        }
+        boolean isGeneric = !function.children("typeParameters").isEmpty();
+        if (!isGeneric && !node.children("typeArguments").isEmpty()) throw error(node, "'" + name + "' is not generic");
+        Map<Node, Node> bindings = null;
+        if (isGeneric) {
+            // arguments that do not depend on the type arguments are completed first, so inference can read them
+            if (node.children("typeArguments").isEmpty()) {
+                for (Node value : matched) {
+                    if (value != null && !openLambda(value)) expression((SourceNode) value, null, env);
+                }
+            }
+            bindings = strict(node, () -> TypeInference.arguments(node, env, parents));
+        }
+        for (int i = 0; i < matched.length; i++) {
+            if (matched[i] == null) continue;
+            SourceNode value = (SourceNode) matched[i];
+            Node declared = parameters.get(i).child("typeAnnotation");
+            Node type = isGeneric ? substitute(bindings, declared, env) : declared;
+            boolean completed = isGeneric && node.children("typeArguments").isEmpty() && !openLambda(value);
+            Node actual = completed ? typeOf(value, env) : expression(value, type, env);
+            require(value, type, actual, "Argument " + (i + 1) + " of '" + name + "'");
+        }
+        Node result = function.child("returnType");
+        return isGeneric ? substitute(bindings, result, env) : result;
+    }
+
+    private static boolean openLambda(Node node) {
+        return "FunctionLambdaExpression".equals(node.kind()) && node.child("implementation").children("params").stream()
+                .anyMatch(p -> p.child("typeAnnotation") == null);
+    }
+
+    private static String argumentCount(String name, int expected, int actual) {
+        return "Wrong argument count for '" + name + "': expected " + expected + ", got " + actual;
+    }
+
+    private Node construction(SourceNode node, Environment env) {
+        Node type = node.child("type");
+        Node declaration = type.target();
+        if ("AbstractClassDeclaration".equals(declaration.kind())) throw error(node, "Cannot create an abstract class");
+        List<Node> fields = declaration.kind().equals("RecordDeclaration") ? declaration.children("fields")
+                : ObjectSupport.fields(declaration);
+        List<Node> arguments = node.children("arguments");
+        if (fields.size() != arguments.size()) {
+            throw error(node, argumentCount(declaration.property("name"), fields.size(), arguments.size()));
+        }
+        boolean infer = !declaration.children("typeParameters").isEmpty() && type.children("typeArguments").isEmpty();
+        Node result = type;
+        if (infer) {
+            for (Node value : arguments) expression((SourceNode) value, null, env);
+            result = strict(node, () -> TypeInference.constructionType(node, type, fields, env, parents));
+        }
+        for (int i = 0; i < arguments.size(); i++) {
+            SourceNode value = (SourceNode) arguments.get(i);
+            Node declared = fields.get(i).child("typeAnnotation");
+            Node expected = result == null ? null : memberType(result, declared);
+            Node actual = infer ? typeOf(value, env) : expression(value, expected, env);
+            require(value, expected, actual, "Field '" + fields.get(i).property("name") + "'");
+        }
+        return result;
+    }
+
+    private Node enumValue(SourceNode node, Node expected, Environment env) {
+        SourceNode type = node.node("type");
+        Node declaration = type.target();
+        Node entry = entry(declaration, node);
+        node.target = entry;
+        if (!declaration.children("typeParameters").isEmpty() && type.children("typeArguments").isEmpty()) {
+            Node wanted = expected == null ? null : strip(expected);
+            if (wanted == null || !"EnumType".equals(wanted.kind()) || wanted.target() != declaration) {
+                throw error(node, "Write the type arguments: " + declaration.property("name") + "<...>." + node.property("name"));
+            }
+            for (Node argument : wanted.children("typeArguments")) {
+                SourceNode copy = SourceNode.copy(argument);
+                type.add("typeArguments", copy);
+                parents.put(copy, type);
+            }
+        }
+        List<Node> fields = entry.children("fields"), arguments = node.children("arguments");
+        if (fields.size() != arguments.size()) {
+            throw error(node, argumentCount(node.property("name"), fields.size(), arguments.size()));
+        }
+        for (int i = 0; i < arguments.size(); i++) {
+            SourceNode value = (SourceNode) arguments.get(i);
+            Node declared = memberType(type, fields.get(i).child("typeAnnotation"));
+            require(value, declared, expression(value, declared, env), "Value " + (i + 1) + " of " + node.property("name"));
+        }
+        return type;
+    }
+
+    private static Node entry(Node declaration, Node use) {
+        for (Node entry : declaration.children("entries")) {
+            if (entry.property("name").equals(use.property("name"))) return entry;
+        }
+        throw error(use, declaration.property("name") + " has no case " + use.property("name"));
+    }
+
+    private Node match(SourceNode node, Node expected, Environment env) {
+        SourceNode subject = node.node("subject");
+        Node type = expression(subject, null, env);
+        if (type == null) throw error(node, "Cannot tell what is matched; add a type annotation");
+        if ("ResultType".equals(type.kind())) return resultMatch(node, type, expected, env);
+        if (!"EnumType".equals(type.kind())) throw error(node, "match needs an enum or a Result, not " + name(type));
+        Node declaration = type.target();
+        Node result = node.child("type") != null ? node.child("type") : expected;
+        Set<Node> covered = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Node item : node.children("cases")) {
+            SourceNode matchCase = (SourceNode) item;
+            Node entry = entry(declaration, matchCase);
+            matchCase.target = entry;
+            if (!covered.add(entry)) throw error(matchCase, "Duplicate case: " + matchCase.property("name"));
+            List<Node> bindings = matchCase.children("bindings"), fields = entry.children("fields");
+            if (!bindings.isEmpty() && bindings.size() != fields.size()) {
+                throw error(matchCase, argumentCount(matchCase.property("name"), fields.size(), bindings.size()));
+            }
+            for (int i = 0; i < bindings.size(); i++) {
+                SourceNode binding = (SourceNode) bindings.get(i);
+                Node field = memberType(type, fields.get(i).child("typeAnnotation"));
+                Node written = binding.child("typeAnnotation");
+                if (written == null && field != null) {
+                    SourceNode copy = SourceNode.copy(field);
+                    binding.add("typeAnnotation", copy);
+                    parents.put(copy, binding);
+                } else if (field != null && !ObjectSupport.sameType(written, field)) {
+                    throw error(binding, "'" + binding.property("name") + "' is " + name(field) + ", not " + name(written));
+                }
+            }
+            SourceNode value = matchCase.node("value");
+            Node actual = expression(value, result, env);
+            require(value, result, actual, "Case " + matchCase.property("name"));
+            if (result == null) result = actual;
+        }
+        SourceNode otherwise = node.node("elseValue");
+        if (otherwise != null) {
+            require(otherwise, result, expression(otherwise, result, env), "else of match");
+        } else {
+            for (Node entry : declaration.children("entries")) {
+                if (!covered.contains(entry)) throw error(node, "match is not exhaustive: missing " + entry.property("name"));
+            }
+        }
+        if (result == null) throw error(node, "Write the result type: match value as T { ... }");
+        if (node.child("type") == null) {
+            SourceNode copy = SourceNode.copy(result);
+            node.add("type", copy);
+            parents.put(copy, node);
+        }
+        return result;
+    }
+
+    private Node resultMatch(SourceNode node, Node type, Node expected, Environment env) {
+        Node result = node.child("type") != null ? node.child("type") : expected;
+        Map<String, SourceNode> cases = new LinkedHashMap<>();
+        for (Node item : node.children("cases")) {
+            String name = item.property("name");
+            if (!(name.equals("Success") || name.equals("Failure")) || cases.put(name, (SourceNode) item) != null) {
+                throw error(item, "A Result match has one Success and one Failure case");
+            }
+        }
+        if (cases.size() != 2 || node.child("elseValue") != null) throw error(node, "A Result match needs Success and Failure");
+        List<SourceNode> handlers = new ArrayList<>();
+        for (String name : List.of("Success", "Failure")) {
+            SourceNode matchCase = cases.get(name);
+            if (matchCase.children("bindings").size() != 1) throw error(matchCase, name + " binds one value");
+            SourceNode parameter = matchCase.node("bindings");
+            Node side = type.children("typeArguments").size() == 2
+                    ? type.children("typeArguments").get(name.equals("Success") ? 0 : 1) : null;
+            if (parameter.child("typeAnnotation") == null) {
+                if (side == null || "NothingType".equals(side.kind())) throw error(parameter, "Write the type of " + parameter.property("name"));
+                SourceNode copy = SourceNode.copy(side);
+                parameter.add("typeAnnotation", copy);
+                parents.put(copy, parameter);
+            } else {
+                require(parameter, parameter.child("typeAnnotation"), side, "Value of " + name);
+            }
+            SourceNode value = matchCase.node("value");
+            SourceNode handler = new SourceNode("FunctionDeclaration").with("name", name);
+            handler.line = matchCase.line;
+            handler.column = matchCase.column;
+            parents.put(handler, node);
+            handler.add("params", parameter);
+            parents.put(parameter, handler);
+            handler.add("expressionBody", value);
+            parents.put(value, handler);
+            Node actual = expression(value, result, env);
+            require(value, result, actual, "Case " + name);
+            if (result == null) result = actual;
+            handlers.add(handler);
+        }
+        if (result == null) throw error(node, "Write the result type: match value as T { ... }");
+        SourceNode subject = node.node("subject");
+        node.kind = "ResultMatchExpression";
+        node.children.clear();
+        node.add("value", subject);
+        node.add("successHandler", handlers.get(0));
+        node.add("failureHandler", handlers.get(1));
+        SourceNode resultType = SourceNode.copy(result);
+        node.add("resultType", resultType);
+        parents.put(resultType, node);
+        for (SourceNode handler : handlers) {
+            SourceNode copy = SourceNode.copy(result);
+            handler.add("returnType", copy);
+            parents.put(copy, handler);
+        }
+        return result;
+    }
+
+    private Node interfaceLambda(SourceNode node, Environment env) {
+        Node type = node.child("type");
+        Node declaration = type.target();
+        Node contract = strict(node, () -> ObjectSupport.sam(declaration));
+        SourceNode implementation = node.node("implementation");
+        Environment local = new Environment(env);
+        Map<Node, Node> contextual = new IdentityHashMap<>();
+        List<Node> parameters = implementation.children("params"), expected = contract.children("params");
+        if (parameters.size() != expected.size()) {
+            throw error(node, argumentCount(declaration.property("name"), expected.size(), parameters.size()));
+        }
+        for (int i = 0; i < parameters.size(); i++) {
+            Node wanted = memberType(type, expected.get(i).child("typeAnnotation"));
+            Node written = parameters.get(i).child("typeAnnotation");
+            if (written != null) require(parameters.get(i), written, wanted, "Lambda parameter");
+            else if (wanted != null) contextual.put(parameters.get(i), wanted);
+        }
+        local.bindContextualTypes(contextual);
+        lambdaBody(implementation, memberType(type, contract.child("returnType")), local);
+        return type;
+    }
+
+    private void lambdaBody(SourceNode implementation, Node result, Environment env) {
+        Node outerReturn = returnType, outerYield = yieldType;
+        Node declared = implementation.child("returnType");
+        returnType = declared != null ? declared : result;
+        yieldType = null;
+        SourceNode body = implementation.node("expressionBody");
+        if (body != null) {
+            require(body, returnType, expression(body, returnType, env), "Lambda body");
+        } else {
+            block(implementation.node("body"), env);
+            if (!returns(implementation.child("body"))) throw error(implementation, "Lambda may finish without return");
+        }
+        returnType = outerReturn;
+        yieldType = outerYield;
+    }
+
+    private Node functionLambda(SourceNode node, Node expected, Environment env) {
+        SourceNode implementation = node.node("implementation");
+        Environment context = new Environment(env);
+        if (expected != null && "FunctionType".equals(strip(expected).kind())) {
+            context.bindContextualTypes(Map.of(node, expected));
+        }
+        Node wanted = strict(node, () -> FunctionTypes.expected(node, context, parents, 0));
+        List<Node> parameters = implementation.children("params");
+        if (wanted != null && wanted.children("parameterTypes").size() != parameters.size()) {
+            throw error(node, "Wrong parameter count for this function type");
+        }
+        Map<Node, Node> contextual = new IdentityHashMap<>();
+        contextual.put(node, wanted == null ? TypeInference.named("AnyType") : wanted);
+        for (int i = 0; i < parameters.size(); i++) {
+            Node written = parameters.get(i).child("typeAnnotation");
+            if (written == null) {
+                if (wanted == null) throw error(parameters.get(i), "Write the type of " + parameters.get(i).property("name"));
+                contextual.put(parameters.get(i), wanted.children("parameterTypes").get(i));
+            }
+        }
+        Environment local = new Environment(env);
+        local.bindContextualTypes(contextual);
+        Node result = wanted == null ? null : wanted.child("returnType");
+        // map and the Result operations leave the result to the body
+        if (result != null && "NullableType".equals(result.kind()) && "AnyType".equals(result.child("baseType").kind())) result = null;
+        lambdaBody(implementation, result, local);
+        return strict(node, () -> FunctionTypes.signature(node, context, parents, 0));
+    }
+
+    private Node valueCall(SourceNode node, Environment env) {
+        boolean safe = node.kind.startsWith("Safe");
+        SourceNode function = node.node("function");
+        Node type = widen(expression(function, null, env));
+        if (type != null && "NullableType".equals(type.kind())) {
+            if (!safe) throw error(node, "The function may be null; call it with ?()");
+            type = type.child("baseType");
+        }
+        if (type != null && !"FunctionType".equals(type.kind())) throw error(node, name(type) + " cannot be called");
+        List<Node> arguments = node.children("arguments");
+        if (type != null && type.children("parameterTypes").size() != arguments.size()) {
+            throw error(node, argumentCount("this function", type.children("parameterTypes").size(), arguments.size()));
+        }
+        for (int i = 0; i < arguments.size(); i++) {
+            Node declared = type == null ? null : type.children("parameterTypes").get(i);
+            require(arguments.get(i), declared, expression((SourceNode) arguments.get(i), declared, env),
+                    "Argument " + (i + 1));
+        }
+        if (type == null) return null;
+        Node result = type.child("returnType");
+        return safe ? nullable(result) : result;
+    }
+
+    private Node methodReference(SourceNode node, Node expected, Environment env) {
+        Node receiver;
+        if (node.kind.equals("UnboundMethodReference")) {
+            receiver = node.child("type");
+        } else {
+            receiver = expression(node.node("receiver"), null, env);
+            if (receiver != null && "NullableType".equals(receiver.kind())) {
+                if (!node.kind.startsWith("Safe")) throw error(node, "The receiver may be null; use ::value?.method");
+                receiver = receiver.child("baseType");
+            }
+        }
+        if (receiver == null || receiver.target() == null) throw error(node, "Cannot tell which method this refers to");
+        Node method = method(receiver.target(), node.property("name"));
+        if (method == null) {
+            throw error(node, receiver.target().property("name") + " has no method '" + node.property("name") + "'");
+        }
+        node.target = method;
+        Environment context = new Environment(env);
+        if (expected != null) context.bindContextualTypes(Map.of(node, expected));
+        return strict(node, () -> TypeInference.typeOf(node, context, parents, 0));
+    }
+
+    private Node recordUpdate(SourceNode node, Environment env) {
+        Node type = expression(node.node("receiver"), null, env);
+        if (type == null || !"RecordType".equals(type.kind())) throw error(node, "with needs a record value");
+        for (Node item : node.children("updates")) {
+            SourceNode update = (SourceNode) item;
+            Node field = field(type.target(), update.property("name"));
+            if (field == null) throw error(update, "No field '" + update.property("name") + "'");
+            update.target = field;
+            Node declared = memberType(type, field.child("typeAnnotation"));
+            SourceNode value = update.node("value");
+            require(value, declared, expression(value, declared, env), "Field '" + update.property("name") + "'");
+        }
+        return type;
+    }
+
+    // ---- members ----
+
+    private Node member(SourceNode node, Environment env) {
+        SourceNode receiver = node.node("receiver");
+        Node type = expression(receiver, null, env);
+        String name = node.property("name");
+        boolean safe = node.property("safe") != null, called = node.property("call") != null;
+        // an empty literal says it is an array, though not of what
+        if (type == null && receiver.kind.equals("ArrayLiteral")) type = new SourceNode("ArrayType");
+        if (type == null) throw error(node, "Cannot tell the type of the value before '." + name + "'; add a type annotation");
+        if ("NullableType".equals(type.kind()) && !safe) {
+            throw error(node, "The value before '." + name + "' may be null; use ?. or check for null first");
+        }
+        Node base = strip(type);
+        for (Node candidate : owners(base)) {
+            Node field = field(candidate.target(), name);
+            if (field != null) {
+                if (called) return fieldCall(node, receiver, candidate, field, safe, env);
+                node.kind = safe ? "SafeFieldAccess" : "RecordFieldAccess";
+                node.target = field;
+                Node declared = typeOf(node, env);
+                return declared;
+            }
+            Node method = method(candidate.target(), name);
+            if (method != null) {
+                if (!called) throw error(node, "Call '" + name + "' with (), or refer to it with ::");
+                return methodCall(node, candidate, method, safe, env);
+            }
+        }
+        if (safe) throw error(node, "?. works on fields and methods of records, classes and interfaces");
+        Node bounded = widen(base);
+        if (bounded == null) throw error(node, name(base) + " has no member '" + name + "'");
+        return builtIn(node, receiver, bounded, env);
+    }
+
+    /** The nominal types whose members a value of this type has. */
+    private static List<Node> owners(Node type) {
+        if (NOMINAL.contains(type.kind())) return List.of(type);
+        List<Node> result = new ArrayList<>();
+        if ("TypeParameterType".equals(type.kind()) && type.target().child("upperBound") != null) {
+            for (Node part : TypeArguments.boundParts(type.target().child("upperBound"), 0)) {
+                Node bound = strip(part);
+                if (NOMINAL.contains(bound.kind())) result.add(bound);
+            }
+        }
+        return result;
+    }
+
+    private static Node field(Node declaration, String name) {
+        if (ObjectSupport.isInterface(declaration)) return null;
+        for (Node field : ObjectSupport.fields(declaration)) if (field.property("name").equals(name)) return field;
+        return null;
+    }
+
+    private static Node method(Node declaration, String name) {
+        if (ObjectSupport.isInterface(declaration)) {
+            for (Node method : declaration.children("methods")) if (method.property("name").equals(name)) return method;
+            return null;
+        }
+        for (Node method : ObjectSupport.methods(declaration).values()) if (method.property("name").equals(name)) return method;
+        return null;
+    }
+
+    /** A field holding a function, called directly. */
+    private Node fieldCall(SourceNode node, SourceNode receiver, Node owner, Node field, boolean safe, Environment env) {
+        SourceNode access = new SourceNode(safe ? "SafeFieldAccess" : "RecordFieldAccess").to(field);
+        access.line = node.line;
+        access.column = node.column;
+        access.add("receiver", receiver);
+        parents.put(receiver, access);
+        parents.put(access, node);
+        List<Node> arguments = node.children("arguments");
+        node.kind = safe ? "SafeFunctionValueCall" : "FunctionValueCall";
+        node.children.clear();
+        node.add("function", access);
+        arguments.forEach(argument -> node.add("arguments", argument));
+        // the receiver is already complete, so only the arguments remain
+        Node type = typeOf(access, env);
+        if (type != null && "NullableType".equals(type.kind())) type = type.child("baseType");
+        if (type == null || !"FunctionType".equals(type.kind())) throw error(node, "'" + field.property("name") + "' cannot be called");
+        for (int i = 0; i < arguments.size(); i++) {
+            Node declared = type.children("parameterTypes").size() > i ? type.children("parameterTypes").get(i) : null;
+            require(arguments.get(i), declared, expression((SourceNode) arguments.get(i), declared, env), "Argument " + (i + 1));
+        }
+        return safe ? nullable(type.child("returnType")) : type.child("returnType");
+    }
+
+    private Node methodCall(SourceNode node, Node owner, Node method, boolean safe, Environment env) {
+        node.kind = safe ? "SafeMethodCall" : "MethodCall";
+        node.target = method;
+        List<Node> parameters = method.children("params"), arguments = node.children("arguments");
+        String name = method.property("name");
+        if (parameters.size() != arguments.size()) throw error(node, argumentCount(name, parameters.size(), arguments.size()));
+        Map<Node, Node> bindings = bindings(owner);
+        boolean isGeneric = !method.children("typeParameters").isEmpty();
+        if (isGeneric) {
+            if (node.children("typeArguments").isEmpty()) {
+                for (Node value : arguments) if (!openLambda(value)) expression((SourceNode) value, null, env);
+            }
+            Map<Node, Node> known = bindings == null ? Map.of() : bindings;
+            Map<Node, Node> inferred = strict(node, () -> TypeInference.methodArguments(node, known, env, parents));
+            if (inferred != null) {
+                Map<Node, Node> all = new IdentityHashMap<>(known);
+                all.putAll(inferred);
+                bindings = all;
+            } else bindings = null;
+        } else if (!node.children("typeArguments").isEmpty()) {
+            throw error(node, "'" + name + "' is not generic");
+        }
+        for (int i = 0; i < arguments.size(); i++) {
+            SourceNode value = (SourceNode) arguments.get(i);
+            Node declared = substitute(bindings, parameters.get(i).child("typeAnnotation"), env);
+            boolean completed = isGeneric && node.children("typeArguments").isEmpty() && !openLambda(value);
+            require(value, declared, completed ? typeOf(value, env) : expression(value, declared, env),
+                    "Argument " + (i + 1) + " of '" + name + "'");
+        }
+        Node result = substitute(bindings, method.child("returnType"), env);
+        return safe && result != null ? nullable(result) : result;
+    }
+
+    /** Members of the built-in types. */
+    private Node builtIn(SourceNode node, SourceNode receiver, Node type, Environment env) {
+        String name = node.property("name");
+        int arguments = node.children("arguments").size();
+        boolean called = node.property("call") != null;
+        List<Node> values = node.children("arguments");
+        String kind = null, role = "operand";
+        int arity = 0;
+        String owner = type.kind();
+        if (name.equals("toString")) kind = "ToStringExpression";
+        else if (owner.equals("StringType")) {
+            kind = switch (name) {
+                case "trim" -> "StringTrim";
+                case "lowercase" -> "StringLowercase";
+                case "uppercase" -> "StringUppercase";
+                case "length" -> "StringLength";
+                case "isBlank" -> "StringIsBlank";
+                default -> null;
+            };
+            if (kind == null) {
+                kind = switch (name) {
+                    case "startsWith" -> "StringStartsWith";
+                    case "endsWith" -> "StringEndsWith";
+                    case "contains" -> "StringContains";
+                    case "removePrefix" -> "StringRemovePrefix";
+                    case "removeSuffix" -> "StringRemoveSuffix";
+                    case "repeat" -> "StringRepeat";
+                    case "split" -> "StringSplit";
+                    default -> null;
+                };
+                role = "left";
+                arity = 1;
+            }
+        } else if (owner.equals("IntType")) {
+            kind = name.equals("abs") ? "IntAbsolute" : name.equals("sign") ? "IntSign" : null;
+        } else if (owner.equals("ArrayType")) {
+            role = "array";
+            kind = switch (name) {
+                case "length", "size" -> "ArrayLength";
+                case "sum", "min", "max" -> "ArrayReduction";
+                case "reversed" -> "ArrayReverse";
+                case "distinct" -> "ArrayDistinct";
+                case "sorted" -> "ArraySorted";
+                case "map" -> "ArrayMap";
+                case "filter" -> "ArrayFilter";
+                case "any" -> "ArrayAny";
+                case "all" -> "ArrayAll";
+                case "find" -> "ArrayFind";
+                case "fold" -> "ArrayFold";
+                case "join" -> "ArrayJoin";
+                default -> null;
+            };
+            if (Set.of("map", "filter", "any", "all", "find", "join").contains(name)) arity = 1;
+            if (name.equals("fold")) arity = 2;
+            if (name.equals("join")) role = "left";
+        } else if (owner.equals("ResultType")) {
+            kind = switch (name) {
+                case "map" -> "ResultMap";
+                case "mapError" -> "ResultMapError";
+                case "flatMap" -> "ResultFlatMap";
+                case "unwrapOr" -> "ResultUnwrapOr";
+                default -> null;
+            };
+            arity = 1;
+        }
+        if (kind == null) throw error(node, name(type) + " has no member '" + name + "'");
+        if (!called && !name.equals("length") && !name.equals("size")) throw error(node, "Call '" + name + "' with ()");
+        if (arguments != arity) throw error(node, argumentCount(name, arity, arguments));
+        node.kind = kind;
+        node.children.clear();
+        node.add(role, receiver);
+        if (kind.equals("ArrayReduction")) node.with("operation", name);
+        if (role.equals("left")) {
+            node.add("right", values.get(0));
+            Node wanted = scalar(kind.equals("StringRepeat") ? "IntType" : "StringType");
+            require(values.get(0), wanted, expression((SourceNode) values.get(0), wanted, env), "Argument of " + name);
+            if (kind.equals("ArrayJoin")) require(receiver, TypeInferenceTypes.array("StringType"), type, "join");
+        } else if (kind.equals("ResultUnwrapOr")) {
+            node.add("value", values.get(0));
+            Node success = type.children("typeArguments").size() == 2 ? type.children("typeArguments").get(0) : null;
+            if (success != null && "NothingType".equals(success.kind())) success = null;
+            require(values.get(0), success, expression((SourceNode) values.get(0), success, env), "Fallback");
+        } else if (kind.equals("ArrayFold")) {
+            node.add("initial", values.get(0));
+            node.add("function", values.get(1));
+            expression((SourceNode) values.get(0), null, env);
+            expression((SourceNode) values.get(1), null, env);
+        } else if (arity == 1) {
+            node.add("function", values.get(0));
+            expression((SourceNode) values.get(0), null, env);
+        }
+        if (Set.of("sum", "min", "max").contains(name)) require(receiver, TypeInferenceTypes.array("IntType"), type, name);
+        return typeOf(node, env);
+    }
+
+    // ---- types ----
+
+    /** The type a variable was declared with, or the one its value gives it. */
+    private Node declaredType(SourceNode declaration, Environment env) {
+        Node annotation = declaration.child("typeAnnotation");
+        if (annotation != null) return annotation;
+        SourceNode value = declaration.node("value");
+        return value == null ? null : typeOf(value, env);
+    }
+
+    private Node typeOf(Node node, Environment env) {
+        try {
+            Node type = env.resolveType(TypeInference.typeOf(node, env, parents, 0));
+            return complete(type, 0) ? type : null;
+        } catch (RuntimeException unknown) {
+            return null;
+        }
+    }
+
+    private static boolean complete(Node type, int depth) {
+        if (type == null || depth > 64) return false;
+        return switch (type.kind()) {
+            case "ArrayType" -> complete(type.child("elementType"), depth + 1);
+            case "NullableType" -> complete(type.child("baseType"), depth + 1);
+            default -> true;
+        };
+    }
+
+    /** Reports what the runtime rules reject, unless open type parameters make it undecidable. */
+    private <T> T strict(Node node, Supplier<T> rule) {
+        try {
+            return rule.get();
+        } catch (RuntimeError problem) {
+            if (generic) return null;
+            throw error(node, problem.getMessage());
+        }
+    }
+
+    private static Map<Node, Node> bindings(Node type) {
+        try {
+            return ObjectSupport.bindings(type.target(), type.children("typeArguments"));
+        } catch (RuntimeException open) {
+            return null;
+        }
+    }
+
+    private Node substitute(Map<Node, Node> bindings, Node type, Environment env) {
+        if (type == null) return null;
+        if (bindings == null) return TypeArguments.mentionsTypeParameter(type, 0) ? null : type;
+        try {
+            Environment instantiated = new Environment(env);
+            instantiated.bindTypes(bindings);
+            return instantiated.resolveType(type);
+        } catch (RuntimeError open) {
+            return null;
+        }
+    }
+
+    /** A member's declared type, seen through the type arguments of the value it belongs to. */
+    private Node memberType(Node owner, Node declared) {
+        if (owner.target() == null || owner.target().children("typeParameters").isEmpty()) return declared;
+        List<Node> parameters = owner.target().children("typeParameters"), arguments = owner.children("typeArguments");
+        if (parameters.size() != arguments.size()) return null;
+        Map<Node, Node> bindings = new IdentityHashMap<>();
+        for (int i = 0; i < parameters.size(); i++) bindings.put(parameters.get(i), arguments.get(i));
+        return substitute(bindings, declared, root);
+    }
+
+    private boolean assignable(Node expected, Node actual) {
+        if (expected == null || actual == null) return true;
+        if (TypeArguments.mentionsTypeParameter(expected, 0) || TypeArguments.mentionsTypeParameter(actual, 0)) return true;
+        try {
+            return TypeRelations.subtype(actual, expected);
+        } catch (RuntimeError undecided) {
+            return true;
+        }
+    }
+
+    private void require(Node node, Node expected, Node actual, String subject) {
+        if (!assignable(expected, actual)) {
+            throw error(node, subject + " must be " + name(expected) + ", not " + name(actual));
+        }
+    }
+
+    private void requireKind(SourceNode node, String kind, String label, String subject, Environment env) {
+        Node actual = expression(node, scalar(kind), env);
+        actual = widen(actual);
+        if (actual != null && !kind.equals(actual.kind())) {
+            throw error(node, subject + " must be " + label + ", not " + name(actual));
+        }
+    }
+
+    private static Node scalar(String kind) {
+        return TypeInference.named(kind);
+    }
+
+    /** A type parameter is used through its bound; without one nothing is known about it. */
+    private static Node widen(Node type) {
+        if (type == null || !"TypeParameterType".equals(type.kind())) return type;
+        List<Node> parts = TypeArguments.boundParts(type.target().child("upperBound"), 0);
+        return parts.isEmpty() ? null : strip(parts.get(0));
+    }
+
+    private static Node strip(Node type) {
+        return type != null && "NullableType".equals(type.kind()) ? type.child("baseType") : type;
+    }
+
+    private static Node nullable(Node type) {
+        if (type == null || "NullableType".equals(type.kind())) return type;
+        SourceNode result = new SourceNode("NullableType");
+        result.add("baseType", type);
+        return result;
+    }
+
+    private static String name(Node type) {
+        if (type == null) return "unknown";
+        String kind = type.kind();
+        if (kind.equals("NullableType")) return name(type.child("baseType")) + "?";
+        if (kind.equals("ArrayType")) return "Array<" + name(type.child("elementType")) + ">";
+        if (kind.equals("FunctionType")) {
+            return "(" + String.join(", ", type.children("parameterTypes").stream().map(SourceBinder::name).toList())
+                    + ") -> " + name(type.child("returnType"));
+        }
+        String base = type.target() != null ? type.target().property("name") : kind.replace("Type", "");
+        List<Node> arguments = type.children("typeArguments");
+        return arguments.isEmpty() ? base
+                : base + "<" + String.join(", ", arguments.stream().map(SourceBinder::name).toList()) + ">";
+    }
+
+    private static RuntimeError error(Node node, String message) {
+        if (!(node instanceof SourceNode source) || source.line == 0) return new RuntimeError(message);
+        return new RuntimeError("Line " + source.line + ", column " + source.column + ": " + message);
+    }
+
+    /** Built-in type shapes the checks compare against. */
+    private static final class TypeInferenceTypes {
+        static Node array(String element) {
+            return new SourceNode("ArrayType").add("elementType", new SourceNode(element));
+        }
+    }
+}

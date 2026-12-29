@@ -2,6 +2,12 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## .ln の文法を一通りに拡張（2026-12-29）
+
+- record、class、interface、enum、generics、ラムダ、nullable、Result、import などをテキストで書けるようにした。型で決まる名前の解決と型検査は`SourceBinder`（`SourceTypeChecker`を置き換え）。
+- `tests/SandboxRoundTripTest.java`がSandboxを`.ln`に書き出して実行し、373個の変数と`print`出力がMPS版と一致することを確認する。
+- 未対応: エラーは最初の1件だけ。型検査はMPSの型規則と同一ではない。実行時エラーに行番号がない。MPSのMake・Check Modelは今回の変更に関係せず未実施。
+
 ## .ln の実行前の型検査（2026-12-29）
 
 - `SourceTypeChecker`が演算子、条件、代入、引数、戻り値、全経路returnを検査し、行と列を表示する。JavaテストとCLIで確認。

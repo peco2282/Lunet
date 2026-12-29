@@ -11,60 +11,169 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * テキストの .ln ファイルを、インタプリタが実行できる Node に変換します（構文は docs/TEXT_SYNTAX.md）。
- * 名前はここで解決して実参照にし、読み込みの最後に SourceTypeChecker で型を検査します。
+ * 変数・型・関数の名前はここで実参照にします。型が分かるまで決まらないメンバー参照などは
+ * SourceBinder が解決し、型も検査します。
  */
 public final class SourceParser {
     private static final int MAX_SOURCE = 1_000_000;
     private static final int MAX_NESTING = 100;
-    private static final List<String> KEYWORDS = List.of("val", "var", "fn", "if", "else", "while", "break",
-            "continue", "return", "print", "true", "false", "concat", "Int", "String", "Bool");
-    private static final List<String> SYMBOLS = List.of("==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=",
-            "%=", "(", ")", "{", "}", ",", ":", ";", "=", "<", ">", "+", "-", "*", "/", "%", "!");
+    private static final int MAX_FILES = 64;
+    private static final Set<String> KEYWORDS = Set.of("val", "var", "fn", "if", "then", "else", "while", "do", "for",
+            "in", "break", "continue", "return", "print", "assert", "true", "false", "null", "when", "match", "enum",
+            "record", "class", "interface", "abstract", "override", "native", "import", "defer", "async", "await",
+            "cancel", "yield", "collect", "taskScope", "this", "is", "as", "concat", "with");
+    private static final Set<String> BUILT_IN_TYPES = Set.of("Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing");
+    private static final List<String> SYMBOLS = List.of("??=", "..<", "?.", "?:", "=>", "->", "|>", "::", "..",
+            "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "(", ")", "{", "}", "[", "]", ",", ":",
+            ";", "=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ".", "&");
 
-    private enum Kind { NAME, INT, STRING, SYMBOL, END }
+    enum Kind { NAME, INT, STRING, TEMPLATE, SYMBOL, END }
 
-    private record Token(Kind kind, String text, int line, int column, boolean newlineBefore) {}
+    record Token(Kind kind, String text, int line, int column, boolean newlineBefore, boolean spaceBefore) {}
 
-    private record PendingCall(SourceNode call, Token name) {}
-
+    private final Path path;
     private final List<Token> tokens;
+    private final SourceNode file = new SourceNode("File").with("name", "main");
+    /** Top-level types and functions declared in this file, created before anything is parsed. */
+    private final Map<String, SourceNode> ownTypes = new LinkedHashMap<>();
+    private final Map<String, SourceNode> ownFunctions = new LinkedHashMap<>();
+    private final Map<String, SourceNode> types = new HashMap<>();
+    private final Map<String, SourceNode> functions = new HashMap<>();
+    private final List<SourceParser> imports = new ArrayList<>();
+    private final Deque<Map<String, SourceNode>> scopes = new ArrayDeque<>();
+    private final Deque<Map<String, SourceNode>> typeScopes = new ArrayDeque<>();
+    private SourceNode owner;
     private int position;
     private int parentheses;
     private int nesting;
     private int loops;
     private boolean inFunction;
-    private final Deque<Map<String, SourceNode>> scopes = new ArrayDeque<>();
-    private final Map<String, SourceNode> functions = new HashMap<>();
-    private final List<PendingCall> calls = new ArrayList<>();
 
-    private SourceParser(String source) {
-        tokens = tokenize(source);
+    private SourceParser(Path path, List<Token> tokens) {
+        this.path = path;
+        this.tokens = tokens;
     }
 
     public static Node load(Path path) {
+        Map<Path, SourceParser> modules = new LinkedHashMap<>();
+        SourceParser entry = open(path.toAbsolutePath().normalize(), modules);
+        return finish(entry, List.copyOf(modules.values()));
+    }
+
+    /** A single source text; it cannot import other files. */
+    public static Node parse(String source) {
+        SourceParser parser = new SourceParser(null, tokenize(source));
+        parser.scan();
+        return finish(parser, List.of(parser));
+    }
+
+    private static SourceParser open(Path path, Map<Path, SourceParser> modules) {
+        SourceParser existing = modules.get(path);
+        if (existing != null) return existing;
+        if (modules.size() >= MAX_FILES) throw new RuntimeError("Too many imported Files");
+        String source;
         try {
             if (Files.size(path) > MAX_SOURCE) throw new RuntimeError("Source file is too large");
-            return parse(Files.readString(path));
+            source = Files.readString(path);
         } catch (CharacterCodingException error) {
-            throw new RuntimeError("Source file is not UTF-8");
+            throw new RuntimeError("Source file is not UTF-8: " + path.getFileName());
         } catch (IOException error) {
             throw new RuntimeError("Cannot read source file: " + error.getMessage());
         }
+        SourceParser parser = new SourceParser(path, tokenize(source));
+        modules.put(path, parser);
+        parser.scan();
+        // imports come first, so they can be read before anything else is parsed
+        int at = 0;
+        while (parser.tokens.get(at).text.equals("import") && parser.tokens.get(at + 1).kind == Kind.STRING) {
+            Path imported = path.resolveSibling(parser.tokens.get(at + 1).text).toAbsolutePath().normalize();
+            parser.imports.add(open(imported, modules));
+            at += 2;
+            if (parser.tokens.get(at).text.equals(";")) at++;
+        }
+        return parser;
     }
 
-    public static Node parse(String source) {
-        if (source.length() > MAX_SOURCE) throw new RuntimeError("Source file is too large");
-        if (source.startsWith("\uFEFF")) source = source.substring(1);
-        return new SourceParser(source).file();
+    private static Node finish(SourceParser entry, List<SourceParser> modules) {
+        for (SourceParser module : modules) module.parseFile();
+        List<SourceNode> files = new ArrayList<>();
+        // imported files are bound first, so their declarations are complete when the entry file uses them
+        for (int i = modules.size() - 1; i >= 0; i--) files.add(modules.get(i).file);
+        SourceBinder.bind(files);
+        return entry.file;
+    }
+
+    /** Finds the top-level declarations, so that they can be used before they are written. */
+    private void scan() {
+        int braces = 0;
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            Token token = tokens.get(i);
+            if (token.kind == Kind.SYMBOL && token.text.equals("{")) braces++;
+            if (token.kind == Kind.SYMBOL && token.text.equals("}")) braces--;
+            if (braces != 0 || token.kind != Kind.NAME) continue;
+            Token name = tokens.get(i + 1);
+            if (name.kind != Kind.NAME || KEYWORDS.contains(name.text)) continue;
+            String previous = i == 0 ? "" : tokens.get(i - 1).text;
+            String kind = switch (token.text) {
+                case "record" -> "RecordDeclaration";
+                case "enum" -> "EnumDeclaration";
+                case "class" -> previous.equals("abstract") ? "AbstractClassDeclaration" : "ClassDeclaration";
+                case "interface" -> previous.equals("fun") ? "FunctionalInterfaceDeclaration" : "InterfaceDeclaration";
+                case "fn" -> previous.equals("native") ? "NativeFunctionDeclaration" : "FunctionDeclaration";
+                default -> null;
+            };
+            if (kind == null) continue;
+            SourceNode stub = new SourceNode(kind).with("name", name.text);
+            stub.line = name.line;
+            stub.column = name.column;
+            Map<String, SourceNode> names = token.text.equals("fn") ? ownFunctions : ownTypes;
+            if (names.put(name.text, stub) != null || (names == ownTypes && BUILT_IN_TYPES.contains(name.text))) {
+                throw error(name, "Duplicate " + (names == ownTypes ? "type" : "function") + " name: " + name.text);
+            }
+        }
+    }
+
+    private void parseFile() {
+        for (SourceParser module : imports) {
+            module.ownTypes.forEach((name, type) -> importName(types, name, type));
+            module.ownFunctions.forEach((name, function) -> importName(functions, name, function));
+        }
+        ownTypes.forEach((name, type) -> importName(types, name, type));
+        ownFunctions.forEach((name, function) -> importName(functions, name, function));
+        scopes.push(new HashMap<>());
+        int imported = 0;
+        while (peek().text.equals("import") && peek().kind == Kind.NAME) {
+            Token keyword = advance();
+            Token target = advance();
+            if (target.kind != Kind.STRING) throw error(target, "import needs a file name in quotes");
+            if (imported >= imports.size()) throw error(keyword, "import is only available when running a file");
+            file.add("statements", new SourceNode("ImportDeclaration").at(keyword).to(imports.get(imported++).file));
+            endStatement();
+        }
+        while (peek().kind != Kind.END) {
+            file.add("statements", statement(true));
+            endStatement();
+        }
+    }
+
+    private void importName(Map<String, SourceNode> names, String name, SourceNode declaration) {
+        SourceNode previous = names.put(name, declaration);
+        if (previous != null && previous != declaration) {
+            throw new RuntimeError("Duplicate declaration name among File and imports: " + name);
+        }
     }
 
     private static List<Token> tokenize(String source) {
+        if (source.length() > MAX_SOURCE) throw new RuntimeError("Source file is too large");
+        if (source.startsWith("\uFEFF")) source = source.substring(1);
         List<Token> result = new ArrayList<>();
         int index = 0, line = 1, lineStart = 0;
-        boolean newline = false;
+        boolean newline = false, space = false;
         while (index < source.length()) {
             char c = source.charAt(index);
             if (c == '\n') {
@@ -76,6 +185,7 @@ public final class SourceParser {
             }
             if (c == ' ' || c == '\t' || c == '\r') {
                 index++;
+                space = true;
                 continue;
             }
             if (source.startsWith("//", index)) {
@@ -84,49 +194,75 @@ public final class SourceParser {
             }
             int column = index - lineStart + 1;
             int start = index;
+            Kind kind;
+            String text;
             if (isNameStart(c)) {
                 while (index < source.length() && isNamePart(source.charAt(index))) index++;
-                result.add(new Token(Kind.NAME, source.substring(start, index), line, column, newline));
+                kind = Kind.NAME;
+                text = source.substring(start, index);
             } else if (c >= '0' && c <= '9') {
                 while (index < source.length() && isNamePart(source.charAt(index))) index++;
-                String number = source.substring(start, index);
-                if (!number.chars().allMatch(d -> d >= '0' && d <= '9')) throw error(line, column, "Invalid number: " + number);
-                result.add(new Token(Kind.INT, number, line, column, newline));
-            } else if (c == '"') {
-                StringBuilder text = new StringBuilder();
-                index++;
+                text = source.substring(start, index);
+                if (!text.chars().allMatch(d -> d >= '0' && d <= '9')) throw error(line, column, "Invalid number: " + text);
+                kind = Kind.INT;
+            } else if (c == '"' || source.startsWith("$\"", index)) {
+                kind = c == '"' ? Kind.STRING : Kind.TEMPLATE;
+                index += c == '"' ? 1 : 2;
+                int from = index;
+                // a template keeps its raw text, which the parser splits into parts
+                StringBuilder value = new StringBuilder();
+                int braces = 0;
+                boolean quoted = false;
                 while (true) {
                     if (index >= source.length() || source.charAt(index) == '\n') throw error(line, column, "Unterminated string");
                     char next = source.charAt(index++);
+                    if (kind == Kind.TEMPLATE) {
+                        if (next == '\\' && index < source.length()) index++;
+                        else if (braces > 0 && next == '"') quoted = !quoted;
+                        else if (!quoted && next == '$' && index < source.length() && source.charAt(index) == '{') {
+                            braces++;
+                            index++;
+                        } else if (!quoted && braces > 0 && next == '{') braces++;
+                        else if (!quoted && braces > 0 && next == '}') braces--;
+                        else if (braces == 0 && next == '"') break;
+                        continue;
+                    }
                     if (next == '"') break;
                     if (next == '\\') {
                         char escape = index < source.length() ? source.charAt(index++) : '\0';
-                        next = switch (escape) {
-                            case 'n' -> '\n';
-                            case 't' -> '\t';
-                            case '"', '\\' -> escape;
-                            default -> throw error(line, column, "Unknown escape in string");
-                        };
+                        next = unescape(escape, line, column);
                     }
-                    text.append(next);
+                    value.append(next);
                 }
-                result.add(new Token(Kind.STRING, text.toString(), line, column, newline));
+                text = kind == Kind.STRING ? value.toString() : source.substring(from, index - 1);
             } else {
-                String symbol = null;
+                text = null;
                 for (String candidate : SYMBOLS) {
                     if (source.startsWith(candidate, index)) {
-                        symbol = candidate;
+                        text = candidate;
                         break;
                     }
                 }
-                if (symbol == null) throw error(line, column, "Unexpected character: " + c);
-                index += symbol.length();
-                result.add(new Token(Kind.SYMBOL, symbol, line, column, newline));
+                if (text == null) throw error(line, column, "Unexpected character: " + c);
+                index += text.length();
+                kind = Kind.SYMBOL;
             }
+            result.add(new Token(kind, text, line, column, newline, space || newline));
             newline = false;
+            space = false;
         }
-        result.add(new Token(Kind.END, "", line, index - lineStart + 1, true));
+        result.add(new Token(Kind.END, "", line, index - lineStart + 1, true, true));
         return result;
+    }
+
+    private static char unescape(char escape, int line, int column) {
+        return switch (escape) {
+            case 'n' -> '\n';
+            case 't' -> '\t';
+            case 'r' -> '\r';
+            case '"', '\\', '$' -> escape;
+            default -> throw error(line, column, "Unknown escape in string");
+        };
     }
 
     private static boolean isNameStart(char c) {
@@ -137,55 +273,55 @@ public final class SourceParser {
         return c == '_' || Character.isLetterOrDigit(c);
     }
 
-    private Node file() {
-        SourceNode file = new SourceNode("File").with("name", "main");
-        scopes.push(new HashMap<>());
-        while (peek().kind != Kind.END) {
-            file.add("statements", statement(true));
-            endStatement();
-        }
-        for (PendingCall pending : calls) {
-            SourceNode function = functions.get(pending.name.text);
-            if (function == null) throw error(pending.name, "Unknown function: " + pending.name.text);
-            pending.call.target = function;
-        }
-        SourceTypeChecker.check(file);
-        return file;
-    }
+    // ---- statements ----
 
     private SourceNode statement(boolean topLevel) {
         Token token = peek();
-        if (token.kind != Kind.NAME) throw error(token, "Expected a statement");
-        return switch (token.text) {
+        String word = token.kind == Kind.NAME ? token.text : "";
+        if (Set.of("fn", "record", "class", "abstract", "interface", "fun", "enum", "native").contains(word)
+                && (!word.equals("fun") || next(1).text.equals("interface"))) {
+            if (!topLevel) throw error(token, "Functions and types can only be declared at the top level");
+            return declaration();
+        }
+        if (token.kind == Kind.SYMBOL && token.text.equals("{")) return block();
+        enter();
+        SourceNode result = switch (word) {
             case "val" -> variable("VariableDeclaration");
             case "var" -> variable("MutableVariableDeclaration");
-            case "fn" -> {
-                if (!topLevel) throw error(token, "Functions can only be declared at the top level");
-                yield function();
-            }
             case "if" -> ifStatement();
+            case "when" -> whenStatement();
             case "while" -> whileStatement();
+            case "do" -> doStatement();
+            case "for" -> forStatement();
             case "break", "continue" -> {
                 advance();
-                if (loops == 0) throw error(token, token.text + " is only allowed inside a loop");
-                yield new SourceNode(token.text.equals("break") ? "BreakStatement" : "ContinueStatement").at(token);
+                if (loops == 0) throw error(token, word + " is only allowed inside a loop");
+                yield new SourceNode(word.equals("break") ? "BreakStatement" : "ContinueStatement").at(token);
             }
             case "return" -> {
                 advance();
                 if (!inFunction) throw error(token, "return is only allowed inside a function");
                 yield new SourceNode("ReturnStatement").at(token).add("value", expression());
             }
-            case "print" -> {
+            case "print" -> call("PrintStatement", "value");
+            case "assert" -> call("AssertStatement", "condition");
+            case "defer" -> {
                 advance();
-                expect("(");
-                parentheses++;
-                SourceNode value = expression();
-                parentheses--;
-                expect(")");
-                yield new SourceNode("PrintStatement").at(token).add("value", value);
+                yield new SourceNode("DeferStatement").at(token).add("body", block());
             }
-            default -> assignment();
+            case "cancel" -> {
+                advance();
+                yield new SourceNode("CancelStatement").at(token).add("operand", expression());
+            }
+            case "yield" -> {
+                advance();
+                yield new SourceNode("YieldStatement").at(token).add("value", expression());
+            }
+            case "import" -> throw error(token, "import must come before other statements");
+            default -> expressionStatement();
         };
+        nesting--;
+        return result;
     }
 
     private void endStatement() {
@@ -193,6 +329,44 @@ public final class SourceParser {
         Token next = peek();
         if (next.kind == Kind.END || next.text.equals("}") || next.newlineBefore) return;
         throw error(next, "Expected a new line or ';' before '" + next.text + "'");
+    }
+
+    private SourceNode call(String kind, String role) {
+        Token token = advance();
+        expect("(");
+        parentheses++;
+        SourceNode value = expression();
+        parentheses--;
+        expect(")");
+        return new SourceNode(kind).at(token).add(role, value);
+    }
+
+    /** An assignment; a value on its own is not a statement. */
+    private SourceNode expressionStatement() {
+        Token start = peek();
+        if (start.kind != Kind.NAME) throw error(start, "Expected a statement");
+        SourceNode target = postfix(true);
+        Token operator = peek();
+        if (operator.kind != Kind.SYMBOL || !List.of("=", "??=", "+=", "-=", "*=", "/=", "%=").contains(operator.text)) {
+            throw error(start, "Expected a statement (a value on its own is not one; use print or val)");
+        }
+        advance();
+        if (target.kind.equals("Member") && !target.properties.containsKey("call")) {
+            if (!operator.text.equals("=") && !operator.text.equals("??=")) {
+                throw error(operator, operator.text + " works on variables only");
+            }
+            SourceNode result = new SourceNode(operator.text.equals("=") ? "FieldAssignment" : "NullCoalescingFieldAssignment")
+                    .at(start).with("name", target.property("name")).add("receiver", target.child("receiver"));
+            return result.add("value", expression());
+        }
+        if (!target.kind.equals("VariableReference")) throw error(start, "This cannot be assigned to");
+        if (!target.target.kind().equals("MutableVariableDeclaration")) {
+            throw error(start, "Cannot assign to '" + start.text + "'; declare it with var");
+        }
+        SourceNode statement = new SourceNode(operator.text.equals("??=") ? "NullCoalescingAssignment" : "AssignmentStatement")
+                .at(start).add("target", target);
+        if (!operator.text.equals("=") && !operator.text.equals("??=")) statement.with("operator", operator.text);
+        return statement.add("value", expression());
     }
 
     private SourceNode variable(String kind) {
@@ -213,58 +387,6 @@ public final class SourceParser {
         }
     }
 
-    private SourceNode assignment() {
-        Token name = name();
-        Token operator = peek();
-        if (!List.of("=", "+=", "-=", "*=", "/=", "%=").contains(operator.text) || operator.kind != Kind.SYMBOL) {
-            throw error(name, "Expected a statement (a value on its own is not one; use print or val)");
-        }
-        advance();
-        SourceNode declaration = lookup(name);
-        if (!declaration.kind.equals("MutableVariableDeclaration")) {
-            throw error(name, "Cannot assign to '" + name.text + "'; declare it with var");
-        }
-        SourceNode target = new SourceNode("VariableReference");
-        target.target = declaration;
-        SourceNode statement = new SourceNode("AssignmentStatement").at(name).add("target", target);
-        if (!operator.text.equals("=")) statement.with("operator", operator.text);
-        return statement.add("value", expression());
-    }
-
-    private SourceNode function() {
-        advance();
-        Token name = name();
-        SourceNode function = new SourceNode("FunctionDeclaration").at(name).with("name", name.text);
-        if (functions.put(name.text, function) != null) throw error(name, "Duplicate function name: " + name.text);
-        expect("(");
-        parentheses++;
-        scopes.push(new HashMap<>());
-        if (!peek().text.equals(")")) {
-            do {
-                Token parameterName = name();
-                expect(":");
-                SourceNode parameter = new SourceNode("Parameter").with("name", parameterName.text)
-                        .add("typeAnnotation", type());
-                declare(parameterName, parameter);
-                function.add("params", parameter);
-            } while (accept(","));
-        }
-        parentheses--;
-        expect(")");
-        expect(":");
-        function.add("returnType", type());
-        boolean outerFunction = inFunction;
-        int outerLoops = loops;
-        inFunction = true;
-        loops = 0;
-        if (accept("=")) function.add("expressionBody", expression());
-        else function.add("body", block());
-        inFunction = outerFunction;
-        loops = outerLoops;
-        scopes.pop();
-        return function;
-    }
-
     private SourceNode ifStatement() {
         enter();
         Token keyword = advance();
@@ -280,6 +402,28 @@ public final class SourceParser {
         return statement;
     }
 
+    private SourceNode whenStatement() {
+        Token keyword = advance();
+        SourceNode statement = new SourceNode("WhenStatement").at(keyword);
+        expect("{");
+        while (!accept("}")) {
+            if (peek().text.equals("else")) {
+                advance();
+                accept("->");
+                statement.add("elseBody", block());
+                accept(";");
+                expect("}");
+                return statement;
+            }
+            Token start = peek();
+            SourceNode condition = expression();
+            expect("->");
+            statement.add("branches", new SourceNode("WhenBranch").at(start).add("condition", condition).add("body", block()));
+            accept(";");
+        }
+        throw error(keyword, "when needs an else branch");
+    }
+
     private SourceNode whileStatement() {
         Token keyword = advance();
         SourceNode statement = new SourceNode("WhileStatement").at(keyword).add("condition", expression());
@@ -289,32 +433,430 @@ public final class SourceParser {
         return statement;
     }
 
+    private SourceNode doStatement() {
+        Token keyword = advance();
+        loops++;
+        SourceNode body = block();
+        loops--;
+        if (!peek().text.equals("while")) throw error(peek(), "Expected 'while' after a do block");
+        advance();
+        return new SourceNode("DoWhileStatement").at(keyword).add("body", body).add("condition", expression());
+    }
+
+    private SourceNode forStatement() {
+        Token keyword = advance();
+        Token name = name();
+        SourceNode variable = new SourceNode("VariableDeclaration").at(name).with("name", name.text);
+        if (accept(":")) variable.add("typeAnnotation", type());
+        if (!peek().text.equals("in")) throw error(peek(), "Expected 'in'");
+        advance();
+        SourceNode statement = new SourceNode("ForStatement").at(keyword).add("variable", variable).add("iterable", expression());
+        scopes.push(new HashMap<>());
+        declare(name, variable);
+        loops++;
+        statement.add("body", block());
+        loops--;
+        scopes.pop();
+        return statement;
+    }
+
     private SourceNode block() {
         enter();
         Token brace = peek();
         expect("{");
         SourceNode block = new SourceNode("Block").at(brace);
         scopes.push(new HashMap<>());
+        int outer = parentheses;
+        parentheses = 0;
         while (!accept("}")) {
             if (peek().kind == Kind.END) throw error(peek(), "Missing '}'");
             block.add("statements", statement(false));
             endStatement();
         }
+        parentheses = outer;
         scopes.pop();
         nesting--;
         return block;
     }
 
-    private SourceNode type() {
+    // ---- declarations ----
+
+    private SourceNode declaration() {
         Token token = advance();
         return switch (token.text) {
-            case "Int", "String", "Bool" -> new SourceNode(token.text + "Type");
-            default -> throw error(token, "Expected a type (Int, String or Bool)");
+            case "fn" -> function(ownFunctions.get(peek().text), false);
+            case "native" -> {
+                expectWord("fn");
+                yield function(ownFunctions.get(peek().text), true);
+            }
+            case "record" -> record(ownTypes.get(peek().text));
+            case "enum" -> enumeration(ownTypes.get(peek().text));
+            case "class" -> classDeclaration(ownTypes.get(peek().text));
+            case "abstract" -> {
+                expectWord("class");
+                yield classDeclaration(ownTypes.get(peek().text));
+            }
+            case "fun" -> {
+                expectWord("interface");
+                yield interfaceDeclaration(ownTypes.get(peek().text));
+            }
+            default -> interfaceDeclaration(ownTypes.get(peek().text));
         };
     }
 
+    private void typeParameters(SourceNode declaration) {
+        typeScopes.push(new HashMap<>());
+        if (!accept("<")) return;
+        List<Token> bounds = new ArrayList<>();
+        // parameters are all declared before any bound is read, since bounds may mention each other
+        int start = position;
+        do {
+            String variance = "TypeParameter";
+            if (peek().text.equals("out") && next(1).kind == Kind.NAME) {
+                variance = "OutTypeParameter";
+                advance();
+            } else if (peek().text.equals("in") && next(1).kind == Kind.NAME) {
+                variance = "InTypeParameter";
+                advance();
+            }
+            Token name = name();
+            SourceNode parameter = new SourceNode(variance).at(name).with("name", name.text);
+            if (typeScopes.peek().put(name.text, parameter) != null) throw error(name, "Duplicate type parameter: " + name.text);
+            declaration.add("typeParameters", parameter);
+            if (accept(":")) skipType();
+        } while (accept(","));
+        expect(">");
+        position = start;
+        for (Node parameter : declaration.children("typeParameters")) {
+            while (!peek().text.equals(parameter.property("name"))) advance();
+            advance();
+            if (accept(":")) ((SourceNode) parameter).add("upperBound", bound());
+            accept(",");
+        }
+        expect(">");
+    }
+
+    private void skipType() {
+        int depth = 0;
+        while (peek().kind != Kind.END) {
+            String text = peek().text;
+            if (depth == 0 && (text.equals(",") || text.equals(">"))) return;
+            if (text.equals("<") || text.equals("(")) depth++;
+            if (text.equals(">") || text.equals(")")) depth--;
+            advance();
+        }
+    }
+
+    private SourceNode bound() {
+        SourceNode left = type();
+        if (!accept("&")) return left;
+        return new SourceNode("IntersectionType").add("left", left).add("right", bound());
+    }
+
+    private void parameters(SourceNode function, boolean allowDefaults) {
+        expect("(");
+        parentheses++;
+        if (!peek().text.equals(")")) {
+            do {
+                Token name = name();
+                SourceNode parameter = new SourceNode("Parameter").at(name).with("name", name.text);
+                expect(":");
+                parameter.add("typeAnnotation", type());
+                if (accept("=")) {
+                    if (!allowDefaults) throw error(name, "Only top-level functions support default values");
+                    parameter.add("defaultValue", expression());
+                }
+                declare(name, parameter);
+                function.add("params", parameter);
+            } while (accept(","));
+        }
+        parentheses--;
+        expect(")");
+    }
+
+    private SourceNode function(SourceNode function, boolean isNative) {
+        name();
+        typeParameters(function);
+        scopes.push(new HashMap<>());
+        parameters(function, function.kind.endsWith("FunctionDeclaration"));
+        expect(":");
+        function.add("returnType", type());
+        if (isNative) {
+            expect("=");
+            Token symbol = advance();
+            if (symbol.kind != Kind.STRING) throw error(symbol, "A native function names its symbol in quotes");
+            function.with("symbol", symbol.text);
+        } else {
+            body(function);
+        }
+        scopes.pop();
+        typeScopes.pop();
+        return function;
+    }
+
+    /** `{ ... }`, `= expression` or `=> expression`. */
+    private void body(SourceNode function) {
+        boolean outerFunction = inFunction;
+        int outerLoops = loops, outerParentheses = parentheses;
+        inFunction = true;
+        loops = 0;
+        if (accept("=") || accept("=>")) function.add("expressionBody", expression());
+        else function.add("body", block());
+        inFunction = outerFunction;
+        loops = outerLoops;
+        parentheses = outerParentheses;
+    }
+
+    private void fields(SourceNode declaration, boolean allowMutable) {
+        expect("(");
+        parentheses++;
+        if (!peek().text.equals(")")) {
+            do {
+                String kind = "RecordField";
+                if (peek().text.equals("var")) {
+                    if (!allowMutable) throw error(peek(), "Record fields cannot be var");
+                    advance();
+                    kind = "MutableField";
+                } else if (peek().text.equals("val")) advance();
+                Token name = name();
+                expect(":");
+                declaration.add("fields", new SourceNode(kind).at(name).with("name", name.text).add("typeAnnotation", type()));
+            } while (accept(","));
+        }
+        parentheses--;
+        expect(")");
+    }
+
+    private void interfaces(SourceNode declaration) {
+        if (!peek().text.equals("implements")) return;
+        advance();
+        boolean bracketed = accept("[");
+        do declaration.add("interfaces", supertype("InterfaceType"));
+        while (accept(","));
+        if (bracketed) expect("]");
+    }
+
+    private SourceNode supertype(String kind) {
+        Token token = peek();
+        SourceNode type = type();
+        if (!type.kind.equals(kind)) {
+            throw error(token, "Expected " + (kind.equals("ClassType") ? "a class" : "an interface") + " name");
+        }
+        return type;
+    }
+
+    private void methods(SourceNode declaration) {
+        if (!accept("{")) return;
+        while (!accept("}")) {
+            boolean override = false, isAbstract = false;
+            while (peek().text.equals("override") || peek().text.equals("abstract")) {
+                if (advance().text.equals("override")) override = true;
+                else isAbstract = true;
+            }
+            expectWord("fn");
+            Token name = name();
+            SourceNode method = new SourceNode("MethodDeclaration").at(name).with("name", name.text);
+            if (override) method.with("override", "true");
+            typeParameters(method);
+            scopes.push(new HashMap<>());
+            parameters(method, false);
+            expect(":");
+            method.add("returnType", type());
+            boolean bodiless = !peek().text.equals("{") && !peek().text.equals("=") && !peek().text.equals("=>");
+            if (isAbstract || (bodiless && declaration.kind.endsWith("InterfaceDeclaration"))) {
+                if (!bodiless) throw error(name, "An abstract method has no body");
+                method.kind = "AbstractMethodDeclaration";
+            } else {
+                body(method);
+            }
+            scopes.pop();
+            typeScopes.pop();
+            declaration.add("methods", method);
+            accept(";");
+        }
+    }
+
+    private SourceNode record(SourceNode record) {
+        name();
+        typeParameters(record);
+        owner = record;
+        fields(record, false);
+        interfaces(record);
+        methods(record);
+        owner = null;
+        typeScopes.pop();
+        return record;
+    }
+
+    private SourceNode classDeclaration(SourceNode declaration) {
+        name();
+        typeParameters(declaration);
+        owner = declaration;
+        if (peek().text.equals("(")) fields(declaration, true);
+        if (peek().text.equals("extends")) {
+            advance();
+            declaration.add("superType", supertype("ClassType"));
+        }
+        interfaces(declaration);
+        methods(declaration);
+        owner = null;
+        typeScopes.pop();
+        return declaration;
+    }
+
+    private SourceNode interfaceDeclaration(SourceNode declaration) {
+        name();
+        typeParameters(declaration);
+        owner = declaration;
+        methods(declaration);
+        owner = null;
+        typeScopes.pop();
+        return declaration;
+    }
+
+    private SourceNode enumeration(SourceNode declaration) {
+        name();
+        typeParameters(declaration);
+        expect("{");
+        while (!accept("}")) {
+            Token name = name();
+            SourceNode entry = new SourceNode("EnumEntry").at(name).with("name", name.text);
+            if (peek().text.equals("(")) {
+                scopes.push(new HashMap<>());
+                parameters(entry, false);
+                scopes.pop();
+                // an entry calls its parameters fields
+                List<Node> params = entry.children.remove("params");
+                if (params != null) entry.children.put("fields", params);
+            }
+            declaration.add("entries", entry);
+            if (!accept(",")) accept(";");
+        }
+        typeScopes.pop();
+        return declaration;
+    }
+
+    // ---- types ----
+
+    SourceNode type() {
+        enter();
+        Token token = peek();
+        SourceNode result;
+        if (accept("(")) {
+            List<SourceNode> parameters = new ArrayList<>();
+            if (!peek().text.equals(")")) {
+                do parameters.add(type());
+                while (accept(","));
+            }
+            expect(")");
+            if (accept("->")) {
+                result = new SourceNode("FunctionType").at(token);
+                for (SourceNode parameter : parameters) result.add("parameterTypes", parameter);
+                result.add("returnType", type());
+            } else {
+                if (parameters.size() != 1) throw error(peek(), "Expected '->'");
+                result = parameters.get(0);
+            }
+        } else {
+            result = namedType(advance());
+        }
+        // only an attached `?` belongs to the type; `x is Int ? a : b` has a conditional
+        while (peek().text.equals("?") && !peek().spaceBefore()) {
+            advance();
+            result = new SourceNode("NullableType").at(token).add("baseType", result);
+        }
+        nesting--;
+        return result;
+    }
+
+    private SourceNode namedType(Token token) {
+        if (token.kind != Kind.NAME) throw error(token, "Expected a type");
+        switch (token.text) {
+            case "Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing" -> {
+                return new SourceNode(token.text + "Type").at(token);
+            }
+            case "Array" -> {
+                expect("<");
+                SourceNode array = new SourceNode("ArrayType").at(token).add("elementType", type());
+                expect(">");
+                return array;
+            }
+            case "Result" -> {
+                SourceNode result = new SourceNode("ResultType").at(token);
+                typeArguments(result);
+                return result;
+            }
+            default -> { }
+        }
+        for (Map<String, SourceNode> scope : typeScopes) {
+            SourceNode parameter = scope.get(token.text);
+            if (parameter != null) return new SourceNode("TypeParameterType").at(token).to(parameter);
+        }
+        SourceNode declaration = types.get(token.text);
+        if (declaration == null) throw error(token, "Expected a type, but '" + token.text + "' is not one");
+        String kind = switch (declaration.kind) {
+            case "RecordDeclaration" -> "RecordType";
+            case "EnumDeclaration" -> "EnumType";
+            case "ClassDeclaration", "AbstractClassDeclaration" -> "ClassType";
+            default -> "InterfaceType";
+        };
+        SourceNode type = new SourceNode(kind).at(token).to(declaration);
+        typeArguments(type);
+        return type;
+    }
+
+    private void typeArguments(SourceNode node) {
+        if (!accept("<")) return;
+        do node.add("typeArguments", type());
+        while (accept(","));
+        expect(">");
+    }
+
+    /** Runs a parser and goes back when it does not fit. */
+    private <T> T attempt(Supplier<T> parser) {
+        int start = position, depth = nesting;
+        try {
+            return parser.get();
+        } catch (RuntimeError error) {
+            position = start;
+            nesting = depth;
+            return null;
+        }
+    }
+
+    // ---- expressions ----
+
     private SourceNode expression() {
-        return binary(1);
+        enter();
+        SourceNode result = conditional();
+        while (peek().text.equals("|>")) {
+            advance();
+            result = pipeline(List.of(result));
+        }
+        nesting--;
+        return result;
+    }
+
+    private SourceNode pipeline(List<SourceNode> arguments) {
+        Token name = name();
+        SourceNode function = functions.get(name.text);
+        if (function == null) throw error(name, "Unknown function: " + name.text);
+        SourceNode call = new SourceNode("PipelineCall").at(name).to(function);
+        for (SourceNode argument : arguments) call.add("arguments", argument);
+        return call;
+    }
+
+    private SourceNode conditional() {
+        SourceNode condition = binary(1);
+        Token token = peek();
+        if (!token.text.equals("?") || (token.newlineBefore && parentheses == 0)) return condition;
+        advance();
+        SourceNode result = new SourceNode("ConditionalExpression").at(token).add("condition", condition);
+        parentheses++;
+        result.add("trueValue", expression());
+        expect(":");
+        parentheses--;
+        return result.add("falseValue", expression());
     }
 
     /** Operators of one level group from the left; higher ranks bind tighter, as in the MPS editor. */
@@ -324,19 +866,28 @@ public final class SourceParser {
             Token token = peek();
             // Outside parentheses a new line ends the expression.
             if (token.newlineBefore && parentheses == 0) return left;
-            int rank = token.kind == Kind.STRING ? 0 : rank(token.text);
+            int rank = token.kind == Kind.STRING || token.kind == Kind.TEMPLATE ? 0 : rank(token.text);
             if (rank < minimum) return left;
             advance();
+            if (token.text.equals("is")) {
+                left = new SourceNode("TypeTestExpression").at(token).add("operand", left).add("type", type());
+                continue;
+            }
             SourceNode right = binary(rank + 1);
             String kind = switch (token.text) {
                 case "||", "&&" -> "LogicalBinaryExpression";
                 case "==", "!=", "<", "<=", ">", ">=" -> "ComparisonExpression";
                 case "%" -> "RemainderExpression";
                 case "concat" -> "StringConcatenation";
+                case "in" -> "InExpression";
+                case "?:" -> "ElvisExpression";
+                case "..", "..<" -> "RangeExpression";
                 default -> "BinaryExpression";
             };
-            SourceNode node = new SourceNode(kind).at(token).add("left", left).add("right", right);
-            if (!kind.equals("RemainderExpression") && !kind.equals("StringConcatenation")) {
+            SourceNode node = new SourceNode(kind).at(token);
+            node.add(kind.equals("RangeExpression") ? "start" : "left", left);
+            node.add(kind.equals("RangeExpression") ? "end" : "right", right);
+            if (kind.equals("LogicalBinaryExpression") || kind.equals("ComparisonExpression") || kind.equals("BinaryExpression")) {
                 node.with("operator", token.text);
             }
             left = node;
@@ -348,7 +899,9 @@ public final class SourceParser {
             case "||" -> 1;
             case "&&" -> 2;
             case "==", "!=" -> 3;
-            case "<", "<=", ">", ">=" -> 4;
+            case "<", "<=", ">", ">=", "in", "is" -> 4;
+            case "?:" -> 5;
+            case "..", "..<" -> 6;
             case "+", "-", "concat" -> 7;
             case "*", "/", "%" -> 8;
             default -> 0;
@@ -361,14 +914,129 @@ public final class SourceParser {
         Token token = peek();
         if (accept("-")) result = new SourceNode("NegateExpression").at(token).add("operand", unary());
         else if (accept("!")) result = new SourceNode("LogicalNotExpression").at(token).add("operand", unary());
-        else result = primary();
+        else if (token.kind == Kind.NAME && token.text.equals("async")) {
+            advance();
+            result = new SourceNode("AsyncExpression").at(token).add("operand", expression());
+        } else if (token.kind == Kind.NAME && token.text.equals("await")) {
+            advance();
+            SourceNode operand = postfix(false);
+            expectWord("as");
+            result = new SourceNode("AwaitExpression").at(token).add("operand", operand).add("resultType", type());
+        } else result = postfix(true);
         nesting--;
         return result;
     }
 
+    private SourceNode postfix(boolean allowCast) {
+        SourceNode result = primary();
+        int links = 0;
+        while (true) {
+            Token token = peek();
+            boolean sameLine = !token.newlineBefore || parentheses > 0;
+            if (token.kind == Kind.SYMBOL && (token.text.equals(".") || token.text.equals("?."))) {
+                advance();
+                result = member(result, token.text.equals("?."));
+            } else if (token.kind == Kind.SYMBOL && token.text.equals("[") && sameLine) {
+                advance();
+                parentheses++;
+                SourceNode index = expression();
+                parentheses--;
+                expect("]");
+                result = new SourceNode("ArrayAccess").at(token).add("array", result).add("index", index);
+            } else if (token.kind == Kind.SYMBOL && token.text.equals("(") && sameLine) {
+                SourceNode call = new SourceNode("FunctionValueCall").at(token).add("function", result);
+                arguments(call, null);
+                result = call;
+            } else if (token.text.equals("?") && sameLine && next(1).text.equals("(") && !next(1).spaceBefore) {
+                advance();
+                SourceNode call = new SourceNode("SafeFunctionValueCall").at(token).add("function", result);
+                arguments(call, null);
+                result = call;
+            } else if (token.text.equals("?") && sameLine && endsTry(next(1))) {
+                advance();
+                result = new SourceNode("TryExpression").at(token).add("operand", result);
+            } else if (allowCast && token.text.equals("as") && sameLine) {
+                advance();
+                result = new SourceNode("CheckedCastExpression").at(token).add("operand", result).add("type", type());
+            } else if (token.text.equals("with") && sameLine && next(1).text.equals("{")) {
+                advance();
+                result = update(result, token);
+            } else {
+                return result;
+            }
+            if (++links > MAX_NESTING) throw error(token, "Code is nested too deeply");
+        }
+    }
+
+    /** Whether `?` here propagates a failure rather than starting a conditional. */
+    private static boolean endsTry(Token next) {
+        return next.newlineBefore || next.kind == Kind.END
+                || Set.of(")", "]", "}", ",", ";", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
+                "&&", "||", "?:", "|>", "concat").contains(next.text);
+    }
+
+    private SourceNode update(SourceNode receiver, Token at) {
+        SourceNode node = new SourceNode("RecordUpdateExpression").at(at).add("receiver", receiver);
+        expect("{");
+        parentheses++;
+        while (!accept("}")) {
+            Token name = name();
+            expect("=");
+            node.add("updates", new SourceNode("RecordFieldUpdate").at(name).with("name", name.text).add("value", expression()));
+            accept(",");
+        }
+        parentheses--;
+        return node;
+    }
+
+    /** A member whose meaning depends on the receiver's type. */
+    private SourceNode member(SourceNode receiver, boolean safe) {
+        Token name = advance();
+        if (name.kind != Kind.NAME) throw error(name, "Expected a member name");
+        SourceNode member = new SourceNode("Member").at(name).with("name", name.text).add("receiver", receiver);
+        if (safe) member.with("safe", "true");
+        if (peek().text.equals("<") && !peek().spaceBefore) {
+            List<SourceNode> arguments = attempt(() -> {
+                SourceNode holder = new SourceNode("Holder");
+                typeArguments(holder);
+                List<SourceNode> found = new ArrayList<>();
+                for (Node argument : holder.children("typeArguments")) found.add((SourceNode) argument);
+                return found;
+            });
+            if (arguments != null) arguments.forEach(argument -> member.add("typeArguments", argument));
+        }
+        if (peek().text.equals("(") && (!peek().newlineBefore || parentheses > 0)) {
+            member.with("call", "true");
+            arguments(member, null);
+        }
+        return member;
+    }
+
+    /** `(a, b = 1)`; named arguments need the function, so that they can point at its parameters. */
+    private void arguments(SourceNode call, SourceNode function) {
+        expect("(");
+        parentheses++;
+        if (!peek().text.equals(")")) {
+            do {
+                if (peek().kind == Kind.NAME && next(1).text.equals("=")) {
+                    Token name = advance();
+                    advance();
+                    if (function == null) throw error(name, "Named arguments work only when calling a function by name");
+                    SourceNode named = new SourceNode("NamedArgument").at(name).with("name", name.text);
+                    call.add("arguments", named.add("value", expression()));
+                } else {
+                    call.add("arguments", expression());
+                }
+            } while (accept(","));
+        }
+        parentheses--;
+        expect(")");
+    }
+
     private SourceNode primary() {
-        Token token = advance();
+        Token token = peek();
         if (token.kind == Kind.INT) {
+            advance();
             try {
                 Integer.parseInt(token.text);
             } catch (NumberFormatException error) {
@@ -376,44 +1044,370 @@ public final class SourceParser {
             }
             return new SourceNode("IntLiteral").at(token).with("value", token.text);
         }
-        if (token.kind == Kind.STRING) return new SourceNode("StringLiteral").at(token).with("value", token.text);
-        if (token.kind == Kind.SYMBOL && token.text.equals("(")) {
-            parentheses++;
-            SourceNode inner = expression();
-            parentheses--;
-            expect(")");
-            return inner;
-        }
-        if (token.text.equals("true") || token.text.equals("false")) {
-            return new SourceNode("BoolLiteral").at(token).with("value", token.text);
-        }
-        if (token.kind != Kind.NAME || KEYWORDS.contains(token.text)) throw error(token, "Expected a value");
-        Token next = peek();
-        if (next.text.equals("(") && next.kind == Kind.SYMBOL && (!next.newlineBefore || parentheses > 0)) {
+        if (token.kind == Kind.STRING) {
             advance();
-            SourceNode call = new SourceNode("FunctionCall").at(token);
-            calls.add(new PendingCall(call, token));
+            return new SourceNode("StringLiteral").at(token).with("value", token.text);
+        }
+        if (token.kind == Kind.TEMPLATE) {
+            advance();
+            return template(token);
+        }
+        if (token.text.equals("(") && token.kind == Kind.SYMBOL) return parenthesized();
+        if (token.text.equals("[") && token.kind == Kind.SYMBOL) {
+            advance();
+            SourceNode array = new SourceNode("ArrayLiteral").at(token);
             parentheses++;
-            if (!peek().text.equals(")") || peek().kind != Kind.SYMBOL) {
-                do call.add("arguments", expression());
-                while (accept(","));
+            while (!accept("]")) {
+                array.add("elements", expression());
+                if (!accept(",")) {
+                    expect("]");
+                    break;
+                }
             }
             parentheses--;
-            expect(")");
-            return call;
+            return array;
         }
-        SourceNode reference = new SourceNode("VariableReference").at(token);
-        reference.target = lookup(token);
-        return reference;
+        if (token.text.equals("::")) {
+            advance();
+            return reference(token);
+        }
+        if (token.kind != Kind.NAME) throw error(token, "Expected a value");
+        switch (token.text) {
+            case "true", "false" -> {
+                advance();
+                return new SourceNode("BoolLiteral").at(token).with("value", token.text);
+            }
+            case "null" -> {
+                advance();
+                SourceNode literal = new SourceNode("NullLiteral").at(token);
+                if (peek().text.equals("as")) {
+                    advance();
+                    literal.add("type", type());
+                }
+                return literal;
+            }
+            case "this" -> {
+                advance();
+                return thisExpression(token);
+            }
+            case "if" -> {
+                advance();
+                SourceNode result = new SourceNode("IfExpression").at(token).add("condition", expression());
+                expectWord("then");
+                result.add("trueValue", expression());
+                expectWord("else");
+                return result.add("falseValue", expression());
+            }
+            case "match" -> {
+                advance();
+                return match(token);
+            }
+            case "collect", "taskScope" -> {
+                advance();
+                SourceNode scope = new SourceNode(token.text.equals("collect") ? "CollectExpression" : "TaskScopeExpression")
+                        .at(token);
+                expectWord("as");
+                scope.add("resultType", type());
+                return scope.add("body", block());
+            }
+            case "Success", "Failure" -> {
+                advance();
+                SourceNode result = new SourceNode(token.text + "Expression").at(token);
+                expect("(");
+                parentheses++;
+                result.add("value", expression());
+                parentheses--;
+                expect(")");
+                return result;
+            }
+            default -> { }
+        }
+        if (KEYWORDS.contains(token.text)) throw error(token, "Expected a value");
+        advance();
+        // `function<(Int) -> Int> { ... }` states the type of a lambda where nothing else does
+        if (token.text.equals("function") && peek().text.equals("<") && !declared(token.text)
+                && !functions.containsKey(token.text)) return typedLambda(token);
+        return named(token);
     }
 
-    private SourceNode lookup(Token name) {
+    private SourceNode named(Token token) {
         for (Map<String, SourceNode> scope : scopes) {
-            SourceNode declaration = scope.get(name.text);
-            if (declaration != null) return declaration;
+            SourceNode declaration = scope.get(token.text);
+            if (declaration != null) return new SourceNode("VariableReference").at(token).to(declaration);
         }
-        throw error(name, "Unknown variable: " + name.text);
+        SourceNode type = types.get(token.text);
+        if (type != null) return typeValue(token, type);
+        SourceNode function = functions.get(token.text);
+        if (function != null) {
+            SourceNode call = new SourceNode("FunctionCall").at(token).to(function);
+            if (peek().text.equals("<")) {
+                typeArguments(call);
+                call.kind = "GenericFunctionCall";
+            }
+            if (!peek().text.equals("(")) throw error(token, "Call '" + token.text + "' with (), or refer to it with ::");
+            arguments(call, function);
+            return call;
+        }
+        if (peek().text.equals("(")) throw error(token, "Unknown function: " + token.text);
+        throw error(token, "Unknown variable: " + token.text);
     }
+
+    /** A construction, an enum value or a functional-interface lambda. */
+    private SourceNode typeValue(Token token, SourceNode declaration) {
+        position--;
+        SourceNode type = namedType(advance());
+        if (type.kind.equals("EnumType")) {
+            expect(".");
+            Token entry = name();
+            SourceNode value = new SourceNode("EnumValue").at(token).with("name", entry.text).add("type", type);
+            if (peek().text.equals("(")) arguments(value, null);
+            return value;
+        }
+        if (type.kind.equals("InterfaceType")) {
+            expect("{");
+            parentheses++;
+            SourceNode implementation = lambdaBody(peek());
+            parentheses--;
+            expect("}");
+            return new SourceNode("LambdaExpression").at(token).add("type", type).add("implementation", implementation);
+        }
+        SourceNode construction = new SourceNode(type.kind.equals("ClassType") ? "ClassConstruction" : "RecordConstruction")
+                .at(token).add("type", type);
+        arguments(construction, null);
+        return construction;
+    }
+
+    private SourceNode thisExpression(Token token) {
+        if (owner == null) throw error(token, "this is only available inside a class, record or interface");
+        String kind = owner.kind.equals("RecordDeclaration") ? "RecordType"
+                : owner.kind.endsWith("ClassDeclaration") ? "ClassType" : "InterfaceType";
+        SourceNode type = new SourceNode(kind).at(token).to(owner);
+        for (Node parameter : owner.children("typeParameters")) {
+            type.add("typeArguments", new SourceNode("TypeParameterType").at(token).to(parameter));
+        }
+        return new SourceNode("ThisExpression").at(token).add("type", type);
+    }
+
+    private SourceNode typedLambda(Token token) {
+        expect("<");
+        SourceNode type = type();
+        expect(">");
+        expect("{");
+        parentheses++;
+        SourceNode implementation = lambdaBody(peek());
+        parentheses--;
+        expect("}");
+        return new SourceNode("FunctionLambdaExpression").at(token).add("type", type).add("implementation", implementation);
+    }
+
+    /** `(value)`, a lambda `(x: Int) => ...`, or the arguments of a pipeline `(a, b) |> f`. */
+    private SourceNode parenthesized() {
+        if (startsLambda()) return new SourceNode("FunctionLambdaExpression").at(peek()).add("implementation", lambdaBody(peek()));
+        advance();
+        parentheses++;
+        List<SourceNode> values = new ArrayList<>();
+        do values.add(expression());
+        while (accept(","));
+        parentheses--;
+        expect(")");
+        if (values.size() == 1) return values.get(0);
+        if (!peek().text.equals("|>")) throw error(peek(), "Expected '|>' after a list of values");
+        advance();
+        return pipeline(values);
+    }
+
+    private boolean startsLambda() {
+        int depth = 0, at = position;
+        for (; at < tokens.size() - 1; at++) {
+            String text = tokens.get(at).kind == Kind.SYMBOL ? tokens.get(at).text : "";
+            if (text.equals("(")) depth++;
+            if (text.equals(")") && --depth == 0) break;
+        }
+        if (at >= tokens.size() - 1) return false;
+        Token after = tokens.get(at + 1);
+        if (after.text.equals("=>")) return true;
+        if (!after.text.equals(":")) return false;
+        // `c ? (a) : b` also has a colon here, so the type must be followed by a body
+        int start = position;
+        position = at + 2;
+        Boolean result = attempt(() -> {
+            type();
+            return peek().text.equals("=>") || peek().text.equals("{");
+        });
+        position = start;
+        return result != null && result;
+    }
+
+    private SourceNode lambdaBody(Token start) {
+        SourceNode body = new SourceNode("LambdaBody").at(start);
+        scopes.push(new HashMap<>());
+        expect("(");
+        parentheses++;
+        if (!peek().text.equals(")")) {
+            do {
+                Token name = name();
+                SourceNode parameter = new SourceNode("Parameter").at(name).with("name", name.text);
+                if (accept(":")) parameter.add("typeAnnotation", type());
+                declare(name, parameter);
+                body.add("params", parameter);
+            } while (accept(","));
+        }
+        parentheses--;
+        expect(")");
+        if (accept(":")) body.add("returnType", type());
+        boolean outerFunction = inFunction;
+        int outerLoops = loops, outerParentheses = parentheses;
+        inFunction = true;
+        loops = 0;
+        boolean arrow = accept("=>");
+        if (peek().text.equals("{")) body.add("body", block());
+        else if (arrow) body.add("expressionBody", expression());
+        else throw error(peek(), "Expected '=>' or '{'");
+        inFunction = outerFunction;
+        loops = outerLoops;
+        parentheses = outerParentheses;
+        scopes.pop();
+        return body;
+    }
+
+    private SourceNode reference(Token token) {
+        Token name = peek();
+        // `::Type.method`, as opposed to a method of a value being created: `::Type(1).method`
+        int start = position;
+        SourceNode type = name.kind == Kind.NAME && types.containsKey(name.text) && !declared(name.text)
+                ? attempt(() -> namedType(advance())) : null;
+        if (type != null && !peek().text.equals(".")) {
+            position = start;
+            type = null;
+        }
+        if (type != null) {
+            advance();
+            SourceNode reference = member(new SourceNode("Holder"), false);
+            SourceNode result = new SourceNode("UnboundMethodReference").at(token).with("name", reference.property("name"))
+                    .add("type", type);
+            reference.children("typeArguments").forEach(argument -> result.add("typeArguments", argument));
+            return result;
+        }
+        if (name.kind == Kind.NAME && functions.containsKey(name.text) && !declared(name.text)) {
+            advance();
+            return new SourceNode("FunctionReference").at(token).to(functions.get(name.text));
+        }
+        SourceNode chain = primary();
+        while (peek().text.equals(".") || peek().text.equals("?.")) {
+            boolean safe = advance().text.equals("?.");
+            chain = member(chain, safe);
+        }
+        if (!chain.kind.equals("Member") || chain.properties.containsKey("call")) {
+            throw error(token, ":: needs a function or a method");
+        }
+        SourceNode result = new SourceNode(chain.properties.containsKey("safe") ? "SafeMethodReference" : "MethodReference")
+                .at(token).with("name", chain.property("name")).add("receiver", chain.child("receiver"));
+        chain.children("typeArguments").forEach(argument -> result.add("typeArguments", argument));
+        return result;
+    }
+
+    private boolean declared(String name) {
+        return scopes.stream().anyMatch(scope -> scope.containsKey(name));
+    }
+
+    private SourceNode match(Token token) {
+        SourceNode subject = postfix(false);
+        SourceNode resultType = null;
+        if (peek().text.equals("as")) {
+            advance();
+            resultType = type();
+        }
+        expect("{");
+        SourceNode node = new SourceNode("EnumMatch").at(token).add("subject", subject);
+        if (resultType != null) node.add("type", resultType);
+        parentheses++;
+        while (!accept("}")) {
+            Token name = advance();
+            if (name.text.equals("else")) {
+                expect("=>");
+                node.add("elseValue", expression());
+            } else {
+                if (name.kind != Kind.NAME) throw error(name, "Expected a case name");
+                SourceNode matchCase = new SourceNode("EnumCase").at(name).with("name", name.text);
+                scopes.push(new HashMap<>());
+                if (accept("(")) {
+                    if (!peek().text.equals(")")) {
+                        do {
+                            Token binding = name();
+                            SourceNode parameter = new SourceNode("Parameter").at(binding).with("name", binding.text);
+                            if (accept(":")) parameter.add("typeAnnotation", type());
+                            declare(binding, parameter);
+                            matchCase.add("bindings", parameter);
+                        } while (accept(","));
+                    }
+                    expect(")");
+                }
+                expect("=>");
+                matchCase.add("value", expression());
+                scopes.pop();
+                node.add("cases", matchCase);
+            }
+            accept(",");
+            accept(";");
+        }
+        parentheses--;
+        return node;
+    }
+
+    private SourceNode template(Token token) {
+        SourceNode template = new SourceNode("StringTemplate").at(token);
+        String raw = token.text;
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '\\') {
+                text.append(unescape(raw.charAt(++i), token.line, token.column));
+            } else if (c == '$' && i + 1 < raw.length() && raw.charAt(i + 1) == '{') {
+                if (text.length() > 0) template.add("parts", new SourceNode("TemplateText").with("value", text.toString()));
+                text.setLength(0);
+                int depth = 1, end = i + 2;
+                boolean quoted = false;
+                for (; end < raw.length(); end++) {
+                    char next = raw.charAt(end);
+                    if (next == '\\') end++;
+                    else if (next == '"') quoted = !quoted;
+                    else if (!quoted && next == '{') depth++;
+                    else if (!quoted && next == '}' && --depth == 0) break;
+                }
+                if (end >= raw.length()) throw error(token, "Unterminated ${ in a string");
+                template.add("parts", new SourceNode("TemplateExpression").add("expression",
+                        embedded(raw.substring(i + 2, end), token)));
+                i = end;
+            } else {
+                text.append(c);
+            }
+        }
+        if (text.length() > 0) template.add("parts", new SourceNode("TemplateText").with("value", text.toString()));
+        return template;
+    }
+
+    /** An expression inside a template, read with the same names as the text around it. */
+    private SourceNode embedded(String source, Token at) {
+        List<Token> inner = new ArrayList<>();
+        for (Token t : tokenize(source)) {
+            inner.add(new Token(t.kind, t.text, at.line, at.column, false, t.spaceBefore));
+        }
+        List<Token> outer = new ArrayList<>(tokens);
+        int start = position, depth = parentheses;
+        tokens.clear();
+        tokens.addAll(inner);
+        position = 0;
+        parentheses = 1;
+        SourceNode result = expression();
+        if (peek().kind != Kind.END) throw error(at, "Unexpected text inside ${}");
+        tokens.clear();
+        tokens.addAll(outer);
+        position = start;
+        parentheses = depth;
+        return result;
+    }
+
+    // ---- tokens ----
 
     private void enter() {
         if (++nesting > MAX_NESTING) throw error(peek(), "Code is nested too deeply");
@@ -421,6 +1415,10 @@ public final class SourceParser {
 
     private Token peek() {
         return tokens.get(position);
+    }
+
+    private Token next(int ahead) {
+        return tokens.get(Math.min(position + ahead, tokens.size() - 1));
     }
 
     private Token advance() {
@@ -440,52 +1438,23 @@ public final class SourceParser {
         if (!accept(symbol)) throw error(peek(), "Expected '" + symbol + "'");
     }
 
+    private void expectWord(String word) {
+        if (peek().kind != Kind.NAME || !peek().text.equals(word)) throw error(peek(), "Expected '" + word + "'");
+        advance();
+    }
+
     private Token name() {
         Token token = advance();
         if (token.kind != Kind.NAME || KEYWORDS.contains(token.text)) throw error(token, "Expected a name");
         return token;
     }
 
-    private static RuntimeError error(Token token, String message) {
-        return error(token.line, token.column, message);
+    private RuntimeError error(Token token, String message) {
+        String where = path == null || path.getFileName() == null ? "" : path.getFileName() + ": ";
+        return new RuntimeError(where + "Line " + token.line + ", column " + token.column + ": " + message);
     }
 
     private static RuntimeError error(int line, int column, String message) {
         return new RuntimeError("Line " + line + ", column " + column + ": " + message);
-    }
-
-    static final class SourceNode implements Node {
-        /** Where the node was written, for errors found after parsing. */
-        int line;
-        int column;
-        private final String kind;
-        private final Map<String, String> properties = new HashMap<>();
-        private final Map<String, List<Node>> children = new LinkedHashMap<>();
-        private Node target;
-
-        private SourceNode(String kind) {
-            this.kind = kind;
-        }
-
-        private SourceNode at(Token token) {
-            line = token.line;
-            column = token.column;
-            return this;
-        }
-
-        private SourceNode with(String name, String value) {
-            properties.put(name, value);
-            return this;
-        }
-
-        private SourceNode add(String role, SourceNode child) {
-            children.computeIfAbsent(role, key -> new ArrayList<>()).add(child);
-            return this;
-        }
-
-        public String kind() { return kind; }
-        public String property(String name) { return properties.get(name); }
-        public List<Node> children(String role) { return List.copyOf(children.getOrDefault(role, List.of())); }
-        public Node target() { return target; }
     }
 }

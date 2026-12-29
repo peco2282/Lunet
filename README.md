@@ -380,7 +380,7 @@ for i in 0..<5 {
 python languages/Lunet.runtime/run.py examples/hello.ln
 ```
 
-変数、`print`、`if`、`while`、関数に対応しています。型は実行前に検査します。詳しくは[テキスト構文](docs/TEXT_SYNTAX.md)を参照してください。
+MPS版のSandboxで使っている文法は、すべてテキストで書けます（例: `examples/tour.ln`）。型は実行前に検査します。詳しくは[テキスト構文](docs/TEXT_SYNTAX.md)を参照してください。
 
 ## MPSから直接実行
 

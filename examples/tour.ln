@@ -1,0 +1,55 @@
+// .ln の文法をひと通り使う例
+record Point(x: Int, y: Int) {
+    fn moved(dx: Int): Point = this with { x = this.x + dx }
+}
+
+enum Shape { Circle(r: Int), Rect(w: Int, h: Int) }
+
+fn area(shape: Shape): Int = match shape {
+    Circle(r) => r * r * 3,
+    Rect(w, h) => w * h
+}
+
+interface Speaker {
+    fn speak(): String
+}
+
+abstract class Animal(val name: String) implements Speaker {}
+
+class Dog(var barks: Int) extends Animal {
+    override fn speak(): String = $"${this.name} says woof"
+}
+
+fn first<T>(values: Array<T>): T = values[0]
+
+fn half(n: Int): Result<Int, String> {
+    if n % 2 != 0 {
+        return Failure("odd: " + n.toString())
+    }
+    return Success(n / 2)
+}
+
+print(Point(1, 2).moved(10))
+print([Shape.Circle(2), Shape.Rect(3, 4)].map((s) => area(s)))
+
+val dog = Dog("Pochi", 0)
+dog.barks = 1
+val speaker: Speaker = dog
+print(speaker.speak())
+
+print(first(["a", "b"]) + first([1, 2]).toString())
+print(match half(7) { Success(v) => v.toString(), Failure(e) => e })
+
+val squares = collect as Array<Int> {
+    for i in 1 ..< 5 {
+        yield i * i
+    }
+}
+print(squares.filter((n) => n > 3).fold(0, (sum, n) => sum + n))
+
+var missing: String? = null
+missing ??= "found"
+print(missing)
+
+val task = async area(Shape.Rect(6, 7))
+print(await task as Int)
