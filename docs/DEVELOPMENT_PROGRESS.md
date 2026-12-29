@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## テキスト構文 .ln の最初の版（2026-12-29）
+
+- 長期目標は単独で使える言語。MPSなしで`.ln`を実行する`SourceParser`を追加し、既存のInterpreterで実行する。
+- 対応: val／var、代入と複合代入、print、if／else if／else、while、break／continue、直下の関数、Int／String／Bool。
+- 検証: JavaテストとCLIの実行例。MPSには関係しない。
+- 未対応: 配列、record、class、enum、generics、ラムダ、import、nullable、for、静的な型検査、実行時エラーの行番号。
+
 ## 複合代入（2026-12-27、ユーザーがMPSで入力を確認）
 
 - `AssignmentStatement`に任意の`operator`プロパティ（`+= -= *= /= %=`）を追加。代入先とvalueはInt。代入先を読んでから値を評価し、ゼロ除算とオーバーフローは実行時エラー。

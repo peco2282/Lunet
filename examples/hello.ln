@@ -1,0 +1,28 @@
+// Lunet のテキスト構文の例
+val name = "Lunet"
+print("Hello, " concat name)
+
+fn factorial(n: Int): Int {
+    if n <= 1 {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+
+fn isEven(n: Int): Bool = n % 2 == 0
+
+var i = 1
+var total = 0
+while i <= 5 {
+    if isEven(i) {
+        print("even")
+    } else if i == 5 {
+        print("five")
+    } else {
+        print("odd")
+    }
+    total += factorial(i)
+    i += 1
+}
+print(total)
+print(10 - 2 - 3)

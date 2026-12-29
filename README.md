@@ -343,7 +343,7 @@ for i in 0..<5 {
 
 実行結果は`result = 30`、`ready = true`、`sameName = true`、`differentName = true`、`sameFlag = true`、`differentFlag = true`、`numbers = [1, 2, 3]`、`scaled = [2, 4, 6]`、`second = 2`、`numberCount = 3`、`twiceResult = 12`、`namedResult = 8`に加え、`arraySum = [5, 7, 9]`、`rangeResult = 9`、`arrayLoopResult = 7`、`defaultResult = 12`、`typedNumbers = [4, 5]`、`omittedDefaultResult = 12`、`sampleCounterResult = 3`、`point = Point(10, 20)`、`pointX = 10`、`numberSum = 6`、`numberMin = 1`、`numberMax = 3`、`reversedNumbers = [3, 2, 1]`、`greeting = Hello, Lunet`、`welcomeMessage = Hello, Lunet`、`pointIsPoint = true`、`pointIsInt = false`、`numbersAreInts = true`、`pointKind = record`、`selectedNumber = 42`、`maybeName = null`、`displayedName = guest`、`hasTwo = true`、`insideRange = true`です。`print`の出力は順に`Point(10, 20)`、`6`、`Hello, Lunet`、`Hello, Lunet`、`record`、`0`、`2`です。最後の論理式の保存ASTは`enabled && !(result < 20)`、つまり否定のoperandが比較式です。テキスト構文の優先順位を定義する例ではありません。
 
-これらはMPS上での表示相当の例で、projectional editorでASTを編集します。変数・関数参照は名前文字列ではなく宣言ノードへのリンクです。開発用CLIは保存済み`.mps`を読みますが、通常の`.lunet`テキスト構文パーサーはありません。
+これらはMPS上での表示相当の例で、projectional editorでASTを編集します。変数・関数参照は名前文字列ではなく宣言ノードへのリンクです。開発用CLIは保存済み`.mps`を読みますが、テキストで書いた`.ln`ファイルも実行できます（対応範囲は一部。[テキスト構文](docs/TEXT_SYNTAX.md)）。
 
 ## 構成
 
@@ -373,6 +373,14 @@ for i in 0..<5 {
 `var`には`+= -= *= /= %=`が使えます（Int専用）。文の空欄で`+=`などを打ち、代入先と値を入力します（MPS未確認）。
 
 `else`と型の注釈は後から追加できます。`if`の中でAlt+Enter →「Add Else Block」（または`if`の閉じ括弧の後ろで`else`）、変数宣言でAlt+Enter →「Add Type Annotation」を選び、現れた欄に型名を入力します（MPS未確認）。
+
+## テキストの .ln を実行する
+
+```powershell
+python languages/Lunet.runtime/run.py examples/hello.ln
+```
+
+変数、`print`、`if`、`while`、関数に対応しています。型は実行前に検査しません。詳しくは[テキスト構文](docs/TEXT_SYNTAX.md)を参照してください。
 
 ## MPSから直接実行
 
@@ -414,7 +422,7 @@ python3 languages/Lunet.runtime/run.py languages/Lunet.sandbox/models/Lunet.sand
 
 ランタイムはMPS型検査の代替ではありません。未実行の分岐・関数本体や短絡評価で飛ばされた部分の不正が、必ず実行時に検出されるわけではありません。
 
-live `SNode`アダプター、MPS Run Configuration、通常の`.lunet`パーサーは未実装です。調査したMPS APIでは管理されたread action内でのアクセスが必要です。将来の接続はその中でidentityを維持する`Node`スナップショットを作り、repositoryから切り離して実行する設計です（未実装）。
+live `SNode`アダプター、MPS Run Configurationは未実装です（テキストの`.ln`は別の入口で実行します）。調査したMPS APIでは管理されたread action内でのアクセスが必要です。将来の接続はその中でidentityを維持する`Node`スナップショットを作り、repositoryから切り離して実行する設計です（未実装）。
 
 ## MPSで開く・確認する
 

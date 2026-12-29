@@ -8,7 +8,7 @@
 
 自然な宣言・制御構文、簡潔な関数・データ操作、静的型安全性を備える独立した汎用言語を目指す。実行方式はJava Interpreter。Javaの型体系やAPIをLunetの公開仕様にしない。
 
-以下の構文はMPS Projectional Editorの表示相当で、テキストパーサーの入力仕様ではない。保存済みpersistence v9モデルをCLIで実行する。宣言参照は名前ではなくノードidentityで表現する。
+以下の構文はMPS Projectional Editorの表示相当で、テキストパーサーの入力仕様ではない（テキストの`.ln`は[TEXT_SYNTAX.md](TEXT_SYNTAX.md)）。保存済みpersistence v9モデルをCLIで実行する。宣言参照は名前ではなくノードidentityで表現する。
 
 ## 宣言・型・制御構文
 
