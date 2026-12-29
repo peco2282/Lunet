@@ -1,0 +1,52 @@
+"""Javaテストと examples/ の実行をまとめて行います（python tests/run_tests.py）。MPSの検査は含みません。"""
+
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+SANDBOX = "languages/Lunet.sandbox/models/Lunet.sandbox.mps"
+# examples/<名前>.ln に渡す引数と標準入力。期待する出力は tests/expected/<名前>.txt
+EXAMPLES = {"greet": (["Hi"], "Alice\n3\nBob\n4\n\n")}
+
+
+def run(command, **options):
+    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          **options)
+
+
+def main():
+    update = "--update" in sys.argv[1:]
+    failures = []
+    with tempfile.TemporaryDirectory(prefix="lunet-test-") as output:
+        sources = [str(p) for p in sorted((ROOT / "languages/Lunet.runtime/src").rglob("*.java"))]
+        tests = sorted((ROOT / "tests").glob("*.java"))
+        compiled = run(["javac", "-encoding", "UTF-8", "--release", "17", "-d", output, *sources, *map(str, tests)])
+        if compiled.returncode != 0:
+            print(compiled.stdout + compiled.stderr)
+            return 1
+        java = ["java", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", output]
+        for test in tests:
+            result = run([*java, test.stem, SANDBOX])
+            if result.returncode != 0:
+                failures.append(test.stem)
+                print(result.stdout + result.stderr)
+        for source in sorted((ROOT / "examples").glob("*.ln")):
+            arguments, stdin = EXAMPLES.get(source.stem, ([], ""))
+            result = run([*java, "-Dnative.encoding=UTF-8", "lunet.runtime.Main", f"examples/{source.name}", *arguments],
+                         input=stdin)
+            expected = ROOT / "tests/expected" / (source.stem + ".txt")
+            if update and result.returncode == 0:
+                expected.parent.mkdir(exist_ok=True)
+                expected.write_text(result.stdout, encoding="utf-8")
+            elif result.returncode != 0 or not expected.exists() or result.stdout != expected.read_text(encoding="utf-8"):
+                failures.append(source.name)
+                print(result.stdout + result.stderr)
+    total = len(tests) + len(list((ROOT / "examples").glob("*.ln")))
+    print(f"{total - len(failures)}/{total} passed" + (f"; failed: {', '.join(failures)}" if failures else ""))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

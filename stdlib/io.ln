@@ -1,0 +1,5 @@
+// 入力と引数。.ln を実行するときだけ使えます。
+
+native fn hasLine(): Bool = "io.hasLine"
+native fn readLine(): String = "io.readLine"
+native fn args(): Array<String> = "io.args"

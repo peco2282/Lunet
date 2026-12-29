@@ -51,11 +51,22 @@ final class SourceBinder {
         // inside generic code a type parameter stands for itself
         binder.root.bindTypes(typeParameters);
         binder.declarations(declarations);
+        // statements cannot be checked against broken declarations
+        binder.stop();
         for (SourceNode file : files) {
             binder.file = file.property("source");
             for (Node statement : file.children("statements")) binder.check((SourceNode) statement, binder.root);
         }
-        if (!binder.errors.isEmpty()) throw new RuntimeError(String.join("\n", binder.errors));
+        binder.stop();
+    }
+
+    private void stop() {
+        if (!errors.isEmpty()) throw new RuntimeError(String.join("\n", errors));
+    }
+
+    private void report(String source, RuntimeError problem) {
+        String message = SourceParser.inFile(source, problem).getMessage();
+        if (errors.size() < MAX_ERRORS && !errors.contains(message)) errors.add(message);
     }
 
     /** Checks one statement, keeping its mistake so that the rest can still be checked. */
@@ -68,10 +79,9 @@ final class SourceBinder {
             returnType = outerReturn;
             yieldType = outerYield;
             generic = outerGeneric;
-            String message = SourceParser.inFile(file, problem).getMessage();
             // a type that could not be told is usually a consequence of an earlier mistake
-            if (!errors.isEmpty() && message.contains("Cannot tell")) return;
-            if (errors.size() < MAX_ERRORS && !errors.contains(message)) errors.add(message);
+            if (!errors.isEmpty() && String.valueOf(problem.getMessage()).contains("Cannot tell")) return;
+            report(file, problem);
         }
     }
 
@@ -97,7 +107,7 @@ final class SourceBinder {
                     if (overridden.target == null) throw error(method, "Nothing to override: " + method.property("name"));
                 }
             } catch (RuntimeError problem) {
-                throw SourceParser.inFile(parents.get(declaration).property("source"), problem);
+                report(parents.get(declaration).property("source"), problem);
             }
         }
         Set<Node> all = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
@@ -107,8 +117,7 @@ final class SourceBinder {
                 ObjectSupport.validate(java.util.Collections.singleton((Node) declaration).equals(all) ? all
                         : closure(declaration, all));
             } catch (RuntimeError problem) {
-                throw SourceParser.inFile(parents.get(declaration).property("source"),
-                        error(declaration, problem.getMessage()));
+                report(parents.get(declaration).property("source"), error(declaration, problem.getMessage()));
             }
         }
     }

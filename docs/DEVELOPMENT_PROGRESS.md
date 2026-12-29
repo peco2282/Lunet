@@ -2,6 +2,15 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## .ln を単独の言語として一通り揃える（2026-12-29）
+
+- 定義の誤り（未実装のメソッドなど）もまとめて表示する。
+- 実行指定`--check`、`--max-steps`、`--version`、`--help`を追加。版は0.1.0。
+- ホスト関数`string.substring`、`string.indexOf`、`string.replace`を追加。宣言をまとめた`stdlib/std.ln`と`stdlib/io.ln`を追加。MPSでは宣言すれば呼べるが未確認。
+- `tests/run_tests.py`、`examples/stdlib.ln`、VS Codeの色分け（`editors/vscode`。JSONの読込のみ確認し、VS Code上の表示は未確認）。
+- `.ln`の評価の深さを128から10,000に引き上げた（単純な再帰で約3,000回）。保存済みモデルとMPSは128のまま。Windowsで確認。
+- 残る制限: 文法の誤りと未定義名は最初の1件だけ、辞書型とファイル入出力はない。LinuxとmacOSは未確認。
+
 ## .ln の型エラーをまとめて表示（2026-12-29）
 
 - `SourceBinder`が文ごとに型エラーを集め、最大20件を表示する。前の誤りが原因で型が分からないだけの報告は省く。Javaテストで確認。

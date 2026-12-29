@@ -27,6 +27,11 @@ def main():
             jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nMain-Class: lunet.runtime.Main\n\n")
             for compiled in sorted(Path(output).rglob("*.class")):
                 jar.write(compiled, compiled.relative_to(output).as_posix())
+    # import して使う標準ライブラリも一緒に置く
+    library = target / "stdlib"
+    library.mkdir(exist_ok=True)
+    for source in sorted((module.parents[1] / "stdlib").glob("*.ln")):
+        (library / source.name).write_bytes(source.read_bytes())
     (target / "lunet.cmd").write_bytes(b'@java -jar "%~dp0lunet.jar" %*\r\n')
     launcher = target / "lunet"
     launcher.write_bytes(b'#!/bin/sh\nexec java -jar "$(dirname "$0")/lunet.jar" "$@"\n')

@@ -1,0 +1,39 @@
+// 標準ライブラリ。import すると、ここの関数名はそのファイルで使えなくなります。
+
+// 整数
+native fn max(a: Int, b: Int): Int = "math.max"
+native fn min(a: Int, b: Int): Int = "math.min"
+native fn clamp(value: Int, lower: Int, upper: Int): Int = "math.clamp"
+native fn pow(base: Int, exponent: Int): Int = "math.pow"
+native fn gcd(a: Int, b: Int): Int = "math.gcd"
+native fn isqrt(value: Int): Int = "math.isqrt"
+
+// 文字列（位置と長さは length() と同じ数え方）
+native fn substring(text: String, from: Int, to: Int): String = "string.substring"
+native fn indexOf(text: String, part: String): Int = "string.indexOf"
+native fn replace(text: String, part: String, replacement: String): String = "string.replace"
+native fn reverse(text: String): String = "string.reverse"
+native fn padStart(text: String, width: Int, fill: String): String = "string.padStart"
+native fn isDigits(text: String): Bool = "string.isDigits"
+native fn toInt(text: String): Int = "string.toInt"
+native fn count(text: String, part: String): Int = "string.count"
+native fn words(text: String): Array<String> = "string.words"
+native fn lines(text: String): Array<String> = "string.lines"
+
+// Int の配列
+native fn mean(values: Array<Int>): Int = "array.mean"
+native fn position(values: Array<Int>, value: Int): Int = "array.indexOf"
+native fn take(values: Array<Int>, size: Int): Array<Int> = "array.take"
+native fn drop(values: Array<Int>, size: Int): Array<Int> = "array.drop"
+native fn rangeOf(from: Int, to: Int): Array<Int> = "array.rangeOf"
+
+// 乱数（同じ seed なら同じ結果）
+native fn randomNext(seed: Int): Int = "random.next"
+native fn randomBetween(seed: Int, low: Int, high: Int): Int = "random.between"
+native fn shuffle(seed: Int, values: Array<Int>): Array<Int> = "random.shuffle"
+
+// 日付
+native fn isLeapYear(year: Int): Bool = "time.isLeapYear"
+native fn daysInMonth(year: Int, month: Int): Int = "time.daysInMonth"
+native fn dayOfWeek(year: Int, month: Int, day: Int): Int = "time.dayOfWeek"
+native fn daysBetween(y1: Int, m1: Int, d1: Int, y2: Int, m2: Int, d2: Int): Int = "time.daysBetween"

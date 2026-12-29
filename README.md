@@ -2,6 +2,24 @@
 
 JetBrains MPSで開発している、静的型付き言語の最小プロトタイプです。言語の構造・表示・参照スコープ・型検査と、保存済みモデルを実行するJava Interpreterを実装しています。MPSへの実行UI統合は未実装です。
 
+## `.ln`を使う（MPS不要）
+
+JDK 17以降とPython 3が必要です。
+
+```powershell
+python languages/Lunet.runtime/build_cli.py
+```
+
+```powershell
+.\languages\Lunet.runtime\dist\lunet.cmd examples/tour.ln
+```
+
+書き方、実行指定、標準ライブラリは[テキスト構文](docs/TEXT_SYNTAX.md)にあります。テストは次の1行で、JavaテストとExamplesの出力をまとめて確認します。
+
+```powershell
+python tests/run_tests.py
+```
+
 ## 現状と進捗（2026-11-08）
 
 Phase 1はコード実装完了、Phase 2は全体未完了です。今回は`object?.field`をclassへ拡張しました。親classのフィールドも所属identityを検査し、型が分かる受け手の補完に継承フィールドを含めます。nullならフィールド型に対応したnullを返し、受け手は一度だけ評価します。関数値の安全呼出し`callback?(value)`も維持しています。
@@ -418,7 +436,7 @@ python3 languages/Lunet.runtime/run.py languages/Lunet.sandbox/models/Lunet.sand
 - 整数は符号付き32bitで、四則演算のオーバーフローとゼロ除算はエラーです。除算は0方向への切り捨て（例：`-7 / 2 = -3`）です。
 - 関数は同じFile直下だけを事前登録し、前方・再帰呼び出しに対応します。単一式本体は`expressionBody`で表し、既存のBlock＋return形式も維持します。位置引数、Parameterへの参照を持つ`NamedArgument`、Parameterの`defaultValue`を扱います。引数式は呼び出し元で評価し、関数の環境はグローバル環境を親とします（呼び出し元のローカル変数は捕捉しません）。変数の可視性は宣言位置に従います。
 - private `ReturnSignal`はBlock・ifを越えて値を戻す内部制御です。実行時の個数・型不一致、未解決／スコープ外参照、関数外return、戻り値なしの終了などは`RuntimeError`です。全経路returnの静的保証はありません。
-- 既定上限は100,000実行ステップ、評価深度128です。`Interpreter(maxSteps, maxDepth)`で上限を変更できます。`Interpreter(Consumer<String>)`または`Interpreter(maxSteps, maxDepth, Consumer<String>)`で`print`の出力先を指定できます。上限は正の値かつ`maxDepth <= 128`が必須です。AST包含深度の上限128は固定です。
+- 既定上限は100,000実行ステップ、評価深度128です。`Interpreter(maxSteps, maxDepth)`で上限を変更できます。`Interpreter(Consumer<String>)`または`Interpreter(maxSteps, maxDepth, Consumer<String>)`で`print`の出力先を指定できます。上限は正の値かつ`maxDepth <= 10000`が必須です（`.ln`の実行は10,000を使います）。AST包含深度の上限128は固定です。
 - `SavedModel`はpersistence v9のLunetモデルのregistryを読み、ローカルの実ノードID参照を復元します。`resolve`の名前で参照を代用しません。別モデル参照、DOCTYPE／外部エンティティを拒否します。汎用MPSローダーではありません。
 - 保存時に省略されたBool値はMPSの既定値false、未設定のString値はこのローダーの規約として空文字にします。Int値の未設定・不正値は実行時エラーです。
 
@@ -464,7 +482,7 @@ java -cp .build/runtime-tests GenericNamedArgumentRuntimeTest languages/Lunet.sa
 java -cp .build/runtime-tests GenericRecordRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
 ```
 
-Pythonのテストファイルは削除しました。以前の保存型規則の限定評価テストは現在の構成にはありません。JavaテストはMPSのMake・型検査を代替しません。`run.py`は保存モデルを実行するランチャーとして保持しています。
+まとめて実行するには`python tests/run_tests.py`を使います（`examples/`の出力を`tests/expected/`と比べます。出力を意図して変えた場合は`--update`）。以前のPythonの構造テストは削除しました。以前の保存型規則の限定評価テストは現在の構成にはありません。JavaテストはMPSのMake・型検査を代替しません。`run.py`は保存モデルを実行するランチャーとして保持しています。
 
 Javaテストは実際にInterpreterと保存モデルCLIを実行し、演算・短絡・スコープ・関数・再帰・return・不正入力・実行上限を検証します。SandboxのCLI実行は成功し、`omittedDefaultResult = 12`、`whileResult = 3`、`point = Point(10, 20)`、`pointX = 10`、`numberSum = 6`、`numberMin = 1`、`numberMax = 3`、`reversedNumbers = [3, 2, 1]`を確認しました。配列集約の空配列・型違い・オーバーフロー、`reversed()`の空配列・非配列、`print`の出力、`assert`の失敗、文字列連結の型違い、三項演算子の非選択側の非評価、nullable型とElvis演算子、ループ制御と包含判定をテストしています。生成物数や存在だけを成功の根拠にはしません。
 

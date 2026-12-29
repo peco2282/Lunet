@@ -1,0 +1,8 @@
+Point(11, 2)
+[12, 12]
+Pochi says woof
+a1
+odd: 7
+29
+found
+42

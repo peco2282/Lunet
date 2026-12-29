@@ -1,0 +1,34 @@
+{
+  "name": "lunet",
+  "displayName": "Lunet",
+  "description": "Syntax highlighting for Lunet (.ln)",
+  "version": "0.1.0",
+  "publisher": "lunet",
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "lunet",
+        "aliases": [
+          "Lunet"
+        ],
+        "extensions": [
+          ".ln"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "lunet",
+        "scopeName": "source.lunet",
+        "path": "./syntaxes/lunet.tmLanguage.json"
+      }
+    ]
+  }
+}

@@ -46,7 +46,7 @@
 
 - `Node` SPIは宣言のobject identityを維持します。`Environment`はidentityキーと親環境で束縛を管理し、実行時の値はsealed `Value`で表します。名前文字列で実参照を代用しないでください。
 - 関数はFile直下のみ登録し、引数は呼び出し元で評価、関数環境の親はグローバル環境です。呼び出し元のローカルスコープを動的に捕捉しないでください。private `ReturnSignal`と利用者向け`RuntimeError`を区別します。
-- Intは32bit・オーバーフロー検査付き、除算は0方向へ切り捨て、ゼロ除算はエラーです。Bool演算は短絡評価です。既定予算は100,000ステップ・評価深度128で、設定可能な評価深度も128以下、AST包含深度は固定128です。
+- Intは32bit・オーバーフロー検査付き、除算は0方向へ切り捨て、ゼロ除算はエラーです。Bool演算は短絡評価です。既定予算は100,000ステップ・評価深度128です。設定可能な評価深度は10,000以下で、`.ln`の実行入口だけが10,000を使います（129以上ではInterpreterが大きいスタックのスレッドで実行します）。保存済みモデルとMPSからの実行は128のままです。AST包含深度は固定128です。
 - 全経路returnの静的保証はなく、戻り値なしの関数終了は実行時エラーです。未実行の不正部分を必ず実行時検査するとは保証しません。
 - `SavedModel`は保存済みpersistence v9のローカル実参照を読む限定ローダーです。live `SNode`アダプター、MPS Run Configurationは未実装です。テキストの`.ln`は`SourceParser`が限定構文を読みます（`docs/TEXT_SYNTAX.md`。`SourceBinder`が型で決まる名前を解決して実行前に型を検査し、MPSの型規則とは別実装です。MPS側の文法を増やしたら`.ln`と`tests/SandboxRoundTripTest.java`も合わせます）。将来のMPS接続は管理されたread action内でidentityを保つ`Node`スナップショットを作る設計を維持してください。
 - `while`等のループも実行予算を消費し、`var`は専用slotで扱って既存`val`を可変化しないでください。ユーザー型（record・class・interface）は実装済みです。標準ライブラリの明示的callable抽象（`NativeFunction`／`NativeLibrary`と`NativeFunctionDeclaration`）を実装済みです。ホスト関数はレジストリへの明示登録だけで公開し、reflectionで暗黙公開しないでください。メソッド参照`::receiver.method`はレシーバを一度だけ評価して束縛し、実行時クラスの実装を呼びます（静的な宣言名だけで呼び先を固定しない）。
@@ -63,7 +63,7 @@
 6. 利用可能な環境でMPSのMake・モデル検査。不正例は通常のSandboxに残さないでください。
 7. 関数の前方・再帰参照、別File／入れ子除外、呼び出し個数・型不一致、論理式のBool制約、elseのスコープ隔離。
 
-JDK 17以降の`java`／`javac`とPython 3を用意し、プロジェクトルートで次を実行できます（PowerShell。Python 3のコマンド名は環境に合わせます）。Javaテストのコンパイル・実行手順はREADMEの「検証状況と確認項目」を参照してください。Pythonのテストはありません。
+JDK 17以降の`java`／`javac`とPython 3を用意し、プロジェクトルートで次を実行できます（PowerShell。Python 3のコマンド名は環境に合わせます）。Javaテストと`examples/`の実行は`python tests/run_tests.py`でまとめて行えます（個別の手順はREADMEの「検証状況と確認項目」）。
 
 ```powershell
 python languages/Lunet.runtime/run.py languages/Lunet.sandbox/models/Lunet.sandbox.mps

@@ -1,0 +1,10 @@
+// 標準ライブラリを使う例
+import "../stdlib/std.ln"
+
+val title = "lunet language"
+print(substring(title, 0, 5))
+print(indexOf(title, "lang"))
+print(replace(title, "l", "L"))
+print(words(title).map((w) => padStart(w, 10, ".")).join(" | "))
+print(gcd(84, 36) + pow(2, 10))
+print(shuffle(7, rangeOf(1, 6)))

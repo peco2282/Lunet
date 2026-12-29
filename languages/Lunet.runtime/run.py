@@ -8,10 +8,7 @@ import tempfile
 
 def main():
     module = Path(__file__).resolve().parent
-    if len(sys.argv) < 2 or not sys.argv[1].endswith(".ln") and len(sys.argv) > 3:
-        print("Usage: python3 languages/Lunet.runtime/run.py <source.ln> [arguments...] | <model.mps> [File-name=main]",
-              file=sys.stderr)
-        return 2
+    # 引数の確認は lunet.runtime.Main が行う
     sources = sorted((module / "src").rglob("*.java"))
     with tempfile.TemporaryDirectory(prefix="lunet-run-", dir=module) as output:
         try:

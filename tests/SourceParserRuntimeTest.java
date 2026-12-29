@@ -46,6 +46,7 @@ public final class SourceParserRuntimeTest {
         files();
         console();
         several();
+        deep();
         fails("return 1", "only allowed inside a function");
         fails("break", "only allowed inside a loop");
         fails("while true { fn f(): Int = 1 }", "top level");
@@ -148,6 +149,24 @@ public final class SourceParserRuntimeTest {
         fails("assert(1 == 2)", "");
     }
 
+    /** A host may allow recursion far deeper than the default, also inside a task. */
+    private static void deep() {
+        String down = "fn down(n: Int): Int = n == 0 ? 0 : down(n - 1) + 1\n";
+        var printed = new java.util.ArrayList<String>();
+        new Interpreter(1_000_000, Interpreter.MAX_DEPTH, printed::add).executeFile(SourceParser.parse(
+                down + "print(down(2000))\nval t = async down(2000)\nprint(await t as Int)"));
+        if (!printed.equals(List.of("2000", "2000"))) throw new AssertionError(printed.toString());
+        checks++;
+        fails(down + "print(down(2000))", "Evaluation depth limit");
+        try {
+            new Interpreter(1_000_000, Interpreter.MAX_DEPTH).executeFile(SourceParser.parse(down + "print(down(100000))"));
+            throw new AssertionError("unbounded recursion was accepted");
+        } catch (lunet.runtime.RuntimeError error) {
+            if (!error.getMessage().contains("Evaluation depth limit")) throw new AssertionError(error.getMessage());
+            checks++;
+        }
+    }
+
     /** Errors raised while running point back into the source. */
     private static void positions() {
         at("val a = 1\nval b = a / 0", "line 2, column 11");
@@ -193,6 +212,9 @@ public final class SourceParserRuntimeTest {
         reports("val a: Int = \"x\"\nval b = 1 + true", "Line 1", "Line 2");
         // the second statement fails only because of the first
         reports("val a = [1].map((x) => x + true)\nprint(a.sum())", "Line 1");
+        reports("interface I { fn f(): Int }\nclass A implements I {}\nclass B { override fn g(): Int = 1 }\n"
+                + "val c: Int = true", "Line 3", "Line 2");
+        reports("interface I { fn f(): Int }\nclass A implements I {}\nclass B implements I {}", "Line 2", "Line 3");
     }
 
     private static void reports(String source, String... starts) {

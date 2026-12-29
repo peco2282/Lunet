@@ -14,6 +14,11 @@ import java.util.function.Consumer;
 
 /** 一回の実行専用。共有状態やMPS repositoryを保持しません。 */
 public final class Interpreter {
+    /** The deepest evaluation a host may ask for; .ln programs run with this. */
+    public static final int MAX_DEPTH = 10_000;
+    /** Depths above this need more Java stack than a thread has by default. */
+    private static final int DEFAULT_DEPTH = 128;
+    private static final long DEEP_STACK = 512L << 20;
     private final Map<Node, Node> parents = new IdentityHashMap<>();
     private final Set<Node> functions = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Node> records = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -52,8 +57,8 @@ public final class Interpreter {
     }
 
     public Interpreter(int maxSteps, int maxDepth, Consumer<String> output) {
-        if (maxSteps < 1 || maxDepth < 1 || maxDepth > 128) {
-            throw new IllegalArgumentException("Positive limits required; maxDepth <= 128");
+        if (maxSteps < 1 || maxDepth < 1 || maxDepth > MAX_DEPTH) {
+            throw new IllegalArgumentException("Positive limits required; maxDepth <= " + MAX_DEPTH);
         }
         this.maxSteps = maxSteps;
         this.maxDepth = maxDepth;
@@ -61,8 +66,46 @@ public final class Interpreter {
     }
 
     public Map<String, Value> executeFile(Node root) {
+        if (maxDepth <= DEFAULT_DEPTH) return execute(root);
+        var run = new java.util.concurrent.FutureTask<>(() -> guarded(() -> execute(root)));
+        deepThread(run).start();
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    return run.get();
+                } catch (InterruptedException ignored) {
+                    interrupted = true;
+                } catch (java.util.concurrent.ExecutionException failure) {
+                    if (failure.getCause() instanceof RuntimeException error) throw error;
+                    if (failure.getCause() instanceof Error error) throw error;
+                    throw new IllegalStateException(failure.getCause());
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    private static Thread deepThread(Runnable body) {
+        Thread thread = new Thread(null, body, "lunet", DEEP_STACK);
+        thread.setDaemon(true);
+        return thread;
+    }
+
+    /** Running out of Java stack before the depth limit is reported like reaching it. */
+    private static <T> T guarded(java.util.function.Supplier<T> body) {
+        try {
+            return body.get();
+        } catch (StackOverflowError overflow) {
+            throw new RuntimeError("Evaluation depth limit exceeded");
+        }
+    }
+
+    private Map<String, Value> execute(Node root) {
         tasks.clear();
-        executor = java.util.concurrent.Executors.newFixedThreadPool(4);
+        executor = maxDepth <= DEFAULT_DEPTH ? java.util.concurrent.Executors.newFixedThreadPool(4)
+                : java.util.concurrent.Executors.newFixedThreadPool(4, Interpreter::deepThread);
         Map<String, Value> result = null;
         RuntimeException pending = null;
         try { result = executeFileBody(root); }
@@ -833,7 +876,7 @@ public final class Interpreter {
         Environment captured = env.snapshot(copies, copiedValues);
         Value.TaskValue task = new Value.TaskValue();
         worker.cancellation = task.cancelled;
-        task.future = executor.submit(() -> worker.evaluateExpression(expression, captured));
+        task.future = executor.submit(() -> guarded(() -> worker.evaluateExpression(expression, captured)));
         tasks.add(task);
         return task;
     }

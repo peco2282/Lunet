@@ -56,6 +56,30 @@ public final class NativeLibrary {
                 }),
                 function("string.reverse", List.of(STRING), STRING,
                         a -> text(new StringBuilder(s(a, 0)).reverse().toString())),
+                // positions count code points, like length()
+                function("string.substring", List.of(STRING, INT, INT), STRING, a -> {
+                    String source = s(a, 0);
+                    int from = i(a, 1), to = i(a, 2);
+                    if (from < 0 || from > to || to > source.codePointCount(0, source.length())) {
+                        throw new RuntimeError("substring out of range: " + from + " to " + to);
+                    }
+                    int start = source.offsetByCodePoints(0, from);
+                    return text(source.substring(start, source.offsetByCodePoints(start, to - from)));
+                }),
+                function("string.indexOf", List.of(STRING, STRING), INT, a -> {
+                    int at = s(a, 0).indexOf(s(a, 1));
+                    return integer(at < 0 ? -1 : s(a, 0).codePointCount(0, at));
+                }),
+                function("string.replace", List.of(STRING, STRING, STRING), STRING, a -> {
+                    String source = s(a, 0), part = s(a, 1), replacement = s(a, 2);
+                    if (part.isEmpty()) throw new RuntimeError("replace requires a non-empty part");
+                    long count = 0;
+                    for (int at = source.indexOf(part); at >= 0; at = source.indexOf(part, at + part.length())) count++;
+                    if (source.length() + count * (replacement.length() - part.length()) > 1_000_000) {
+                        throw new RuntimeError("replace result is too long");
+                    }
+                    return text(source.replace(part, replacement));
+                }),
                 function("string.padStart", List.of(STRING, INT, STRING), STRING, a -> {
                     String source = s(a, 0), fill = s(a, 2);
                     int width = i(a, 1);

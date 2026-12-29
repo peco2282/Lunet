@@ -1,0 +1,120 @@
+{
+  "name": "Lunet",
+  "scopeName": "source.lunet",
+  "patterns": [
+    {
+      "include": "#code"
+    }
+  ],
+  "repository": {
+    "code": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.lunet",
+          "match": "//.*$"
+        },
+        {
+          "name": "string.template.lunet",
+          "begin": "\\$\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.lunet",
+              "match": "\\\\."
+            },
+            {
+              "name": "meta.embedded.lunet",
+              "begin": "\\$\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.lunet"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.lunet"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#braces"
+                },
+                {
+                  "include": "#code"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.lunet",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.lunet",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "constant.numeric.lunet",
+          "match": "\\b[0-9]+\\b"
+        },
+        {
+          "name": "constant.language.lunet",
+          "match": "\\b(true|false|null)\\b"
+        },
+        {
+          "name": "variable.language.lunet",
+          "match": "\\bthis\\b"
+        },
+        {
+          "name": "keyword.control.lunet",
+          "match": "\\b(if|then|else|while|do|for|in|break|continue|return|when|match|yield|defer|async|await|cancel|collect|taskScope)\\b"
+        },
+        {
+          "name": "storage.type.lunet",
+          "match": "\\b(val|var|fn|fun|record|enum|class|interface|function)\\b"
+        },
+        {
+          "name": "storage.modifier.lunet",
+          "match": "\\b(abstract|override|native|extends|implements|out)\\b"
+        },
+        {
+          "name": "keyword.other.lunet",
+          "match": "\\b(import|print|assert|is|as|with|concat)\\b"
+        },
+        {
+          "name": "support.type.lunet",
+          "match": "\\b(Int|String|Bool|Any|IntRange|Task|Nothing|Array|Result)\\b"
+        },
+        {
+          "name": "entity.name.type.lunet",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        },
+        {
+          "name": "entity.name.function.lunet",
+          "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"
+        },
+        {
+          "name": "keyword.operator.lunet",
+          "match": "\\?\\?=|\\.\\.<|\\?\\.|\\?:|=>|->|\\|>|::|\\.\\.|[=!<>+\\-*/%]=?|&&|\\|\\||[?&]"
+        }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    }
+  }
+}
