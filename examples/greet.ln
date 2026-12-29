@@ -1,0 +1,21 @@
+// 引数と標準入力を読む例
+native fn hasLine(): Bool = "io.hasLine"
+native fn readLine(): String = "io.readLine"
+native fn args(): Array<String> = "io.args"
+native fn toInt(text: String): Int = "string.toInt"
+
+val greeting = if args().length > 0 then args()[0] else "Hello"
+var total = 0
+
+print("名前と数を1行ずつ入力してください（空行で終了）")
+while hasLine() {
+    val name = readLine().trim()
+    if name.isBlank() {
+        break
+    }
+    print(greeting + ", " + name)
+    if hasLine() {
+        total += toInt(readLine())
+    }
+}
+print("合計: " + total.toString())

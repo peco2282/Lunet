@@ -44,6 +44,7 @@ public final class SourceParserRuntimeTest {
         language();
         positions();
         files();
+        console();
         fails("return 1", "only allowed inside a function");
         fails("break", "only allowed inside a loop");
         fails("while true { fn f(): Int = 1 }", "top level");
@@ -182,6 +183,21 @@ public final class SourceParserRuntimeTest {
         } catch (java.io.IOException error) {
             throw new java.io.UncheckedIOException(error);
         }
+    }
+
+    /** Input and arguments exist only when the host provides them. */
+    private static void console() {
+        String source = "native fn hasLine(): Bool = \"io.hasLine\"\nnative fn readLine(): String = \"io.readLine\"\n"
+                + "native fn args(): Array<String> = \"io.args\"\nwhile hasLine() { print(\"[\" + readLine() + \"]\") }\n"
+                + "for a in args() { print(a) }";
+        var printed = new java.util.ArrayList<String>();
+        var input = new java.io.BufferedReader(new java.io.StringReader("one\r\n\ntwo"));
+        new Interpreter(printed::add)
+                .withNatives(lunet.runtime.NativeLibrary.standard().withConsole(input, List.of("x", "y")))
+                .executeFile(SourceParser.parse(source));
+        if (!printed.equals(List.of("[one]", "[]", "[two]", "x", "y"))) throw new AssertionError(printed.toString());
+        checks++;
+        fails("native fn readLine(): String = \"io.readLine\"", "Unknown native function");
     }
 
     private static void at(String source, String location) {

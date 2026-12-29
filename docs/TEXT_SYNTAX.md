@@ -6,7 +6,7 @@
 python languages/Lunet.runtime/run.py examples/tour.ln
 ```
 
-出力されるのは`print`の内容だけです。文字コードはUTF-8です。
+出力されるのは`print`の内容だけです。ソースファイルの文字コードはUTF-8です。
 
 ## 基本
 
@@ -79,6 +79,25 @@ val f = (n: Int) => n + 1
 val g = function<(Int) -> Int> { (n) => n * 10 }
 ::add      ::object.method      ::object?.method      ::Type.method
 ```
+
+## 入力と引数
+
+次の関数を`native fn`で宣言して使います。名前は自由で、`=`の後の文字列が対象を決めます。
+
+```
+native fn hasLine(): Bool = "io.hasLine"        // まだ入力があるか
+native fn readLine(): String = "io.readLine"    // 1行読む（改行は含まない）
+native fn args(): Array<String> = "io.args"     // ファイル名の後ろに書いた引数
+```
+
+```powershell
+python languages/Lunet.runtime/run.py examples/greet.ln Hi
+```
+
+- 入力が終わった後に`readLine()`を呼ぶと、実行中のエラーになります。先に`hasLine()`を確認します。
+- 入力の文字コードは、コンソールの既定のものです。
+- MPSの「Run Lunet File」や保存済みモデルの実行には、入力がないため、この3つは使えません（`Unknown native function`になります）。
+- 入力を繰り返し読むループも、10万ステップの上限を消費します。
 
 ## 型の定義
 

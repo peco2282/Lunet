@@ -1,5 +1,7 @@
 package lunet.runtime;
 
+import java.io.BufferedReader;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -162,6 +164,52 @@ public final class NativeLibrary {
             if (copy.put(symbol, function) != null) throw new IllegalArgumentException("Duplicate native symbol: " + symbol);
         }
         return new NativeLibrary(copy);
+    }
+
+    private static final int MAX_INPUT = 1 << 20;
+
+    /**
+     * A copy that can also read the given input and program arguments. The standard library has none of
+     * these, so a host has to choose what a program may read.
+     */
+    public NativeLibrary withConsole(BufferedReader input, List<String> arguments) {
+        Objects.requireNonNull(input, "input");
+        List<Value> values = arguments.stream().map(NativeLibrary::text).toList();
+        return with(
+                function("io.hasLine", List.of(), BOOL, a -> {
+                    synchronized (input) {
+                        try {
+                            input.mark(2);
+                            boolean more = input.read() >= 0;
+                            input.reset();
+                            return new Value.BoolValue(more);
+                        } catch (IOException e) {
+                            throw new RuntimeError("Cannot read input: " + e.getMessage());
+                        }
+                    }
+                }),
+                function("io.readLine", List.of(), STRING, a -> text(readLine(input))),
+                function("io.args", List.of(), STRINGS, a -> new Value.ArrayValue(values)));
+    }
+
+    /** One line without its line break; reading past the end of the input is an error. */
+    private static String readLine(BufferedReader input) {
+        synchronized (input) {
+            StringBuilder line = new StringBuilder();
+            try {
+                int c = input.read();
+                if (c < 0) throw new RuntimeError("No more input; check io.hasLine first");
+                while (c >= 0 && c != '\n') {
+                    if (line.length() >= MAX_INPUT) throw new RuntimeError("Input line is too long");
+                    line.append((char) c);
+                    c = input.read();
+                }
+            } catch (IOException e) {
+                throw new RuntimeError("Cannot read input: " + e.getMessage());
+            }
+            if (!line.isEmpty() && line.charAt(line.length() - 1) == '\r') line.setLength(line.length() - 1);
+            return line.toString();
+        }
     }
 
     NativeFunction find(String symbol) {
