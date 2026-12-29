@@ -32,7 +32,11 @@ final class SourceBinder {
         Map<Node, Node> typeParameters = new IdentityHashMap<>();
         List<SourceNode> declarations = new ArrayList<>();
         for (SourceNode file : files) {
-            binder.index(file, null, 0, typeParameters);
+            try {
+                binder.index(file, null, 0, typeParameters);
+            } catch (RuntimeError problem) {
+                throw SourceParser.inFile(file.property("source"), problem);
+            }
             for (Node statement : file.children("statements")) {
                 if (ObjectSupport.isClass(statement) || ObjectSupport.isInterface(statement)
                         || "RecordDeclaration".equals(statement.kind())) declarations.add((SourceNode) statement);
@@ -42,7 +46,11 @@ final class SourceBinder {
         binder.root.bindTypes(typeParameters);
         binder.declarations(declarations);
         for (SourceNode file : files) {
-            for (Node statement : file.children("statements")) binder.statement((SourceNode) statement, binder.root);
+            try {
+                for (Node statement : file.children("statements")) binder.statement((SourceNode) statement, binder.root);
+            } catch (RuntimeError problem) {
+                throw SourceParser.inFile(file.property("source"), problem);
+            }
         }
     }
 
@@ -60,11 +68,15 @@ final class SourceBinder {
 
     private void declarations(List<SourceNode> declarations) {
         for (SourceNode declaration : declarations) {
-            for (Node method : declaration.children("methods")) {
-                if (method.property("override") == null) continue;
-                SourceNode overridden = (SourceNode) method;
-                overridden.target = inheritedMethod(declaration, method.property("name"));
-                if (overridden.target == null) throw error(method, "Nothing to override: " + method.property("name"));
+            try {
+                for (Node method : declaration.children("methods")) {
+                    if (method.property("override") == null) continue;
+                    SourceNode overridden = (SourceNode) method;
+                    overridden.target = inheritedMethod(declaration, method.property("name"));
+                    if (overridden.target == null) throw error(method, "Nothing to override: " + method.property("name"));
+                }
+            } catch (RuntimeError problem) {
+                throw SourceParser.inFile(parents.get(declaration).property("source"), problem);
             }
         }
         Set<Node> all = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
@@ -74,7 +86,8 @@ final class SourceBinder {
                 ObjectSupport.validate(java.util.Collections.singleton((Node) declaration).equals(all) ? all
                         : closure(declaration, all));
             } catch (RuntimeError problem) {
-                throw error(declaration, problem.getMessage());
+                throw SourceParser.inFile(parents.get(declaration).property("source"),
+                        error(declaration, problem.getMessage()));
             }
         }
     }

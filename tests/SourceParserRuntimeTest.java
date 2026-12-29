@@ -43,6 +43,7 @@ public final class SourceParserRuntimeTest {
         fails("if true { fn f(): Int = 1 }", "top level");
         language();
         positions();
+        files();
         fails("return 1", "only allowed inside a function");
         fails("break", "only allowed inside a loop");
         fails("while true { fn f(): Int = 1 }", "top level");
@@ -151,6 +152,36 @@ public final class SourceParserRuntimeTest {
         at("fn half(n: Int): Int = n / 0\nval a = half(1)", "line 1, column 26 in half");
         at("val a = [1]\nprint(a[5])", "line 2, column 8");
         at("assert(1 == 2)", "line 1, column 1");
+    }
+
+    /** Errors found before running name the file they are in, also for imported ones. */
+    private static void files() {
+        rejected("val a = 1 +", "val b = 2", "lib.ln:1:");
+        rejected("fn f(): Int = true", "val b = f()", "lib.ln:1:15: ");
+        rejected("class C {}\nfn f(): Int = 1", "val b: Int = \"x\"", "main.ln:2:14: ");
+        rejected("class C { override fn f(): Int = 1 }", "val b = 1", "lib.ln:1:");
+        rejected("val a = #", "val b = 1", "lib.ln:1:");
+    }
+
+    private static void rejected(String library, String main, String start) {
+        try {
+            var directory = java.nio.file.Files.createTempDirectory("lunet-errors-");
+            var lib = java.nio.file.Files.writeString(directory.resolve("lib.ln"), library);
+            var entry = java.nio.file.Files.writeString(directory.resolve("main.ln"), "import \"lib.ln\"\n" + main);
+            try {
+                SourceParser.load(entry);
+                throw new AssertionError(library + " was accepted");
+            } catch (lunet.runtime.RuntimeError error) {
+                if (!error.getMessage().startsWith(start)) throw new AssertionError(library + " -> " + error.getMessage());
+                checks++;
+            } finally {
+                java.nio.file.Files.delete(lib);
+                java.nio.file.Files.delete(entry);
+                java.nio.file.Files.delete(directory);
+            }
+        } catch (java.io.IOException error) {
+            throw new java.io.UncheckedIOException(error);
+        }
     }
 
     private static void at(String source, String location) {

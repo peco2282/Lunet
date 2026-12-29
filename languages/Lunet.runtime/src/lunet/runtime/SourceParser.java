@@ -12,6 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.function.Supplier;
 
 /**
@@ -85,10 +87,16 @@ public final class SourceParser {
         } catch (IOException error) {
             throw new RuntimeError("Cannot read source file: " + error.getMessage());
         }
-        SourceParser parser = new SourceParser(path, tokenize(source));
-        parser.file.with("source", path.getFileName().toString());
-        modules.put(path, parser);
-        parser.scan();
+        String name = path.getFileName().toString();
+        SourceParser parser;
+        try {
+            parser = new SourceParser(path, tokenize(source));
+            parser.file.with("source", name);
+            modules.put(path, parser);
+            parser.scan();
+        } catch (RuntimeError error) {
+            throw inFile(name, error);
+        }
         // imports come first, so they can be read before anything else is parsed
         int at = 0;
         while (parser.tokens.get(at).text.equals("import") && parser.tokens.get(at + 1).kind == Kind.STRING) {
@@ -101,12 +109,29 @@ public final class SourceParser {
     }
 
     private static Node finish(SourceParser entry, List<SourceParser> modules) {
-        for (SourceParser module : modules) module.parseFile();
+        for (SourceParser module : modules) {
+            try {
+                module.parseFile();
+            } catch (RuntimeError error) {
+                throw inFile(module.file.property("source"), error);
+            }
+        }
         List<SourceNode> files = new ArrayList<>();
         // imported files are bound first, so their declarations are complete when the entry file uses them
         for (int i = modules.size() - 1; i >= 0; i--) files.add(modules.get(i).file);
         SourceBinder.bind(files);
         return entry.file;
+    }
+
+    private static final Pattern POSITION = Pattern.compile("Line (\\d+), column (\\d+): (.*)", Pattern.DOTALL);
+
+    /** Names the file in an error message, as `file:line:column: message`; text given directly has no file. */
+    static RuntimeError inFile(String name, RuntimeError error) {
+        if (name == null) return error;
+        Matcher position = POSITION.matcher(error.getMessage());
+        return new RuntimeError(position.matches()
+                ? name + ":" + position.group(1) + ":" + position.group(2) + ": " + position.group(3)
+                : name + ": " + error.getMessage());
     }
 
     /** Finds the top-level declarations, so that they can be used before they are written. */
@@ -1451,8 +1476,7 @@ public final class SourceParser {
     }
 
     private RuntimeError error(Token token, String message) {
-        String where = path == null || path.getFileName() == null ? "" : path.getFileName() + ": ";
-        return new RuntimeError(where + "Line " + token.line + ", column " + token.column + ": " + message);
+        return new RuntimeError("Line " + token.line + ", column " + token.column + ": " + message);
     }
 
     private static RuntimeError error(int line, int column, String message) {

@@ -110,8 +110,10 @@ val m = Mapper<Int> { (x) => x * 3 }
 文法の誤り、存在しない名前、型の誤りは、何も実行する前に行と列を付けて表示します。表示するのは最初の1件です。
 
 ```
-Lunet: Line 2, column 13: Right side of + must be Int, not Bool
+Lunet: main.ln:2:13: Right side of + must be Int, not Bool
 ```
+
+先頭の「ファイル名:行:列」は、import先のファイルで見つかった誤りなら、そのファイルを指します。
 
 型の検査はMPSの型規則とは別の実装です。静的に型が決まらない一部の箇所は通し、実行時の検査に任せます。このため、MPSで赤くなるコードがすべてここでエラーになるとは限りません。
 
