@@ -42,6 +42,7 @@ public final class SourceParserRuntimeTest {
         fails("val a = g()", "Unknown function: g");
         fails("if true { fn f(): Int = 1 }", "top level");
         language();
+        positions();
         fails("return 1", "only allowed inside a function");
         fails("break", "only allowed inside a loop");
         fails("while true { fn f(): Int = 1 }", "top level");
@@ -142,6 +143,25 @@ public final class SourceParserRuntimeTest {
         fails("fn id<T: Int>(x: T): T = x\nval a = id(\"x\")", "bound");
         fails("val a = null", "null as T?");
         fails("assert(1 == 2)", "");
+    }
+
+    /** Errors raised while running point back into the source. */
+    private static void positions() {
+        at("val a = 1\nval b = a / 0", "line 2, column 11");
+        at("fn half(n: Int): Int = n / 0\nval a = half(1)", "line 1, column 26 in half");
+        at("val a = [1]\nprint(a[5])", "line 2, column 8");
+        at("assert(1 == 2)", "line 1, column 1");
+    }
+
+    private static void at(String source, String location) {
+        try {
+            run(source);
+        } catch (lunet.runtime.RuntimeError error) {
+            if (!location.equals(error.location())) throw new AssertionError(source + " stopped at " + error.location());
+            checks++;
+            return;
+        }
+        throw new AssertionError(source + " did not fail");
     }
 
     private static List<String> run(String source) {

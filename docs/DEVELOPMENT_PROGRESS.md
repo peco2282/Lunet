@@ -2,6 +2,11 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## .ln の実行エラーの位置表示（2026-12-29）
+
+- 実行中のエラーに「ファイル名:行:列 in 関数名」を付ける。保存済みモデルの表示は変えていない。Javaテストと CLI で確認。
+- 未対応: 実行前のエラー（文法・型）はimport先でもファイル名が出ない。
+
 ## .ln の文法を一通りに拡張（2026-12-29）
 
 - record、class、interface、enum、generics、ラムダ、nullable、Result、import などをテキストで書けるようにした。型で決まる名前の解決と型検査は`SourceBinder`（`SourceTypeChecker`を置き換え）。

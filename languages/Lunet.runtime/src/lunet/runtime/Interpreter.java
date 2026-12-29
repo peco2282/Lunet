@@ -301,8 +301,14 @@ public final class Interpreter {
         }
     }
 
-    /** The named declarations around the node, then the node's kind. */
+    /**
+     * Text sources give the file, line and column, then the functions around them.
+     * A saved model gives the named declarations around the node, then the node's kind.
+     */
     private String place(Node node) {
+        Node written = node;
+        for (int level = 0; written != null && written.line() == 0 && level < 256; level++) written = parents.get(written);
+        if (written != null && written.line() > 0) return sourcePlace(written);
         StringBuilder names = new StringBuilder();
         Node current = node;
         for (int level = 0; current != null && level < 256; level++, current = parents.get(current)) {
@@ -310,6 +316,22 @@ public final class Interpreter {
             if (name != null && !name.isEmpty()) names.insert(0, name + " > ");
         }
         return node == null ? names.toString() : names.append(node.kind()).toString();
+    }
+
+    private String sourcePlace(Node node) {
+        StringBuilder functions = new StringBuilder();
+        String file = null;
+        Node current = node;
+        for (int level = 0; current != null && level < 256; level++, current = parents.get(current)) {
+            if ("FunctionDeclaration".equals(current.kind())) {
+                if (!functions.isEmpty()) functions.insert(0, " > ");
+                functions.insert(0, current.property("name"));
+            }
+            if (current.property("source") != null) file = current.property("source");
+        }
+        String position = file == null ? "line " + node.line() + ", column " + node.column()
+                : file + ":" + node.line() + ":" + node.column();
+        return functions.isEmpty() ? position : position + " in " + functions;
     }
 
     private void runStatement(Node node, Environment env) {

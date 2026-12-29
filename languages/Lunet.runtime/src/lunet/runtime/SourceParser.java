@@ -86,6 +86,7 @@ public final class SourceParser {
             throw new RuntimeError("Cannot read source file: " + error.getMessage());
         }
         SourceParser parser = new SourceParser(path, tokenize(source));
+        parser.file.with("source", path.getFileName().toString());
         modules.put(path, parser);
         parser.scan();
         // imports come first, so they can be read before anything else is parsed

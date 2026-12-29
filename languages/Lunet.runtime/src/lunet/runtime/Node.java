@@ -9,6 +9,11 @@ public interface Node {
     List<Node> children(String role);
     Node target();
 
+    /** Where a text source wrote this node, counted from 1; 0 when it was not written as text. */
+    default int line() { return 0; }
+
+    default int column() { return 0; }
+
     default Node child(String role) {
         List<Node> nodes = children(role);
         if (nodes.size() > 1) throw new RuntimeError("Multiple children in " + role);

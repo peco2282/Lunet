@@ -20,6 +20,16 @@ final class SourceNode implements Node {
         this.kind = kind;
     }
 
+    @Override
+    public int line() {
+        return line;
+    }
+
+    @Override
+    public int column() {
+        return column;
+    }
+
     SourceNode at(SourceParser.Token token) {
         line = token.line();
         column = token.column();
