@@ -128,6 +128,30 @@ public final class NativeLibrary {
                     try { return integer(Integer.parseInt(s(a, 0).trim())); }
                     catch (NumberFormatException e) { throw new RuntimeError("Not an Int: " + s(a, 0)); }
                 }),
+                function("array.filled", List.of(INT, "Double"), "Array<Double>",
+                        a -> filled(i(a, 0), a.get(1))),
+                function("array.filledMatrix", List.of(INT, INT, "Double"), "Array<Array<Double>>", a -> {
+                    Value row = filled(i(a, 1), a.get(2));
+                    checkSize((long) i(a, 0) * Math.max(1, i(a, 1)));
+                    return new Value.ArrayValue(Collections.nCopies(checkSize(i(a, 0)), row));
+                }),
+                function("array.identity", List.of(INT), "Array<Array<Double>>", a -> {
+                    int size = checkSize(i(a, 0));
+                    checkSize((long) size * size);
+                    java.util.ArrayList<Value> rows = new java.util.ArrayList<>();
+                    for (int row = 0; row < size; row++) {
+                        java.util.ArrayList<Value> cells = new java.util.ArrayList<>(
+                                Collections.nCopies(size, new Value.DoubleValue(0)));
+                        cells.set(row, new Value.DoubleValue(1));
+                        rows.add(new Value.ArrayValue(cells));
+                    }
+                    return new Value.ArrayValue(rows);
+                }),
+                function("string.toDouble", List.of(STRING), "Double", a -> {
+                    String source = s(a, 0).trim();
+                    if (!source.matches("-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?")) throw new RuntimeError("Not a Double: " + s(a, 0));
+                    return new Value.DoubleValue(Double.parseDouble(source));
+                }),
                 function("string.count", List.of(STRING, STRING), INT, a -> {
                     String source = s(a, 0), part = s(a, 1);
                     if (part.isEmpty()) throw new RuntimeError("count requires a non-empty part");
@@ -192,6 +216,15 @@ public final class NativeLibrary {
             if (copy.put(symbol, function) != null) throw new IllegalArgumentException("Duplicate native symbol: " + symbol);
         }
         return new NativeLibrary(copy);
+    }
+
+    private static int checkSize(long size) {
+        if (size < 0 || size > 100_000) throw new RuntimeError("Array size out of range: " + size);
+        return (int) size;
+    }
+
+    private static Value filled(int size, Value value) {
+        return new Value.ArrayValue(Collections.nCopies(checkSize(size), value));
     }
 
     private static final int MAX_INPUT = 1 << 20;

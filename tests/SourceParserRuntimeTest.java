@@ -79,7 +79,7 @@ public final class SourceParserRuntimeTest {
         fails("val a = !1", "Operand of !");
         fails("val a = 1 concat \"x\"", "Left side of +");
         fails("val a = true && 1", "Right side of &&");
-        fails("val a = \"a\" < \"b\"", "Left side of <");
+        fails("val a = \"a\" < 1", "Right side of < must be String");
         fails("val a = 1 == true", "Cannot compare Int with Bool");
         fails("fn f(a: Int): Int = a\nval r = f()", "Wrong argument count");
         fails("val r = f(\"x\")\nfn f(a: Int): Int = a", "Argument 1 of 'f' must be Int");
@@ -95,11 +95,120 @@ public final class SourceParserRuntimeTest {
         value("fn f(n: Int): Int { if n > 0 { return 1 } else { return 2 } }\nval r = f(0)", "r", "2");
         value("fn f(): Int { while true { while true { break }\n return 3 } }\nval r = f()", "r", "3");
 
+        numbersAndUnit();
+        arrays();
+        shapes();
+
         // what remains for the run itself
         fails("val a = 1 / 0", "Division by zero");
         fails("val a = 2147483647 + 1", "Int overflow");
         fails("while true { }", "");
         System.out.println("PASS SourceParser " + checks);
+    }
+
+    private static void arrays() {
+        value("[1.0, 2.0] + [0.5, 0.5]", "[1.5, 2.5]");
+        value("val a = [1]\nval b = [2]\nval r = a.concat(b)", "r", "[1, 2]");
+        value("val a = [[1]]\nval r = a.dot(a)", "r", "[[1]]");
+        value("[1.0, 2.0] * 2.0", "[2.0, 4.0]");
+        value("10 - [1, 2]", "[9, 8]");
+        value("-[1, -2]", "[-1, 2]");
+        value("[7, 8] % [4, 3]", "[3, 2]");
+        value("[[1, 2], [3, 4]] + [[10, 20], [30, 40]]", "[[11, 22], [33, 44]]");
+        value("2.0 * [[1.0], [2.0]]", "[[2.0], [4.0]]");
+        value("[[1, 2], [3, 4]].dot([[5, 6], [7, 8]])", "[[19, 22], [43, 50]]");
+        value("[1.0, 2.0].dot([3.0, 4.0])", "11.0");
+        value("[[1], [2]].toDouble()", "[[1.0], [2.0]]");
+        value("[1, 2].mean()", "1.5");
+        value("var a = [1.0, 2.0]\na += [1.0, 1.0]\na *= 3.0\nval r = a", "r", "[6.0, 9.0]");
+        value("fn twice(a: Array<Double>): Array<Double> = 2.0 * a\nval r = twice([1.5]) + [1.0]", "r", "[4.0]");
+        fails("val a = [1.0] + [1]", "Right side of + must be Array<Double>, not Array<Int>");
+        fails("val a = [1.0] * 2", "Right side of * must be Double, not Int");
+        fails("val a = 2 * [1.0]", "Left side of * must be Double, not Int");
+        fails("val a = [[1]] + [1.0]", "Right side of +");
+        fails("val a = [\"x\"] * 2", "needs an array of Int or Double");
+        fails("val a = [1, 2] + [1, 2, 3]", "Array lengths differ: 2 and 3");
+        value("[1, 2] + [10]", "[11, 12]");
+        value("[[1, 2], [3, 4]] + [10, 20]", "[[11, 22], [13, 24]]");
+        value("[10, 20] - [[1, 2], [3, 4]]", "[[9, 18], [7, 16]]");
+        value("[[1], [2]] * [10, 20]", "[[10, 20], [20, 40]]");
+        value("[[[1]], [[2]]] + [5]", "[[[6]], [[7]]]");
+        value("var a = [[1, 2]]\na += [1, 1]\nval r = a", "r", "[[2, 3]]");
+        value("val r = [[1, 2]] + [1, 1]\nval s = r.transpose()", "s", "[[2], [3]]");
+        value("[[1, 2, 3], [4, 5, 6]].transpose()", "[[1, 4], [2, 5], [3, 6]]");
+        value("[[\"a\", \"b\"]].transpose()", "[[a], [b]]");
+        fails("val a = [[1, 2], [3]].transpose()", "Array shapes differ");
+        fails("val a = [1].transpose()", "transpose needs a matrix");
+        fails("val a = [[1, 2], [3, 4]] + [1, 2, 3]", "Array lengths differ");
+        fails("var a = [1]\na += [[1]]", "more dimensions");
+        fails("val a = [[1, 2]].dot([[1, 2]])", "Array lengths differ");
+        fails("val a = [1] / 0", "Division by zero");
+        fails("var a = 1\na += [1]", "Right side of +=");
+    }
+
+    private static void shapes() {
+        value("[1, 5, 3] > 2", "[false, true, true]");
+        value("2 > [1, 5]", "[true, false]");
+        value("[[1.0], [3.0]] <= [2.0]", "[[true], [false]]");
+        value("[1, 2, 3] == 2", "[false, true, false]");
+        value("[\"a\", \"b\"] != [\"a\", \"c\"]", "[false, true]");
+        value("[1, 2] == [1, 2]", "[true, true]");
+        value("([[1, 2]] == [1, 3]).flatten()", "[true, false]");
+        value("val x = [1, 5, 3]\nval r = x.select(x > 2)", "r", "[5, 3]");
+        value("val m = [[1, 5], [7, 2]]\nval r = m.select(m > 1).sum()", "r", "14");
+        value("[1, 2, 3, 4, 5, 6].reshape(2, 3)", "[[1, 2, 3], [4, 5, 6]]");
+        value("[[1, 2], [3, 4]].flatten()", "[1, 2, 3, 4]");
+        value("[[1, 2], [3, 4]].reshape(1, 4)", "[[1, 2, 3, 4]]");
+        value("[[1, 2], [3, 4]].sum()", "10");
+        value("[[1, 2], [3, 4]].sum(0)", "[4, 6]");
+        value("[[1, 2], [3, 4]].sum(1)", "[3, 7]");
+        value("[[1.0, 9.0], [3.0, 4.0]].max(0)", "[3.0, 9.0]");
+        value("[[1, 2], [3, 4]].min(1)", "[1, 3]");
+        value("[[1, 2], [3, 4]].mean(1)", "[1.5, 3.5]");
+        value("[[1, 2], [3, 4]].mean()", "2.5");
+        value("val t: Array<Int> = [[1, 2]].sum(0) + 1\nval r = t", "r", "[2, 3]");
+        fails("if [1] > 0 { }", "Condition of if must be Bool, not Array<Bool>");
+        fails("val a = [1.0] > 0", "Right side of > must be Double, not Int");
+        fails("val a = [1, 2, 3].reshape(2, 2)", "Cannot reshape 3 elements to 2 x 2");
+        fails("val a = [1].sum(0)", "takes an axis only for a matrix");
+        fails("val a = [[1]].sum(2)", "Axis must be 0 or 1");
+        fails("val a = [1].select([1])", "Mask of select must be Array<Bool>");
+        fails("val a = [[\"x\"]].sum()", "needs an array of Int or Double");
+    }
+
+    private static void numbersAndUnit() {
+        value("1.5 + 2.25", "3.75");
+        value("7.5 % 2.0", "1.5");
+        value("-(1.0 / 4.0)", "-0.25");
+        value("-0.0 == 0.0", "true");
+        value("var x = 2.0\nx *= 3.0\nx -= 0.5\nval r = x", "r", "5.5");
+        value("3.toDouble() / 2.0", "1.5");
+        value("(2.5).round() * 100 + (-2.7).toInt() * 10 + (-2.5).floor()", "277");
+        value("(9.0).sqrt()", "3.0");
+        value("[3.0, 1.0].sorted()", "[1.0, 3.0]");
+        value("[1.5, 2.0].sum()", "3.5");
+        value("val xs: Array<Double> = []\nval r = xs.sum()", "r", "0.0");
+        value("\"abc\" < \"abd\"", "true");
+        value("[1, 2, 3, 4].slice(1, 3)", "[2, 3]");
+        value("[1, 2, 3].slice(3, 3).length", "0");
+        value("[\"a\", \"b\"].indexOf(\"b\") * 10 + [1].indexOf(2)", "9");
+        fails("val a = [1].slice(1, 0)", "slice out of range");
+        fails("val a = [1].indexOf(\"x\")", "Argument of indexOf must be Int");
+        value("var n = 0\nfn f() { }\nfn g(a: Int) { if a > 0 { return }\n f() }\ng(1)\ng(0)\nval r = n", "r", "0");
+        value("class C(var n: Int) { fn bump() { this.n = this.n + 1 } }\nval c = C(1)\nc.bump()\nval r = c.n", "r", "2");
+        value("fn run(f: (Int) -> Unit) { f(1) }\nclass C(var n: Int) { fn add(a: Int) { this.n = this.n + a } }\n"
+                + "val c = C(1)\nrun((a) => { c.add(a) })\nrun(::c.add)\nval r = c.n", "r", "3");
+        fails("val a = 1 + 1.5", "Right side of + must be Int, not Double");
+        fails("val a = 1.5 + 1", "Right side of + must be Double, not Int");
+        fails("val a: Int = 1.5", "must be Int, not Double");
+        fails("val a = 1.0 / 0.0", "Division by zero");
+        fails("val a = 1.0e308 * 10.0", "Double overflow");
+        fails("val a = (3.0e9).toInt()", "Int overflow");
+        fails("val a = 1.x", "");
+        fails("fn f() { return 1 }", "Return value must be Unit");
+        fails("fn f(): Int { return }", "Return value must be Int");
+        fails("fn f() = 1", "Expected ':'");
+        fails("fn f() { }\nval a: Int = f()", "must be Int, not Unit");
     }
 
     /** One case for each part of the grammar beyond the basics, and the mistakes it should report. */

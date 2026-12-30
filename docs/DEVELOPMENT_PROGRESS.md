@@ -8,7 +8,11 @@
 - `stdlib/map.ln`の`Map<K, V>`（配列2本で線形探索）、`stdlib/files.ln`（`--allow-files`が必要）。
 - 文法の誤りと未定義の名前を、ファイル直下の文ごとにまとめて表示する。
 - 修正: genericなclass／record内で`this`の`Array<K>`型フィールドを使えなかった。`collect as Array<T>`の型パラメータが実行時に解決されなかった。
-- 残る制限: 戻り値のない関数は書けない。辞書は線形探索。MPS側は未確認。
+- `.ln`だけの機能を追加: `Double`型、戻り値のない関数（`Unit`）と値なしの`return`、文字列の大小比較、配列の`slice`と`indexOf`、`Array<Double>`の`sum`／`min`／`max`。MPSの構造と型規則にはない。
+- `.ln`の配列演算をNumPy風に拡張: `Int`／`Double`配列の要素ごとの`+ - * / %`と単項`-`（多次元可、値はどちら側でもよい）、`toDouble`、`mean`、`dot`。`concat`に変数を渡すと失敗する不具合も修正。
+- 形の違う配列どうしのNumPy式の補完、`transpose`、`stdlib/array.ln`（`zeros`／`ones`／`identity`など）を追加。
+- 配列の要素ごとの比較（`== != < <= > >=`。配列の`==`が実行時に失敗していたのも解消）、`select`、`flatten`、`reshape`、軸を指定した`sum`／`mean`／`min`／`max`を追加。
+- 残る制限: `Bool`配列どうしの論理演算、範囲を指定した多次元の切り出し、3次元以上の軸指定はない。辞書は線形探索。MPS側は未確認。
 
 ## .ln を単独の言語として一通り揃える（2026-12-29）
 

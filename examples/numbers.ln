@@ -1,0 +1,26 @@
+// Double と、戻り値のない関数
+fn report(label: String, value: Double) {
+    print($"${label}: ${value}")
+}
+
+class Account(var balance: Double) {
+    fn deposit(amount: Double) {
+        if amount <= 0.0 { return }
+        this.balance = this.balance + amount
+    }
+}
+
+val account = Account(100.0)
+account.deposit(25.5)
+account.deposit(-1.0)
+report("残高", account.balance)
+
+val scores = [72, 85, 90]
+val average = scores.sum().toDouble() / scores.length.toDouble()
+report("平均", average)
+print(average.round())
+
+var area = 3.14159265358979 * 2.0 * 2.0
+area /= 4.0
+report("面積の4分の1", area)
+report("その平方根", area.sqrt())

@@ -30,12 +30,13 @@ public final class SourceParser {
             "in", "break", "continue", "return", "print", "assert", "true", "false", "null", "when", "match", "enum",
             "record", "class", "interface", "abstract", "override", "native", "import", "defer", "async", "await",
             "cancel", "yield", "collect", "taskScope", "this", "is", "as", "concat", "with");
-    private static final Set<String> BUILT_IN_TYPES = Set.of("Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing");
+    private static final Set<String> BUILT_IN_TYPES = Set.of("Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing",
+            "Double", "Unit");
     private static final List<String> SYMBOLS = List.of("??=", "..<", "?.", "?:", "=>", "->", "|>", "::", "..",
             "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "(", ")", "{", "}", "[", "]", ",", ":",
             ";", "=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ".", "&");
 
-    enum Kind { NAME, INT, STRING, TEMPLATE, SYMBOL, END }
+    enum Kind { NAME, INT, DOUBLE, STRING, TEMPLATE, SYMBOL, END }
 
     record Token(Kind kind, String text, int line, int column, boolean newlineBefore, boolean spaceBefore) {}
 
@@ -281,9 +282,23 @@ public final class SourceParser {
                 text = source.substring(start, index);
             } else if (c >= '0' && c <= '9') {
                 while (index < source.length() && isNamePart(source.charAt(index))) index++;
-                text = source.substring(start, index);
-                if (!text.chars().allMatch(d -> d >= '0' && d <= '9')) throw error(line, column, "Invalid number: " + text);
                 kind = Kind.INT;
+                // `1.5` is one number; `1.abs()` and `0..<n` are not
+                if (index + 1 < source.length() && source.charAt(index) == '.' && isDigit(source.charAt(index + 1))) {
+                    kind = Kind.DOUBLE;
+                    index++;
+                    while (index < source.length() && isNamePart(source.charAt(index))) index++;
+                    // the sign of an exponent
+                    if (index + 1 < source.length() && (source.charAt(index - 1) == 'e' || source.charAt(index - 1) == 'E')
+                            && (source.charAt(index) == '+' || source.charAt(index) == '-')) {
+                        index++;
+                        while (index < source.length() && isNamePart(source.charAt(index))) index++;
+                    }
+                }
+                text = source.substring(start, index);
+                if (!text.matches(kind == Kind.INT ? "[0-9]+" : "[0-9]+\\.[0-9]+([eE][+-]?[0-9]+)?")) {
+                    throw error(line, column, "Invalid number: " + text);
+                }
             } else if (c == '"' || source.startsWith("$\"", index)) {
                 kind = c == '"' ? Kind.STRING : Kind.TEMPLATE;
                 index += c == '"' ? 1 : 2;
@@ -348,6 +363,10 @@ public final class SourceParser {
         return c == '_' || Character.isLetter(c);
     }
 
+    private static boolean isDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
     private static boolean isNamePart(char c) {
         return c == '_' || Character.isLetterOrDigit(c);
     }
@@ -380,7 +399,10 @@ public final class SourceParser {
             case "return" -> {
                 advance();
                 if (!inFunction) throw error(token, "return is only allowed inside a function");
-                yield new SourceNode("ReturnStatement").at(token).add("value", expression());
+                Token after = peek();
+                boolean bare = after.newlineBefore || after.kind == Kind.END || after.text.equals(";") || after.text.equals("}");
+                yield new SourceNode("ReturnStatement").at(token)
+                        .add("value", bare ? new SourceNode("UnitLiteral").at(token) : expression());
             }
             case "print" -> call("PrintStatement", "value");
             case "assert" -> call("AssertStatement", "condition");
@@ -451,7 +473,9 @@ public final class SourceParser {
         }
         SourceNode statement = new SourceNode(operator.text.equals("??=") ? "NullCoalescingAssignment" : "AssignmentStatement")
                 .at(start).add("target", target);
-        if (!operator.text.equals("=") && !operator.text.equals("??=")) statement.with("operator", operator.text);
+        if (!operator.text.equals("=") && !operator.text.equals("??=")) {
+            statement.with("operator", operator.text).with("broadcast", "true");
+        }
         return statement.add("value", expression());
     }
 
@@ -665,19 +689,43 @@ public final class SourceParser {
         typeParameters(function);
         scopes.push(new HashMap<>());
         parameters(function, function.kind.endsWith("FunctionDeclaration"));
-        expect(":");
-        function.add("returnType", type());
         if (isNative) {
+            expect(":");
+            function.add("returnType", type());
             expect("=");
             Token symbol = advance();
             if (symbol.kind != Kind.STRING) throw error(symbol, "A native function names its symbol in quotes");
             function.with("symbol", symbol.text);
         } else {
+            returnType(function);
             body(function);
+            returnNothing(function);
         }
         scopes.pop();
         typeScopes.pop();
         return function;
+    }
+
+    /** `: T`, or Unit when the function returns nothing and so has a block. */
+    private void returnType(SourceNode function) {
+        if (accept(":")) {
+            function.add("returnType", type());
+            return;
+        }
+        Token next = peek();
+        if (!next.text.equals("{")) throw error(next, "Expected ':' and a result type, or a block");
+        function.add("returnType", new SourceNode("UnitType").at(next));
+    }
+
+    /** A Unit function may simply reach the end of its block. */
+    private static void returnNothing(SourceNode function) {
+        Node type = function.children("returnType").get(0), body = function.child("body");
+        if (!type.kind().equals("UnitType") || body == null) return;
+        SourceNode block = (SourceNode) body;
+        SourceNode end = new SourceNode("ReturnStatement");
+        end.line = block.line;
+        end.column = block.column;
+        block.add("statements", end.add("value", new SourceNode("UnitLiteral")));
     }
 
     /** `{ ... }`, `= expression` or `=> expression`. */
@@ -746,14 +794,15 @@ public final class SourceParser {
             typeParameters(method);
             scopes.push(new HashMap<>());
             parameters(method, false);
-            expect(":");
-            method.add("returnType", type());
+            if (accept(":")) method.add("returnType", type());
+            else method.add("returnType", new SourceNode("UnitType").at(name));
             boolean bodiless = !peek().text.equals("{") && !peek().text.equals("=") && !peek().text.equals("=>");
             if (isAbstract || (bodiless && declaration.kind.endsWith("InterfaceDeclaration"))) {
                 if (!bodiless) throw error(name, "An abstract method has no body");
                 method.kind = "AbstractMethodDeclaration";
             } else {
                 body(method);
+                returnNothing(method);
             }
             scopes.pop();
             typeScopes.pop();
@@ -858,7 +907,7 @@ public final class SourceParser {
     private SourceNode namedType(Token token) {
         if (token.kind != Kind.NAME) throw error(token, "Expected a type");
         switch (token.text) {
-            case "Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing" -> {
+            case "Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing", "Double", "Unit" -> {
                 return new SourceNode(token.text + "Type").at(token);
             }
             case "Array" -> {
@@ -963,7 +1012,6 @@ public final class SourceParser {
             String kind = switch (token.text) {
                 case "||", "&&" -> "LogicalBinaryExpression";
                 case "==", "!=", "<", "<=", ">", ">=" -> "ComparisonExpression";
-                case "%" -> "RemainderExpression";
                 case "concat" -> "StringConcatenation";
                 case "in" -> "InExpression";
                 case "?:" -> "ElvisExpression";
@@ -976,6 +1024,8 @@ public final class SourceParser {
             if (kind.equals("LogicalBinaryExpression") || kind.equals("ComparisonExpression") || kind.equals("BinaryExpression")) {
                 node.with("operator", token.text);
             }
+            // only .ln applies these to whole arrays of any depth
+            if (kind.equals("BinaryExpression")) node.with("broadcast", "true");
             left = node;
         }
     }
@@ -998,7 +1048,9 @@ public final class SourceParser {
         enter();
         SourceNode result;
         Token token = peek();
-        if (accept("-")) result = new SourceNode("NegateExpression").at(token).add("operand", unary());
+        if (accept("-")) {
+            result = new SourceNode("NegateExpression").at(token).with("broadcast", "true").add("operand", unary());
+        }
         else if (accept("!")) result = new SourceNode("LogicalNotExpression").at(token).add("operand", unary());
         else if (token.kind == Kind.NAME && token.text.equals("async")) {
             advance();
@@ -1129,6 +1181,11 @@ public final class SourceParser {
                 throw error(token, "Int literal is out of range: " + token.text);
             }
             return new SourceNode("IntLiteral").at(token).with("value", token.text);
+        }
+        if (token.kind == Kind.DOUBLE) {
+            advance();
+            if (!Double.isFinite(Double.parseDouble(token.text))) throw error(token, "Double literal is out of range: " + token.text);
+            return new SourceNode("DoubleLiteral").at(token).with("value", token.text);
         }
         if (token.kind == Kind.STRING) {
             advance();

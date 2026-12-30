@@ -1,0 +1,9 @@
+// 配列を作る関数。要素は Double です。大きさは全体で10万要素まで
+native fn filled(size: Int, value: Double): Array<Double> = "array.filled"
+native fn filledMatrix(rows: Int, columns: Int, value: Double): Array<Array<Double>> = "array.filledMatrix"
+native fn identity(size: Int): Array<Array<Double>> = "array.identity"
+
+fn zeros(size: Int): Array<Double> = filled(size, 0.0)
+fn ones(size: Int): Array<Double> = filled(size, 1.0)
+fn zerosMatrix(rows: Int, columns: Int): Array<Array<Double>> = filledMatrix(rows, columns, 0.0)
+fn onesMatrix(rows: Int, columns: Int): Array<Array<Double>> = filledMatrix(rows, columns, 1.0)

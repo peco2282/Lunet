@@ -44,7 +44,56 @@ VS Codeの色分けは[editors/vscode](../editors/vscode/README.md)にありま�
 
 ## 型
 
-`Int` `String` `Bool` `Any` `IntRange` `Task` `Nothing`、`Array<T>`、`Result<T, E>`、関数型`(Int, Int) -> Int`、nullableの`T?`（`?`は型に続けて書きます）。
+`Int` `Double` `String` `Bool` `Unit` `Any` `IntRange` `Task` `Nothing`、`Array<T>`、`Result<T, E>`、関数型`(Int, Int) -> Int`、nullableの`T?`（`?`は型に続けて書きます）。
+
+## 数値
+
+`Int`は32bit整数、`Double`は64bit浮動小数点数です。小数点があると`Double`になります（`1.5`、`2.0`、`1.0e-3`。`1.`や`.5`は書けません）。`Double`は`.ln`だけの型で、MPSにはありません。
+
+- `+ - * / %`と比較は、両辺が同じ型である必要があります。`Int`と混ぜる場合は`n.toDouble()`で変換します。
+- `Int`に戻すときは`toInt()`（0方向へ切り捨て）、`floor()`、`ceil()`、`round()`（ちょうど半分は大きい方）を使います。
+- 無限大や非数にはなりません。0で割るとエラー、表せる範囲を超えてもエラーです。
+- 文字列から読むには、`stdlib/std.ln`の`toDouble(text)`を使います。
+
+## 配列の演算
+
+NumPyのように、`Int`か`Double`の配列をまとめて計算できます。多次元（配列の配列）も同じです。実行例は`examples/arrays.ln`です。
+
+```
+val x = [1.0, 2.0, 3.0]
+print(x * 2.0 + x)                      // [3.0, 6.0, 9.0]
+print(100 - [1, 2])                     // [99, 98]
+print([[1, 2], [3, 4]].dot([[5, 6], [7, 8]]))   // 行列の積 [[19, 22], [43, 50]]
+```
+
+- `+ - * / %`と単項`-`は要素ごとです。`*`は行列の積ではありません。
+- 配列と値では、値をすべての要素に適用します。どちらを左に書いても構いません。
+- 配列どうしの形が違う場合は、NumPyと同じ規則で補います。内側の次元から順に比べ、足りない次元と長さ1の次元は繰り返します。たとえば行列＋ベクトルは、各行にベクトルを足します。それ以外の長さの違いはエラーです。
+- `x += y`の`y`の次元は、`x`以下である必要があります。
+- `transpose()`は行列の行と列を入れ替えます。要素の型は問いません。
+- `== != < <= > >=`は要素ごとに比べて`Bool`の配列を返します。大小の比較は数の配列だけです。配列全体が同じかを調べるには`(a == b).all((same) => same)`と書きます（形の違いは上の規則で補われます）。
+- `select(条件)`は、条件（同じ形の`Bool`の配列）が真の要素を1次元で返します。`x.select(x > 0)`のように書きます。
+- `flatten()`は1次元に、`reshape(行, 列)`は行列にします（要素数が合う必要があります）。
+- `sum() mean() min() max()`は多次元なら全要素が対象です。行列では軸を指定でき、`sum(0)`は列ごと、`sum(1)`は行ごとです。
+- `stdlib/array.ln`を`import`すると、`zeros(n)`、`ones(n)`、`zerosMatrix(行, 列)`、`onesMatrix(行, 列)`、`identity(n)`、`filled(n, 値)`、`filledMatrix(行, 列, 値)`で`Double`の配列を作れます。
+- `Int`と`Double`は自動で変換しません。`toDouble()`で変換します。
+- `dot(other)`はベクトルなら内積、行列なら行列の積です。`mean()`は1次元の平均（`Double`）です。
+- 要素ごとの関数は`x.map((v) => v.sqrt())`のように書きます。
+- MPSの型規則が認めるのは、左が`Array<Int>`で右が`Int`か`Array<Int>`の場合だけです。それ以外は`.ln`だけで使えます。
+
+## 戻り値のない関数
+
+結果の型を省略すると、`Unit`を返す関数になります。本体は`{ … }`で書きます。途中で抜けるには、値のない`return`を使います。
+
+```
+fn greet(name: String) {
+    if name.isBlank() { return }
+    print("hi " + name)
+}
+val run: (String) -> Unit = ::greet
+```
+
+値を返す`return`の式は、`return`と同じ行に書きます。
 
 ## 文
 
@@ -78,6 +127,7 @@ defer { }      cancel task       yield value
 | `.` `?.` `[i]` `(…)` `?(…)` `?` `as T` `with { }` | 後置 |
 
 - `+`は、片方が文字列なら連結です。両方とも文字列である必要があります（暗黙の変換はありません）。`concat`も同じ意味です。
+- `< <= > >=`は、数どうしと文字列どうし（文字コード順）で使えます。文字列の大小比較は`.ln`だけです。
 - 文字列テンプレートは`$"合計は${a + b}"`です。
 - `if c then a else b`も書けます。
 - nullは、型が決まらない場所では`null as Int?`と書きます。
@@ -88,8 +138,10 @@ defer { }      cancel task       yield value
 ### 組み込みのメンバー
 
 - 文字列: `trim() lowercase() uppercase() length() isBlank() startsWith(s) endsWith(s) contains(s) removePrefix(s) removeSuffix(s) repeat(n) split(s)`
-- 配列: `length sum() min() max() reversed() distinct() sorted() map(f) filter(f) any(f) all(f) find(f) fold(初期値, f) join(区切り)`、`append(値) concat(配列) updated(位置, 値)`（後ろの3つは`.ln`だけで、新しい配列を返します。最大10万要素）
-- `Int`: `abs() sign()`。どの型にも`toString()`があります。
+- 配列: `length sum() min() max() reversed() distinct() sorted() map(f) filter(f) any(f) all(f) find(f) fold(初期値, f) join(区切り)`、`append(値) concat(配列) updated(位置, 値) slice(開始, 終了) indexOf(値)`（`append`以降は`.ln`だけです。配列を作るものは新しい配列を返し、最大10万要素。`slice`は終了位置を含まず、`indexOf`はなければ-1）。`sum() min() max()`は`Array<Int>`と`Array<Double>`で使えます。`toDouble() mean() dot(other)`は「配列の演算」を参照してください
+- `Int`: `abs() sign() toDouble()`
+- `Double`: `abs() sqrt() toInt() floor() ceil() round()`
+- どの型にも`toString()`があります。
 - `Result`: `map(f) mapError(f) flatMap(f) unwrapOr(値)`
 
 ## 関数とラムダ

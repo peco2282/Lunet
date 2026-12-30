@@ -14,7 +14,7 @@ import java.util.function.Supplier;
  * MPS の型規則とは別の実装です。
  */
 final class SourceBinder {
-    private static final Set<String> SCALARS = Set.of("IntType", "StringType", "BoolType");
+    private static final Set<String> SCALARS = Set.of("IntType", "StringType", "BoolType", "DoubleType");
     private static final Set<String> NOMINAL = Set.of("RecordType", "ClassType", "InterfaceType");
 
     private final Map<Node, Node> parents = new IdentityHashMap<>();
@@ -239,8 +239,17 @@ final class SourceBinder {
         if (operator == null) {
             require(value, declared, expression(value, declared, env), "Value of '" + declaration.property("name") + "'");
         } else {
-            require(node, scalar("IntType"), declared, "Left side of " + operator);
-            require(value, scalar("IntType"), expression(value, scalar("IntType"), env), "Right side of " + operator);
+            if (isArray(declared)) {
+                Node right = expression(value, null, env);
+                if (isArray(right) && rank(right) > rank(declared)) {
+                    throw error(value, "Right side of " + operator + " has more dimensions than " + name(declared));
+                }
+                elementwise(node, node, declared, value, right, operator.substring(0, 1));
+                return;
+            }
+            Node number = scalar(isDouble(declared) ? "DoubleType" : "IntType");
+            require(node, number, declared, "Left side of " + operator);
+            require(value, number, expression(value, number, env), "Right side of " + operator);
         }
     }
 
@@ -373,7 +382,14 @@ final class SourceBinder {
                 return scalar("BoolType");
             }
             case "NegateExpression" -> {
-                requireKind(node.node("operand"), "IntType", "Int", "Operand of -", env);
+                SourceNode operand = node.node("operand");
+                Node type = widen(expression(operand, null, env));
+                if (isDouble(type)) return scalar("DoubleType");
+                if (isArray(type)) {
+                    numericElement(node, type, "-");
+                    return type;
+                }
+                require(operand, scalar("IntType"), type, "Operand of -");
                 return scalar("IntType");
             }
             case "RangeExpression" -> {
@@ -540,18 +556,123 @@ final class SourceBinder {
             require(rightNode, scalar("StringType"), right, "Right side of +");
             return scalar("StringType");
         }
-        if (node.kind.equals("BinaryExpression") && left != null && "ArrayType".equals(left.kind())) {
-            require(leftNode, TypeInferenceTypes.array("IntType"), left, "Left side of " + operator);
-            if (right != null && !"IntType".equals(right.kind())) {
-                require(rightNode, TypeInferenceTypes.array("IntType"), right, "Right side of " + operator);
-            }
-            return left;
+        if (node.kind.equals("BinaryExpression") && (isArray(left) || isArray(right))) {
+            if (isArray(left)) return elementwise(node, leftNode, left, rightNode, right, operator);
+            // the single value is on the left; unknown, it may be an array of another shape
+            if (left != null) require(leftNode, numericElement(node, right, operator), left, "Left side of " + operator);
+            return right;
         }
         // an unknown left side may be an array, so it decides nothing
         if (node.kind.equals("BinaryExpression") && left == null) return null;
-        require(leftNode, scalar("IntType"), left, "Left side of " + operator);
-        require(rightNode, scalar("IntType"), right, "Right side of " + operator);
-        return scalar("IntType");
+        Node number = scalar(isDouble(left) ? "DoubleType" : "IntType");
+        require(leftNode, number, left, "Left side of " + operator);
+        require(rightNode, number, right, "Right side of " + operator);
+        return number;
+    }
+
+    /** The array members whose result type depends on the shape of the array. */
+    private Node shaped(SourceNode node, SourceNode receiver, Node type, Environment env) {
+        String name = node.property("name");
+        List<Node> values = node.children("arguments");
+        if (node.property("call") == null) throw error(node, "Call '" + name + "' with ()");
+        boolean aggregate = Set.of("sum", "min", "max", "mean").contains(name);
+        int arity = name.equals("reshape") ? 2 : name.equals("flatten") ? 0
+                : aggregate ? Math.min(values.size(), 1) : 1;
+        if (values.size() != arity) throw error(node, argumentCount(name, arity, values.size()));
+        int depth = rank(type);
+        Node element = type;
+        while (isArray(element)) element = element.child("elementType");
+        if (element == null) throw error(node, "Cannot tell the element type; add a type annotation");
+        node.children.clear();
+        node.add("array", receiver);
+        node.with("rank", Integer.toString(depth));
+        Node result;
+        if (aggregate) {
+            numericElement(node, type, name);
+            node.kind = "ArrayAggregate";
+            node.with("operation", name).with("element", element.kind());
+            result = name.equals("mean") ? new SourceNode("DoubleType") : element;
+            if (arity == 1) {
+                if (depth != 2) throw error(node, name + " takes an axis only for a matrix, not " + name(type));
+                node.add("value", values.get(0));
+                require(values.get(0), scalar("IntType"), expression((SourceNode) values.get(0), scalar("IntType"), env),
+                        "Axis of " + name);
+                result = nested(result, 1);
+            }
+        } else if (name.equals("flatten")) {
+            node.kind = "ArrayFlatten";
+            result = nested(element, 1);
+        } else if (name.equals("reshape")) {
+            node.kind = "ArrayReshape";
+            node.add("start", values.get(0));
+            node.add("end", values.get(1));
+            for (Node size : values) {
+                require(size, scalar("IntType"), expression((SourceNode) size, scalar("IntType"), env), "Size of " + name);
+            }
+            result = nested(element, 2);
+        } else {
+            SourceNode value = (SourceNode) values.get(0);
+            node.add("value", value);
+            node.kind = "ArraySelect";
+            require(value, nested(new SourceNode("BoolType"), depth), expression(value, null, env), "Mask of select");
+            result = nested(element, 1);
+        }
+        return resultType(node, result);
+    }
+
+    /** `element` inside `depth` levels of arrays. */
+    private static Node nested(Node element, int depth) {
+        if (depth == 0) return element;
+        SourceNode type = SourceNode.copy(element);
+        for (int i = 0; i < depth; i++) type = new SourceNode("ArrayType").add("elementType", type);
+        return type;
+    }
+
+    /** Keeps the checked result type on the node, for the inference that runs later. */
+    private Node resultType(SourceNode node, Node type) {
+        SourceNode copy = SourceNode.copy(type);
+        node.add("resultType", copy);
+        parents.put(copy, node);
+        return copy;
+    }
+
+    /** `array op value`: the value is one element, or an array of them with any number of dimensions. */
+    private Node elementwise(SourceNode node, SourceNode leftNode, Node left, SourceNode rightNode, Node right,
+            String operator) {
+        Node element = numericElement(node, left, operator);
+        if (right == null) return left;
+        if (!isArray(right)) {
+            require(rightNode, element, right, "Right side of " + operator);
+            return left;
+        }
+        SourceNode wanted = new SourceNode(element.kind());
+        for (int i = rank(right); i > 0; i--) wanted = new SourceNode("ArrayType").add("elementType", wanted);
+        require(rightNode, wanted, right, "Right side of " + operator);
+        return rank(right) > rank(left) ? right : left;
+    }
+
+    private static int rank(Node type) {
+        int count = 0;
+        for (; isArray(type); type = type.child("elementType")) count++;
+        return count;
+    }
+
+    private Node numericElement(SourceNode node, Node array, String operator) {
+        Node element = array;
+        while (isArray(element)) element = element.child("elementType");
+        if (element == null || !("IntType".equals(element.kind()) || "DoubleType".equals(element.kind()))) {
+            throw error(node, operator + " needs an array of Int or Double, not " + name(array));
+        }
+        return element;
+    }
+
+    private static boolean isArray(Node type) {
+        return type != null && "ArrayType".equals(type.kind());
+    }
+
+    private static SourceNode doubles(Node type) {
+        return isArray(type) ? new SourceNode("ArrayType").add("elementType", doubles(type.child("elementType")))
+                : new SourceNode("DoubleType");
     }
 
     private Node comparison(SourceNode node, Environment env) {
@@ -567,12 +688,33 @@ final class SourceBinder {
             expression(operand, null, env);
             return scalar("BoolType");
         }
+        Node first = expression(leftNode, null, env);
+        Node second = expression(rightNode, equality && !isArray(first) ? first : null, env);
+        if (isArray(first) || isArray(second)) {
+            // element by element: a Bool array of the shape NumPy would give
+            SourceNode side = isArray(first) ? leftNode : rightNode;
+            Node array = isArray(first) ? first : second, other = isArray(first) ? second : first;
+            // any elements can be tested for equality; only numbers have an order
+            Node element = array;
+            while (isArray(element)) element = element.child("elementType");
+            if (!equality) numericElement(side, array, operator);
+            else if (element == null) throw error(side, "Cannot tell the element type; add a type annotation");
+            int depth = Math.max(rank(array), rank(other));
+            if (other != null) {
+                require(isArray(first) ? rightNode : leftNode, nested(element, rank(other)), other,
+                        (isArray(first) ? "Right" : "Left") + " side of " + operator);
+            }
+            return resultType(node, nested(new SourceNode("BoolType"), depth));
+        }
         if (!equality) {
-            require(leftNode, scalar("IntType"), expression(leftNode, null, env), "Left side of " + operator);
-            require(rightNode, scalar("IntType"), expression(rightNode, null, env), "Right side of " + operator);
+            Node ordered = scalar(isDouble(first) ? "DoubleType"
+                    : first != null && "StringType".equals(first.kind()) ? "StringType" : "IntType");
+            if ("StringType".equals(ordered.kind())) node.with("textOrder", "true");
+            require(leftNode, ordered, first, "Left side of " + operator);
+            require(rightNode, ordered, second, "Right side of " + operator);
             return scalar("BoolType");
         }
-        Node left = expression(leftNode, null, env), right = expression(rightNode, left, env);
+        Node left = first, right = second;
         if (left != null && right != null && !assignable(strip(left), strip(right)) && !assignable(strip(right), strip(left))) {
             throw error(node, "Cannot compare " + name(left) + " with " + name(right));
         }
@@ -865,8 +1007,17 @@ final class SourceBinder {
         if (body != null) {
             require(body, returnType, expression(body, returnType, env), "Lambda body");
         } else {
-            block(implementation.node("body"), env);
-            if (!returns(implementation.child("body"))) throw error(implementation, "Lambda may finish without return");
+            SourceNode block = implementation.node("body");
+            block(block, env);
+            if (!returns(block)) {
+                if (returnType == null || !"UnitType".equals(returnType.kind())) {
+                    throw error(implementation, "Lambda may finish without return");
+                }
+                SourceNode end = new SourceNode("ReturnStatement").add("value", new SourceNode("UnitLiteral"));
+                block.add("statements", end);
+                parents.put(end, block);
+                parents.put(end.node("value"), end);
+            }
         }
         returnType = outerReturn;
         yieldType = outerYield;
@@ -1087,6 +1238,10 @@ final class SourceBinder {
         int arguments = node.children("arguments").size();
         boolean called = node.property("call") != null;
         List<Node> values = node.children("arguments");
+        if (type.kind().equals("ArrayType") && (Set.of("flatten", "reshape", "select").contains(name)
+                || Set.of("sum", "min", "max", "mean").contains(name) && (arguments > 0 || rank(type) > 1))) {
+            return shaped(node, receiver, type, env);
+        }
         String kind = null, role = "operand";
         int arity = 0;
         String owner = type.kind();
@@ -1115,7 +1270,10 @@ final class SourceBinder {
                 arity = 1;
             }
         } else if (owner.equals("IntType")) {
-            kind = name.equals("abs") ? "IntAbsolute" : name.equals("sign") ? "IntSign" : null;
+            kind = name.equals("abs") ? "IntAbsolute" : name.equals("sign") ? "IntSign"
+                    : name.equals("toDouble") ? "NumberOperation" : null;
+        } else if (owner.equals("DoubleType")) {
+            kind = Set.of("abs", "sqrt", "toInt", "floor", "ceil", "round").contains(name) ? "NumberOperation" : null;
         } else if (owner.equals("ArrayType")) {
             role = "array";
             kind = switch (name) {
@@ -1134,11 +1292,15 @@ final class SourceBinder {
                 case "append" -> "ArrayAppend";
                 case "concat" -> "ArrayConcat";
                 case "updated" -> "ArrayUpdated";
+                case "slice" -> "ArraySlice";
+                case "indexOf" -> "ArrayIndexOf";
+                case "transpose" -> "ArrayTranspose";
+                case "toDouble", "mean", "dot" -> "ArrayNumeric";
                 default -> null;
             };
             if (Set.of("map", "filter", "any", "all", "find", "join").contains(name)) arity = 1;
-            if (name.equals("append") || name.equals("concat")) arity = 1;
-            if (name.equals("fold") || name.equals("updated")) arity = 2;
+            if (name.equals("append") || name.equals("concat") || name.equals("indexOf") || name.equals("dot")) arity = 1;
+            if (name.equals("fold") || name.equals("updated") || name.equals("slice")) arity = 2;
             if (name.equals("join")) role = "left";
         } else if (owner.equals("ResultType")) {
             kind = switch (name) {
@@ -1156,7 +1318,13 @@ final class SourceBinder {
         node.kind = kind;
         node.children.clear();
         node.add(role, receiver);
-        if (kind.equals("ArrayReduction")) node.with("operation", name);
+        if (kind.equals("NumberOperation")) node.with("operation", name);
+        if (kind.equals("ArrayTranspose") && rank(type) < 2) throw error(node, "transpose needs a matrix, not " + name(type));
+        Node reduced = kind.equals("ArrayReduction") && isDouble(type.child("elementType")) ? scalar("DoubleType") : null;
+        if (kind.equals("ArrayReduction")) {
+            node.with("operation", name);
+            if (reduced != null) node.with("element", "DoubleType");
+        }
         if (role.equals("left")) {
             node.add("right", values.get(0));
             Node wanted = scalar(kind.equals("StringRepeat") ? "IntType" : "StringType");
@@ -1177,6 +1345,36 @@ final class SourceBinder {
             Node value = values.get(values.size() - 1);
             node.add("value", value);
             require(value, element, expression((SourceNode) value, element, env), "Element of " + name);
+        } else if (kind.equals("ArrayNumeric")) {
+            node.with("operation", name);
+            Node element = numericElement(node, type, name);
+            boolean vector = !isArray(type.child("elementType"));
+            boolean matrix = !vector && !isArray(type.child("elementType").child("elementType"));
+            Node result;
+            if (name.equals("toDouble")) {
+                if (!"IntType".equals(element.kind())) throw error(node, "toDouble needs Int elements, not " + name(type));
+                result = doubles(type);
+            } else if (name.equals("mean")) {
+                if (!vector) throw error(node, "mean needs a one-dimensional array, not " + name(type));
+                result = scalar("DoubleType");
+            } else {
+                if (!vector && !matrix) throw error(node, "dot needs vectors or matrices, not " + name(type));
+                node.add("other", values.get(0));
+                require(values.get(0), type, expression((SourceNode) values.get(0), type, env), "Argument of dot");
+                result = vector ? element : type;
+            }
+            SourceNode copy = SourceNode.copy(result);
+            node.add("resultType", copy);
+            parents.put(copy, node);
+        } else if (kind.equals("ArraySlice")) {
+            Node wanted = scalar("IntType");
+            node.add("start", values.get(0));
+            node.add("end", values.get(1));
+            for (Node bound : values) require(bound, wanted, expression((SourceNode) bound, wanted, env), "Bound of " + name);
+        } else if (kind.equals("ArrayIndexOf")) {
+            Node element = type.child("elementType");
+            node.add("value", values.get(0));
+            require(values.get(0), element, expression((SourceNode) values.get(0), element, env), "Argument of " + name);
         } else if (kind.equals("ArrayConcat")) {
             node.add("other", values.get(0));
             require(values.get(0), type, expression((SourceNode) values.get(0), type, env), "Argument of " + name);
@@ -1189,7 +1387,7 @@ final class SourceBinder {
             node.add("function", values.get(0));
             expression((SourceNode) values.get(0), null, env);
         }
-        if (Set.of("sum", "min", "max").contains(name)) require(receiver, TypeInferenceTypes.array("IntType"), type, name);
+        if (Set.of("sum", "min", "max").contains(name)) require(receiver, TypeInferenceTypes.array(reduced != null ? "DoubleType" : "IntType"), type, name);
         return typeOf(node, env);
     }
 
@@ -1294,6 +1492,10 @@ final class SourceBinder {
         if (type == null || !"TypeParameterType".equals(type.kind())) return type;
         List<Node> parts = TypeArguments.boundParts(type.target().child("upperBound"), 0);
         return parts.isEmpty() ? null : strip(parts.get(0));
+    }
+
+    private static boolean isDouble(Node type) {
+        return type != null && "DoubleType".equals(type.kind());
     }
 
     private static Node strip(Node type) {

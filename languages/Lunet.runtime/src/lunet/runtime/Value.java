@@ -4,9 +4,11 @@ import java.util.List;
 
 public sealed interface Value permits Value.IntValue, Value.StringValue, Value.BoolValue,
         Value.ArrayValue, Value.RangeValue, Value.RecordValue, Value.NullValue, Value.TaskValue, Value.ResultValue,
-        Value.ObjectValue, Value.LambdaValue, Value.FunctionValue, Value.EnumValue {
+        Value.ObjectValue, Value.LambdaValue, Value.FunctionValue, Value.EnumValue, Value.DoubleValue, Value.UnitValue {
     static String display(Value value) {
         if (value instanceof IntValue integer) return Integer.toString(integer.value());
+        if (value instanceof DoubleValue number) return Double.toString(number.value());
+        if (value instanceof UnitValue) return "()";
         if (value instanceof BoolValue bool) return Boolean.toString(bool.value());
         if (value instanceof StringValue string) return string.value();
         if (value instanceof NullValue) return "null";
@@ -34,6 +36,15 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
     }
 
     record IntValue(int value) implements Value {}
+    /** Always finite, and there is no negative zero, so equals agrees with ==. */
+    record DoubleValue(double value) implements Value {
+        public DoubleValue {
+            if (!Double.isFinite(value)) throw new RuntimeError("Double overflow");
+            value = value + 0.0;
+        }
+    }
+    /** The result of a function that returns nothing. */
+    record UnitValue() implements Value {}
     /** One entry of an enum with the values of its fields, which are immutable. */
     record EnumValue(Node declaration, Node entry, java.util.List<Node> typeArguments, java.util.List<Value> fields) implements Value {
         public EnumValue {

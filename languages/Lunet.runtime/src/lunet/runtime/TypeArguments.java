@@ -201,7 +201,7 @@ final class TypeArguments {
                 }
                 for (Node argument : type.children("typeArguments")) requireClosed(argument, depth + 1);
             }
-            case "IntType", "StringType", "BoolType", "AnyType", "IntRangeType", "TaskType", "NothingType" -> { }
+            case "IntType", "StringType", "BoolType", "AnyType", "IntRangeType", "TaskType", "NothingType", "DoubleType", "UnitType" -> { }
             case "ResultType" -> {
                 for (Node argument : type.children("typeArguments")) requireClosed(argument, depth + 1);
             }

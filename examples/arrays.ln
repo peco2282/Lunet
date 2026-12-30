@@ -1,0 +1,58 @@
+// 配列の要素ごとの演算
+import "../stdlib/array.ln"
+
+val x = [1.0, 2.0, 3.0]
+val y = [10.0, 20.0, 30.0]
+
+print(x + y)
+print(y / x)
+print(x * 2.0)
+print(100.0 - x)
+print(-x)
+print([7, 8, 9] % 4)
+
+// 行列
+val a = [[1, 2], [3, 4]]
+val b = [[5, 6], [7, 8]]
+print(a + b)
+print(a * b)        // 要素ごと
+print(a.dot(b))     // 行列の積
+print([1, 2].dot([3, 4]))
+
+var total = [0.0, 0.0, 0.0]
+for i in 0 ..< 3 { total += x }
+print(total)
+
+// Int と Double は自動では変換しない
+val counts = [2, 4, 6]
+print(counts.toDouble() * 0.5)
+print(counts.mean())
+print(x.map((v) => v.sqrt()).slice(0, 2))
+
+// 形の違う配列は、NumPyと同じように補う
+val table = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+print(table + [10.0, 20.0, 30.0])   // 各行に足す
+print(table * [[10.0], [100.0]])    // 行ごとに掛ける
+print(table.transpose())
+
+print(zeros(3))
+print(ones(2) * 7.0)
+print(zerosMatrix(2, 3))
+print(onesMatrix(2, 2) + identity(2))
+
+// 要素ごとの比較と、条件に合う要素の取り出し
+val temperatures = [18.5, 25.0, 31.2, 22.4]
+print(temperatures > 24.0)
+print(temperatures.select(temperatures > 24.0))
+
+// 形を変える
+val grid = [1, 2, 3, 4, 5, 6].reshape(2, 3)
+print(grid)
+print(grid.flatten())
+
+// 全体、列ごと（軸0）、行ごと（軸1）の集計
+print(grid.sum())
+print(grid.sum(0))
+print(grid.sum(1))
+print(grid.mean(0))
+print(grid.max(1))

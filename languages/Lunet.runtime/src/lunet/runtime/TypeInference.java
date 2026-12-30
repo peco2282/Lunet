@@ -299,13 +299,26 @@ final class TypeInference {
         // Closed portions of the signature are checked by the normal call evaluator.
     }
 
+    private static int dimensions(Node type) {
+        int count = 0;
+        for (; type != null && "ArrayType".equals(type.kind()) && count < 64; type = type.child("elementType")) count++;
+        return count;
+    }
+
     private Node expression(Node expression, Environment caller, int depth) {
         limit(depth);
         if (expression == null) throw new RuntimeError("Missing expression for type inference");
         return switch (expression.kind()) {
+            case "ArrayFlatten", "ArrayReshape", "ArrayAggregate", "ArraySelect" -> expression.child("resultType");
             case "IntLiteral" -> scalar("IntType");
             case "StringLiteral", "StringTemplate" -> scalar("StringType");
-            case "BoolLiteral", "ComparisonExpression", "StringComparisonExpression", "BoolComparisonExpression",
+            case "DoubleLiteral" -> scalar("DoubleType");
+            case "UnitLiteral" -> scalar("UnitType");
+            case "NumberOperation" -> scalar(Set.of("toDouble", "abs", "sqrt").contains(expression.property("operation"))
+                    ? "DoubleType" : "IntType");
+            case "ComparisonExpression" -> expression.child("resultType") != null
+                    ? expression.child("resultType") : scalar("BoolType");
+            case "BoolLiteral", "StringComparisonExpression", "BoolComparisonExpression",
                  "LogicalBinaryExpression", "LogicalNotExpression", "TypeTestExpression", "InExpression",
                  "NullCheckExpression" -> scalar("BoolType");
             case "VariableReference" -> {
@@ -381,10 +394,25 @@ final class TypeInference {
             }
             case "BinaryExpression" -> {
                 Node left = expression(expression.child("left"), caller, depth + 1);
-                yield "ArrayType".equals(caller.resolveType(left).kind()) ? left : scalar("IntType");
+                String kind = caller.resolveType(left).kind();
+                if (expression.property("broadcast") != null) {
+                    // the operand with more dimensions gives the shape
+                    Node right = expression(expression.child("right"), caller, depth + 1);
+                    if (dimensions(caller.resolveType(right)) > dimensions(caller.resolveType(left))) yield right;
+                }
+                if ("ArrayType".equals(kind)) yield left;
+                yield "DoubleType".equals(kind) ? left : scalar("IntType");
             }
-            case "ArrayLength", "ArraySize", "ArrayReduction", "StringLength", "IntAbsolute", "IntSign",
-                 "RemainderExpression", "NegateExpression" -> scalar("IntType");
+            case "RemainderExpression", "NegateExpression" -> {
+                Node first = expression(expression.child("NegateExpression".equals(expression.kind()) ? "operand" : "left"),
+                        caller, depth + 1);
+                String kind = caller.resolveType(first).kind();
+                if ("ArrayType".equals(kind)) yield first;
+                yield scalar("DoubleType".equals(kind) ? "DoubleType" : "IntType");
+            }
+            case "ArrayNumeric" -> expression.child("resultType");
+            case "ArrayReduction" -> scalar("DoubleType".equals(expression.property("element")) ? "DoubleType" : "IntType");
+            case "ArrayLength", "ArraySize", "ArrayIndexOf", "StringLength", "IntAbsolute", "IntSign" -> scalar("IntType");
             case "StringTrim", "StringLowercase", "StringUppercase", "ToStringExpression",
                  "StringConcatenation", "StringRemovePrefix", "StringRemoveSuffix", "StringRepeat", "ArrayJoin" -> scalar("StringType");
             case "StringSplit" -> wrapper("ArrayType", "elementType", scalar("StringType"));
@@ -400,7 +428,7 @@ final class TypeInference {
                 Node element = array.child("elementType");
                 yield element != null && "NullableType".equals(element.kind()) ? element : wrapper("NullableType", "baseType", element);
             }
-            case "ArrayReverse", "ArrayDistinct", "ArraySorted", "ArrayFilter", "ArrayAppend", "ArrayConcat", "ArrayUpdated" -> expression(operand(expression), caller, depth + 1);
+            case "ArrayReverse", "ArrayDistinct", "ArraySorted", "ArrayFilter", "ArrayAppend", "ArrayConcat", "ArrayUpdated", "ArraySlice", "ArrayTranspose" -> expression(operand(expression), caller, depth + 1);
             case "ArrayAccess" -> {
                 Node array = caller.resolveType(expression(operand(expression), caller, depth + 1));
                 if (!"ArrayType".equals(array.kind())) throw new RuntimeError("Expected array during type inference");
@@ -708,7 +736,7 @@ final class TypeInference {
     }
 
     private static boolean literal(Node node) {
-        return node != null && Set.of("IntLiteral", "StringLiteral", "BoolLiteral").contains(node.kind());
+        return node != null && Set.of("IntLiteral", "StringLiteral", "BoolLiteral", "DoubleLiteral").contains(node.kind());
     }
 
     /**
