@@ -2,6 +2,13 @@
 
 このファイルはプロジェクト全体に適用します。プロジェクト概要・現状・手動確認手順は[README.md](README.md)、現行仕様は[docs/LANGUAGE_SPEC.md](docs/LANGUAGE_SPEC.md)、残項目は[docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md)を参照してください。
 
+## 方針（2026-12-30決定）
+
+- **本体はテキスト版`.ln`です。** MPS版は現状で凍結し、新機能は`.ln`だけに追加します。依頼がない限りMPSモデルへ機能を追加しません。以下のMPSに関する指針と仕様は、MPSモデルを扱うときに適用します。
+- **数値計算を先に実用にします。** 汎用の言語を目指す方針は変えません。
+- **実行は当面インタプリタです。** 将来はインタプリタでもバイナリでも動くようにする構想で、独自バイナリ形式も検討対象です（未着手・方式未定）。
+- **まず自分用です。** 公開とライセンスは後で判断します。
+
 ## 作業の基本
 
 - ユーザーへの説明・変更報告・ドキュメントは、特に指定がなければ日本語で記述します。
@@ -48,7 +55,7 @@
 - 関数はFile直下のみ登録し、引数は呼び出し元で評価、関数環境の親はグローバル環境です。呼び出し元のローカルスコープを動的に捕捉しないでください。private `ReturnSignal`と利用者向け`RuntimeError`を区別します。
 - Intは32bit・オーバーフロー検査付き、除算は0方向へ切り捨て、ゼロ除算はエラーです。Bool演算は短絡評価です。既定予算は100,000ステップ・評価深度128です。設定可能な評価深度は10,000以下で、`.ln`の実行入口だけが10,000を使います（129以上ではInterpreterが大きいスタックのスレッドで実行します）。保存済みモデルとMPSからの実行は128のままです。AST包含深度は固定128です。
 - 全経路returnの静的保証はなく、戻り値なしの関数終了は実行時エラーです。未実行の不正部分を必ず実行時検査するとは保証しません。
-- `SavedModel`は保存済みpersistence v9のローカル実参照を読む限定ローダーです。live `SNode`アダプター、MPS Run Configurationは未実装です。テキストの`.ln`は`SourceParser`が限定構文を読みます（`docs/TEXT_SYNTAX.md`。`SourceBinder`が型で決まる名前を解決して実行前に型を検査し、MPSの型規則とは別実装です。MPS側の文法を増やしたら`.ln`と`tests/SandboxRoundTripTest.java`も合わせます）。将来のMPS接続は管理されたread action内でidentityを保つ`Node`スナップショットを作る設計を維持してください。
+- `SavedModel`は保存済みpersistence v9のローカル実参照を読む限定ローダーです。live `SNode`アダプター、MPS Run Configurationは未実装です。テキストの`.ln`は`SourceParser`が限定構文を読みます（`docs/TEXT_SYNTAX.md`。`SourceBinder`が型で決まる名前を解決して実行前に型を検査し、MPSの型規則とは別実装です。`.ln`だけの機能をMPSへ反映する必要はありません。Interpreterは保存済みモデルの実行と共用なので、その挙動を壊さないでください。依頼を受けてMPS側の文法を増やした場合は、`.ln`と`tests/SandboxRoundTripTest.java`も合わせます）。将来のMPS接続は管理されたread action内でidentityを保つ`Node`スナップショットを作る設計を維持してください。
 - `while`等のループも実行予算を消費し、`var`は専用slotで扱って既存`val`を可変化しないでください。ユーザー型（record・class・interface）は実装済みです。標準ライブラリの明示的callable抽象（`NativeFunction`／`NativeLibrary`と`NativeFunctionDeclaration`）を実装済みです。ホスト関数はレジストリへの明示登録だけで公開し、reflectionで暗黙公開しないでください。メソッド参照`::receiver.method`はレシーバを一度だけ評価して束縛し、実行時クラスの実装を呼びます（静的な宣言名だけで呼び先を固定しない）。
 
 ## 変更時の検証
