@@ -309,13 +309,16 @@ final class TypeInference {
         limit(depth);
         if (expression == null) throw new RuntimeError("Missing expression for type inference");
         return switch (expression.kind()) {
+            case "MaskExpression", "MaskNot" -> expression.child("resultType");
+            case "StringChars" -> wrapper("ArrayType", "elementType", scalar("StringType"));
             case "ArrayFlatten", "ArrayReshape", "ArrayAggregate", "ArraySelect" -> expression.child("resultType");
             case "IntLiteral" -> scalar("IntType");
             case "StringLiteral", "StringTemplate" -> scalar("StringType");
             case "DoubleLiteral" -> scalar("DoubleType");
             case "UnitLiteral" -> scalar("UnitType");
-            case "NumberOperation" -> scalar(Set.of("toDouble", "abs", "sqrt").contains(expression.property("operation"))
-                    ? "DoubleType" : "IntType");
+            case "NumberOperation" -> expression.child("resultType") != null ? expression.child("resultType")
+                    : scalar(Set.of("toInt", "floor", "ceil", "round").contains(expression.property("operation"))
+                            ? "IntType" : "DoubleType");
             case "ComparisonExpression" -> expression.child("resultType") != null
                     ? expression.child("resultType") : scalar("BoolType");
             case "BoolLiteral", "StringComparisonExpression", "BoolComparisonExpression",
@@ -431,7 +434,12 @@ final class TypeInference {
             case "ArrayReverse", "ArrayDistinct", "ArraySorted", "ArrayFilter", "ArrayAppend", "ArrayConcat", "ArrayUpdated", "ArraySlice", "ArrayTranspose" -> expression(operand(expression), caller, depth + 1);
             case "ArrayAccess" -> {
                 Node array = caller.resolveType(expression(operand(expression), caller, depth + 1));
+                if ("StringType".equals(array.kind())) yield scalar("StringType");
                 if (!"ArrayType".equals(array.kind())) throw new RuntimeError("Expected array during type inference");
+                Node index = expression.child("index");
+                // a range index keeps the array
+                if ("RangeExpression".equals(index.kind()) || "IntRangeType".equals(
+                        caller.resolveType(expression(index, caller, depth + 1)).kind())) yield array;
                 yield array.child("elementType");
             }
             case "ConditionalExpression", "IfExpression" -> {

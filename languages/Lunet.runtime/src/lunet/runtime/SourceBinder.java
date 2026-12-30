@@ -378,7 +378,14 @@ final class SourceBinder {
                 return scalar("BoolType");
             }
             case "LogicalNotExpression" -> {
-                requireKind(node.node("operand"), "BoolType", "Bool", "Operand of !", env);
+                SourceNode operand = node.node("operand");
+                Node type = widen(expression(operand, scalar("BoolType"), env));
+                if (isArray(type)) {
+                    require(operand, nested(new SourceNode("BoolType"), rank(type)), type, "Operand of !");
+                    node.kind = "MaskNot";
+                    return resultType(node, type);
+                }
+                require(operand, scalar("BoolType"), type, "Operand of !");
                 return scalar("BoolType");
             }
             case "NegateExpression" -> {
@@ -498,10 +505,17 @@ final class SourceBinder {
             }
             case "ArrayAccess" -> {
                 Node array = widen(expression(node.node("array"), null, env));
-                requireKind(node.node("index"), "IntType", "Int", "Index", env);
+                SourceNode index = node.node("index");
+                Node position = widen(expression(index, null, env));
+                boolean range = position != null && "IntRangeType".equals(position.kind());
+                if (!range) require(index, scalar("IntType"), position, "Index");
                 if (array == null) return null;
-                if (!"ArrayType".equals(array.kind())) throw error(node, "[] needs an array, not " + name(array));
-                return array.child("elementType");
+                if ("StringType".equals(array.kind())) return scalar("StringType");
+                if (!"ArrayType".equals(array.kind())) throw error(node, "[] needs an array or a String, not " + name(array));
+                return range ? array : array.child("elementType");
+            }
+            case "MaskExpression" -> {
+                return mask(node, env);
             }
             default -> {
                 for (List<Node> children : node.children.values()) {
@@ -568,6 +582,28 @@ final class SourceBinder {
         require(leftNode, number, left, "Left side of " + operator);
         require(rightNode, number, right, "Right side of " + operator);
         return number;
+    }
+
+    private static final Set<String> MATH = Set.of("abs", "sqrt", "exp", "log", "sin", "cos", "toInt", "floor", "ceil", "round");
+
+    /** A number function applied to every element, keeping the shape. */
+    private Node mathOnArray(SourceNode node, SourceNode receiver, Node type) {
+        String name = node.property("name");
+        if (node.property("call") == null) throw error(node, "Call '" + name + "' with ()");
+        if (!node.children("arguments").isEmpty()) {
+            throw error(node, argumentCount(name, 0, node.children("arguments").size()));
+        }
+        Node element = numericElement(node, type, name);
+        boolean whole = Set.of("toInt", "floor", "ceil", "round").contains(name);
+        if (!name.equals("abs") && !"DoubleType".equals(element.kind())) {
+            throw error(node, name + " needs Double elements, not " + name(type));
+        }
+        Node result = nested(new SourceNode(whole ? "IntType" : name.equals("abs") ? element.kind() : "DoubleType"), rank(type));
+        node.kind = "NumberOperation";
+        node.children.clear();
+        node.add("operand", receiver);
+        node.with("operation", name);
+        return resultType(node, result);
     }
 
     /** The array members whose result type depends on the shape of the array. */
@@ -673,6 +709,20 @@ final class SourceBinder {
     private static SourceNode doubles(Node type) {
         return isArray(type) ? new SourceNode("ArrayType").add("elementType", doubles(type.child("elementType")))
                 : new SourceNode("DoubleType");
+    }
+
+    /** `&` and `|` of Bools, element by element for arrays. */
+    private Node mask(SourceNode node, Environment env) {
+        String operator = node.property("operator");
+        int depth = 0;
+        for (String role : List.of("left", "right")) {
+            SourceNode side = node.node(role);
+            Node type = widen(expression(side, null, env));
+            require(side, nested(new SourceNode("BoolType"), rank(type)), type,
+                    (role.equals("left") ? "Left" : "Right") + " side of " + operator);
+            depth = Math.max(depth, rank(type));
+        }
+        return resultType(node, nested(new SourceNode("BoolType"), depth));
     }
 
     private Node comparison(SourceNode node, Environment env) {
@@ -1242,6 +1292,7 @@ final class SourceBinder {
                 || Set.of("sum", "min", "max", "mean").contains(name) && (arguments > 0 || rank(type) > 1))) {
             return shaped(node, receiver, type, env);
         }
+        if (type.kind().equals("ArrayType") && MATH.contains(name)) return mathOnArray(node, receiver, type);
         String kind = null, role = "operand";
         int arity = 0;
         String owner = type.kind();
@@ -1253,6 +1304,7 @@ final class SourceBinder {
                 case "uppercase" -> "StringUppercase";
                 case "length" -> "StringLength";
                 case "isBlank" -> "StringIsBlank";
+                case "chars" -> "StringChars";
                 default -> null;
             };
             if (kind == null) {
@@ -1273,7 +1325,7 @@ final class SourceBinder {
             kind = name.equals("abs") ? "IntAbsolute" : name.equals("sign") ? "IntSign"
                     : name.equals("toDouble") ? "NumberOperation" : null;
         } else if (owner.equals("DoubleType")) {
-            kind = Set.of("abs", "sqrt", "toInt", "floor", "ceil", "round").contains(name) ? "NumberOperation" : null;
+            kind = MATH.contains(name) ? "NumberOperation" : null;
         } else if (owner.equals("ArrayType")) {
             role = "array";
             kind = switch (name) {

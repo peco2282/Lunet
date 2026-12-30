@@ -598,7 +598,7 @@ public final class Interpreter {
                 case "ArrayAny", "ArrayAll", "ArrayFind" -> searchArray(node, env);
                 case "ArrayFold" -> foldArray(node, env);
                 case "StringTrim", "StringLowercase", "StringUppercase", "StringLength",
-                        "StringIsBlank", "IntAbsolute", "IntSign", "ToStringExpression" -> utility(node, env);
+                        "StringIsBlank", "StringChars", "IntAbsolute", "IntSign", "ToStringExpression" -> utility(node, env);
                 case "ArrayDistinct" -> distinctArray(node, env);
                 case "ArraySorted" -> sortedArray(node, env);
                 case "ArrayLength", "ArraySize" -> {
@@ -668,6 +668,9 @@ public final class Interpreter {
                     if (operand == Integer.MIN_VALUE) throw new RuntimeError("Integer overflow");
                     yield new Value.IntValue(-operand);
                 }
+                case "MaskExpression" -> elementwise(evaluateExpression(node.child("left"), env),
+                        evaluateExpression(node.child("right"), env), operator(node));
+                case "MaskNot" -> not(evaluateExpression(node.child("operand"), env));
                 case "LogicalNotExpression" -> new Value.BoolValue(!bool(evaluateExpression(node.child("operand"), env)));
                 case "LogicalBinaryExpression" -> {
                     boolean left = bool(evaluateExpression(node.child("left"), env));
@@ -1766,8 +1769,20 @@ public final class Interpreter {
     /** Conversions and functions of Int and Double. */
     private Value numberOperation(Node node, Environment env) {
         Value value = evaluateExpression(node.child("operand"), env);
-        String operation = node.property("operation");
+        return numberOperation(value, node.property("operation"));
+    }
+
+    /** Applied to a number, or to every number in an array of any depth. */
+    private Value numberOperation(Value value, String operation) {
+        if (value instanceof Value.ArrayValue items) {
+            tick();
+            return new Value.ArrayValue(items.values().stream().map(v -> numberOperation(v, operation)).toList());
+        }
         if ("toDouble".equals(operation)) return new Value.DoubleValue(integer(value));
+        if ("abs".equals(operation) && value instanceof Value.IntValue whole) {
+            if (whole.value() == Integer.MIN_VALUE) throw new RuntimeError("Integer overflow in abs");
+            return new Value.IntValue(Math.abs(whole.value()));
+        }
         double number = number(value);
         return switch (operation) {
             case "abs" -> new Value.DoubleValue(Math.abs(number));
@@ -1775,6 +1790,13 @@ public final class Interpreter {
                 if (number < 0) throw new RuntimeError("sqrt requires a non-negative value");
                 yield new Value.DoubleValue(Math.sqrt(number));
             }
+            case "exp" -> new Value.DoubleValue(Math.exp(number));
+            case "log" -> {
+                if (number <= 0) throw new RuntimeError("log requires a positive value");
+                yield new Value.DoubleValue(Math.log(number));
+            }
+            case "sin" -> new Value.DoubleValue(Math.sin(number));
+            case "cos" -> new Value.DoubleValue(Math.cos(number));
             case "toInt" -> wholeNumber(number < 0 ? Math.ceil(number) : Math.floor(number));
             case "floor" -> wholeNumber(Math.floor(number));
             case "ceil" -> wholeNumber(Math.ceil(number));
@@ -1983,6 +2005,8 @@ public final class Interpreter {
     }
 
     private static Value scalarOperation(Value left, Value right, String operator) {
+        if (operator.equals("&")) return new Value.BoolValue(bool(left) & bool(right));
+        if (operator.equals("|")) return new Value.BoolValue(bool(left) | bool(right));
         if (operator.equals("==") || operator.equals("!=")) {
             return new Value.BoolValue(operator.equals("==") == sameValue(left, right));
         }
@@ -2002,6 +2026,14 @@ public final class Interpreter {
         }
         if (value instanceof Value.DoubleValue number) return new Value.DoubleValue(-number.value());
         return intOperation(0, integer(value), "-");
+    }
+
+    private Value not(Value value) {
+        if (value instanceof Value.ArrayValue items) {
+            tick();
+            return new Value.ArrayValue(items.values().stream().map(this::not).toList());
+        }
+        return new Value.BoolValue(!bool(value));
     }
 
     private Value toDoubles(Value value) {
@@ -2247,10 +2279,42 @@ public final class Interpreter {
     }
 
     private Value arrayAccess(Node node, Environment env) {
-        Value.ArrayValue array = array(evaluateExpression(firstChild(node, "array", "operand"), env));
-        int index = integer(evaluateExpression(node.child("index"), env));
+        Value source = evaluateExpression(firstChild(node, "array", "operand"), env);
+        Value position = evaluateExpression(node.child("index"), env);
+        // .ln also takes a range as the index, and indexes strings by character
+        if (source instanceof Value.StringValue text) return characters(text.value(), position);
+        Value.ArrayValue array = array(source);
+        if (position instanceof Value.RangeValue range) {
+            checkRange(range, array.values().size());
+            for (int i = range.start(); i < range.end(); i += 16) tick();
+            return new Value.ArrayValue(array.values().subList(range.start(), range.end()));
+        }
+        int index = integer(position);
         if (index < 0 || index >= array.values().size()) throw new RuntimeError("Array index out of bounds");
         return array.values().get(index);
+    }
+
+    private static void checkRange(Value.RangeValue range, int size) {
+        if (range.start() < 0 || range.start() > range.end() || range.end() > size) {
+            throw new RuntimeError("Range out of bounds: " + range.start() + "..<" + range.end() + " of " + size);
+        }
+    }
+
+    /** One character or a range of them, counted like length(). */
+    private static Value characters(String text, Value position) {
+        int size = text.codePointCount(0, text.length());
+        int from, to;
+        if (position instanceof Value.RangeValue range) {
+            checkRange(range, size);
+            from = range.start();
+            to = range.end();
+        } else {
+            from = integer(position);
+            if (from < 0 || from >= size) throw new RuntimeError("String index out of bounds: " + from);
+            to = from + 1;
+        }
+        int start = text.offsetByCodePoints(0, from);
+        return new Value.StringValue(text.substring(start, text.offsetByCodePoints(start, to - from)));
     }
 
     private Value reduceArray(Node node, Environment env) {
@@ -2350,6 +2414,11 @@ public final class Interpreter {
             case "StringTrim" -> new Value.StringValue(text.strip());
             case "StringLowercase" -> new Value.StringValue(text.toLowerCase(java.util.Locale.ROOT));
             case "StringUppercase" -> new Value.StringValue(text.toUpperCase(java.util.Locale.ROOT));
+            case "StringChars" -> {
+                if (text.length() > MAX_ARRAY) throw new RuntimeError("Array is too long");
+                yield new Value.ArrayValue(text.codePoints()
+                        .mapToObj(c -> (Value) new Value.StringValue(Character.toString(c))).toList());
+            }
             case "StringLength" -> new Value.IntValue(text.codePointCount(0, text.length()));
             case "StringIsBlank" -> new Value.BoolValue(text.isBlank());
             default -> throw new RuntimeError("Unknown utility");

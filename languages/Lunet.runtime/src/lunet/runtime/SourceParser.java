@@ -34,7 +34,7 @@ public final class SourceParser {
             "Double", "Unit");
     private static final List<String> SYMBOLS = List.of("??=", "..<", "?.", "?:", "=>", "->", "|>", "::", "..",
             "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "(", ")", "{", "}", "[", "]", ",", ":",
-            ";", "=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ".", "&");
+            ";", "=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ".", "&", "|");
 
     enum Kind { NAME, INT, DOUBLE, STRING, TEMPLATE, SYMBOL, END }
 
@@ -1011,6 +1011,7 @@ public final class SourceParser {
             SourceNode right = binary(rank + 1);
             String kind = switch (token.text) {
                 case "||", "&&" -> "LogicalBinaryExpression";
+                case "&", "|" -> "MaskExpression";
                 case "==", "!=", "<", "<=", ">", ">=" -> "ComparisonExpression";
                 case "concat" -> "StringConcatenation";
                 case "in" -> "InExpression";
@@ -1021,7 +1022,7 @@ public final class SourceParser {
             SourceNode node = new SourceNode(kind).at(token);
             node.add(kind.equals("RangeExpression") ? "start" : "left", left);
             node.add(kind.equals("RangeExpression") ? "end" : "right", right);
-            if (kind.equals("LogicalBinaryExpression") || kind.equals("ComparisonExpression") || kind.equals("BinaryExpression")) {
+            if (kind.equals("LogicalBinaryExpression") || kind.equals("MaskExpression") || kind.equals("ComparisonExpression") || kind.equals("BinaryExpression")) {
                 node.with("operator", token.text);
             }
             // only .ln applies these to whole arrays of any depth
@@ -1034,12 +1035,15 @@ public final class SourceParser {
         return switch (operator) {
             case "||" -> 1;
             case "&&" -> 2;
-            case "==", "!=" -> 3;
-            case "<", "<=", ">", ">=", "in", "is" -> 4;
-            case "?:" -> 5;
-            case "..", "..<" -> 6;
-            case "+", "-", "concat" -> 7;
-            case "*", "/", "%" -> 8;
+            // looser than comparisons, so `x > 0 & x < 5` needs no parentheses
+            case "|" -> 3;
+            case "&" -> 4;
+            case "==", "!=" -> 5;
+            case "<", "<=", ">", ">=", "in", "is" -> 6;
+            case "?:" -> 7;
+            case "..", "..<" -> 8;
+            case "+", "-", "concat" -> 9;
+            case "*", "/", "%" -> 10;
             default -> 0;
         };
     }
@@ -1110,7 +1114,7 @@ public final class SourceParser {
     private static boolean endsTry(Token next) {
         return next.newlineBefore || next.kind == Kind.END
                 || Set.of(")", "]", "}", ",", ";", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
-                "&&", "||", "?:", "|>", "concat").contains(next.text);
+                "&&", "||", "&", "|", "?:", "|>", "concat").contains(next.text);
     }
 
     private SourceNode update(SourceNode receiver, Token at) {

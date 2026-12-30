@@ -56,3 +56,10 @@ print(grid.sum(0))
 print(grid.sum(1))
 print(grid.mean(0))
 print(grid.max(1))
+
+// 範囲で切り出し、条件を組み合わせ、数学関数を全要素に適用する
+val samples = [1.0, 4.0, 9.0, 16.0, 25.0]
+print(samples[1 ..< 4])
+print(samples.select(samples > 2.0 & samples < 20.0))
+print(samples.sqrt())
+print(grid[0 ..< 1])

@@ -98,6 +98,7 @@ public final class SourceParserRuntimeTest {
         numbersAndUnit();
         arrays();
         shapes();
+        slicesAndMath();
 
         // what remains for the run itself
         fails("val a = 1 / 0", "Division by zero");
@@ -174,6 +175,32 @@ public final class SourceParserRuntimeTest {
         fails("val a = [[1]].sum(2)", "Axis must be 0 or 1");
         fails("val a = [1].select([1])", "Mask of select must be Array<Bool>");
         fails("val a = [[\"x\"]].sum()", "needs an array of Int or Double");
+    }
+
+    private static void slicesAndMath() {
+        value("[1, 2, 3, 4][1 ..< 3]", "[2, 3]");
+        value("[1, 2, 3][0 .. 1]", "[1]");
+        value("[[1, 2], [3, 4], [5, 6]][1 ..< 3]", "[[3, 4], [5, 6]]");
+        value("val r0 = 0 ..< 2\nval r = [7, 8, 9][r0]", "r", "[7, 8]");
+        value("\"lunet\"[1]", "u");
+        value("\"lunet\"[1 ..< 3]", "un");
+        value("\"ab\".chars()", "[a, b]");
+        value("var n = 0\nfor c in \"banana\".chars() { if c == \"a\" { n += 1 } }\nval r = n", "r", "3");
+        value("val x = [1, 5, 9]\nval r = x.select(x > 1 & x < 9)", "r", "[5]");
+        value("[true, false] | [false, false]", "[true, false]");
+        value("!([1, 2] > 1)", "[true, false]");
+        value("true & false | true", "true");
+        value("[1.0, 4.0].sqrt()", "[1.0, 2.0]");
+        value("[[-1, 2]].abs()", "[[1, 2]]");
+        value("[1.5, -1.5].round()", "[2, -1]");
+        value("(0.0).exp() + (1.0).log() + (0.0).sin() + (0.0).cos()", "2.0");
+        value("val t: Array<Double> = [0.0].exp() * 2.0\nval r = t", "r", "[2.0]");
+        fails("val a = [1, 2][0 ..< 3]", "Range out of bounds");
+        fails("val a = \"ab\"[2]", "String index out of bounds");
+        fails("val a = [1] & [true]", "Left side of & must be Array<Bool>");
+        fails("val a = 1 | true", "Left side of | must be Bool");
+        fails("val a = [1].sqrt()", "sqrt needs Double elements");
+        fails("val a = [0.0].log()", "log requires a positive value");
     }
 
     private static void numbersAndUnit() {

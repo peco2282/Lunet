@@ -73,6 +73,9 @@ print([[1, 2], [3, 4]].dot([[5, 6], [7, 8]]))   // 行列の積 [[19, 22], [43, 
 - `transpose()`は行列の行と列を入れ替えます。要素の型は問いません。
 - `== != < <= > >=`は要素ごとに比べて`Bool`の配列を返します。大小の比較は数の配列だけです。配列全体が同じかを調べるには`(a == b).all((same) => same)`と書きます（形の違いは上の規則で補われます）。
 - `select(条件)`は、条件（同じ形の`Bool`の配列）が真の要素を1次元で返します。`x.select(x > 0)`のように書きます。
+- `x > 0 & x < 5`のように`&`、`|`で条件を組み合わせます。比較より弱いので括弧は要りません。`!`も要素ごとに使えます。
+- `x[1 ..< 3]`は範囲の切り出しです。終端は含みません（`..`も`..<`と同じです）。行列では行を切り出します（列は`transpose()`してから）。
+- `abs() sqrt() exp() log() sin() cos() toInt() floor() ceil() round()`は、配列の全要素に適用できます。
 - `flatten()`は1次元に、`reshape(行, 列)`は行列にします（要素数が合う必要があります）。
 - `sum() mean() min() max()`は多次元なら全要素が対象です。行列では軸を指定でき、`sum(0)`は列ごと、`sum(1)`は行ごとです。
 - `stdlib/array.ln`を`import`すると、`zeros(n)`、`ones(n)`、`zerosMatrix(行, 列)`、`onesMatrix(行, 列)`、`identity(n)`、`filled(n, 値)`、`filledMatrix(行, 列, 値)`で`Double`の配列を作れます。
@@ -119,6 +122,7 @@ defer { }      cancel task       yield value
 | --- | --- |
 | `c ? a : b`、`x \|> f` | 条件式、パイプ |
 | `\|\|`、`&&` | 論理 |
+| `\|`、`&` | 真偽値と真偽値の配列の要素ごとの論理（`.ln`だけ） |
 | `== !=`、`< <= > >=`、`in`、`is` | 比較、包含、型テスト |
 | `?:` | null時の代わりの値 |
 | `.. ..<` | 範囲 |
@@ -137,10 +141,10 @@ defer { }      cancel task       yield value
 
 ### 組み込みのメンバー
 
-- 文字列: `trim() lowercase() uppercase() length() isBlank() startsWith(s) endsWith(s) contains(s) removePrefix(s) removeSuffix(s) repeat(n) split(s)`
+- 文字列: `trim() lowercase() uppercase() length() isBlank() startsWith(s) endsWith(s) contains(s) removePrefix(s) removeSuffix(s) repeat(n) split(s) chars()`。`s[i]`は1文字、`s[a ..< b]`は部分文字列です（数え方は`length()`と同じ）
 - 配列: `length sum() min() max() reversed() distinct() sorted() map(f) filter(f) any(f) all(f) find(f) fold(初期値, f) join(区切り)`、`append(値) concat(配列) updated(位置, 値) slice(開始, 終了) indexOf(値)`（`append`以降は`.ln`だけです。配列を作るものは新しい配列を返し、最大10万要素。`slice`は終了位置を含まず、`indexOf`はなければ-1）。`sum() min() max()`は`Array<Int>`と`Array<Double>`で使えます。`toDouble() mean() dot(other)`は「配列の演算」を参照してください
 - `Int`: `abs() sign() toDouble()`
-- `Double`: `abs() sqrt() toInt() floor() ceil() round()`
+- `Double`: `abs() sqrt() exp() log() sin() cos() toInt() floor() ceil() round()`
 - どの型にも`toString()`があります。
 - `Result`: `map(f) mapError(f) flatMap(f) unwrapOr(値)`
 
