@@ -137,7 +137,7 @@ print / assert、文字列加工、配列集約・reverse / distinct / sorted等
 
 既存の単一File実行・Sandbox統合mainを維持する。SavedModelはローカル実参照を復元する限定ローダーで、live SNode Adapter / Run Configuration / テキストREPLは未実装。将来のMPS接続は管理されたread action内でidentityを維持したNodeスナップショットを作る。
 
-Java/Kotlin相互運用・Java Reflectionの直接公開・JavaソースやJVMバイトコード生成・他言語ABI/FFIを現段階の目標にしない。内部実装でJava標準ライブラリを使うことは許容する。
+Java/Kotlin相互運用・Java Reflectionの直接公開・JavaソースやJVMバイトコード生成・他言語ABI/FFIを現段階の目標にしない。内部実装でJava標準ライブラリを使うことは許容する。`.ln`を速く実行するための内部処理としてJVMのクラスを作るが（[命令列とVM](BYTECODE.md)）、Javaから使うための出力ではない。
 
 ## Phase 2で追加した現行仕様
 
