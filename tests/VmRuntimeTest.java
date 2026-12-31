@@ -21,6 +21,8 @@ public final class VmRuntimeTest {
         control();
         inPlace();
         loops();
+        matrices();
+        text();
         closures();
         objects();
         generics();
@@ -101,6 +103,43 @@ public final class VmRuntimeTest {
         fails("val a = [1, 2]\nval low = -2147483647\nprint(a[low - 5])", "! Int overflow");
         same("val z = 0.0\nval n = z * -1.0\nprint(n)\nprint(z * -1.0 + z * -1.0)\nprint(z * -1.0 - z)\nprint(z - z)\nprint(-(z * -1.0 + 1.0) + 1.0)\nprint(z * -1.0 == z)\nprint(-z < z)\nprint(-4.0 % 2.0)\nprint((z * -1.0).toString())");
         same("val b = 1.0e200\nprint(b * b < 1.0)");
+    }
+
+    /** Changing one number in a matrix writes into the row only while nothing else can see that row. */
+    private static void matrices() {
+        String start = "var m = [[1, 2], [3, 4]]\nval first = m\n";
+        same(start + "for i in 0 ..< 2 { for j in 0 ..< 2 { m = m.updated(i, m[i].updated(j, m[i][j] * 10 + j)) } }\nprint(m)\nprint(first)");
+        same(start + "m = m.updated(0, m[0].updated(0, 9))\nval row = m[0]\nm = m.updated(0, m[0].updated(1, 8))\nprint(row)\nprint(m)\nprint(first)");
+        same(start + "m = m.updated(0, m[0].updated(0, 9))\nval row = m[0]\nm = m.updated(1, [5, 5])\nm = m.updated(0, m[0].updated(1, 8))\nprint(row)\nprint(m)");
+        same(start + "m = m.updated(0, m[0].updated(0, 9))\nval all = m\nm = m.updated(0, m[0].updated(0, 7))\nprint(all)\nprint(m)");
+        same(start + "m = m.updated(0, m[0].updated(0, 9))\nm = m.append(m[0])\nm = m.updated(0, m[0].updated(0, 7))\nm = m.updated(2, m[2].updated(1, 6))\nprint(m)");
+        same(start + "m = m.updated(0, m[0].updated(0, 9))\nm = m.updated(1, m[0])\nm = m.updated(0, m[0].updated(0, 7))\nprint(m)");
+        same(start + "val f = () => m\nm = m.updated(0, m[0].updated(0, 9))\nval a = f()\nm = m.updated(0, m[0].updated(0, 7))\nprint(a)\nprint(m)");
+        same(start + "for row in m { m = m.updated(0, m[0].updated(0, 9)); m = m.updated(1, m[1].updated(0, 9)); print(row) }\nprint(m)");
+        same(start + "m = m.updated(0, m[0].updated(0, 9))\nval s = m[0 ..< 1]\nval t = m[0][0 ..< 2]\nm = m.updated(0, m[0].updated(0, 7))\nprint(s)\nprint(t)\nprint(m[0].sum())");
+        same(start + "fn sum(x: Array<Array<Int>>): Int = x[0][0] + x[1][0]\nm = m.updated(0, m[0].updated(1, sum(m)))\nprint(m)\nprint(first)");
+        same("val row = [1.0, 2.0]\nvar m = [row, row]\nm = m.updated(0, m[0].updated(1, 5.0))\nprint(m)\nprint(row)");
+        same(start + "m = m.updated(2, m[2].updated(0, 1))");
+        same(start + "m = m.updated(0, m[0].updated(2, 1 / 0))");
+        same(start + "m = m.updated(0, m[0].updated(1, 1 / 0))");
+        same("val a = [1]\nprint(a.updated(9, 1 / 0))");
+        same("var a = [1]\na = a.updated(9, 1 / 0)");
+    }
+
+    private static void text() {
+        same("var s = \"\"\nvar kept: Array<String> = []\nfor i in 0 ..< 400 { s = s concat \"ab\"; if i % 150 == 0 { kept = kept.append(s) } }\n"
+                + "val t = s concat \"x\"\nval u = s concat \"y\"\nprint(s.length)\nprint(t == u)\nprint(t[800])\nprint(u[800])\nprint(u[799])\nprint(kept.map((k) => k.length))\nprint(kept[1] == s[0 ..< 302])\nprint(kept.contains(s))");
+        same("val s = \"a😀b\"\nprint(s.length)\nprint(s[1])\nprint(s[2])\nprint(s[1 ..< 3])\nvar t = \"\"\nfor i in 0 ..< 200 { t = t concat s }\nprint(t.length)\nprint(t[598])\nprint(t[599])");
+        same("print(\"abc\"[3])");
+        same("print(\"\"[0])");
+        same("val a = [1, 2, 3]\nprint(a.reversed())\nprint(a.cumsum())\nprint([1.5, 2.5].reversed())\nprint([\"a\", \"b\"].reversed())\nprint((a * 2 + a) / 2 % 3)\nprint(10 - (a - 1))\nprint(12 / a)\nprint(a)");
+        same("print([2147483647, 1] + 1)");
+        same("print([-2147483647, 1] - 2)");
+        same("print([65536, 1] * 65536)");
+        same("print([1, 2] / [1, 0])");
+        same("print([5, 6] % 0)");
+        same("print([2147483647, 1].cumsum())");
+        same("print([-2147483647 - 1, 1] / -1)");
     }
 
     /** The message agrees, though the place may be the element instead of its index. */

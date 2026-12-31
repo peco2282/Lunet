@@ -62,16 +62,15 @@ final class NumberArrays {
             int[] a = ints(left), b = ints(right);
             int n = length(left, right), stepA = size(left) == 1 ? 0 : 1, stepB = size(right) == 1 ? 0 : 1;
             switch (operator) {
-                case "+", "-", "*" -> {
-                    int[] out = new int[n];
-                    char sign = operator.charAt(0);
-                    for (int i = 0; i < n; i++) {
-                        long x = a[i * stepA], y = b[i * stepB];
-                        long exact = sign == '+' ? x + y : sign == '-' ? x - y : x * y;
-                        if ((int) exact != exact) throw new RuntimeError("Int overflow");
-                        out[i] = (int) exact;
+                case "+", "-", "*", "/", "%" -> {
+                    boolean reuse = room != null && room.ints != null && room.size == n;
+                    int[] out = reuse ? room.ints : new int[n];
+                    // a single number is repeated in a piece of its own, so that all cases share the loops below
+                    int[] first = stepA == 0 ? repeated(a[0], n) : a, second = stepB == 0 ? repeated(b[0], n) : b;
+                    for (int from = 0; from < n; from += PIECE) {
+                        whole(out, first, stepA == 0 ? 0 : from, second, stepB == 0 ? 0 : from, from, Math.min(PIECE, n - from), operator);
                     }
-                    return Value.ArrayValue.of(out);
+                    return reuse ? room : Value.ArrayValue.of(out);
                 }
                 case "==", "!=", "<", "<=", ">", ">=" -> {
                     Value[] out = new Value[n];
@@ -85,6 +84,51 @@ final class NumberArrays {
     }
 
     private static final int PIECE = 1024;
+
+    private static int[] repeated(int value, int n) {
+        int[] result = new int[Math.min(n, PIECE)];
+        java.util.Arrays.fill(result, value);
+        return result;
+    }
+
+    /** One piece of an operation on Ints; `at`, `atA` and `atB` are where it begins in each array. */
+    private static void whole(int[] out, int[] a, int atA, int[] b, int atB, int at, int count, String operator) {
+        int wrong = 0;
+        switch (operator) {
+            case "+" -> {
+                for (int i = 0; i < count; i++) {
+                    int x = a[atA + i], y = b[atB + i], sum = x + y;
+                    out[at + i] = sum;
+                    // the sign differs from that of both operands
+                    wrong |= (x ^ sum) & (y ^ sum);
+                }
+            }
+            case "-" -> {
+                for (int i = 0; i < count; i++) {
+                    int x = a[atA + i], y = b[atB + i], difference = x - y;
+                    out[at + i] = difference;
+                    wrong |= (x ^ y) & (x ^ difference);
+                }
+            }
+            case "*" -> {
+                for (int i = 0; i < count; i++) {
+                    long exact = (long) a[atA + i] * b[atB + i];
+                    out[at + i] = (int) exact;
+                    if ((int) exact != exact) wrong = -1;
+                }
+            }
+            default -> {
+                boolean divide = operator.equals("/");
+                for (int i = 0; i < count; i++) {
+                    int x = a[atA + i], y = b[atB + i];
+                    if (y == 0) throw new RuntimeError(divide ? "Division by zero" : "Remainder by zero");
+                    if (divide && y == -1 && x == Integer.MIN_VALUE) wrong = -1;
+                    out[at + i] = divide ? x / y : x % y;
+                }
+            }
+        }
+        if (wrong < 0) throw new RuntimeError("Int overflow");
+    }
 
     // One plain loop for each case: the JIT turns these into vector instructions, which it does not for a general one.
     // Adding 0.0 makes a negative zero positive.
@@ -286,6 +330,16 @@ final class NumberArrays {
 
     /** Running totals. */
     static Value.ArrayValue cumulative(Value.ArrayValue source) {
+        if (source.ints != null) {
+            int[] out = new int[source.size()];
+            long total = 0;
+            for (int i = 0; i < out.length; i++) {
+                total += source.ints[i];
+                if ((int) total != total) throw new RuntimeError("Int overflow");
+                out[i] = (int) total;
+            }
+            return Value.ArrayValue.of(out);
+        }
         if (source.doubles == null) return null;
         double[] out = new double[source.size()];
         double total = 0;

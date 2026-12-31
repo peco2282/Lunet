@@ -2668,7 +2668,7 @@ public final class Interpreter {
 
     static Value access(Value source, Value position) {
         // .ln also takes a range as the index, and indexes strings by character
-        if (source instanceof Value.StringValue text) return characters(text.value(), position);
+        if (source instanceof Value.StringValue text) return characters(text, position);
         Value.ArrayValue array = array(source);
         if (position instanceof Value.RangeValue range) {
             checkRange(range, array.values().size());
@@ -2686,17 +2686,17 @@ public final class Interpreter {
     }
 
     /** One character or a range of them, counted like length(). */
-    private static Value characters(String text, Value position) {
-        int size = text.codePointCount(0, text.length());
+    private static Value characters(Value.StringValue source, Value position) {
+        if (position instanceof Value.IntValue index) return source.at(index.value());
+        String text = source.value();
+        int size = source.points();
         int from, to;
         if (position instanceof Value.RangeValue range) {
             checkRange(range, size);
             from = range.start();
             to = range.end();
         } else {
-            from = integer(position);
-            if (from < 0 || from >= size) throw new RuntimeError("String index out of bounds: " + from);
-            to = from + 1;
+            throw new RuntimeError("Expected Int");
         }
         int start = text.offsetByCodePoints(0, from);
         return new Value.StringValue(text.substring(start, text.offsetByCodePoints(start, to - from)));
@@ -2790,7 +2790,7 @@ public final class Interpreter {
             case "StringChars" -> {
                 if (text.length() > MAX_ARRAY) throw new RuntimeError("Array is too long");
                 yield new Value.ArrayValue(text.codePoints()
-                        .mapToObj(c -> (Value) new Value.StringValue(Character.toString(c))).toList());
+                        .mapToObj(c -> (Value) Value.StringValue.character(c)).toList());
             }
             case "StringLength" -> new Value.IntValue(text.codePointCount(0, text.length()));
             case "StringIsBlank" -> new Value.BoolValue(text.isBlank());
@@ -2915,12 +2915,8 @@ public final class Interpreter {
 
     private Value reverseArray(Node node, Environment env) {
         Value.ArrayValue array = array(evaluateExpression(node.child("array"), env));
-        List<Value> reversed = new ArrayList<>(array.values().size());
-        for (int i = array.values().size() - 1; i >= 0; i--) {
-            tick();
-            reversed.add(array.values().get(i));
-        }
-        return new Value.ArrayValue(reversed);
+        tick(array.size());
+        return array.reversed();
     }
 
     private static Node firstChild(Node node, String... roles) {

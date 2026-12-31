@@ -54,10 +54,75 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
             fields = java.util.List.copyOf(fields);
         }
     }
-    record StringValue(String value) implements Value {
-        public StringValue {
-            if (value == null) throw new RuntimeError("Missing string value");
+    /** Text. It may end inside a buffer that a longer text continues, so that adding to a long one does not copy it. */
+    final class StringValue implements Value {
+        private static final int LONG = 256;
+        private static final StringValue[] ASCII = new StringValue[128];
+        static {
+            for (char c = 0; c < ASCII.length; c++) ASCII[c] = new StringValue(String.valueOf(c));
         }
+
+        /** null until somebody asks, when only the buffer has the text. */
+        private String value;
+        private final StringBuilder buffer;
+        private final int length;
+        /** How many characters, counting a surrogate pair as one; -1 until somebody asks. */
+        private int points = -1;
+
+        public StringValue(String value) {
+            if (value == null) throw new RuntimeError("Missing string value");
+            this.value = value;
+            buffer = null;
+            length = value.length();
+        }
+
+        private StringValue(StringBuilder buffer, int points) {
+            this.buffer = buffer;
+            this.points = points;
+            length = buffer.length();
+        }
+
+        static StringValue character(int point) {
+            return point < ASCII.length ? ASCII[point] : new StringValue(Character.toString(point));
+        }
+
+        public String value() {
+            String text = value;
+            if (text == null) value = text = buffer.substring(0, length);
+            return text;
+        }
+
+        int points() {
+            int known = points;
+            if (known < 0) points = known = value().codePointCount(0, length);
+            return known;
+        }
+
+        /** Only for a program that runs on one thread, since the buffer is shared. */
+        StringValue concat(StringValue other) {
+            if (other.length == 0) return this;
+            if (length + (long) other.length < LONG) return new StringValue(value().concat(other.value()));
+            int count = points() + other.points();
+            StringBuilder text = buffer;
+            if (text == null || text.length() != length) {
+                text = new StringBuilder(Math.max(length, length + other.length)).append(value());
+            }
+            if (length > 0 && Character.isHighSurrogate(text.charAt(length - 1)) && Character.isLowSurrogate(other.value().charAt(0))) count--;
+            return new StringValue(text.append(other.value()), count);
+        }
+
+        /** One character, which takes no search when there are no surrogate pairs. */
+        StringValue at(int index) {
+            if (index < 0 || index >= points()) throw new RuntimeError("String index out of bounds: " + index);
+            if (points == length) return character(value == null ? buffer.charAt(index) : value.charAt(index));
+            return character(value().codePointAt(value.offsetByCodePoints(0, index)));
+        }
+
+        @Override public boolean equals(Object other) {
+            return this == other || other instanceof StringValue text && length == text.length && value().equals(text.value());
+        }
+        @Override public int hashCode() { return value().hashCode(); }
+        @Override public String toString() { return value(); }
     }
     record BoolValue(boolean value) implements Value {}
     final class ObjectValue implements Value {
@@ -137,6 +202,8 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
         final Value[] items;
         final int size;
         private final Shared shared;
+        /** Set by a compiled program on a row that only the matrix variable with this mark can see. */
+        Object owner;
 
         /** What arrays that share their storage know about it. */
         private static final class Shared {
@@ -277,6 +344,22 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
          * Changes this array itself. Only compiled programs do so, for a copy that nothing else has seen since it was
          * made, so nothing remembered about the elements can be out of date.
          */
+        ArrayValue reversed() {
+            if (ints != null) {
+                int[] out = new int[size];
+                for (int i = 0; i < size; i++) out[i] = ints[size - 1 - i];
+                return prefix(out, null, null, size);
+            }
+            if (doubles != null) {
+                double[] out = new double[size];
+                for (int i = 0; i < size; i++) out[i] = doubles[size - 1 - i];
+                return prefix(null, out, null, size);
+            }
+            Value[] out = new Value[size];
+            for (int i = 0; i < size; i++) out[i] = items[size - 1 - i];
+            return prefix(null, null, out, size);
+        }
+
         ArrayValue copy() {
             return prefix(ints == null ? null : java.util.Arrays.copyOf(ints, size),
                     doubles == null ? null : java.util.Arrays.copyOf(doubles, size),

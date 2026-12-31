@@ -46,6 +46,8 @@ public final class VmCompiler {
     private final Set<Node> cells = Collections.newSetFromMap(new IdentityHashMap<>());
     /** Array variables with an assignment of the form {@code x = x.updated(...)}. */
     private final Set<Node> updated = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Those of the form {@code x = x.updated(i, x[i].updated(j, …))}. */
+    private final Set<Node> matrices = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private VmCompiler(Map<Node, Node> parents) { this.parents = parents; }
 
@@ -82,6 +84,7 @@ public final class VmCompiler {
                 Node declaration = node.child("target").target();
                 assigned.add(declaration);
                 if (selfUpdate(node, "ArrayUpdated")) updated.add(declaration);
+                if (rowUpdate(node)) matrices.add(declaration);
             }
         }
         for (Node node : parents.keySet()) {
@@ -111,6 +114,40 @@ public final class VmCompiler {
         Node value = assignment.child("value");
         return kind.equals(value.kind()) && "VariableReference".equals(value.child("array").kind())
                 && value.child("array").target() == assignment.child("target").target();
+    }
+
+    /** Whether the assignment only changes one number in a row of a matrix variable, which nothing in it can see. */
+    private boolean rowUpdate(Node assignment) {
+        if (!selfUpdate(assignment, "ArrayUpdated")) return false;
+        Node outer = assignment.child("value"), inner = outer.child("value"), declaration = assignment.child("target").target();
+        if (!"ArrayUpdated".equals(inner.kind()) || !"ArrayAccess".equals(inner.child("array").kind())) return false;
+        Node row = inner.child("array"), type = type(row);
+        if (!"VariableReference".equals(row.child("array").kind()) || row.child("array").target() != declaration) return false;
+        char kind = is(type, "ArrayType") ? kind(type.child("elementType")) : '?';
+        return (kind == 'I' || kind == 'D') && same(outer.child("index"), row.child("index")) && !mentions(outer, VmCompiler::assigns)
+                && !leaks(inner.child("index"), declaration, false) && !leaks(inner.child("value"), declaration, false);
+    }
+
+    private static boolean same(Node left, Node right) {
+        if (!left.kind().equals(right.kind())) return false;
+        return "VariableReference".equals(left.kind()) && left.target() == right.target()
+                || "IntLiteral".equals(left.kind()) && left.property("value").equals(right.property("value"));
+    }
+
+    /** Whether the row that `x[i]` gives is only looked at, as in `x[i][j]`. */
+    private static boolean glances(Node row, Node parent) {
+        if (parent == null) return false;
+        return switch (parent.kind()) {
+            case "ArrayLength", "ArraySize", "ArrayReduction" -> true;
+            case "ArrayAccess" -> parent.child("array") == row && is(type(parent.child("index")), "IntType");
+            default -> false;
+        };
+    }
+
+    /** Evaluating it neither fails nor does anything. */
+    private boolean quiet(Node node) {
+        return node.kind().endsWith("Literal") && !"ArrayLiteral".equals(node.kind())
+                || "VariableReference".equals(node.kind()) && !unsafe.contains(node.target());
     }
 
     private static boolean runsCode(Node node) {
@@ -184,7 +221,8 @@ public final class VmCompiler {
                 case "ArrayLength", "ArraySize", "ArrayReduction" -> { return false; }
                 case "ArrayAccess" -> {
                     Node index = parent.child("index");
-                    return index == node || !is(type(index), "IntType") || mentions(index, VmCompiler::assigns);
+                    return index == node || !is(type(index), "IntType") || mentions(index, VmCompiler::assigns)
+                            || !(kind(type(parent)) != 'R' && type(parent) != null) && !glances(parent, parents.get(parent));
                 }
                 case "ArrayUpdated" -> {
                     Node assignment = parents.get(parent);
@@ -408,6 +446,8 @@ public final class VmCompiler {
         final boolean global;
         /** Where it is noted that nothing else can see the array in this variable; -1 when that is of no use. */
         int owned = -1;
+        /** The mark of the rows that nothing else can see either; -1 when that is of no use. */
+        int mark = -1;
         Slot(char kind, int at, boolean cell, boolean global) {
             this.kind = kind;
             this.at = at;
@@ -704,6 +744,7 @@ public final class VmCompiler {
             if (watched) {
                 slot.owned = allocate('I');
                 emit(Op.ICONST, slot.owned, 0);
+                if (matrices.contains(declaration)) slot.mark = allocate('R');
             }
         }
 
@@ -944,15 +985,42 @@ public final class VmCompiler {
                     write(slot, rt("append", read(declaration, true), element));
                     return;
                 }
-                Operand index = coerce(expression(value.child("index")), 'I'), element = element(value);
+                Operand index = coerce(expression(value.child("index")), 'I');
+                Operand flag = new Operand('I', slot.owned, true, false);
+                if (slot.mark >= 0 && rowUpdate(node)) {
+                    rt("checkIndex", read(declaration, true), index);
+                    Node inner = value.child("value");
+                    Operand column = coerce(expression(inner.child("index")), 'I');
+                    current = inner;
+                    if (!quiet(inner.child("value"))) rt("checkIndex", rt("get", read(declaration, true), index), column);
+                    Operand number = expression(inner.child("value"));
+                    Label known = new Label();
+                    jump(Op.JT, known, slot.owned);
+                    write(slot, rt("own", read(declaration, true), flag));
+                    freshMark(slot);
+                    own(slot, 1);
+                    mark(known);
+                    Operand row = rt("ownRow", read(declaration, true), index, new Operand('R', slot.mark, true, false));
+                    rt(number.kind == 'I' ? "setInt" : "setDouble", row, column, number);
+                    current = node;
+                    return;
+                }
+                if (!quiet(value.child("value"))) rt("checkIndex", read(declaration, true), index);
+                Operand element = element(value);
                 if (owners.contains(declaration)) {
                     rt(element.kind == 'I' ? "setInt" : "setDouble", read(declaration, true), index, element);
                     current = node;
                     return;
                 }
                 Operand array = read(declaration, true);
+                if (slot.mark >= 0) {
+                    Label known = new Label();
+                    jump(Op.JT, known, slot.owned);
+                    freshMark(slot);
+                    mark(known);
+                }
                 Operand owned = slot.owned < 0 ? constant(0) : slot.global ? call(Op.GGET, slot.owned, 'I', List.of())
-                        : new Operand('I', slot.owned, true, false);
+                        : flag;
                 write(slot, rt(updater(element.kind), array, index, element, owned));
                 own(slot, 1);
                 return;
@@ -960,6 +1028,9 @@ public final class VmCompiler {
             write(slot, expression(value));
             own(slot, 0);
         }
+
+        /** Rows marked before are no longer known to be private. */
+        private void freshMark(Slot slot) { move(new Operand('R', slot.mark, true, false), rt("cell")); }
 
         /** The new element of `updated`, unboxed where the array holds such numbers. */
         private Operand element(Node update) {
@@ -1492,10 +1563,12 @@ public final class VmCompiler {
                     return rt("join", values.get(0), values.get(1));
                 }
                 case "ArrayUpdated" -> {
-                    List<Node> parts = List.of(node.child("array"), node.child("index"), node.child("value"));
-                    List<Operand> values = expressions(parts);
-                    Operand element = values.get(2).kind == 'B' ? boxed(values.get(2)) : values.get(2);
-                    return rt(updater(element.kind), values.get(0), coerce(values.get(1), 'I'), element, constant(0));
+                    Node last = node.child("value");
+                    List<Operand> values = expressions(List.of(node.child("array"), node.child("index")));
+                    Operand array = copyIf(values.get(0), last), index = copyIf(coerce(values.get(1), 'I'), last);
+                    if (!quiet(last)) rt("checkIndex", array, index);
+                    Operand element = element(node);
+                    return rt(updater(element.kind), array, index, element, constant(0));
                 }
                 case "ArrayReduction" -> {
                     Operand array = borrowed(node.child("array"));
@@ -1674,6 +1747,9 @@ public final class VmCompiler {
                 }
             }
             Operand position = expression(index);
+            if (is(type(array), "StringType") && position.kind == 'I') return rt("character", source, position);
+            if (element == 'R' && "VariableReference".equals(array.kind()) && slot(array.target()).mark >= 0
+                    && !glances(node, parents.get(node))) own(slot(array.target()), 0);
             if (!isArray(array) || position.kind != 'I') {
                 // a slice of the whole array is the array itself
                 if ("VariableReference".equals(array.kind())) own(slot(array.target()), 0);

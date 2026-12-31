@@ -176,10 +176,12 @@ public final class VmRuntime {
     }
     private static Value text(String value) { return new Value.StringValue(value); }
 
-    public static Value concat(Value left, Value right) { return text(text(left).concat(text(right))); }
-    public static int textLength(Value value) {
-        String text = text(value);
-        return text.codePointCount(0, text.length());
+    public static Value concat(Value left, Value right) { return string(left).concat(string(right)); }
+    public static int textLength(Value value) { return string(value).points(); }
+    public static Value character(Value value, int index) { return string(value).at(index); }
+    private static Value.StringValue string(Value value) {
+        if (value instanceof Value.StringValue string) return string;
+        throw new RuntimeError("Expected String");
     }
     public static boolean startsWith(Value value, Value part) { return text(value).startsWith(text(part)); }
     public static boolean endsWith(Value value, Value part) { return text(value).endsWith(text(part)); }
@@ -281,6 +283,20 @@ public final class VmRuntime {
         return (int) exact;
     }
 
+    /** Fails like `updated` does, before its new element is evaluated. */
+    public static void checkIndex(Value value, int index) { target(value, index); }
+
+    /** The row to change in place: a copy that is put into the matrix, unless it already is one made for this mark. */
+    public static Value ownRow(Value matrix, int index, Value mark) {
+        Value[] rows = array(matrix).items;
+        Value.ArrayValue row = array(rows[index]);
+        if (row.owner == mark) return row;
+        row = row.copy();
+        row.owner = mark;
+        rows[index] = row;
+        return row;
+    }
+
     /** An array of numbers that a loop is going to change in place. */
     public static Value own(Value value, int owned) { return owned != 0 ? value : array(value).copy(); }
     public static void setInt(Value value, int index, int element) {
@@ -364,7 +380,8 @@ public final class VmRuntime {
         return elementwise(left, right, operator);
     }
     private static boolean vector(Value value) {
-        return value instanceof Value.DoubleValue || value instanceof Value.ArrayValue array && array.doubles != null && array.size > 0;
+        return value instanceof Value.DoubleValue || value instanceof Value.IntValue
+                || value instanceof Value.ArrayValue array && array.items == null && array.size > 0;
     }
 
     private static final String[] OPERATORS = {"+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "&", "|"};
@@ -470,7 +487,7 @@ public final class VmRuntime {
     // ---- comparing ----
 
     public static boolean equal(Value left, Value right) {
-        if (left instanceof Value.StringValue a && right instanceof Value.StringValue b) return a.value().equals(b.value());
+        if (left instanceof Value.StringValue a && right instanceof Value.StringValue b) return a.equals(b);
         if (left instanceof Value.NullValue || right instanceof Value.NullValue) {
             return left instanceof Value.NullValue && right instanceof Value.NullValue;
         }
