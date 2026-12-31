@@ -1552,3 +1552,37 @@ fn g<T>(a: Array<T>?): Any? = a?.map((v) => make())
 ---
 val a = 1e400
 val b = 1e
+---
+enum E { A, B }
+val a = match E.A { A => { yield 1 }, B => { yield "x" } }
+val b = match E.A { A => { yield null }, B => { yield null } }
+val c = match E.A { A => { yield 1 }, B => { print(1) } }
+val d = match E.A { A => { if true { yield 1 }
+  yield "x" }, B => 2 }
+val e = match E.A { A => { yield [] }, B => { yield [] } }
+val f: Int = match E.A { A => { yield "x" }, B => 1 }
+---
+enum E { A, B }
+val a = match E.A { A => { val x = 1 * "a"
+  yield x }, B => 2 }
+val g = [1].map((x) => match E.A { A => { yield x * 1.5 }, else => { yield 0.5 } })
+---
+fn f(c: Bool) { val a = if c then Success(1) else Success("x")
+  val b = if c then Success(1) else 2
+  val d: Result<Int, Int> = if c then Success(1) else Failure("x")
+  val e = c ? Success(1) : Failure("x")
+  match e { Success(v) => print(v + "a"), Failure(m) => print(m + 1) } }
+---
+val f = (n: Int) => { if n > 0 { return Success(1) }
+  if n < 0 { return Failure("a") }
+  return Failure(2) }
+---
+val a = [Success(1), Failure("x"), Success("y")]
+print(a.length)
+val b = [Success(1), 2]
+---
+enum E { A, B }
+fn f(n: Int?): Array<Int> = collect as Array<Int> { if n == null { yield 1 }
+  yield n + 1 }
+val z = match E.A { A => { val g = () => { yield 1 }
+  yield 2 }, B => 3 }

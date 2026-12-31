@@ -476,9 +476,9 @@ public final class SourceParser {
         return new SourceNode("ReturnStatement").at(token).add("value", bare ? new SourceNode("UnitLiteral").at(token) : expression());
     }
 
-    /** A block where a value is expected, which leaves instead of giving one. The checker adds the type. */
+    /** A block where a value is expected: it yields the value or leaves. Unlike taskScope it waits for no tasks. The checker adds the type. */
     private static SourceNode leaving(Token token, SourceNode block) {
-        return new SourceNode("TaskScopeExpression").at(token).add("body", block);
+        return new SourceNode("TaskScopeExpression").at(token).with("operator", "block").add("body", block);
     }
 
     private void endStatement() {

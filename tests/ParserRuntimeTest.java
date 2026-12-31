@@ -45,7 +45,7 @@ public final class ParserRuntimeTest {
             "assert(1 == 1)\nassert(1", "val r: IntRange = 1 .. 2\nval t: Task = async 1\nval n = null\nn.x ??= 1\nn.x += 1\nn.x = 2\nfn f(a: Nothing, b: Any, c: Double) { }", "print 1", "defer { print(1) }", "cancel 1", "yield 1", "val t = async 1\nval r = await t as Int\ncancel t", "val r = await 1",
             "import \"none.ln\"", "import a", "import 1", "val a = 1\nimport \"none.ln\"", "import \"good.ln\"\nprint(good(1))\nval g = Good(1)\nprint(twice)", "import \"good.ln\"; import \"./good.ln\"\nimport \"../cases/good.ln\"",
             "import \"good.ln\"\nfn good(): Int = 1", "import \"good.ln\"\nrecord Good()", "import \"good.ln\"\nimport \"other.ln\"", "import \"bad.ln\"\nprint(z)", "import \"broken.ln\"", "import \"cycle.ln\"\nfn back(): Int = 1",
-            "import \"good.ln\" import \"cycle.ln\"", "fn back(): Int = 1\nimport \"good.ln\"", "import \"twice.ln\"", "import \"good.ln \"", "import \"good.ln:a\"", "import \"go*d.ln\"",
+            "import \"good.ln\" import \"cycle.ln\"", "fn back(): Int = 1\nimport \"good.ln\"", "import \"twice.ln\"", "import \"good.ln \"", "import \"good.ln:a\"", "import \"go*d.ln\"", "import \"good.ln/\"\nprint(good(1))", "import \"NUL\"",
             // match
             "enum E { A, B(x: Int); C(y: Int, z: Int) }\nval e = E.B(1)\nmatch e { A => print(1), B(x) => { print(x) }\n C(y: Int, z) => print(y + z) }\nprint(match e { A => 1, else => 2; })",
             "enum E { A }\nmatch E.A { else => print(1)\n else => print(2) }", "enum E { A }\nmatch E.A { 1 => print(1) }", "enum E { A }\nval x = match E.A { 1 => 2 }", "enum E { A }\nmatch E.A { A => print(1) else => print(2) }",

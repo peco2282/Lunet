@@ -416,7 +416,10 @@ final class TypeInference {
                     Node next = expression(value, caller, depth + 1);
                     if (element == null) element = next;
                     else if (!ObjectSupport.sameType(caller.resolveType(element), caller.resolveType(next))) {
-                        throw new RuntimeError("Conflicting array element types during inference");
+                        Node before = caller.resolveType(element), after = caller.resolveType(next);
+                        // elements of other kinds must have the same type when the program runs
+                        element = expression instanceof SourceNode && result(before) && result(after) ? common(before, after) : null;
+                        if (element == null) throw new RuntimeError("Conflicting array element types during inference");
                     }
                 }
                 yield wrapper("ArrayType", "elementType", element);
@@ -474,6 +477,10 @@ final class TypeInference {
                 Node right = expression(expression.child("falseValue"), caller, depth + 1);
                 Node first = caller.resolveType(left), second = caller.resolveType(right);
                 if (ObjectSupport.sameType(first, second)) yield left;
+                if (first != null && second != null && expression instanceof SourceNode) {
+                    Node both = common(first, second);
+                    if (both != null) yield both;
+                }
                 if (first != null && second != null) {
                     if (TypeRelations.subtype(second, first)) yield left;
                     if (TypeRelations.subtype(first, second)) yield right;
@@ -715,13 +722,13 @@ final class TypeInference {
                     if ("WhenStatement".equals(previous.kind())) {
                         // The leading branches that exit tell what held when the statement completed.
                         for (Node branch : previous.children("branches")) {
-                            if (!endsWithReturn(branch.child("body"))) break;
+                            if (!exits(branch.child("body"))) break;
                             enqueue(negative, branch.child("condition"));
                         }
                         continue;
                     }
-                    if (endsWithReturn(previous.child("body"))) enqueue(negative, previous.child("condition"));
-                    if (endsWithReturn(previous.child("elseBody"))) enqueue(positive, previous.child("condition"));
+                    if (exits(previous.child("body"))) enqueue(negative, previous.child("condition"));
+                    if (exits(previous.child("elseBody"))) enqueue(positive, previous.child("condition"));
                 }
             }
             if ("WhenBranch".equals(owner.kind()) && child == owner.child("body")) enqueue(positive, owner.child("condition"));
@@ -874,12 +881,50 @@ final class TypeInference {
         return false;
     }
 
+    private static boolean result(Node type) { return type != null && "ResultType".equals(type.kind()); }
+
+    private static Node common(Node first, Node second) {
+        return common(first, second, (wide, narrow) -> ObjectSupport.sameType(wide, narrow) || TypeRelations.subtype(narrow, wide));
+    }
+
+    /** The type that holds the values of both, or null: the sides of a Result that are still open take the other's. */
+    static Node common(Node first, Node second, java.util.function.BiPredicate<Node, Node> holds) {
+        Node left = "NullableType".equals(first.kind()) ? first.child("baseType") : first;
+        Node right = "NullableType".equals(second.kind()) ? second.child("baseType") : second;
+        if ("NothingType".equals(first.kind())) return second;
+        if ("NothingType".equals(second.kind())) return first;
+        if (left != null && right != null && "ResultType".equals(left.kind()) && "ResultType".equals(right.kind())
+                && left.children("typeArguments").size() == 2 && right.children("typeArguments").size() == 2) {
+            SourceNode result = new SourceNode("ResultType");
+            for (int i = 0; i < 2; i++) {
+                Node side = common(left.children("typeArguments").get(i), right.children("typeArguments").get(i), holds);
+                if (side == null) return null;
+                result.add("typeArguments", side);
+            }
+            return left != first || right != second ? new SourceNode("NullableType").add("baseType", result) : result;
+        }
+        // the one that can hold the other, such as T? for T and T?
+        return holds.test(first, second) ? first : holds.test(second, first) ? second : null;
+    }
+
+    /** Whether nothing after the statement with this block runs once the block did; in source files a yield may leave too. */
+    private boolean exits(Node block) {
+        if (endsWithReturn(block)) return true;
+        if (!(block instanceof SourceNode) || !endsWithReturn(block, true)) return false;
+        Node owner = block;
+        while (owner != null && !Set.of("TaskScopeExpression", "CollectExpression").contains(owner.kind())) owner = parents.get(owner);
+        return owner != null && "TaskScopeExpression".equals(owner.kind());
+    }
+
     private static void enqueue(Deque<Node> queue, Node node) {
         if (node != null) queue.addLast(node);
     }
 
     /** Every path through the block ends in a return. Iterative to match the MPS rule. */
-    static boolean endsWithReturn(Node block) {
+    static boolean endsWithReturn(Node block) { return endsWithReturn(block, false); }
+
+    /** With yields, a yield leaves as well: the block belongs to a taskScope or a case of match. */
+    static boolean endsWithReturn(Node block, boolean yields) {
         Deque<Node> blocks = new ArrayDeque<>();
         enqueue(blocks, block);
         if (blocks.isEmpty()) return false;
@@ -890,7 +935,8 @@ final class TypeInference {
             List<Node> statements = current.children("statements");
             if (statements.isEmpty()) return false;
             Node last = statements.get(statements.size() - 1);
-            if (Set.of("ReturnStatement", "BreakStatement", "ContinueStatement").contains(last.kind())) continue;
+            if (Set.of("ReturnStatement", "BreakStatement", "ContinueStatement").contains(last.kind())
+                    || yields && "YieldStatement".equals(last.kind())) continue;
             List<Node> exits = new ArrayList<>();
             if ("IfStatement".equals(last.kind())) {
                 exits.add(last.child("body"));

@@ -54,7 +54,7 @@ class Loop(val next: Label, val end: Label, val deferred: Int) {
 class Exit(val result: Operand?, val end: Label, val deferred: Int) {
 }
 
-/** yield の行く先。配列を作っているところか、taskScope の外です */
+/** yield の行く先。配列を作っているところか、taskScope か match のケースのブロック（first がない）の外です */
 class Yield(val builder: Operand?, val scope: Exit?, val first: Operand?) {
 }
 
@@ -527,7 +527,7 @@ class Compiler(val program: Program, val typed: Bool, val nodes: Array<Node>, va
         var stops = false
         for node in this.nodes {
             if node.kind == Kind.AsyncExpression { starts = true }
-            else if node.kind == Kind.CancelStatement || node.kind == Kind.TaskScopeExpression { stops = true }
+            else if node.kind == Kind.CancelStatement || (node.kind == Kind.TaskScopeExpression && node.operator == null) { stops = true }
             else if assigns(node) {
                 val info = this.info(aim(the(node, Role.Target)))
                 info.assigned = true
@@ -1384,13 +1384,13 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
         }
         val scope = yielded.scope
         val first = yielded.first
-        if scope == null || first == null { return }
+        if scope == null { return }
         val result = scope.result
         if result == null { return }
         val copied = this.copy(this.coerce(value, result.kind))
         this.unwind(scope.deferred)
         this.move(result, copied)
-        this.rt("joinTasks", [first, this.constant(0)])
+        if first != null { this.rt("joinTasks", [first, this.constant(0)]) }
         this.jumpTo(scope.end)
         this.unwound(scope.deferred)
     }
@@ -2049,9 +2049,19 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
             }
             TaskScopeExpression => {
                 val result = this.temporary(kindOf(node.child(Role.ResultType)))
+                val outer = this.yields
+                if node.operator != null {
+                    // match のケースのブロックは、タスクを待ちません
+                    val after = newLabel()
+                    this.yields = outer.append(Yield(null, Exit(result, after, this.deferred.length), null))
+                    this.block(the(node, Role.Body))
+                    this.failWith("taskScope completed without yield")
+                    this.yields = outer
+                    this.mark(after)
+                    return result
+                }
                 val first = this.rt("taskCount", [])
                 val end = newLabel()
-                val outer = this.yields
                 this.yields = outer.append(Yield(null, Exit(result, end, this.deferred.length + 1), first))
                 this.protect(Deferred(null, first, [], 0), () => {
                     this.block(the(node, Role.Body))

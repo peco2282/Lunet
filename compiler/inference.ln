@@ -130,9 +130,8 @@ fn typeOf(expression: Node?, scope: Scope, depth: Int): Result<Node?, SourceErro
         val second = resolveAny(right, scope)?
         if sameType(first, second) { return Success(left) }
         if first != null && second != null {
-            // T と T? なら T? のように、もう一方も受け取れるほうの型です
-            if subtype(second, first)? { return Success(left) }
-            if subtype(first, second)? { return Success(right) }
+            val both = commonType(first, second)
+            if both != null { return Success(both) }
         }
         return problem("Conflicting conditional result types during inference")
     }
@@ -192,8 +191,15 @@ fn arrayType(literal: Node, scope: Scope, depth: Int): Result<Node?, SourceError
     for value in literal.children(Role.Elements) {
         val next = typeOf(value, scope, depth + 1)?
         if element == null { element = next }
-        else if !sameType(resolveAny(element, scope)?, resolveAny(next, scope)?) {
-            return problem("Conflicting array element types during inference")
+        else {
+            val before = resolveAny(element, scope)?
+            val after = resolveAny(next, scope)?
+            if sameType(before, after) { continue }
+            // Result のほかは、実行するときも同じ型でなければなりません
+            val both = if before != null && after != null && before.kind == Kind.ResultType && after.kind == Kind.ResultType
+                then commonType(before, after) else null
+            if both == null { return problem("Conflicting array element types during inference") }
+            element = both
         }
     }
     return Success(arrayOf(element))

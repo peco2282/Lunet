@@ -81,13 +81,13 @@ fn addFacts(owner: Node, child: Node, root: Node, facts: Facts) {
             if previous.kind == Kind.WhenStatement {
                 // 必ず抜ける枝が続くあいだは、その条件が成り立たなかったと分かります
                 for branch in previous.children(Role.Branches) {
-                    if !leaves(branch.child(Role.Body)) { break }
+                    if !exits(branch.child(Role.Body)) { break }
                     facts.know(branch.child(Role.Condition), false)
                 }
             } else {
                 val condition = previous.child(Role.Condition)
-                if leaves(previous.child(Role.Body)) { facts.know(condition, false) }
-                if leaves(previous.child(Role.ElseBody)) { facts.know(condition, true) }
+                if exits(previous.child(Role.Body)) { facts.know(condition, false) }
+                if exits(previous.child(Role.ElseBody)) { facts.know(condition, true) }
             }
         }
     } else if kind == Kind.WhenBranch || kind == Kind.WhileStatement {
@@ -227,24 +227,40 @@ fn proves(present: Node?, subject: Node): Bool {
     return false
 }
 
-/** ブロックの最後まで進むことがなく、必ず return か break か continue で抜けるか */
-fn leaves(block: Node?): Bool {
+/** このブロックを持つ文の後ろへ、ブロックから進むことがないか */
+fn exits(block: Node?): Bool {
+    if leaves(block, false) { return true }
+    if !leaves(block, true) { return false }
+    var at = block
+    while at != null {
+        if at.kind == Kind.TaskScopeExpression || at.kind == Kind.CollectExpression { return at.kind == Kind.TaskScopeExpression }
+        at = at.parent
+    }
+    return false
+}
+
+/**
+ * ブロックの最後まで進むことがなく、必ず return か break か continue で抜けるか。
+ * yields なら yield でも抜けます（taskScope か match のケースのブロックの中）
+ */
+fn leaves(block: Node?, yields: Bool): Bool {
     if block == null { return false }
     val statements = block.children(Role.Statements)
     if statements.length == 0 { return false }
     val last = statements[statements.length - 1]
-    if last.kind == Kind.ReturnStatement || last.kind == Kind.BreakStatement || last.kind == Kind.ContinueStatement {
+    if last.kind == Kind.ReturnStatement || last.kind == Kind.BreakStatement || last.kind == Kind.ContinueStatement ||
+            (yields && last.kind == Kind.YieldStatement) {
         return true
     }
-    if last.kind == Kind.IfStatement { return leaves(last.child(Role.Body)) && leaves(last.child(Role.ElseBody)) }
+    if last.kind == Kind.IfStatement { return leaves(last.child(Role.Body), yields) && leaves(last.child(Role.ElseBody), yields) }
     if last.kind == Kind.WhenStatement {
-        return leaves(last.child(Role.ElseBody)) &&
-            last.children(Role.Branches).all((branch) => leaves(branch.child(Role.Body)))
+        return leaves(last.child(Role.ElseBody), yields) &&
+            last.children(Role.Branches).all((branch) => leaves(branch.child(Role.Body), yields))
     }
     if last.kind == Kind.MatchStatement {
         val otherwise = last.child(Role.ElseBody)
-        return (otherwise == null || leaves(otherwise)) &&
-            last.children(Role.Cases).all((each) => leaves(each.child(Role.Body)))
+        return (otherwise == null || leaves(otherwise, yields)) &&
+            last.children(Role.Cases).all((each) => leaves(each.child(Role.Body), yields))
     }
     return false
 }

@@ -2800,8 +2800,20 @@ static int is_path(V path) {
 #endif
     return 1;
 }
+/* Java leaves out the separators at the end of a path. */
+static V file_path(V path) {
+    String *s = string(path);
+    int64_t length = s->length;
+#ifdef _WIN32
+    while (length > 1 && (s->p[length - 1] == '/' || s->p[length - 1] == '\\') && s->p[length - 2] != ':') length--;
+#else
+    while (length > 1 && s->p[length - 1] == '/') length--;
+#endif
+    return length == s->length ? path : &new_string(s->p, length, -1)->h;
+}
 static FILE *open_file(V path, const char *mode) {
     if (!is_path(path)) return NULL;
+    path = file_path(path);
 #ifdef _WIN32
     wchar_t wide_mode[4] = {(wchar_t) mode[0], (wchar_t) mode[1], 0, 0};
     return _wfopen(wide(string(path), NULL), wide_mode);
@@ -2811,7 +2823,12 @@ static FILE *open_file(V path, const char *mode) {
 }
 static int is_file(V path) {
     if (!is_path(path)) return 0;
+    path = file_path(path);
 #ifdef _WIN32
+    /* a device such as NUL has attributes too, but its full name starts with \\.\ */
+    wchar_t full[16];
+    DWORD length = GetFullPathNameW(wide(S(path), NULL), 16, full, NULL);
+    if (length < 16 && !wcsncmp(full, L"\\\\.\\", 4)) return 0;
     DWORD kind = GetFileAttributesW(wide(string(path), NULL));
     return kind != INVALID_FILE_ATTRIBUTES && !(kind & FILE_ATTRIBUTE_DIRECTORY);
 #else
@@ -2842,10 +2859,12 @@ static V nat_io_writeFile(V path, V content) { return write_file(path, content, 
 static V nat_io_appendFile(V path, V content) { return write_file(path, content, "ab", "appendFile failed: "); }
 static V nat_io_deleteFile(V path) {
     file_access();
+    V given = path;
+    path = file_path(path);
 #ifdef _WIN32
-    if (!is_file(path) || !DeleteFileW(wide(string(path), NULL))) file_failed("deleteFile failed: ", path);
+    if (!is_file(path) || !DeleteFileW(wide(string(path), NULL))) file_failed("deleteFile failed: ", given);
 #else
-    if (!is_file(path) || unlink(new_string(string(path)->p, S(path)->length, -1)->p) != 0) file_failed("deleteFile failed: ", path);
+    if (!is_file(path) || unlink(new_string(string(path)->p, S(path)->length, -1)->p) != 0) file_failed("deleteFile failed: ", given);
 #endif
     return &TRUE_;
 }

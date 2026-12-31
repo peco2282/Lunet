@@ -66,6 +66,32 @@ fn nullableAny(): Node = simple(Kind.NullableType).add(Role.BaseType, simple(Kin
 fn resultOf(value: Node, error: Node): Node =
     simple(Kind.ResultType).add(Role.TypeArguments, value).add(Role.TypeArguments, error)
 
+fn isResult(type: Node?): Bool = type != null && type.kind == Kind.ResultType && type.children(Role.TypeArguments).length == 2
+
+/** 両方の値を受け取れる型か null。Result のまだ決まらない側（Nothing）は、もう一方から決まります */
+fn common(first: Node, second: Node, holds: (Node, Node) -> Bool): Node? {
+    if first.kind == Kind.NothingType { return second }
+    if second.kind == Kind.NothingType { return first }
+    val left = strip(first)
+    val right = strip(second)
+    if left != null && right != null && isResult(left) && isResult(right) {
+        val mine = left.children(Role.TypeArguments)
+        val others = right.children(Role.TypeArguments)
+        val value = common(mine[0], others[0], holds)
+        if value == null { return null }
+        val error = common(mine[1], others[1], holds)
+        if error == null { return null }
+        val result = resultOf(value, error)
+        return if left != first || right != second then nullable(result) else result
+    }
+    // T と T? なら T? のように、もう一方も受け取れるほうの型です
+    return if holds(first, second) then first else if holds(second, first) then second else null
+}
+
+/** 型の決まった式の型どうしの common */
+fn commonType(first: Node, second: Node): Node? =
+    common(first, second, (wide, narrow) => sameType(wide, narrow) || subtype(narrow, wide).unwrapOr(false))
+
 fn functionType(parameters: Array<Node>, result: Node?): Node {
     val type = simple(Kind.FunctionType).addAll(Role.ParameterTypes, parameters)
     if result != null { type.add(Role.ReturnType, result) }

@@ -91,9 +91,9 @@
 - [x] ファイル直下の`defer`
 - [x] `1e300`のような、小数点のない指数表記
 - [x] nullや`Result`を開くだけの`match`を短く書く（`if val x = …`）
-- [ ] `if c then Success(1) else Failure("x")`の型を、期待する型がなくても決める（今は`as Result<Int, String>`を付ける）
-- [ ] 式の`match`のケースの`{ … }`で`yield`する
-- [ ] ファイル名の最後が`/`のときと、Windowsの`NUL`のような装置の名前で、`fileExists`の結果をJava版とCの実行ファイルでそろえる
+- [x] `if c then Success(1) else Failure("x")`の型を、期待する型がなくても決める
+- [x] 式の`match`のケースの`{ … }`で`yield`する
+- [x] ファイル名の最後が`/`のときと、Windowsの`NUL`のような装置の名前で、`fileExists`の結果をJava版とCの実行ファイルでそろえる
 
 ## 道具
 

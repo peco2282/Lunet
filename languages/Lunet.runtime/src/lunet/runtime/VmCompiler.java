@@ -287,7 +287,8 @@ public final class VmCompiler {
         boolean starts = false, stops = false;
         for (Node node : parents.keySet()) {
             starts |= "AsyncExpression".equals(node.kind());
-            stops |= Set.of("CancelStatement", "TaskScopeExpression").contains(node.kind());
+            stops |= "CancelStatement".equals(node.kind())
+                    || "TaskScopeExpression".equals(node.kind()) && !"block".equals(node.property("operator"));
         }
         polls = starts && stops;
         for (Node node : parents.keySet()) {
@@ -715,7 +716,7 @@ public final class VmCompiler {
     /** Where return and ? go when the function around them is part of another one. */
     private record Exit(Operand result, Label end, int deferred) {}
 
-    /** Where yield goes: into the builder, or out of the task scope with the result. */
+    /** Where yield goes: into the builder, or out of the task scope or the block (without a first task) with the result. */
     private record Yield(Operand builder, Exit scope, Operand first) {}
 
     /** A deferred block, or without one a task scope, whose tasks end with it. */
@@ -1170,7 +1171,7 @@ public final class VmCompiler {
                     value = copy(coerce(value, scope.result.kind));
                     unwind(scope.deferred);
                     move(scope.result, value);
-                    rt("joinTasks", yield.first, constant(0));
+                    if (yield.first != null) rt("joinTasks", yield.first, constant(0));
                     jumpTo(scope.end);
                     unwound(scope.deferred);
                 }
@@ -1997,6 +1998,16 @@ public final class VmCompiler {
                     return rt("built", builder);
                 }
                 case "TaskScopeExpression" -> {
+                    if ("block".equals(node.property("operator"))) {
+                        Operand value = temporary(kind(node.child("resultType")));
+                        Label after = new Label();
+                        yields.add(new Yield(null, new Exit(value, after, deferred.size()), null));
+                        block(node.child("body"));
+                        emit(Op.FAIL, string("taskScope completed without yield"));
+                        yields.remove(yields.size() - 1);
+                        mark(after);
+                        return value;
+                    }
                     Operand result = temporary(kind(node.child("resultType"))), first = rt("taskCount");
                     Label end = new Label();
                     yields.add(new Yield(null, new Exit(result, end, deferred.size() + 1), first));

@@ -1,0 +1,99 @@
+// match のケースの { } で値を yield する。Success と Failure を合わせた型
+enum E { A, B(n: Int), C }
+fn show(e: E): String {
+    val x = match e {
+        A => {
+            val k = 3
+            yield k * 2
+        }
+        B(n) => {
+            defer { print("bye") }
+            if n > 5 { yield 100 }
+            for i in 0 .. 9 { if i * i > n { yield i } }
+            yield 0
+        }
+        C => return "c"
+    }
+    return $"${x + 1}"
+}
+print(show(E.A))                        //> 7
+print(show(E.B(2)))                     //> bye
+                                        //> 3
+print(show(E.B(9)))                     //> bye
+                                        //> 101
+print(show(E.C))                        //> c
+fn nested(e: E): Result<Int, String> {
+    var t = 0
+    for i in 0 .. 3 {
+        t += match e {
+            A => {
+                if i == 2 { continue }
+                yield i
+            }
+            B(n) => { return Failure("b") }
+            C => {
+                val z = match e { C => { yield i * 2 }, else => { break } }
+                yield z + 1
+            }
+        }
+    }
+    return Success(t)
+}
+for e in [E.A, E.B(0), E.C] { print(nested(e)) }        //> Success(4)
+                                                        //> Failure(b)
+                                                        //> Success(16)
+val all = collect as Array<Int> {
+    for e in [E.A, E.B(4), E.C] {
+        yield match e { A => { yield null }, B(n) => { yield n }, C => { continue } } ?: -1
+    }
+}
+print(all)                              //> [-1, 4]
+val task = match E.A { A => { val t = async 5
+    yield await t as Int }, else => 0 }
+print(task)                             //> 5
+print(taskScope as Int { val q = match E.C { C => { yield 4 }, else => { yield 5 } }
+    yield q * 2 })                      //> 8
+val maybe: Int? = 4
+fn after(e: E, n: Int?): Int = match e {
+    A => {
+        if n == null { yield 0 }
+        yield n + 1
+    }
+    else => 9
+}
+print(after(E.A, maybe) + after(E.A, null))             //> 5
+val last = match E.C { A => 1, B(n) => null, else => maybe }
+print(last)                             //> 4
+
+fn pick(n: Int): String {
+    val q = if n == 0 then Success(1) else if n == 1 then Failure("x") else Success(2)
+    val w: Result<Int, String> = q
+    return match q { Success(v) => { yield $"${v + 10}" }, Failure(e) => { yield e.uppercase() } }
+}
+print(pick(0) + pick(1) + pick(2))      //> 11X12
+fn wrap(e: E): Result<Array<Int>, String>? {
+    val t = match e { A => null, B(n) => Success([n]), C => Failure("c") }
+    return t
+}
+print([wrap(E.A), wrap(E.B(1)), wrap(E.C)])             //> [null, Success([1]), Failure(c)]
+val sign = (n: Int) => {
+    if n > 0 { return Success(n) }
+    return Failure("neg")
+}
+print(sign(1).unwrapOr(0) + sign(-1).unwrapOr(5))       //> 6
+val mixed = [Success(1), Failure("bad")]
+match mixed[1] { Success(v) => print(v + 1), Failure(e) => print(e.length()) }     //> 3
+fn either<T>(x: T, ok: Bool): String {
+    val h = if ok then Success(x) else Failure("no")
+    return match h { Success(v) => { yield v.toString() }, Failure(e) => { yield e } }
+}
+print(either(1.5, true) + either(1, false))             //> 1.5no
+fn fail<T>(e: String): Result<T, String> = Failure(e)
+val known = true ? Success(1) : fail("x")
+print(known)                            //> Success(1)
+print(false ? Success([1]) : Success([]))               //> Success([])
+val halves = [1, 2].map((i) => match (if i > 1 then Success(i) else Failure("s")) {
+    Success(v) => { yield v.toDouble() * 1.5 }
+    Failure(e) => { yield 0.5 }
+})
+print(halves)                           //> [0.5, 3.0]

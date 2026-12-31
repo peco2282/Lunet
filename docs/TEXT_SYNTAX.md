@@ -212,14 +212,23 @@ nullかもしれない値を代入した後は、もう一度調べます。ル�
 - `+`は、片方が文字列なら連結です。両方とも文字列である必要があります（暗黙の変換はありません）。`concat`も同じ意味です。
 - `< <= > >=`は、数どうしと文字列どうし（文字コード順）で使えます。文字列の大小比較は`.ln`だけです。
 - 文字列テンプレートは`$"合計は${a + b}"`です。
-- `if c then a else b`も書けます。片方が`T`でもう片方が`T?`なら、全体は`T?`です。
+- `if c then a else b`も書けます。片方が`T`でもう片方が`T?`なら、全体は`T?`です。片方が`Success(1)`でもう片方が`Failure("x")`なら、`Result<Int, String>`です。式の`match`のケース、`return`する値、配列の要素でも、`Success`と`Failure`を合わせて型を決めます。
 - nullは、型が決まらない場所では`null as Int?`と書きます。条件式と`match`では、ほかの値の型から決まります（`c ? 3 : null`は`Int?`）。
-- 条件式、`?:`、式の`match`では、値の代わりに`return`、`break`、`continue`を書けます。`match`のケースには、これらで終わる`{ … }`も書けます。
+- 条件式、`?:`、式の`match`では、値の代わりに`return`、`break`、`continue`を書けます。`match`のケースには、これらで終わる`{ … }`も書けます。`{ … }`の中で`yield v`とすると、`v`がそのケースの値になり、ブロックを抜けます。
 
 ```
 val v = match half(n) { Success(x) => x, Failure(e) => return Failure(e) }
 val name = user ?: return "nobody"
+val price = match item {
+    Free => 0
+    Paid(n) => {
+        val tax = n / 10
+        yield n + tax
+    }
+}
 ```
+
+`{ … }`は`yield`、`return`、`break`、`continue`のどれかで終わります。`collect`の中でも、ケースの`{ … }`の`yield`はそのケースの値です。
 
 - `as`は実行時に検査するキャストです。`??=`と`?.`は[言語仕様](LANGUAGE_SPEC.md)のとおりです。`names?.length`のように、組み込みのメンバーにも`?.`を使えます。
 - `x?`は`Result`の失敗をそのまま返します。`if c then f()? else 2`、`c ? f()? : 2`、`if f()? { … }`とも書けます。`f()?.name`と`f()?[0]`は、`f()`が失敗ならそれを返し、成功なら中身のメンバーや要素を読みます。条件式の`c ? [1] : [2]`は、`?`の前を空けます。

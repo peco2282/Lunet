@@ -36,7 +36,7 @@ fn checkedProgram(path: String): Result<Array<Node>, String> {
 /** import 先を先に調べ、使う側では宣言が完成しているようにします */
 fn checkFiles(files: Array<Node>): Result<Bool, String> {
     val root = Scope(null, noBindings(), noBindings(), true)
-    val checker = Checker(null, null, false, [], "", root, [], [], null)
+    val checker = Checker(null, null, false, [], "", root, [], [], null, null)
     var declarations: Array<Node> = []
     for file in files.reversed() {
         link(file, null, 0).mapError((error) => errorText(file.value ?: "", error))?
@@ -73,7 +73,7 @@ fn link(node: Node, parent: Node?, depth: Int): Result<Bool, SourceError> {
 fn returns(node: Node?): Bool {
     if node == null { return false }
     val kind = node.kind
-    if kind == Kind.ReturnStatement { return true }
+    if kind == Kind.ReturnStatement || kind == Kind.YieldStatement { return true }
     if kind == Kind.Block { return node.children(Role.Statements).any((each) => returns(each)) }
     if kind == Kind.IfStatement || kind == Kind.IfValStatement { return returns(node.child(Role.Body)) && returns(node.child(Role.ElseBody)) }
     if kind == Kind.WhenStatement {
@@ -111,13 +111,41 @@ fn breaks(node: Node?): Bool {
 
 fn bareNull(node: Node): Bool = node.kind == Kind.NullLiteral && !node.has(Role.Type)
 
-/** 値の代わりに、関数やループを抜けるブロックか */
+/** 値を yield するか、関数やループを抜けるブロックか */
 fn leavesOnly(node: Node): Bool = node.kind == Kind.TaskScopeExpression && !node.has(Role.ResultType)
+
+/** 式を除く、中の文とブロック */
+fn inside(node: Node): Array<Node> = node.children(Role.Statements).concat(node.children(Role.Branches)).concat(node.children(Role.Cases))
+    .concat(node.children(Role.Body)).concat(node.children(Role.ElseBody))
+
+/** 値が null か、null を返すことのあるブロックや条件式か */
+fn absent(node: Node): Bool {
+    if leavesOnly(node) { return node.children(Role.Body).any((each) => absent(each)) }
+    if node.kind == Kind.YieldStatement { return node.children(Role.Value).any((each) => absent(each)) }
+    if node.kind == Kind.ConditionalExpression || node.kind == Kind.IfExpression {
+        return node.children(Role.TrueValue).any((each) => absent(each)) || node.children(Role.FalseValue).any((each) => absent(each))
+    }
+    return bareNull(node) || inside(node).any((each) => absent(each))
+}
+
+/** ブロックの yield（中の別のブロックのものを除く）に、型の分かる値があるか */
+fn tells(node: Node): Bool {
+    if node.kind == Kind.YieldStatement { return node.children(Role.Value).any((each) => !waits(each) && !emptyArray(each)) }
+    return inside(node).any((each) => tells(each))
+}
+
+/** Result の片側が、ほかの枝から決まるのを待っているか */
+fn open(type: Node?): Bool {
+    val result = strip(type)
+    return result != null && result.kind == Kind.ResultType &&
+        result.children(Role.TypeArguments).any((side) => side.kind == Kind.NothingType || open(side))
+}
 
 /** ほかから型が分かるまで、自分の型を言えない値か */
 fn waits(node: Node): Bool {
     val kind = node.kind
-    if kind == Kind.NullLiteral || kind == Kind.TaskScopeExpression { return bareNull(node) || leavesOnly(node) }
+    if kind == Kind.NullLiteral { return bareNull(node) }
+    if kind == Kind.TaskScopeExpression { return leavesOnly(node) && !node.children(Role.Body).any((each) => tells(each)) }
     if kind == Kind.LambdaExpression || kind == Kind.EnumValue {
         val type = node.child(Role.Type)
         val declaration = if type == null then null as Node? else type.target
@@ -174,6 +202,13 @@ class Inferred(val bindings: Bindings?, val done: Array<Bool>) {
 }
 
 /** 分からない型は、どの型とも合うものとして通します */
+/** 両方の値を受け取れる型。分からないほうは数えません */
+fn either(first: Node?, second: Node?): Node? {
+    if first == null { return second }
+    if second == null { return first }
+    return common(first, second, (wide, narrow) => assignable(wide, narrow))
+}
+
 fn assignable(expected: Node?, actual: Node?): Bool {
     if expected == null || actual == null { return true }
     if mentionsTypeParameter(expected) || mentionsTypeParameter(actual) { return true }
@@ -266,9 +301,11 @@ fn sideOf(type: Node, name: String): Node? {
  * generic な宣言の中では型引数が決まらないので、推論の失敗を誤りにしません。
  * owners と known は、宣言ごとの使えるメソッドの控えです。
  * answers は、結果の型が書いていないブロックのラムダで、これまでに返した値です。
+ * yielded は、型の決まっていない match のケースのブロックで、これまでに yield した値です。
  */
 class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, var errors: Array<String>, var file: String,
-        val root: Scope, var owners: Array<Node>, var known: Array<Array<Node>>, var answers: Array<Node>?) {
+        val root: Scope, var owners: Array<Node>, var known: Array<Array<Node>>, var answers: Array<Node>?,
+        var yielded: Array<Node>?) {
 
     // ---- 誤り ----
 
@@ -283,6 +320,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val outerYield = this.yieldType
         val outerGeneric = this.generic
         val outerAnswers = this.answers
+        val outerYielded = this.yielded
         match this.statement(node, scope) {
             Success => {}
             Failure(error) => {
@@ -290,8 +328,10 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
                 this.yieldType = outerYield
                 this.generic = outerGeneric
                 this.answers = outerAnswers
+                this.yielded = outerYielded
                 // 型が分からないのは、たいてい前の誤りのせいです
-                if this.errors.length > 0 && error.message.contains("Cannot tell") { return }
+                val untold = error.message.contains("Cannot tell") || error.message.contains("Nothing here tells")
+                if this.errors.length > 0 && untold { return }
                 this.report(this.file, error)
             }
         }
@@ -395,7 +435,14 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             return this.fitting(need(node, Role.Value)?, this.returnType, "Return value", scope)
         }
         if kind == Kind.YieldStatement {
-            if this.yieldType == null { return wrong(node, "yield is only allowed inside collect or taskScope") }
+            val yielded = this.yielded
+            if this.yieldType == null {
+                if yielded == null { return wrong(node, "yield is only allowed inside collect, taskScope or a block in a case of match") }
+                val value = need(node, Role.Value)?
+                if !bareNull(value) { this.expression(value, null, scope)? }
+                this.yielded = (this.yielded ?: yielded).append(value)
+                return Success(true)
+            }
             return this.fitting(need(node, Role.Value)?, this.yieldType, "Yielded value", scope)
         }
         if kind == Kind.CancelStatement {
@@ -480,22 +527,50 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         return if otherwise == null then Success(true) else this.block(otherwise, scope)
     }
 
-    /** 値の代わりに書いた、関数やループを抜けるブロック */
+    /** 値の代わりに書いた、値を yield するか、関数やループを抜けるブロック */
     fn leavingValue(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
-        if expected == null {
-            return wrong(node, "Nothing here tells which type the value would have; write this as a statement")
-        }
-        val result = copyType(expected)
-        attach(node, Role.ResultType, result)
+        val untold = "Nothing here tells which type the value would have; write this as a statement"
+        if expected == null && waits(node) { return wrong(node, untold) }
         val outer = this.yieldType
-        this.yieldType = null
+        val outerYielded = this.yielded
+        this.yieldType = expected
+        this.yielded = if expected == null then [] else null
         this.body(node, scope)?
-        this.yieldType = outer
         val body = node.child(Role.Body)
-        if !leaves(body) && !returns(body) {
-            return wrong(node, "This block must end with return, break or continue")
+        if !leaves(body, true) && !returns(body) {
+            return wrong(node, "This block must end with yield, return, break or continue")
         }
+        val type = if expected != null then expected
+            else this.agreed(this.yielded ?: [], "Yielded values", "write the type with match value as T { ... }")?
+        this.yieldType = outer
+        this.yielded = outerYielded
+        if type == null { return wrong(node, untold) }
+        val result = copyType(type)
+        attach(node, Role.ResultType, result)
         return Success(result)
+    }
+
+    /** 枝を完成させます。type は前の枝の型です。自分で型を決める枝には、決まっていない側のある型を渡しません */
+    fn typed(value: Node, type: Node?, scope: Scope): Result<Node?, SourceError> {
+        val kind = value.kind
+        val own = open(type) && !waits(value) && (leavesOnly(value) || kind == Kind.ConditionalExpression ||
+            kind == Kind.IfExpression || kind == Kind.EnumMatch)
+        return this.expression(value, if own then null else type, scope)
+    }
+
+    /** 枝を完成させて、前の枝と合わせた型を返します */
+    fn branch(value: Node, type: Node?, subject: String, scope: Scope): Result<Node?, SourceError> {
+        val actual = this.typed(value, type, scope)?
+        val result = either(type, actual)
+        if result == null || actual == null { require(value, type, actual, subject)? }
+        return Success(result)
+    }
+
+    /** match のケース。型は、given で決まっているか、ケースを合わせて決まります */
+    fn choice(value: Node, given: Node?, result: Node?, subject: String, scope: Scope): Result<Node?, SourceError> {
+        if given == null { return this.branch(value, result, subject, scope) }
+        this.fitting(value, given, subject, scope)?
+        return Success(given)
     }
 
     /** `?`。失敗なら、囲む関数がその失敗を返します */
@@ -508,8 +583,8 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
 
     /** ほかの場合の型を待っていた場合を完成させます。null があれば、結果は null かもしれない型になります */
     fn answered(waiting: Array<Node>, type: Node, scope: Scope): Result<Node, SourceError> {
-        val result = if waiting.any((value) => bareNull(value)) then nullable(type) ?: type else type
-        for value in waiting { this.fitting(value, result, "Case", scope)? }
+        var result = if waiting.any((value) => absent(value)) then nullable(type) ?: type else type
+        for value in waiting { result = this.branch(value, result, "Case", scope)? ?: result }
         return Success(result)
     }
 
@@ -652,26 +727,22 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if type.kind == Kind.ResultType { return this.resultMatch(node, type, expected, scope) }
         if type.kind != Kind.EnumType { return wrong(node, "match needs an enum or a Result, not " + typeText(type)) }
         val written = node.child(Role.Type)
-        var result = if written != null then written else expected
+        val given = if written != null then written else expected
+        var result = given
         this.enumCases(node, type)?
         // `return` や `null` のように型の分からない場合は、ほかの場合の型が分かるまで待ちます
         var waiting: Array<Node> = []
         for each in node.children(Role.Cases) {
             val value = need(each, Role.Value)?
-            if result == null && waits(value) {
+            if given == null && waits(value) {
                 waiting = waiting.append(value)
                 continue
             }
-            val actual = this.expression(value, result, scope)?
-            require(value, result, actual, "Case " + nameOf(each))?
-            if result == null { result = actual }
+            result = this.choice(value, given, result, "Case " + nameOf(each), scope)?
         }
         val otherwise = node.child(Role.ElseValue)
-        if otherwise != null {
-            val actual = this.expression(otherwise, result, scope)?
-            require(otherwise, result, actual, "else of match")?
-            if result == null && waiting.length > 0 { result = actual }
-        }
+        if otherwise != null && given == null && waits(otherwise) { waiting = waiting.append(otherwise) }
+        else if otherwise != null { result = this.choice(otherwise, given, result, "else of match", scope)? }
         if result == null { return wrong(node, "Write the result type: match value as T { ... }") }
         result = this.answered(waiting, result, scope)?
         if written == null { attach(node, Role.Type, copyType(result)) }
@@ -712,7 +783,8 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     /** Result の match の式は、成功と失敗の関数を1つずつ持つノードにします */
     fn resultMatch(node: Node, type: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
         val written = node.child(Role.Type)
-        var result = if written != null then written else expected
+        val given = if written != null then written else expected
+        var result = given
         val cases = node.children(Role.Cases)
         var names: Array<String> = []
         for each in cases { names = names.append(resultCase(each, names)?) }
@@ -730,13 +802,11 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             attach(handler, Role.Params, bindings[0])
             attach(handler, Role.ExpressionBody, value)
             handlers = handlers.append(handler)
-            if result == null && waits(value) {
+            if given == null && waits(value) {
                 waiting = waiting.append(value)
                 continue
             }
-            val actual = this.expression(value, result, scope)?
-            require(value, result, actual, "Case " + nameOf(each))?
-            if result == null { result = actual }
+            result = this.choice(value, given, result, "Case " + nameOf(each), scope)?
         }
         if result == null { return wrong(node, "Write the result type: match value as T { ... }") }
         result = this.answered(waiting, result, scope)?
@@ -843,7 +913,9 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if kind == Kind.SuccessExpression || kind == Kind.FailureExpression {
             val wanted = strip(expected)
             val name = kind == Kind.SuccessExpression ? "Success" : "Failure"
-            val side = if wanted != null && wanted.kind == Kind.ResultType then sideOf(wanted, name) else null
+            var side = if wanted != null && wanted.kind == Kind.ResultType then sideOf(wanted, name) else null
+            // ほかの枝が決めなかった側です
+            if side != null && side.kind == Kind.NothingType { side = null }
             this.fitting(need(node, Role.Value)?, side, "Value of " + name, scope)?
             return Success(this.typeAt(node, scope))
         }
@@ -999,24 +1071,24 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val known = this.expression(if swapped then second else first, null, scope)?
             val other = if swapped then first else second
             if known != null && (swapped || waits(other)) {
-                val wanted = if bareNull(other) then nullable(known) else known
-                this.fitting(other, wanted, swapped ? "First branch" : "Second branch", scope)?
-                return Success(wanted)
+                return this.branch(other, if absent(other) then nullable(known) else known, swapped ? "First branch" : "Second branch", scope)
             }
             if swapped { return this.expression(first, null, scope) }
         }
-        val left = if expected == null then first.type else this.expression(first, expected, scope)?
-        val right = this.expression(second, if expected != null then expected else left, scope)?
         if expected != null {
+            val left = this.expression(first, expected, scope)?
+            val right = this.expression(second, expected, scope)?
             require(first, expected, left, "First branch")?
             require(second, expected, right, "Second branch")?
             return Success(expected)
         }
-        if left == null { return Success(right) }
-        // T と T? なら T? のように、もう一方も受け取れるほうの型です
-        if assignable(left, right) { return Success(left) }
-        if assignable(right, left) { return Success(right) }
-        return wrong(node, "Branches have different types: " + typeText(left) + " and " + typeText(right))
+        val left = first.type
+        val right = this.typed(second, left, scope)?
+        val result = either(left, right)
+        if result == null && left != null {
+            return wrong(node, "Branches have different types: " + typeText(left) + " and " + typeText(right))
+        }
+        return Success(result)
     }
 
     fn access(node: Node, scope: Scope): Result<Node?, SourceError> {
@@ -1308,6 +1380,8 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         var wanted = if declared != null then declared else result
         this.returnType = wanted
         this.yieldType = null
+        val outerYielded = this.yielded
+        this.yielded = null
         this.answers = []
         val value = implementation.child(Role.ExpressionBody)
         if value != null { this.fitting(value, wanted, "Lambda body", scope)? }
@@ -1329,18 +1403,19 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
                 attach(block, Role.Statements, end)
             }
             if wanted == null {
-                val found = this.agreed(answers)?
+                val found = this.agreed(answers, "Return values", "write the result type of the lambda")?
                 if found != null { attach(implementation, Role.ReturnType, copyType(found)) }
             }
         }
         this.returnType = outerReturn
         this.yieldType = outerYield
         this.answers = outerAnswers
+        this.yielded = outerYielded
         return Success(true)
     }
 
-    /** 返した値をすべて受け取れる型。分からない型があれば null です */
-    fn agreed(values: Array<Node>): Result<Node?, SourceError> {
+    /** 値をすべて受け取れる型。分からない型があれば null です */
+    fn agreed(values: Array<Node>, subject: String, advice: String): Result<Node?, SourceError> {
         var result: Node? = null
         var absent = false
         for value in values {
@@ -1350,11 +1425,11 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             }
             val type = value.type
             if type == null { return Success(null) }
-            if result == null || assignable(type, result) { result = type }
-            else if !assignable(result, type) {
-                return wrong(value, "Return values have different types: " + typeText(result) + " and " + typeText(type) +
-                    "; write the result type of the lambda")
+            val both = either(result, type)
+            if both == null {
+                return wrong(value, subject + " have different types: " + typeText(result) + " and " + typeText(type) + "; " + advice)
             }
+            result = both
         }
         if absent { result = nullable(result) }
         for value in values { if bareNull(value) { this.expression(value, result, this.root)? } }

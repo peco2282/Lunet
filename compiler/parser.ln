@@ -79,7 +79,11 @@ fn endsTry(next: Token): Bool =
     next.newline || next.kind == TokenKind.End || (!isText(next) && tryEnds.contains(next.text))
 
 /** 値の代わりに書いた、関数やループを抜けるブロック。型は型検査が書きます */
-fn leavingBlock(token: Token, block: Node): Node = node(Kind.TaskScopeExpression, token).add(Role.Body, block)
+fn leavingBlock(token: Token, block: Node): Node {
+    val result = node(Kind.TaskScopeExpression, token).add(Role.Body, block)
+    result.operator = "block"
+    return result
+}
 
 /** 何も返さない関数は、ブロックの終わりまで進んでもかまいません */
 fn returnNothing(function: Node) {

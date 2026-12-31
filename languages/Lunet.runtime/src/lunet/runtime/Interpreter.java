@@ -908,7 +908,8 @@ public final class Interpreter {
         } finally {
             yieldFrames.remove(yieldFrames.size() - 1);
         }
-        if (!collecting) {
+        // the block of a case of match does not wait for the tasks it starts
+        if (!collecting && !"block".equals(node.property("operator"))) {
             if (pending != null) for (int i = firstTask; i < tasks.size(); i++) tasks.get(i).cancelled.set(true);
             for (int i = firstTask; i < tasks.size(); i++) {
                 Value.TaskValue task = tasks.get(i);
