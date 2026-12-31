@@ -37,7 +37,7 @@ final class ArrayIndex {
             hash = System.identityHashCode(constant.entry());
             for (Value field : constant.fields()) hash = hash * 31 + hash(field);
         } else if (value instanceof VmObject object && object.type.structural()) {
-            hash = System.identityHashCode(object.type);
+            hash = (object.type.identity() + 1) * 0x9E3779B1;
             for (int i = 0; i < object.type.fields.length(); i++) hash = hash * 31 + hash(object.field(i));
         } else hash = 0;
         hash *= 0x9E3779B9;

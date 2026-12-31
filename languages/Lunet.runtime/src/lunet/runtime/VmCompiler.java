@@ -28,8 +28,10 @@ public final class VmCompiler {
 
     private final VmProgram program = new VmProgram();
     private final Map<Node, Node> parents;
-    private final Map<Node, Integer> functions = new IdentityHashMap<>();
-    private final Map<Node, Integer> selectors = new IdentityHashMap<>();
+    /** By declaration and by the text of its type arguments, which is empty unless they matter while running. */
+    private final Map<Node, Map<String, Integer>> functions = new IdentityHashMap<>();
+    private final Map<Node, Map<String, Integer>> selectors = new IdentityHashMap<>();
+    private final Map<String, Integer> bridges = new java.util.HashMap<>();
     private final Map<Node, Type> types = new IdentityHashMap<>();
     private final Map<Node, Integer> declarations = new IdentityHashMap<>();
     private final Set<Node> instantiated = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -49,15 +51,212 @@ public final class VmCompiler {
     /** Those of the form {@code x = x.updated(i, x[i].updated(j, …))}. */
     private final Set<Node> matrices = Collections.newSetFromMap(new IdentityHashMap<>());
 
-    private VmCompiler(Map<Node, Node> parents) { this.parents = parents; }
+    /**
+     * Whether something looks at type arguments while the program runs. Then every generic function and type is
+     * compiled once for each combination of type arguments, so that a value knows them by its type; otherwise one
+     * version serves all, and the type arguments are forgotten.
+     */
+    private final boolean typed;
+
+    private static final class NeedsTypes extends RuntimeException {
+        NeedsTypes() { super(null, null, false, false); }
+    }
+
+    private VmCompiler(Map<Node, Node> parents, boolean typed) {
+        this.parents = parents;
+        this.typed = typed;
+    }
 
     public static VmProgram compile(Node root, NativeLibrary natives) {
+        try {
+            return compile(root, natives, false);
+        } catch (NeedsTypes again) {
+            return compile(root, natives, true);
+        }
+    }
+
+    private static VmProgram compile(Node root, NativeLibrary natives, boolean typed) {
         Interpreter checks = new Interpreter(1, 1, text -> { }).withNatives(natives);
-        VmCompiler compiler = new VmCompiler(checks.prepare(root));
+        VmCompiler compiler = new VmCompiler(checks.prepare(root), typed);
         compiler.analyze(root);
         compiler.main(root);
-        while (!compiler.pending.isEmpty()) compiler.pending.removeFirst().run();
+        do {
+            while (!compiler.pending.isEmpty()) compiler.pending.removeFirst().run();
+        } while (compiler.answer());
+        compiler.finishTypes();
         return compiler.program;
+    }
+
+    // ---- type arguments, where they matter while running ----
+
+    /** The type with its type arguments that the objects of a type have. */
+    private final Map<Type, Node> selves = new java.util.LinkedHashMap<>();
+    private final Map<Node, Map<String, Type>> instances = new IdentityHashMap<>();
+    /** The types that a check looks for, each with a number of its own like a declaration. */
+    private final Map<String, Node> wanted = new java.util.LinkedHashMap<>();
+    private final List<Receiver> receivers = new ArrayList<>();
+    private final List<Message> messages = new ArrayList<>();
+
+    /** An object type whose methods are compiled when a call may reach them. */
+    private static final class Receiver {
+        final Type type;
+        final Map<Node, Node> slots, bindings;
+        /** The slot that the body of a lambda answers. */
+        final Node single;
+        final int body;
+        /** How many of the messages were looked at. */
+        int seen;
+        final Map<Integer, Integer> answers = new java.util.TreeMap<>();
+        Receiver(Type type, Map<Node, Node> slots, Map<Node, Node> bindings, Node single, int body) {
+            this.type = type;
+            this.slots = slots;
+            this.bindings = bindings;
+            this.single = single;
+            this.body = body;
+        }
+    }
+
+    /** What a call asks for: a method, or something made up here that depends on the type of the object. */
+    private record Message(int selector, Node slot, Map<Node, Node> bindings, java.util.function.ToIntFunction<Receiver> answer) {}
+
+    /** Compiles the methods that calls may reach by now; false when there was nothing left to do. */
+    private boolean answer() {
+        for (int i = 0; i < receivers.size(); i++) {
+            Receiver receiver = receivers.get(i);
+            for (; receiver.seen < messages.size(); receiver.seen++) {
+                Message message = messages.get(receiver.seen);
+                if (!receiver.slots.containsKey(message.slot) && selves.get(receiver.type).target() != message.slot) continue;
+                Node method = receiver.slots.get(message.slot);
+                if (message.answer != null) receiver.answers.put(message.selector, message.answer.applyAsInt(receiver));
+                else if (message.slot == receiver.single) receiver.answers.put(message.selector, receiver.body);
+                else if (ObjectSupport.concrete(method)) {
+                    Map<Node, Node> bindings = new IdentityHashMap<>(receiver.bindings);
+                    bindings.putAll(message.bindings);
+                    receiver.answers.put(message.selector, implementation(message.selector, method, bindings));
+                }
+            }
+        }
+        return !pending.isEmpty() || receivers.stream().anyMatch(each -> each.seen < messages.size());
+    }
+
+    private void finishTypes() {
+        for (Receiver receiver : receivers) {
+            receiver.type.methods = receiver.answers.entrySet().stream()
+                    .flatMapToInt(each -> java.util.stream.IntStream.of(each.getKey(), each.getValue())).toArray();
+        }
+        selves.forEach((type, self) -> {
+            List<Integer> belongs = new ArrayList<>();
+            for (int each : type.belongs) belongs.add(each);
+            for (Node each : wanted.values()) if (typing(() -> TypeRelations.subtype(self, each))) belongs.add(declaration(each));
+            type.belongs = belongs.stream().mapToInt(Integer::intValue).toArray();
+        });
+    }
+
+    private static <T> T typing(java.util.function.Supplier<T> question) {
+        try {
+            return question.get();
+        } catch (RuntimeError problem) {
+            throw new Unsupported("type arguments here (" + problem.getMessage() + ")");
+        }
+    }
+
+    private static Environment environment(Map<Node, Node> bindings) {
+        Environment result = new Environment(null);
+        result.bindTypes(bindings);
+        return result;
+    }
+
+    private static Node close(Node type, Environment environment) {
+        return typing(() -> {
+            Node result = environment.resolveType(type);
+            TypeArguments.requireClosed(result, 0);
+            return result;
+        });
+    }
+
+    /** The same text for the same type. */
+    private String text(Node type) {
+        StringBuilder result = new StringBuilder();
+        text(type, result);
+        return result.toString();
+    }
+
+    private void text(Node type, StringBuilder result) {
+        // a function that calls itself with ever larger type arguments has no end here
+        if (result.length() > 1000) throw new Unsupported("type arguments that grow without end");
+        result.append(type.kind());
+        if (type.target() != null) result.append('#').append(declaration(type.target()));
+        for (String role : List.of("elementType", "baseType", "typeArguments", "parameterTypes", "returnType")) {
+            List<Node> children = type.children(role);
+            if (children.isEmpty()) continue;
+            result.append('(');
+            for (Node child : children) {
+                text(child, result);
+                result.append(',');
+            }
+            result.append(')');
+        }
+    }
+
+    /** What the declaration can see of the bindings, as text. */
+    private String key(Node declaration, Map<Node, Node> bindings) {
+        if (!typed) return "";
+        StringBuilder result = new StringBuilder();
+        for (Node at = declaration; at != null; at = parents.get(at)) {
+            for (Node parameter : at.children("typeParameters")) {
+                Node actual = bindings.get(parameter);
+                if (actual == null) throw new Unsupported("an unknown type argument");
+                result.append(text(actual)).append(';');
+            }
+        }
+        if (program.functions.size() > 50_000) throw new Unsupported("so many combinations of type arguments");
+        return result.toString();
+    }
+
+    private static String typeKind(Node declaration) {
+        return switch (declaration.kind()) {
+            case "RecordDeclaration" -> "RecordType";
+            case "EnumDeclaration" -> "EnumType";
+            default -> ObjectSupport.isInterface(declaration) ? "InterfaceType" : "ClassType";
+        };
+    }
+
+    /** The type to create objects with: a type of its own below the common one for each list of type arguments. */
+    private Type instance(Node declaration, List<Node> arguments) {
+        if (!typed) return type(declaration, true);
+        boolean entry = "EnumEntry".equals(declaration.kind());
+        Node owner = entry ? parents.get(declaration) : declaration;
+        Node self = TypeArguments.instantiate(typeKind(owner), owner, arguments);
+        Type common = type(declaration, false);
+        Map<String, Type> made = instances.computeIfAbsent(declaration, key -> new java.util.HashMap<>());
+        Type known = made.get(text(self));
+        if (known != null) return known;
+        Type type = common;
+        if (!arguments.isEmpty()) {
+            type = newType(common.kind, common.name, common.fields);
+            type.parent = common.id;
+            type.tag = common.tag;
+            type.belongs = common.belongs;
+        }
+        made.put(text(self), type);
+        selves.put(type, self);
+        if (!entry) {
+            receivers.add(new Receiver(type, ObjectSupport.methods(declaration),
+                    typing(() -> ObjectSupport.bindings(declaration, arguments)), null, -1));
+        }
+        return type;
+    }
+
+    /** Whether the type of a member may differ between objects that one variable can hold. */
+    private static boolean varies(Node owner, Node type) {
+        if (type == null) return false;
+        if ("TypeParameterType".equals(type.kind())) {
+            return owner.children("typeParameters").contains(type.target()) && TypeArguments.variance(type.target()) != 0;
+        }
+        for (String role : List.of("elementType", "baseType", "typeArguments", "parameterTypes", "returnType")) {
+            for (Node child : type.children(role)) if (varies(owner, child)) return true;
+        }
+        return false;
     }
 
     // ---- looking at the whole program first ----
@@ -353,34 +552,45 @@ public final class VmCompiler {
         keys.sort(Comparator.comparing(slot -> slot.property("name")));
         List<Integer> result = new ArrayList<>();
         for (Node slot : keys) {
-            int selector = selector(slot);
+            int selector = selector(slot, Map.of());
             if (slot == single) {
                 result.add(selector);
                 result.add(body);
             } else if (ObjectSupport.concrete(slots.get(slot))) {
                 result.add(selector);
-                result.add(implementation(selector, slots.get(slot)));
+                result.add(implementation(selector, slots.get(slot), Map.of()));
             }
         }
         return result.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    private int selector(Node method) {
+    /** The bindings are those of the method's own type parameters. */
+    private int selector(Node method, Map<Node, Node> bindings) {
         Node slot = ObjectSupport.slot(method);
-        return selectors.computeIfAbsent(slot, key -> {
-            program.selectors.add(new VmProgram.Selector(slot.property("name"), kinds(slot.children("params")),
-                    stored(slot.child("returnType"))));
-            return program.selectors.size() - 1;
-        });
+        StringBuilder key = new StringBuilder();
+        if (typed) for (Node parameter : slot.children("typeParameters")) key.append(text(bindings.get(parameter))).append(';');
+        return selectors.computeIfAbsent(slot, each -> new java.util.HashMap<>()).computeIfAbsent(key.toString(),
+                each -> message(slot.property("name"), kinds(slot.children("params")), stored(slot.child("returnType")), slot, bindings, null));
+    }
+
+    private int message(String name, String params, char result, Node slot, Map<Node, Node> bindings,
+            java.util.function.ToIntFunction<Receiver> answer) {
+        int selector = program.selectors.size();
+        program.selectors.add(new VmProgram.Selector(name, params, result));
+        messages.add(new Message(selector, slot, bindings, answer));
+        return selector;
     }
 
     /** The method's function, behind a conversion when it declares other kinds than the selector. */
-    private int implementation(int selector, Node method) {
+    private int implementation(int selector, Node method, Map<Node, Node> bindings) {
         VmProgram.Selector wanted = program.selectors.get(selector);
-        int number = function(method);
+        int number = function(method, bindings);
         Function function = program.functions.get(number);
         if (function.params.equals("R" + wanted.params()) && function.result == wanted.result()) return number;
-        Body bridge = new Body(method, method.property("name"), "R" + wanted.params(), wanted.result());
+        Integer known = bridges.get(selector + ":" + number);
+        if (known != null) return known;
+        Body bridge = new Body(method, method.property("name"), "R" + wanted.params(), wanted.result(), environment(bindings));
+        bridges.put(selector + ":" + number, bridge.number);
         List<Operand> arguments = new ArrayList<>();
         for (int i = 0; i < bridge.parameters.size(); i++) {
             arguments.add(bridge.coerce(bridge.parameters.get(i), function.params.charAt(i)));
@@ -390,14 +600,16 @@ public final class VmCompiler {
     }
 
     /** The function of a declaration; its body is compiled later. */
-    private int function(Node declaration) {
-        Integer known = functions.get(declaration);
+    private int function(Node declaration, Map<Node, Node> bindings) {
+        Map<String, Integer> made = functions.computeIfAbsent(declaration, each -> new java.util.HashMap<>());
+        String key = key(declaration, bindings);
+        Integer known = made.get(key);
         if (known != null) return known;
         boolean method = "MethodDeclaration".equals(declaration.kind());
         List<Node> parameters = declaration.children("params");
         Body body = new Body(declaration, declaration.property("name"), (method ? "R" : "") + kinds(parameters),
-                stored(declaration.child("returnType")));
-        functions.put(declaration, body.number);
+                stored(declaration.child("returnType")), environment(bindings));
+        made.put(key, body.number);
         pending.add(() -> {
             if (method) body.self = body.parameters.get(0);
             for (int i = 0; i < parameters.size(); i++) body.bind(parameters.get(i), body.parameters.get(i + (method ? 1 : 0)));
@@ -407,17 +619,27 @@ public final class VmCompiler {
         return body.number;
     }
 
-    /** A default is evaluated by each call that needs it. */
-    private int defaultValue(Node parameter) {
-        Integer known = functions.get(parameter);
+    /** The parameters that the default of another one looks at. */
+    private List<Node> usedBy(Node parameter) {
+        Node value = parameter.child("defaultValue");
+        return parents.get(parameter).children("params").stream().filter(each -> mentions(value,
+                node -> "VariableReference".equals(node.kind()) && node.target() == each)).toList();
+    }
+
+    /** A default is evaluated by each call that needs it, and is given the arguments it looks at. */
+    private int defaultValue(Node parameter, Map<Node, Node> bindings) {
+        Map<String, Integer> made = functions.computeIfAbsent(parameter, each -> new java.util.HashMap<>());
+        String key = key(parameter, bindings);
+        Integer known = made.get(key);
         if (known != null) return known;
-        Node value = parameter.child("defaultValue"), owner = parents.get(parameter);
-        if (mentions(value, node -> "VariableReference".equals(node.kind()) && owner.children("params").contains(node.target()))) {
-            throw new Unsupported("a default value that uses another parameter");
-        }
-        Body body = new Body(value, "default of " + parameter.property("name"), "", stored(parameter.child("typeAnnotation")));
-        functions.put(parameter, body.number);
+        Node value = parameter.child("defaultValue");
+        List<Node> used = usedBy(parameter);
+        Body body = new Body(value, "default of " + parameter.property("name"), kinds(used), stored(parameter.child("typeAnnotation")),
+                environment(bindings));
+        made.put(key, body.number);
         pending.add(() -> {
+            for (int i = 0; i < used.size(); i++) body.bind(used.get(i), body.parameters.get(i));
+            body.expect(value, parameter.child("typeAnnotation"), body.environment);
             body.leave(body.expression(value));
             body.finish();
         });
@@ -425,7 +647,7 @@ public final class VmCompiler {
     }
 
     private void main(Node root) {
-        Body body = new Body(root, "main", "", 'R');
+        Body body = new Body(root, "main", "", 'R', new Environment(null));
         body.statements(root.children("statements"), 0);
         body.current = root;
         body.leave(body.rt("unit"));
@@ -532,7 +754,12 @@ public final class VmCompiler {
         private int lastEnd = -1, lastResult = -1;
         private char lastBank;
 
-        Body(Node place, String name, String params, char result) {
+        /** The type arguments of the function, and what is expected of the function values in it. */
+        final Environment environment;
+        private final Map<Node, Node> expected = new IdentityHashMap<>();
+
+        Body(Node place, String name, String params, char result, Environment around_) {
+            environment = new Environment(around_);
             number = program.functions.size();
             program.functions.add(function);
             function.name = name == null ? "" : name;
@@ -565,6 +792,38 @@ public final class VmCompiler {
             Node expression = declaration.child("AsyncExpression".equals(declaration.kind()) ? "operand" : "expressionBody");
             if (expression != null) leave(expression(expression));
             else block(declaration.child("body"));
+        }
+
+        private Node close(Node type) { return VmCompiler.close(type, environment); }
+
+        /** The static type of an expression, with the type arguments of this function. */
+        private Node closed(Node expression) {
+            Node known = type(expression);
+            return close(known != null ? known : typing(() -> TypeInference.typeOf(expression, environment, parents, 0)));
+        }
+
+        /** The class, record or interface type of a receiver. */
+        private Node receiver(Node expression) {
+            Node type = closed(expression);
+            return is(type, "NullableType") ? type.child("baseType") : type;
+        }
+
+        private Map<Node, Node> bindings(Node type) {
+            return typing(() -> ObjectSupport.bindings(type.target(), type.children("typeArguments")));
+        }
+
+        /** Notes the type that the place of a function value asks for, which its own type depends on. */
+        void expect(Node expression, Node type, Environment at) {
+            if (!typed || type == null || expression == null || !"FunctionLambdaExpression".equals(expression.kind())
+                    && !expression.kind().endsWith("MethodReference")) return;
+            expected.put(expression, VmCompiler.close(type, at));
+            environment.bindContextualTypes(expected);
+        }
+
+        private void expect(List<Node> expressions, List<Node> declarations, Map<Node, Node> bindings) {
+            if (!typed) return;
+            Environment at = VmCompiler.environment(bindings);
+            for (int i = 0; i < expressions.size(); i++) expect(expressions.get(i), declarations.get(i).child("typeAnnotation"), at);
         }
 
         void bind(Node parameter, Operand operand) {
@@ -1653,11 +1912,27 @@ public final class VmCompiler {
                     return unlessNull(receiver, () -> field(node, receiver));
                 }
                 case "RecordConstruction", "ClassConstruction" -> {
-                    return create(type(node.child("type").target(), true), expressions(node.children("arguments")));
+                    Node type = node.child("type");
+                    Node declaration = type.target();
+                    List<Node> arguments = List.of(), values = node.children("arguments");
+                    if (typed && !declaration.children("typeParameters").isEmpty()) {
+                        List<Node> fields = ObjectSupport.fields(declaration);
+                        Node whole = close(typing(() -> TypeInference.constructionType(node, environment.resolveType(type), fields,
+                                environment, parents)));
+                        arguments = whole.children("typeArguments");
+                        expect(values, fields, bindings(whole));
+                    }
+                    return create(instance(declaration, arguments), expressions(values));
                 }
                 case "RecordUpdateExpression" -> { return updateRecord(node); }
                 case "EnumValue" -> {
-                    Type type = type(node.target(), true);
+                    List<Node> arguments = List.of();
+                    if (typed) {
+                        Node whole = close(node.child("type"));
+                        arguments = whole.children("typeArguments");
+                        expect(node.children("arguments"), node.target().children("fields"), bindings(whole));
+                    }
+                    Type type = instance(node.target(), arguments);
                     if (type.fields.isEmpty()) return produce(Op.SINGLE, 'R', type.id);
                     return create(type, expressions(node.children("arguments")));
                 }
@@ -1713,10 +1988,7 @@ public final class VmCompiler {
                 case "AwaitExpression" -> {
                     Node type = node.child("resultType");
                     Operand value = rt("await", boxed(expression(node.child("operand"))));
-                    Label fine = new Label();
-                    jump(Op.JT, fine, produce(Op.IS, 'B', value.register, test(type)).register);
-                    emit(Op.FAIL, string("Type mismatch: expected " + type.kind()));
-                    mark(fine);
+                    check(value, type);
                     return coerce(value, kind(type));
                 }
                 case "FunctionLambdaExpression" -> { return lambda(node); }
@@ -2025,12 +2297,18 @@ public final class VmCompiler {
                 boolean named = "NamedArgument".equals(argument.kind());
                 given[named ? parameters.indexOf(argument.target()) : next++] = named ? argument.child("value") : argument;
             }
+            Map<Node, Node> bindings = !typed || function.children("typeParameters").isEmpty() ? Map.of()
+                    : typing(() -> TypeInference.arguments(node, environment, parents));
+            expect(Arrays.asList(given), parameters, bindings);
             // evaluated in the order of the parameters
             List<Operand> arguments = new ArrayList<>();
             for (int i = 0; i < given.length; i++) {
                 char kind = stored(parameters.get(i).child("typeAnnotation"));
                 Operand value;
-                if (given[i] == null) value = call(Op.CALL, defaultValue(parameters.get(i)), kind, List.of());
+                if (given[i] == null) {
+                    List<Operand> used = usedBy(parameters.get(i)).stream().map(each -> arguments.get(parameters.indexOf(each))).toList();
+                    value = call(Op.CALL, defaultValue(parameters.get(i), bindings), kind, used);
+                }
                 else {
                     value = coerce(expression(given[i]), kind);
                     for (int k = i + 1; k < given.length && value.variable; k++) {
@@ -2040,7 +2318,7 @@ public final class VmCompiler {
                 arguments.add(value);
             }
             char result = stored(function.child("returnType"));
-            if (!"NativeFunctionDeclaration".equals(function.kind())) return call(Op.CALL, function(function), result, arguments);
+            if (!"NativeFunctionDeclaration".equals(function.kind())) return call(Op.CALL, function(function, bindings), result, arguments);
             return callNative(function, arguments);
         }
 
@@ -2056,6 +2334,10 @@ public final class VmCompiler {
         }
 
         private Operand callValue(Operand function, Node node) {
+            if (typed) {
+                List<Node> given = node.children("arguments"), types = receiver(node.child("function")).children("parameterTypes");
+                for (int i = 0; i < given.size() && i < types.size(); i++) expect(given.get(i), types.get(i), environment);
+            }
             List<Operand> arguments = expressions(node.children("arguments"));
             int[] operands = new int[arguments.size() + 2];
             operands[0] = function.register;
@@ -2068,7 +2350,16 @@ public final class VmCompiler {
             List<Node> given = node.children("arguments");
             if (given.stream().anyMatch(each -> mentions(each, VmCompiler::assigns))) receiver = copy(receiver);
             List<Operand> arguments = new ArrayList<>(List.of(receiver));
-            int selector = selector(node.target());
+            Map<Node, Node> own = Map.of();
+            if (typed) {
+                Map<Node, Node> all = new IdentityHashMap<>(bindings(receiver(node.child("receiver"))));
+                if (!node.target().children("typeParameters").isEmpty()) {
+                    own = typing(() -> TypeInference.methodArguments(node, all, environment, parents));
+                    all.putAll(own);
+                }
+                expect(given, node.target().children("params"), all);
+            }
+            int selector = selector(node.target(), own);
             String params = program.selectors.get(selector).params();
             List<Operand> values = expressions(given);
             for (int i = 0; i < values.size(); i++) arguments.add(coerce(values.get(i), params.charAt(i)));
@@ -2103,7 +2394,13 @@ public final class VmCompiler {
             Node declaration = type(node.child("receiver")).target();
             List<Node> updates = node.children("updates");
             if (updates.stream().anyMatch(each -> mentions(each, VmCompiler::assigns))) record = copy(record);
-            Type type = type(declaration, true);
+            // when the type arguments may be narrower in the record than here, the record itself has to make its copy
+            if (!typed && updates.stream().anyMatch(update -> varies(declaration, update.target().child("typeAnnotation")))) {
+                throw new NeedsTypes();
+            }
+            boolean varies = typed && declaration.children("typeParameters").stream().anyMatch(each -> TypeArguments.variance(each) != 0);
+            Type type = varies ? type(declaration, false)
+                    : instance(declaration, typed ? receiver(node.child("receiver")).children("typeArguments") : List.of());
             Operand[] fields = new Operand[type.fields.length()];
             List<Operand> values = expressions(updates.stream().map(update -> update.child("value")).toList());
             for (int i = 0; i < updates.size(); i++) {
@@ -2112,7 +2409,20 @@ public final class VmCompiler {
                 fields[index] = values.get(i);
             }
             for (int i = 0; i < fields.length; i++) if (fields[i] == null) fields[i] = field(record, type, i);
-            return create(type, Arrays.asList(fields));
+            if (!varies) return create(type, Arrays.asList(fields));
+            List<Operand> all = new ArrayList<>(List.of(record));
+            for (int i = 0; i < fields.length; i++) all.add(coerce(fields[i], type.fields.charAt(i)));
+            int copy = message("with", type.fields, 'R', declaration, Map.of(), receiver -> {
+                Body body = new Body(node, "with", "R" + type.fields, 'R', VmCompiler.environment(receiver.bindings));
+                for (Node update : updates) {
+                    Node wanted = update.target().child("typeAnnotation");
+                    Operand value = body.parameters.get(1 + declaration.children("fields").indexOf(update.target()));
+                    if (varies(declaration, wanted)) body.check(value, wanted);
+                }
+                body.leave(body.call(Op.NEW, receiver.type.id, 'R', body.parameters.subList(1, body.parameters.size())));
+                return body.finish();
+            });
+            return call(Op.CALLV, copy, 'R', all);
         }
 
         // ---- match ----
@@ -2136,11 +2446,13 @@ public final class VmCompiler {
                 for (int k = 0; k < bindings.size(); k++) {
                     bind(bindings.get(k), coerce(field(subject, type, k), kind(bindings.get(k).child("typeAnnotation"))));
                 }
+                expect(matchCase.child("value"), node.child("type"), environment);
                 branch(result, () -> expression(matchCase.child("value")));
                 reset(top);
                 jumpTo(end);
                 mark(next);
             }
+            expect(node.child("elseValue"), node.child("type"), environment);
             if (node.child("elseValue") != null) branch(result, () -> expression(node.child("elseValue")));
             mark(end);
             return result;
@@ -2187,6 +2499,7 @@ public final class VmCompiler {
         /** Whether the check is certain to succeed. */
         private boolean certain(Node operand, Node type) {
             if (type(operand) == null) return false;
+            if (typed) return typing(() -> TypeRelations.subtype(closed(operand), close(type)));
             try {
                 if (TypeArguments.mentionsTypeParameter(type, 0) || TypeArguments.mentionsTypeParameter(type(operand), 0)) {
                     return ObjectSupport.sameType(type(operand), type);
@@ -2198,7 +2511,7 @@ public final class VmCompiler {
         }
 
         private int test(Node type) {
-            VmProgram.Test test = describe(type);
+            VmProgram.Test test = describe(typed ? close(type) : type);
             int index = program.tests.indexOf(test);
             if (index >= 0) return index;
             program.tests.add(test);
@@ -2217,18 +2530,26 @@ public final class VmCompiler {
                 case "TaskType" -> new VmProgram.Test('T', 0, null);
                 case "ResultType" -> {
                     List<Node> sides = type.children("typeArguments");
-                    if (sides.size() != 2) throw new Unsupported("a check for this Result while running");
-                    int failure = test(sides.get(1));
-                    yield new VmProgram.Test('E', failure, describe(sides.get(0)));
+                    Node any = TypeInference.nullableAny();
+                    int failure = test(sides.isEmpty() ? any : sides.get(1));
+                    yield new VmProgram.Test('E', failure, describe(sides.isEmpty() ? any : sides.get(0)));
                 }
                 case "ArrayType" -> new VmProgram.Test('A', 0, describe(type.child("elementType")));
                 case "NullableType" -> new VmProgram.Test('?', 0, describe(type.child("baseType")));
                 case "RecordType", "ClassType", "InterfaceType", "EnumType" -> {
-                    if (!type.children("typeArguments").isEmpty()) throw new Unsupported("a check of type arguments while running");
+                    if (!type.children("typeArguments").isEmpty()) yield instantiated(type);
                     yield new VmProgram.Test('N', declaration(type.target()), null);
                 }
+                case "FunctionType", "NothingType", "TypeParameterType" -> instantiated(type);
                 default -> throw new Unsupported("a check for " + type.kind().replace("Type", "") + " while running");
             };
+        }
+
+        /** Settled for every type of object at the end, when all of them are known. */
+        private VmProgram.Test instantiated(Node type) {
+            if (!typed) throw new NeedsTypes();
+            Node first = wanted.computeIfAbsent(VmCompiler.this.text(type), key -> type);
+            return new VmProgram.Test('N', declaration(first), null);
         }
 
         private Operand typeTest(Node node) {
@@ -2241,11 +2562,15 @@ public final class VmCompiler {
             Operand value = expression(node.child("operand"));
             if (certain(node.child("operand"), type)) return kind(type) == 'R' ? boxed(value) : value;
             value = boxed(value);
+            check(value, type);
+            return coerce(value, kind(type));
+        }
+
+        void check(Operand value, Node type) {
             Label fine = new Label();
             jump(Op.JT, fine, produce(Op.IS, 'B', value.register, test(type)).register);
-            emit(Op.FAIL, string("Type mismatch: expected " + type.kind()));
+            emit(Op.FAIL, string("Type mismatch: expected " + (typed ? close(type) : type).kind()));
             mark(fine);
-            return coerce(value, kind(type));
         }
 
         // ---- function values ----
@@ -2289,7 +2614,7 @@ public final class VmCompiler {
             }
             type.fields = fields.toString();
 
-            Body body = new Body(implementation, function.name, "R" + params, result);
+            Body body = new Body(implementation, function.name, "R" + params, result, environment);
             for (int i = 0; i < captured.size(); i++) {
                 Slot slot = slot(captured.get(i));
                 Operand value = body.field(body.parameters.get(0), type, i);
@@ -2309,16 +2634,29 @@ public final class VmCompiler {
             Node implementation = node.child("implementation");
             Type type = newType(VmProgram.FUNCTION, "", "");
             type.arity = implementation.children("params").size();
+            if (typed) selves.put(type, signature(node));
             return closure(type, implementation, "R".repeat(type.arity), 'R');
+        }
+
+        private Node signature(Node lambda) {
+            try {
+                return close(FunctionTypes.signature(lambda, environment, parents, 0));
+            } catch (RuntimeError unknown) {
+                return closed(lambda);
+            }
         }
 
         private Operand interfaceLambda(Node node) {
             Node contract = node.child("type").target(), single = ObjectSupport.sam(contract);
-            VmProgram.Selector selector = program.selectors.get(selector(single));
+            VmProgram.Selector selector = program.selectors.get(selector(single, Map.of()));
             Type type = newType(VmProgram.LAMBDA, contract.property("name"), "");
             type.belongs = new int[] {declaration(contract)};
             Operand result = closure(type, node.child("implementation"), selector.params(), selector.result());
-            type.methods = methods(ObjectSupport.methods(contract), single, type.body);
+            if (typed) {
+                Node self = close(node.child("type"));
+                selves.put(type, self);
+                receivers.add(new Receiver(type, ObjectSupport.methods(contract), bindings(self), single, type.body));
+            } else type.methods = methods(ObjectSupport.methods(contract), single, type.body);
             type.body = -1;
             return result;
         }
@@ -2328,24 +2666,66 @@ public final class VmCompiler {
             Type type = newType(VmProgram.FUNCTION, "", "");
             List<Node> parameters = target.children("params");
             type.arity = parameters.size();
-            Body body = new Body(node, target.property("name"), "R" + "R".repeat(type.arity), 'R');
+            if (typed) selves.put(type, typing(() -> FunctionTypes.reference(target)));
+            Body body = new Body(node, target.property("name"), "R" + "R".repeat(type.arity), 'R', environment);
             List<Operand> arguments = new ArrayList<>();
             for (int i = 0; i < type.arity; i++) {
                 arguments.add(body.coerce(body.parameters.get(i + 1), stored(parameters.get(i).child("typeAnnotation"))));
             }
             body.leave("NativeFunctionDeclaration".equals(target.kind()) ? body.callNative(target, arguments)
-                    : body.call(Op.CALL, function(target), stored(target.child("returnType")), arguments));
+                    : body.call(Op.CALL, function(target, Map.of()), stored(target.child("returnType")), arguments));
             type.body = body.finish();
             return produce(Op.SINGLE, 'R', type.id);
         }
 
         private Operand methodReference(Node node) {
             boolean bound = !"UnboundMethodReference".equals(node.kind());
-            int selector = selector(node.target());
+            Node method = node.target(), owner = parents.get(method);
+            if (!typed) return bound ? bound(node, methodReference(node, selector(method, Map.of()), true, null))
+                    : produce(Op.SINGLE, 'R', methodReference(node, selector(method, Map.of()), false, null).id);
+            Node type = bound ? receiver(node.child("receiver")) : close(node.child("type"));
+            Map<Node, Node> all = new IdentityHashMap<>(bindings(type));
+            Map<Node, Node> own = typing(() -> TypeInference.referenceArguments(node, all, environment, parents, bound ? 0 : 1, 0));
+            all.putAll(own);
+            int selector = selector(method, own);
+            Node signature = typing(() -> Interpreter.methodSignature(method, all));
+            if (!bound) {
+                List<Node> types = new ArrayList<>(List.of(type));
+                types.addAll(signature.children("parameterTypes"));
+                return produce(Op.SINGLE, 'R', methodReference(node, selector, false,
+                        FunctionTypes.of(types, signature.child("returnType"))).id);
+            }
+            boolean varies = varies(owner, method.child("returnType"))
+                    || method.children("params").stream().anyMatch(each -> varies(owner, each.child("typeAnnotation")));
+            if (!varies) return bound(node, methodReference(node, selector, true, signature));
+            // the type of the function depends on the object, so the object makes it
+            Environment here = environment;
+            int maker = message(method.property("name"), "", 'R', ObjectSupport.slot(method), Map.of(), receiver -> {
+                Map<Node, Node> found = new IdentityHashMap<>(receiver.bindings);
+                found.putAll(own);
+                Body body = new Body(node, method.property("name"), "R", 'R', here);
+                Type made = body.methodReference(node, selector, true, typing(() -> Interpreter.methodSignature(method, found)));
+                body.leave(body.call(Op.NEW, made.id, 'R', List.of(body.parameters.get(0))));
+                return body.finish();
+            });
+            Operand receiver = boxed(expression(node.child("receiver")));
+            if (!"SafeMethodReference".equals(node.kind())) return call(Op.CALLV, maker, 'R', List.of(receiver));
+            return unlessNull(receiver, () -> call(Op.CALLV, maker, 'R', List.of(receiver)));
+        }
+
+        private Operand bound(Node node, Type type) {
+            Operand receiver = boxed(expression(node.child("receiver")));
+            if (!"SafeMethodReference".equals(node.kind())) return call(Op.NEW, type.id, 'R', List.of(receiver));
+            return unlessNull(receiver, () -> call(Op.NEW, type.id, 'R', List.of(receiver)));
+        }
+
+        /** The type of the function values that send the message to their field, or to their first argument. */
+        private Type methodReference(Node node, int selector, boolean bound, Node signature) {
             VmProgram.Selector wanted = program.selectors.get(selector);
             Type type = newType(VmProgram.FUNCTION, "", bound ? "R" : "");
             type.arity = wanted.params().length() + (bound ? 0 : 1);
-            Body body = new Body(node, wanted.name(), "R" + "R".repeat(type.arity), 'R');
+            if (typed) selves.put(type, signature);
+            Body body = new Body(node, wanted.name(), "R" + "R".repeat(type.arity), 'R', environment);
             List<Operand> arguments = new ArrayList<>();
             arguments.add(bound ? body.field(body.parameters.get(0), type, 0) : body.parameters.get(1));
             for (int i = 0; i < wanted.params().length(); i++) {
@@ -2353,10 +2733,7 @@ public final class VmCompiler {
             }
             body.leave(body.call(Op.CALLV, selector, wanted.result(), arguments));
             type.body = body.finish();
-            if (!bound) return produce(Op.SINGLE, 'R', type.id);
-            Operand receiver = boxed(expression(node.child("receiver")));
-            if (!"SafeMethodReference".equals(node.kind())) return call(Op.NEW, type.id, 'R', List.of(receiver));
-            return unlessNull(receiver, () -> call(Op.NEW, type.id, 'R', List.of(receiver)));
+            return type;
         }
     }
 }

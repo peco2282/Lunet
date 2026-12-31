@@ -685,7 +685,7 @@ public final class Interpreter {
                 }
                 case "AwaitExpression" -> {
                     Value value = task(evaluateExpression(node.child("operand"), env)).await();
-                    checkType(node.child("resultType"), value, true);
+                    checkType(resolveDeclaredType(node.child("resultType"), env), value, true);
                     yield value;
                 }
                 case "StringStartsWith", "StringEndsWith", "StringContains",
@@ -917,7 +917,7 @@ public final class Interpreter {
             throw new RuntimeError("Match handler requires one parameter");
         }
         Node parameter = handler.children("params").get(0);
-        checkType(parameter.child("typeAnnotation"), result.value(), true);
+        checkType(resolveDeclaredType(parameter.child("typeAnnotation"), env), result.value(), true);
         Environment local = new Environment(env);
         local.define(parameter, result.value());
         Value answer;
@@ -926,8 +926,8 @@ public final class Interpreter {
             else { executeBlock(handler.child("body"), local); throw new RuntimeError("Match handler completed without return"); }
         } catch (ReturnSignal returned) { answer = returned.value; }
         catch (LoopSignal control) { throw new RuntimeError("Loop control outside loop"); }
-        checkType(handler.child("returnType"), answer, true);
-        checkType(node.child("resultType"), answer, true);
+        checkType(resolveDeclaredType(handler.child("returnType"), env), answer, true);
+        checkType(resolveDeclaredType(node.child("resultType"), env), answer, true);
         return answer;
     }
 
@@ -1037,7 +1037,8 @@ public final class Interpreter {
         if ("EnumType".equals(type.kind()) && !enums.contains(type.target())) {
             throw new RuntimeError("Unresolved or out-of-file enum target");
         }
-        if (!List.of("AnyType", "DoubleType", "UnitType", "IntType", "IntRangeType", "StringType", "BoolType", "ArrayType", "RecordType", "NullableType", "ClassType", "InterfaceType", "EnumType")
+        if (!List.of("AnyType", "DoubleType", "UnitType", "IntType", "IntRangeType", "StringType", "BoolType", "ArrayType", "RecordType", "NullableType", "ClassType", "InterfaceType", "EnumType",
+                        "FunctionType", "ResultType", "TaskType", "NothingType")
                 .contains(type.kind())) {
             throw new RuntimeError("Unsupported type test: " + type.kind());
         }
@@ -1144,7 +1145,7 @@ public final class Interpreter {
         return memberType(declaration, typeArguments, field.child("typeAnnotation"));
     }
 
-    private static Node memberType(Node declaration, List<Node> typeArguments, Node type) {
+    static Node memberType(Node declaration, List<Node> typeArguments, Node type) {
         Map<Node, Node> bindings = ObjectSupport.bindings(declaration, typeArguments);
         if (bindings.isEmpty()) return type;
         Environment instantiated = new Environment(null);
@@ -1415,7 +1416,7 @@ public final class Interpreter {
     }
 
     /** Declared parameter and result types of a method with all class and method type arguments substituted. */
-    private Node methodSignature(Node contract, Map<Node, Node> bindings) {
+    static Node methodSignature(Node contract, Map<Node, Node> bindings) {
         Environment instance = new Environment(null);
         instance.bindTypes(bindings);
         List<Node> types = new ArrayList<>();
@@ -1646,9 +1647,10 @@ public final class Interpreter {
         parameters.bindTypes(typeArguments);
         for (Node parameter : params) {
             Node expression = supplied.get(parameter);
-            if (expression == null) expression = parameter.child("defaultValue");
             Node parameterType = parameters.resolveType(parameter.child("typeAnnotation"));
-            Value value = evaluateArgument(expression, parameterType, caller);
+            // a default belongs to the function, so it sees the parameters before it and nothing of the caller
+            Value value = expression == null ? evaluateArgument(parameter.child("defaultValue"), parameterType, parameters)
+                    : evaluateArgument(expression, parameterType, caller);
             if (generic) TypeArguments.requireClosed(parameterType, 0);
             checkType(parameterType, value, true);
             parameters.define(parameter, value);

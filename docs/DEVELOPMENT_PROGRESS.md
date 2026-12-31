@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 残っていた変換（2026-12-31、`native-c`ブランチ）
+
+- 型引数の実行時検査（`x is Box<Int>`、`x as T`、`x is (Int) -> Int`など）を、VM、JVM変換、Cで動くようにした。調べるところがあるプログラムだけ、型引数の組ごとに関数と型を作る。仕組みは[命令列とVM](BYTECODE.md)の「型引数」。
+- 他の引数を使う既定値を直した。構文木の実行では呼び出し元の変数を見に行き、エラーか誤った値になっていた。今はどの実行方法でも、同じ呼び出しの前の引数を見る。
+- 構文木の実行の不具合も直した。generic関数の中の`await t as T`とResultの`match`が、型引数を置き換えずに検査していた。`is`で関数型、`Result`、`Task`、`Nothing`も調べられるようにした。
+- 残る変換できないものは、型引数が呼び出すたびに大きくなる再帰だけ。
+- 検証: `tests/run_tests.py`が68/68成功（Windows、clang 22）。追加した33個を含む196個を4通りで比べた。`examples/`の命令列は前と同じ。Linux・macOS、Java 17、MPSは未確認。
+
 ## asyncの変換（2026-12-31、`native-c`ブランチ）
 
 - `async`／`await`／`cancel`／`taskScope`を、命令列（`--vm`、`--build`）とC（`--native`）で実行できるようにした。Java側は`VmTasks.java`、C側は`lunet.c`のタスクの節。
@@ -18,7 +26,7 @@
 
 - `.ln`を独自の命令列に変換して実行する。`--vm`、`--vm-interpret`、`--list`を追加。`--build`は命令列を保存する。仕様と測定は[命令列とVM](BYTECODE.md)。
 - 既定の実行（指定なし）と保存済みモデルは、今までどおり構文木のまま。
-- 変換できないもの: 実行時の型引数の検査、他の引数を参照する既定値。構文木の実行に切り替わる。
+- 変換できないものがあるプログラムは、構文木の実行に切り替わる。
 - `tests/VmRuntimeTest.java`を追加。構文木、VM、JVM変換の結果を、保存した`.lnc`を通して比べる。`SourceParserRuntimeTest`のプログラムも同じ比較に通す。
 - 検証: `tests/run_tests.py`が67/67成功（Windows、OpenJDK 21）。Java 17、Windows以外、MPSは未確認。
 

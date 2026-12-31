@@ -32,7 +32,7 @@ public abstract non-sealed class VmObject implements Value, Cloneable {
     /** Records and enum values are equal by their contents, everything else only to itself. */
     @Override public final boolean equals(Object other) {
         if (this == other) return true;
-        if (!type.structural() || !(other instanceof VmObject object) || object.type != type) return false;
+        if (!type.structural() || !(other instanceof VmObject object) || object.type.identity() != type.identity()) return false;
         for (int i = 0; i < type.fields.length(); i++) if (!VmRuntime.equal(field(i), object.field(i))) return false;
         return true;
     }

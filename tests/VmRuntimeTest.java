@@ -34,6 +34,8 @@ public final class VmRuntimeTest {
         defer();
         errors();
         tasks();
+        defaults();
+        typeArguments();
         limits();
         System.out.println("VM: " + checks + " programs agree");
     }
@@ -285,6 +287,220 @@ public final class VmRuntimeTest {
             if (!output.startsWith(expected)) throw new AssertionError(source + "\n" + output);
         }
         checks++;
+    }
+
+    private static void defaults() {
+        same("fn f(a: Int, b: Int = a + 1, c: Double = b.toDouble() / 2.0): Double = (a * 100 + b * 10).toDouble() + c\n"
+                + "print(f(3)); print(f(3, 1)); print(f(3, c = 0.5)); print(f(a = 1, b = 2, c = 3.0))");
+        // the caller has variables and parameters of the same name
+        same("fn f(a: Int, b: Int = a + 1): Int { if a == 0 { return b }; return f(a - 1) * 10 + b }\nval a = 7\nprint(f(3)); print(f(a, a))");
+        same("fn g(xs: Array<Int>, each: (Int) -> Int = (x: Int) => x + xs[0]): Array<Int> = xs.map(each)\nprint(g([5, 6]))");
+        same("fn first<T>(a: T, b: T = a): Array<T> = [a, b]\nprint(first(3)); print(first(\"x\", \"y\"))");
+        same("fn f(a: Int, b: Int = 10 / a): Int = b\nprint(f(5)); print(f(0))");
+    }
+
+    /** Checks that look at type arguments, for which generic code is compiled once per type. */
+    private static void typeArguments() {
+        same("record Box<T>(value: T)\n"
+                + "val b: Any = Box<Int>(1)\n"
+                + "print(b is Box<Int>); print(b is Box<String>); print(b is Box<Any>); print(b is Box<Int?>)\n"
+                + "print((b as Box<Int>).value + 1)\n"
+                + "print(b as Box<String>)");
+        same("fn has<T>(x: Any): Bool = x is T\n"
+                + "fn get<T>(x: Any): T = x as T\n"
+                + "print(has<Int>(1)); print(has<Int>(\"a\")); print(has<String>(\"a\")); print(has<Array<Int>>([1, 2])); print(has<Array<Int>>([1 as Any, \"a\" as Any]))\n"
+                + "print(get<Int>(4) + 1); print(get<Double>(1.5) * 2.0)\n"
+                + "print(get<String>(1))");
+        same("record Box<T>(value: T)\n"
+                + "fn wrap<T>(x: T): Any = Box(x)\n"
+                + "fn deep<T>(x: T): Any = wrap<Box<T>>(Box<T>(x))\n"
+                + "print(wrap(1) is Box<Int>); print(wrap(\"a\") is Box<Int>); print(deep(1.5) is Box<Box<Double>>); print(deep(1.5) is Box<Box<Int>>)\n"
+                + "print(wrap(1) == wrap(1)); print(deep(true))");
+        same("record Box<T>(value: T)\n"
+                + "val a = Box<Int>(1)\n"
+                + "val b: Box<Any> = Box<Any>(1)\n"
+                + "val all: Array<Any> = [a, b, Box<String>(\"x\")]\n"
+                + "print(all.contains(Box<Any>(\"x\"))); print((a as Any) == (b as Any))\n"
+                + "for x in all { print(x is Box<Int>) }\n"
+                + "print(all is Array<Any>); print([a] as Any is Array<Box<Int>>); print([a, a] as Any is Array<Box<Any>>)");
+        same("enum Opt<T> { None, Some(value: T) }\n"
+                + "val n: Any = Opt<Int>.None\n"
+                + "val s: Any = Opt<Int>.Some(3)\n"
+                + "print(n is Opt<Int>); print(n is Opt<String>); print(s is Opt<Int>); print(s is Opt<Any>)\n"
+                + "print(n == (Opt<Int>.None as Any)); print(s == (Opt<Int>.Some(3) as Any)); print(s == n)\n"
+                + "val o = s as Opt<Int>\n"
+                + "print(match o { None => 0, Some(v) => v + 1 }); print(n); print(s)\n"
+                + "print((n as Opt<String>))");
+        same("class Cell<T>(var value: T) {\n"
+                + "  fn put(x: T): Unit { this.value = x }\n"
+                + "  fn same(x: Any): Bool = x is T\n"
+                + "  fn copy(): Cell<T> = Cell<T>(this.value)\n"
+                + "  fn pair<U>(other: U): Any = Pair<T, U>(this.value, other)\n"
+                + "  fn is2<U>(x: Any): Bool = x is Pair<T, U>\n"
+                + "}\n"
+                + "record Pair<A, B>(first: A, second: B)\n"
+                + "val c = Cell<Int>(3)\n"
+                + "print(c.same(1)); print(c.same(\"a\")); print((c.copy() as Any) is Cell<Int>); print((c.copy() as Any) is Cell<String>)\n"
+                + "val p = c.pair(\"x\")\n"
+                + "print(p is Pair<Int, String>); print(p is Pair<String, Int>); print(c.is2<String>(p)); print(c.is2<Int>(p)); print(p)\n"
+                + "print(Cell<String>(\"s\").same(\"a\"))");
+        same("abstract class Animal<T>(val food: T) { fn eats(x: Any): Bool = x is T\n"
+                + " abstract fn name(): String }\n"
+                + "class Dog(var n: Int) extends Animal<Int> { override fn name(): String = \"dog\" }\n"
+                + "class Any2<T>(val it: T) extends Animal<Array<T>> { override fn name(): String = \"any\" }\n"
+                + "val d: Any = Dog(1, 2)\n"
+                + "val a: Any = Any2<String>([\"p\"], \"q\")\n"
+                + "print(d is Animal<Int>); print(d is Animal<String>); print(a is Animal<Array<String>>); print(a is Animal<String>); print(a is Any2<String>); print(a is Any2<Int>)\n"
+                + "print((d as Animal<Int>).eats(3)); print((a as Animal<Array<String>>).eats([\"z\"])); print((a as Animal<Array<String>>).eats([1])); print((a as Animal<Array<String>>).name())");
+        same("interface Source<out T> { fn get(): T\n"
+                + " fn holds(x: Any): Bool = x is T\n"
+                + " fn also<U>(x: U): Any = Two<T, U>(this.get(), x) }\n"
+                + "record Two<A, B>(a: A, b: B)\n"
+                + "class Fixed(val n: Int) implements Source<Int> { override fn get(): Int = this.n }\n"
+                + "record Text<T>(s: T) implements Source<T> { override fn get(): T = this.s }\n"
+                + "val s: Source<Any> = Fixed(4)\n"
+                + "val t: Source<Any> = Text<String>(\"x\")\n"
+                + "print((s as Any) is Source<Int>); print((s as Any) is Source<String>); print((s as Any) is Source<Any>); print((t as Any) is Source<Any>); print((t as Any) is Source<Int>)\n"
+                + "print(s.holds(1)); print(s.holds(\"a\")); print(t.holds(\"a\")); print(s.get())\n"
+                + "print(s.also(\"q\") is Two<Int, String>); print(s.also(\"q\") is Two<Any, String>); print(t.also(1) is Two<String, Int>)\n"
+                + "val f: Any = ::s.get\n"
+                + "print(f is () -> Int); print(f is () -> String); print(f is () -> Any); print((f as () -> Any)())");
+        same("fun interface Mapper<T> { fn apply(value: T): T\n"
+                + " fn twice(value: T): T = this.apply(this.apply(value))\n"
+                + " fn knows(x: Any): Bool = x is T }\n"
+                + "val m = Mapper<Int> { (v) => v + 1 }\n"
+                + "print((m as Any) is Mapper<Int>); print((m as Any) is Mapper<String>); print(m.twice(3)); print(m.knows(1)); print(m.knows(\"a\"))\n"
+                + "fn make<T>(x: T): Mapper<T> = Mapper<T> { (v) => x }\n"
+                + "print((make(\"s\") as Any) is Mapper<String>); print(make(1).apply(5)); print(make(\"s\").knows(\"q\"))");
+        same("record Out<out T>(value: T, n: Int)\n"
+                + "val o: Out<Any> = Out<Int>(1, 2)\n"
+                + "print((o with { n = 5 }) as Any is Out<Int>)\n"
+                + "print((o with { value = 7 }) as Any is Out<Int>)\n"
+                + "print((o as Any) is Out<Any>); print((o as Any) is Out<String>)\n"
+                + "print(o with { value = \"s\" })");
+        same("record Out<out T>(value: T, n: Int)\n"
+                + "val o: Out<Any> = Out<Any>(1, 2)\n"
+                + "print(o with { value = \"s\" })\n"
+                + "val p: Out<Any> = Out<Int>(1, 2)\n"
+                + "print(p with { value = 3, n = 4 })\n"
+                + "print(p with { value = \"s\" })");
+        same("val f: Any = (n: Int) => n + 1\n"
+                + "print(f is (Int) -> Int); print(f is (String) -> Int); print(f is (Int) -> Any); print(f is (Any) -> Int); print(f is Int)\n"
+                + "val g = f as (Int) -> Int\n"
+                + "print(g(2))\n"
+                + "print(f as (String) -> Int)");
+        same("fn add(a: Int, b: Int): Int = a + b\n"
+                + "fn pick<T>(f: (T) -> T): Any = f\n"
+                + "class C<T>(val x: T) { fn get(): T = this.x\n"
+                + " fn both<U>(u: U): Array<Any> = [this.x as Any, u as Any] }\n"
+                + "val f: Any = ::add\n"
+                + "print(f is (Int, Int) -> Int); print(f is (Int) -> Int)\n"
+                + "print(pick<String>((s) => s + \"!\") is (String) -> String); print(pick<String>((s) => s) is (Int) -> Int)\n"
+                + "val c = C<Double>(1.5)\n"
+                + "val g: Any = ::c.get\n"
+                + "print(g is () -> Double); print(g is () -> Int); print((g as () -> Double)() + 1.0)\n"
+                + "val h: Any = ::C<Int>.get\n"
+                + "print(h is (C<Int>) -> Int); print(h is (C<Double>) -> Int); print((h as (C<Int>) -> Int)(C<Int>(9)))\n"
+                + "val k: Any = ::c.both<Int>\n"
+                + "print(k is (Int) -> Array<Any>); print((k as (Int) -> Array<Any>)(3))\n"
+                + "val q: C<Double>? = null\n"
+                + "print((::q?.get as Any?) == null)");
+        same("record Box<T>(value: T)\n"
+                + "fn later<T>(x: T): Task = async Box<T>(x)\n"
+                + "val t = later(3)\n"
+                + "val r = await t as Box<Int>\n"
+                + "print(r.value + 1)\n"
+                + "val u = async (await later(\"a\") as Box<String>).value\n"
+                + "print(await u as String)\n"
+                + "print(await later(\"a\") as Box<Int>)");
+        same("record Box<T>(value: T)\n"
+                + "fn try1<T>(x: Any): Result<T, String> = if x is T then Success(x as T) else Failure(\"no\")\n"
+                + "print(try1<Int>(1)); print(try1<Box<Int>>(Box(\"a\"))); print(try1<Box<String>>(Box(\"a\")))\n"
+                + "val r: Any = try1<Int>(1)\n"
+                + "print(r is Result<Int, String>); print(r is Result<String, String>)");
+        same("record Box<T>(value: T)\n"
+                + "fn count<T>(xs: Array<Any>): Int { var n = 0\n"
+                + " for x in xs { if x is Box<T> { n = n + 1 } }\n"
+                + " return n }\n"
+                + "val xs: Array<Any> = [Box(1) as Any, Box(\"a\") as Any, Box(2) as Any, 3 as Any, Box([1]) as Any]\n"
+                + "print(count<Int>(xs)); print(count<String>(xs)); print(count<Array<Int>>(xs)); print(count<Bool>(xs))\n"
+                + "print(xs.filter((x) => x is Box<Int>)); print(xs.map((x) => x is Box<String>))\n"
+                + "val mk = xs.map((x) => Box(x))\n"
+                + "print((mk[0] as Any) is Box<Any>)");
+        same("record Box<T>(value: T)\n"
+                + "fn inner<T>(x: T, make: (T) -> Any = (y) => Box<T>(y), again: Any = make(x)): Any = again\n"
+                + "print(inner(1) is Box<Int>); print(inner(\"a\") is Box<Int>); print(inner(\"a\", (y) => 1))");
+        same("record Node<T>(value: T, next: Node<T>?)\n"
+                + "fn build<T>(x: T, n: Int): Node<T>? { if n == 0 { return null }\n"
+                + " return Node<T>(x, build<T>(x, n - 1)) }\n"
+                + "val l: Any? = build(\"a\", 3)\n"
+                + "print(l is Node<String>); print(l is Node<Int>); print(l is Node<Int>?); print(l == build(\"a\", 3)); print(l)");
+        same("fn id<T>(x: Any?): T? = x as T?\n"
+                + "print(id<Int>(3)); print(id<String>(\"a\")); print(id<Int>(\"a\"))");
+        same("class Bag<T>(var items: Array<T>) {\n"
+                + "  fn finder(): (Any) -> Bool = (x: Any) => x is T && this.items.size() > 0\n"
+                + "  fn all(xs: Array<Any>): Array<Bool> = xs.map((x) => x is T)\n"
+                + "  fn nested(): () -> (Any) -> Bool { return () => (x: Any) => x is Array<T> }\n"
+                + "}\n"
+                + "val b = Bag<String>([\"a\"])\n"
+                + "print(b.finder()(\"q\")); print(b.finder()(1)); print(b.all([1 as Any, \"z\" as Any])); print(b.nested()()([\"q\"])); print(b.nested()()([1]))\n"
+                + "val i = Bag<Int>([1])\n"
+                + "print(i.finder()(\"q\")); print(i.finder()(1)); print(i.all([1 as Any, \"z\" as Any]))");
+        same("enum Tree<T> { Leaf, Fork(left: Tree<T>, value: T, right: Tree<T>) }\n"
+                + "fn put<T>(t: Tree<T>, x: T, less: (T, T) -> Bool): Tree<T> = match t {\n"
+                + "  Leaf => Tree<T>.Fork(Tree<T>.Leaf, x, Tree<T>.Leaf)\n"
+                + "  Fork(l, v, r) => if less(x, v) then Tree<T>.Fork(put(l, x, less), v, r) else Tree<T>.Fork(l, v, put(r, x, less))\n"
+                + "}\n"
+                + "var t = Tree<Int>.Leaf\n"
+                + "for x in [3, 1, 2] { t = put(t, x, (a, b) => a < b) }\n"
+                + "print(t); print((t as Any) is Tree<Int>); print((t as Any) is Tree<String>)\n"
+                + "val u: Any = match t { Leaf => 0, Fork(l, v, r) => v }\n"
+                + "print(u is Int)");
+        same("interface Sink<in T> { fn takes(x: T): String }\n"
+                + "class Show<T>(val name: String) implements Sink<T> { override fn takes(x: T): String = this.name\n"
+                + "  fn mine(x: Any): Bool = x is T }\n"
+                + "val s: Sink<Int> = Show<Any>(\"any\")\n"
+                + "print(s.takes(3)); print((s as Any) is Sink<Int>); print((s as Any) is Sink<Any>); print((s as Any) is Show<Any>); print((s as Any) is Show<Int>)\n"
+                + "val f: Any = ::s.takes\n"
+                + "print(f is (Int) -> String); print(f is (Any) -> String); print(f is (String) -> String)");
+        same("record Out<out T>(value: T) { fn holds(x: Any): Bool = x is T\n"
+                + "  fn swap<U>(u: U): Any = Out<U>(u) }\n"
+                + "fn show(o: Out<Any>): Any = ::o.holds\n"
+                + "val o = Out<Int>(3)\n"
+                + "print(o.holds(3)); print(o.holds(\"s\")); print((show(o) as (Any) -> Bool)(4)); print((show(Out(\"s\")) as (Any) -> Bool)(4)); print(o.swap(\"t\") is Out<String>); print(o.swap(\"t\") is Out<Int>)");
+        same("fn kind<T>(x: T): String { val a: Any = x\n"
+                + " if a is T { return \"same\" }\n"
+                + " return \"other\" }\n"
+                + "fn call<T>(f: () -> T, x: Any): Bool { val r = f()\n"
+                + " return x is T }\n"
+                + "print(kind(1)); print(kind([1.5])); print(call(() => 3, 4)); print(call(() => \"a\", 4)); print(call(() => (n: Int) => n, 4)); print(call(() => (n: Int) => n, (n: Int) => 2))");
+        same("record Box<T>(value: T)\n"
+                + "fn grow<T>(x: T, n: Int): Any = if n == 0 then x as Any else grow<Array<T>>([x], n - 1)\n"
+                + "fn stay<T>(x: Any, n: Int): Bool = if n == 0 then x is Box<T> else stay<T>(x, n - 1)\n"
+                + "print(stay<Int>(Box(1), 5)); print(stay<Int>(Box(\"a\"), 5))");
+        same("fn sum<T: Any>(xs: Array<T>, f: (T) -> Int): Int { var s = 0\n"
+                + " for x in xs { s = s + f(x) }\n"
+                + " return s }\n"
+                + "record Pair<A, B>(a: A, b: B)\n"
+                + "fn swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair(p.b, p.a)\n"
+                + "val p = swap(Pair(1, \"x\"))\n"
+                + "print((p as Any) is Pair<String, Int>); print((swap(p) as Any) is Pair<Int, String>); print(sum([Pair(1, 2), Pair(3, 4)], (q: Pair<Int, Int>) => q.a * q.b))\n"
+                + "print((p with { b = 9 }) as Any is Pair<String, Int>); print(p with { b = 9 })");
+        same("class Counter<T>(var n: Int) { fn job(x: T): Task = async this.next(x)\n"
+                + " fn next(x: T): Any { this.n = this.n + 1\n"
+                + " return x } }\n"
+                + "val c = Counter<String>(0)\n"
+                + "print(await c.job(\"a\") as String); print(c.n)\n"
+                + "fn wait<T>(t: Task): T = await t as T\n"
+                + "print(wait<Int>(async 1 + 1)); print(wait<Array<Int>>(async [1, 2]))\n"
+                + "print(wait<String>(async 1))");
+        same("record Box<T>(value: T)\n"
+                + "fn text<T>(r: Result<T, Box<T>>): Any = match r { Success(v) => Box(v), Failure(e) => e }\n"
+                + "fn first<T>(r: Result<T, Box<T>>): T = match r { Success(v) => v, Failure(e) => e.value }\n"
+                + "val a: Result<Int, Box<Int>> = Success(1)\n"
+                + "val b: Result<Int, Box<Int>> = Failure(Box(2))\n"
+                + "print(text(a) is Box<Int>); print(text(b) is Box<String>); print(first(a) + first(b)); print(text(b))\n"
+                + "print((a as Any) is Result<Int, Box<Int>>); print((b as Any) is Result<Int, Box<String>>); print(a.map((x) => Box(x))); print((a.map((x) => Box(x)) as Any) is Result<Box<Int>, Box<Int>>)");
     }
 
     private static void limits() throws Exception {

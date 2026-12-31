@@ -87,6 +87,8 @@ public final class VmProgram {
         int body = -1;
         int arity;
 
+        /** The same for all instantiations of a record or an enum entry, since equality does not look at type arguments. */
+        int identity() { return structural() && parent >= 0 ? parent : id; }
         boolean structural() { return kind == RECORD || kind == ENUM; }
         boolean isa(int declaration) {
             for (int each : belongs) if (each == declaration) return true;

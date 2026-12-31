@@ -78,6 +78,8 @@ typedef struct {
     const int32_t *offsets;
     void *body;
     int32_t kind, tag, arity, count, size;
+    /* the same number for all instantiations of a record or an enum entry */
+    int32_t identity;
 } TypeInfo;
 static const TypeInfo TYPES[];
 
@@ -1301,7 +1303,8 @@ static int rt_equal(V a, V b) {
         for (int64_t i = 0; i < x->size; i++) if (!rt_equal(element(x, i), element(y, i))) return 0;
         return 1;
     }
-    if (a->tag != b->tag) return 0;
+    if (a->tag != b->tag && (kind_of(a) != T_OBJECT || kind_of(b) != T_OBJECT
+            || TYPES[a->tag >> 8].identity != TYPES[b->tag >> 8].identity)) return 0;
     switch (kind_of(a)) {
         case T_DOUBLE: return ((Double *) a)->value == ((Double *) b)->value;
         case T_RANGE: return ((Range *) a)->start == ((Range *) b)->start && ((Range *) a)->end == ((Range *) b)->end;
@@ -1370,7 +1373,7 @@ static uint64_t hash(V v) {
         case T_OBJECT: {
             const TypeInfo *type = &TYPES[v->tag >> 8];
             if (type->kind != K_RECORD && type->kind != K_ENUM) return 0;
-            h = v->tag;
+            h = OBJECT_TAG(type->identity);
             for (int i = 0; i < type->count; i++) h = mix(h) + hash(field_of(v, type, i));
             return mix(h);
         }

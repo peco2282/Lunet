@@ -152,7 +152,7 @@ public final class CTranslator {
         for (Type type : program.types) {
             line("{" + quoted(type.name) + ", " + quoted(type.fields) + ", offsets" + type.id + ", "
                     + (type.body < 0 ? "NULL" : "(void *) f" + type.body) + ", " + type.kind + ", " + type.tag + ", " + type.arity + ", "
-                    + type.fields.length() + ", sizeof(T" + type.id + ")},");
+                    + type.fields.length() + ", sizeof(T" + type.id + "), " + type.identity() + "},");
         }
         line("{0}};");
         for (int i = 0; i < program.tests.size(); i++) line("static int is" + i + "(V v) { return " + test(program.tests.get(i), "v", 0) + "; }");
