@@ -15,12 +15,10 @@ fn show(token: Token): String {
     return $"${token.line}:${token.column} ${before} ${kindName(token.kind)} ${text}"
 }
 
-fn describe(tokens: Array<Token>): String = tokens.map((token) => show(token)).join("\n")
-
 for path in args() {
     print("== " + path)
-    print(match tokenize(readFile(path)) {
-        Success(tokens) => describe(tokens),
-        Failure(error) => $"error ${error.line}:${error.column} ${error.message}"
-    })
+    match tokenize(readFile(path)) {
+        Success(tokens) => for token in tokens { print(show(token)) }
+        Failure(error) => print($"error ${error.line}:${error.column} ${error.message}")
+    }
 }

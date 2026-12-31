@@ -27,7 +27,7 @@ public final class VmCompiler {
     }
 
     private final VmProgram program = new VmProgram();
-    private final Map<Node, Node> parents;
+    private final ParentMap parents;
     /** By declaration and by the text of its type arguments, which is empty unless they matter while running. */
     private final Map<Node, Map<String, Integer>> functions = new IdentityHashMap<>();
     private final Map<Node, Map<String, Integer>> selectors = new IdentityHashMap<>();
@@ -62,7 +62,7 @@ public final class VmCompiler {
         NeedsTypes() { super(null, null, false, false); }
     }
 
-    private VmCompiler(Map<Node, Node> parents, boolean typed) {
+    private VmCompiler(ParentMap parents, boolean typed) {
         this.parents = parents;
         this.typed = typed;
     }
@@ -78,8 +78,11 @@ public final class VmCompiler {
     private static VmProgram compile(Node root, NativeLibrary natives, boolean typed) {
         Interpreter checks = new Interpreter(1, 1, text -> { }).withNatives(natives);
         VmCompiler compiler = new VmCompiler(checks.prepare(root), typed);
-        compiler.analyze(root);
-        compiler.main(root);
+        // what runs at the top level: first the constants of imported files
+        List<Node> statements = new ArrayList<>(checks.constants());
+        statements.addAll(root.children("statements"));
+        compiler.analyze(statements);
+        compiler.main(root, checks.constants());
         do {
             while (!compiler.pending.isEmpty()) compiler.pending.removeFirst().run();
         } while (compiler.answer());
@@ -280,7 +283,7 @@ public final class VmCompiler {
     /** Whether loops and calls look for a cancellation, which only something in the program can ask for. */
     private boolean polls;
 
-    private void analyze(Node root) {
+    private void analyze(List<Node> main) {
         boolean starts = false, stops = false;
         for (Node node : parents.keySet()) {
             starts |= "AsyncExpression".equals(node.kind());
@@ -311,7 +314,7 @@ public final class VmCompiler {
         cells.removeAll(shared);
         // a function that runs before the variable is initialized has to notice
         boolean calls = false;
-        for (Node statement : root.children("statements")) {
+        for (Node statement : main) {
             if (!declaresFunction(statement)) calls |= mentions(statement, VmCompiler::runsCode);
             if (calls && shared.contains(statement)) unsafe.add(statement);
         }
@@ -646,8 +649,18 @@ public final class VmCompiler {
         return body.number;
     }
 
-    private void main(Node root) {
+    private void main(Node root, List<Node> constants) {
         Body body = new Body(root, "main", "", 'R', new Environment(null));
+        // the constants of each imported file are a function of their own, since a function belongs to one file
+        for (int from = 0, to; from < constants.size(); from = to) {
+            Node file = parents.get(constants.get(from));
+            for (to = from; to < constants.size() && parents.get(constants.get(to)) == file; to++) { }
+            Body first = new Body(file, "main", "", 'R', new Environment(null));
+            first.statements(constants.subList(from, to), 0);
+            first.current = file;
+            first.leave(first.rt("unit"));
+            body.call(Op.CALL, first.finish(), 'R', List.of());
+        }
         body.statements(root.children("statements"), 0);
         body.current = root;
         body.leave(body.rt("unit"));
@@ -740,6 +753,8 @@ public final class VmCompiler {
         private final Map<Node, Slot> slots = new IdentityHashMap<>();
         Operand self;
         Node current;
+        /** Runs the statements of a file, where a variable is only used after its declaration. */
+        private final boolean topLevel;
         private int line, column;
         private List<Loop> loops = new ArrayList<>();
         private List<Deferred> deferred = new ArrayList<>();
@@ -774,6 +789,7 @@ public final class VmCompiler {
             }
             function.around = around.toString();
             current = place;
+            topLevel = "File".equals(place.kind());
             for (char kind : params.toCharArray()) parameters.add(new Operand(kind, allocate(kind), true, false));
         }
 
@@ -1057,7 +1073,7 @@ public final class VmCompiler {
             Slot slot = slot(declaration);
             if (!borrowed) own(slot, 0);
             if (slot.global) {
-                if (unsafe.contains(declaration) && !"main".equals(function.name)) emit(Op.GCHK, slot.at);
+                if (unsafe.contains(declaration) && !topLevel) emit(Op.GCHK, slot.at);
                 return call(Op.GGET, slot.at, slot.kind, List.of());
             }
             Operand register = new Operand(slot.cell ? 'R' : slot.kind, slot.at, true, false);
@@ -1181,6 +1197,7 @@ public final class VmCompiler {
                     block(node.child("elseBody"));
                     mark(end);
                 }
+                case "MatchStatement" -> match(node);
                 case "WhileStatement" -> {
                     // the test is at the end, so each round jumps once
                     Label body = new Label(), next = new Label(), end = new Label();
@@ -2427,8 +2444,14 @@ public final class VmCompiler {
 
         // ---- match ----
 
+        /** Also a match that is a statement, whose cases have bodies and which gives nothing. */
         private Operand match(Node node) {
-            Operand result = temporary(stored(node.child("type")));
+            boolean statement = "MatchStatement".equals(node.kind());
+            if (statement && node.property("result") != null) {
+                matchResultStatement(node);
+                return null;
+            }
+            Operand result = statement ? null : temporary(stored(node.child("type")));
             Operand subject = copy(expression(node.child("subject")));
             Operand tag = produce(Op.TAG, 'I', subject.register);
             Label end = new Label();
@@ -2439,23 +2462,50 @@ public final class VmCompiler {
                 Label next = new Label();
                 int[] top = top();
                 // with every entry covered the last case needs no test
-                if (i < cases.size() - 1 || node.child("elseValue") != null) {
+                if (i < cases.size() - 1 || node.child("elseValue") != null || node.child("elseBody") != null) {
                     jump(Op.JNE, next, tag.register, constant(type.tag).register);
                 }
                 List<Node> bindings = matchCase.children("bindings");
                 for (int k = 0; k < bindings.size(); k++) {
                     bind(bindings.get(k), coerce(field(subject, type, k), kind(bindings.get(k).child("typeAnnotation"))));
                 }
-                expect(matchCase.child("value"), node.child("type"), environment);
-                branch(result, () -> expression(matchCase.child("value")));
+                if (statement) block(matchCase.child("body"));
+                else {
+                    expect(matchCase.child("value"), node.child("type"), environment);
+                    branch(result, () -> expression(matchCase.child("value")));
+                }
                 reset(top);
                 jumpTo(end);
                 mark(next);
             }
-            expect(node.child("elseValue"), node.child("type"), environment);
+            if (node.child("elseBody") != null) block(node.child("elseBody"));
+            if (!statement) expect(node.child("elseValue"), node.child("type"), environment);
             if (node.child("elseValue") != null) branch(result, () -> expression(node.child("elseValue")));
             mark(end);
             return result;
+        }
+
+        private void matchResultStatement(Node node) {
+            Operand subject = copy(expression(node.child("subject")));
+            Label failed = new Label(), end = new Label();
+            jump(Op.JF, failed, rt("succeeded", subject).register);
+            for (String name : List.of("Success", "Failure")) {
+                Node matchCase = node.children("cases").stream().filter(each -> name.equals(each.property("name"))).findFirst().orElse(null);
+                int[] top = top();
+                if (matchCase == null) block(node.child("elseBody"));
+                else {
+                    for (Node binding : matchCase.children("bindings")) {
+                        bind(binding, coerce(rt("payload", subject), kind(binding.child("typeAnnotation"))));
+                    }
+                    block(matchCase.child("body"));
+                }
+                reset(top);
+                if (name.equals("Success")) {
+                    jumpTo(end);
+                    mark(failed);
+                }
+            }
+            mark(end);
         }
 
         private Operand matchResult(Node node) {

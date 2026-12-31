@@ -99,11 +99,13 @@ public final class ModuleImportRuntimeTest {
         error("Duplicate declaration name", () -> run(file("main", use(other), one)));
         N three = triple("dup"), four = triple("dup");
         error("Duplicate declaration name", () -> run(file("main", use(file("a", three)), use(file("b", four)))));
-        // an imported function cannot depend on a top-level variable of its File
+        // an imported function can use a top-level val of its File, but no var
         N seed = var("seed", i(1));
         N leak = fn("leak", ref(seed));
         N leaky = file("leaky", seed, leak);
-        error("top-level variables", () -> run(file("main", use(leaky))));
+        eq(run(file("main", use(leaky), var("r", call(leak)))).get("r"), "1");
+        N changing = n("MutableVariableDeclaration").p("name", "seed").c("value", i(1));
+        error("top-level var: seed", () -> run(file("main", use(file("leaky", changing, fn("leak", ref(changing)))))));
         N own = var("own", i(4));
         N readOwn = fn("readOwn", ref(own));
         eq(run(file("main", own, readOwn, var("r", call(readOwn)))).get("r"), "4");

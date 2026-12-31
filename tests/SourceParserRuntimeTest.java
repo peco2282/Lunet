@@ -32,6 +32,26 @@ public final class SourceParserRuntimeTest {
         if (!run("print(1)\nprint(\"two\")").equals(List.of("1", "two"))) throw new AssertionError("print order");
         checks++;
 
+        // a var that is assigned again may be null after that, or where another round, a call or a deferred block comes between
+        for (String use : List.of("a = null\nprint(a + 1)", "if x == 1 { a = null }\nprint(a + 1)", "for i in 0 ..< 2 { print(a + 1)\na = null }",
+                "while a > 0 { a = null }", "defer { print(a + 1) }\na = null", "for i in 0 ..< 2 { a = null }\nprint(a + 1)",
+                "val f = () => a + 1\na = null", "defer { a = null }\nval f = () => a + 1", "do { print(a + 1)\na = null } while true",
+                "if x == 1 { a = null } else { }\nif a > 1 { }")) {
+            fails("fn f(x: Int?) {\nvar a = x\nif a != null {\n" + use + "\n}\n}", "Int?");
+            fails("fn f(x: Int?) {\nvar a = x\nif a == null { return }\n" + use + "\n}", "Int?");
+        }
+        fails("fn f(x: Int?) {\nvar a = x\nval clear = () => { a = null\nreturn 1 }\nif a != null { print(a + 1) }\n}", "Int?");
+        fails("var a: Int? = 1\nfn clear() { a = null }\nif a != null { clear()\nprint(a + 1) }", "Int?");
+        fails("fn f(x: Int?) {\nvar a = x\nif a == null { return } else { a = null }\nprint(a + 1)\n}", "Int?");
+        for (String wrong : List.of("''", "'ab'", "'a", "'", "'\n'", "'\\'", "'\\q'")) fails("val a = " + wrong, "Line 1, column 9");
+        fails("enum E { A, B }\nmatch E.A { A => print(1) }", "missing B");
+        fails("enum E { A, B }\nmatch E.A { A => print(1), A => print(2), B => print(3) }", "Duplicate case: A");
+        fails("enum E { A(n: Int) }\nmatch E.A(1) { A(n, m) => print(1) }", "Line 2");
+        fails("enum E { A(n: Int) }\nmatch E.A(1) { A(n) => print(n + true) }", "Line 2, column 34");
+        fails("enum E { A }\nmatch E.A { A => 1 }", "Expected a statement");
+        fails("match 1 { A => print(1) }", "match needs an enum or a Result");
+        fails("val r: Result<Int, String> = Success(1)\nmatch r { Success(v) => print(v) }", "needs Success and Failure");
+        fails("enum E { A }\nfn f(e: E): Int { match e { A => print(1) } }", "f");
         fails("val a = 1\nprint($\"\\\n\")", "Line 2, column 7: Unterminated string");
         fails("print(😀)", "Unexpected character: 😀");
         fails("val a = b", "Unknown variable: b");

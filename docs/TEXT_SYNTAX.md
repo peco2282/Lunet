@@ -62,10 +62,11 @@ VS Codeの色分けは[editors/vscode](../editors/vscode/README.md)にありま�
 - 文は改行か`;`で区切ります。`()`の中では式を複数行に分けられます。
 - コメントは`//`と`/* … */`（入れ子にはできません）です。
 - 数は`1_000_000`のように`_`で区切れます。
+- `'a'`は文字の番号（Unicode）を表す`Int`です。`'a'`は97です。`'\n' '\t' '\r' '\'' '\"' '\\' '\$'`も書けます。
 - 変数は`val`（変更不可）と`var`です。型は`val n: Int = 1`のように書け、省略もできます。
 - 変数は使う前に宣言します。`{}`の中の変数は外から見えません。内側の同名の変数は外側を隠します。
 - 型と関数はファイル直下にだけ書けます。後ろで定義したものも使えます。
-- `import "lib.ln"`で、別のファイルの型と関数を使えます。パスは書いたファイルからの相対です。変数は共有しません。
+- `import "lib.ln"`で、別のファイルの型と関数を使えます。パスは書いたファイルからの相対です。変数は共有しません。import先の関数や型は、自分のファイルの直下にある`val`を使えます（下の「import先の定数」）。
 
 ## 型
 
@@ -149,6 +150,29 @@ defer { }      cancel task       yield value
 ```
 
 `when`の`else`は必須です。
+
+`match`は文としても書けます。各ケースには、`{ … }`か1つの文を書きます。
+
+```
+match half(n) {
+    Success(v) => total += v
+    Failure(e) => { print(e)
+        return }
+}
+```
+
+- ケースは改行か`,`で区切ります。`return`、`break`、`continue`も使えます。
+- すべてのケースを書くか、`else`が必要です。`Result`は`Success`と`Failure`の片方と`else`でも書けます。
+- 値を使わないケースは`Success => …`のように`(v)`を省けます。
+
+`if a != null { … }`の中など、nullでないと分かる場所では`T?`の変数を`T`として使えます。`var`は次に代入するまでです。
+
+```
+if a != null { a = a.append(1) }        // 右辺のaはnullではない
+while node != null { node = node.next }
+```
+
+代入した後は、もう一度調べます。ループの中では、後ろの代入が次の回に影響するので、代入より前の使用も絞り込まれません（ループの中で調べ直せば使えます）。関数やラムダが代入する`var`は絞り込まれません。
 
 関数やメソッドの呼び出しは、`counts.put("a", 1)`のようにそれだけで文にできます。返した値は捨てます。`xs.append(1)`のような組み込みのメンバーは値を作るだけなので、代入か`print`が必要です。
 
@@ -246,7 +270,7 @@ importすると、そこで宣言している関数名（`max`、`count`、`args
 import "../stdlib/text.ln"
 
 val c = codes("a漢")               // [97, 28450]。長さは length() と同じ
-print(c.map((n) => n >= 48 && n <= 57))
+print(c.map((n) => n >= 'a' && n <= 'z'))
 print(fromCodes(c, 1, 2))          // 漢（c[1 ..< 2] の文字列）
 ```
 
@@ -284,6 +308,18 @@ python languages/Lunet.runtime/run.py --allow-files main.ln
 ```
 
 相対パスは、実行した場所が基準です。内容はUTF-8で、読めるのは約1MBまでです。
+
+## import先の定数
+
+```
+// colors.ln
+val names = ["red", "blue"]
+fn colorName(i: Int): String = names[i]
+```
+
+- import先の関数や型が使う`val`だけが、最初に1回計算されます。順番は、importされる側のファイルが先で、同じファイルの中では上からです。
+- import先のほかの文（`print`など）は実行されません。
+- importした側から`names`を直接使うことはできません。`var`は、import先の関数や型からは使えません。
 
 ## 型の定義
 

@@ -20,7 +20,7 @@ public final class Interpreter {
     /** Depths above this need more Java stack than a thread has by default. */
     private static final int DEFAULT_DEPTH = 128;
     static final long DEEP_STACK = 512L << 20;
-    private final Map<Node, Node> parents = new IdentityHashMap<>();
+    private final ParentMap parents = new ParentMap();
     private final Set<Node> functions = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Node> records = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Node> enums = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -169,7 +169,7 @@ public final class Interpreter {
     }
 
     /** Checks the program as a whole, before any statement runs. */
-    Map<Node, Node> prepare(Node root) {
+    ParentMap prepare(Node root) {
         parents.clear();
         functions.clear();
         records.clear();
@@ -194,6 +194,7 @@ public final class Interpreter {
         prepare(root);
         Map<String, Value> result = new LinkedHashMap<>();
         try {
+            for (Node constant : constants) executeStatement(constant, globals);
             for (Node statement : file.children("statements")) {
                 executeStatement(statement, globals);
                 if ("VariableDeclaration".equals(statement.kind())
@@ -220,7 +221,7 @@ public final class Interpreter {
 
     /**
      * The entry File and everything it imports, directly or indirectly, each with its own direct imports. Imports
-     * only bring declarations into view, so cycles are harmless and imported statements are never executed.
+     * only bring declarations into view, so cycles are harmless and imported statements are not executed.
      */
     private static Map<Node, List<Node>> loadModules(Node entry) {
         Map<Node, List<Node>> modules = new IdentityHashMap<>();
@@ -294,7 +295,7 @@ public final class Interpreter {
 
     /**
      * A reference may only reach declarations of its own File or of a directly imported one, visible names must be
-     * unique, and an imported declaration cannot depend on top-level variables, which are never initialized.
+     * unique, and an imported declaration can use the top-level vals of its File but no var.
      */
     private void validateImports(Map<Node, List<Node>> modules, Map<Node, Node> declaringModules) {
         for (var module : modules.entrySet()) {
@@ -312,6 +313,8 @@ public final class Interpreter {
                 }
             }
         }
+        Map<Node, List<Node>> uses = new IdentityHashMap<>();
+        List<Node> needed = new ArrayList<>();
         for (Node node : parents.keySet()) {
             if ("ImportDeclaration".equals(node.kind())) {
                 if (!modules.containsKey(parents.get(node))) throw new RuntimeError("Import is only allowed directly in a File");
@@ -332,10 +335,41 @@ public final class Interpreter {
                     && modules.get(module).stream().noneMatch(imported -> imported == declaringModule)) {
                 throw new RuntimeError("Declaration is not imported: " + target.property("name"));
             }
-            if (variable && module != file && parents.get(target) == module && declaringModules.get(top) == module) {
-                throw new RuntimeError("Imported declarations cannot use top-level variables: " + target.property("name"));
+            if (variable && module != file && parents.get(target) == module) {
+                uses.computeIfAbsent(top, key -> new ArrayList<>()).add(target);
+                if (declaringModules.get(top) == module) needed.add(target);
             }
         }
+        findConstants(modules, uses, needed);
+    }
+
+    /**
+     * The top-level vals of imported Files that their declarations use, in the order in which they get their values:
+     * what a File imports comes before the File itself. Nothing else at the top level of an imported File is executed.
+     */
+    private final List<Node> constants = new ArrayList<>();
+
+    List<Node> constants() { return constants; }
+
+    private void findConstants(Map<Node, List<Node>> modules, Map<Node, List<Node>> uses, List<Node> needed) {
+        Set<Node> all = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Node> pending = new ArrayList<>(needed);
+        while (!pending.isEmpty()) {
+            Node variable = pending.remove(pending.size() - 1);
+            if (!all.add(variable)) continue;
+            if (!"VariableDeclaration".equals(variable.kind())) {
+                throw new RuntimeError("Imported declarations cannot use a top-level var: " + variable.property("name"));
+            }
+            pending.addAll(uses.getOrDefault(variable, List.of()));
+        }
+        constants.clear();
+        if (!all.isEmpty()) collectConstants(file, modules, all, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private void collectConstants(Node module, Map<Node, List<Node>> modules, Set<Node> all, Set<Node> seen) {
+        if (!seen.add(module)) return;
+        for (Node imported : modules.get(module)) collectConstants(imported, modules, all, seen);
+        for (Node statement : module.children("statements")) if (all.contains(statement)) constants.add(statement);
     }
 
     private void index(Node node, Node parent, int nesting) {
@@ -531,6 +565,7 @@ public final class Interpreter {
                 }
                 if (!matched) executeBlock(elseBody, env);
             }
+            case "MatchStatement" -> matchStatement(node, env);
             case "ForStatement" -> executeFor(node, env);
             case "WhileStatement" -> executeWhile(node, env);
             case "DoWhileStatement" -> {
@@ -544,6 +579,33 @@ public final class Interpreter {
             }
             default -> throw new RuntimeError("Unsupported statement: " + node.kind());
         }
+    }
+
+    /** The binder has checked that the cases fit the value. */
+    private void matchStatement(Node node, Environment env) {
+        Value subject = evaluateExpression(require(node.child("subject"), "match subject"), env);
+        String name;
+        List<Value> fields;
+        if (subject instanceof Value.ResultValue result && node.property("result") != null) {
+            name = result.success() ? "Success" : "Failure";
+            fields = List.of(result.value());
+        } else if (subject instanceof Value.EnumValue constant && node.property("result") == null) {
+            name = constant.entry().property("name");
+            fields = constant.fields();
+        } else throw new RuntimeError("match requires an enum or a Result");
+        for (Node matchCase : node.children("cases")) {
+            tick();
+            if (!name.equals(matchCase.property("name"))) continue;
+            List<Node> bindings = matchCase.children("bindings");
+            Environment local = bindings.isEmpty() ? env : new Environment(env);
+            for (int i = 0; i < bindings.size(); i++) {
+                checkType(resolveDeclaredType(bindings.get(i).child("typeAnnotation"), env), fields.get(i), true);
+                local.define(bindings.get(i), fields.get(i));
+            }
+            executeBlock(matchCase.child("body"), local);
+            return;
+        }
+        executeBlock(require(node.child("elseBody"), "match else body"), env);
     }
 
     private void executeWhile(Node node, Environment env) {
@@ -1746,7 +1808,7 @@ public final class Interpreter {
                     if (name.equals(param.property("name"))) return param == target;
                 }
             }
-            if ("EnumCase".equals(parent.kind()) && current == parent.child("value")) {
+            if ("EnumCase".equals(parent.kind()) && (current == parent.child("value") || current == parent.child("body"))) {
                 for (Node binding : parent.children("bindings")) {
                     if (name.equals(binding.property("name"))) return binding == target;
                 }

@@ -36,6 +36,9 @@ public final class VmRuntimeTest {
         tasks();
         defaults();
         typeArguments();
+        characters();
+        narrowing();
+        matchStatements();
         limits();
         System.out.println("VM: " + checks + " programs agree");
     }
@@ -509,6 +512,31 @@ public final class VmRuntimeTest {
                 + "val b: Result<Int, Box<Int>> = Failure(Box(2))\n"
                 + "print(text(a) is Box<Int>); print(text(b) is Box<String>); print(first(a) + first(b)); print(text(b))\n"
                 + "print((a as Any) is Result<Int, Box<Int>>); print((b as Any) is Result<Int, Box<String>>); print(a.map((x) => Box(x))); print((a.map((x) => Box(x)) as Any) is Result<Box<Int>, Box<Int>>)");
+    }
+
+    private static void characters() {
+        same("print('a')\nprint(['0', '漢', '😀', ' ', '\"', '\\n', '\\'', '\\\\', '$', '{'])\nprint('z' - 'a' + 1)\nval c = 'b'\nprint(c >= 'a' && c <= 'z')\nprint($\"${'\"'} ${'}'} ${'{' + 1} ${'\\''} ${\"'\"} it's ${\"it's\"}\")\nprint(-'a')\nprint('a'.toString())");
+        same("fn kind(c: Int): String = c >= '0' && c <= '9' ? \"digit\" : \"other\"\nprint(kind('7') + kind('x'))");
+    }
+
+    /** A var that is assigned again keeps what a check told until then. */
+    private static void narrowing() {
+        same("var a: Array<Int>? = [1]\nif a != null { a = a.append(2) }\nprint(a)");
+        same("fn f(n: Int): Array<Int>? {\n    var a: Array<Int>? = null\n    for i in 0 ..< n {\n        if i == 0 { a = [1] } else if a != null { a = a.append(i) }\n    }\n    return a\n}\nprint(f(0))\nprint(f(4))");
+        same("class Item(val n: Int, var next: Item?) { }\nvar at: Item? = Item(1, Item(2, Item(3, null)))\nvar total = 0\nwhile at != null {\n    total += at.n\n    at = at.next\n}\nprint(total)\nprint(at == null)");
+        same("fn f(x: Int?): Int {\n    var n = x\n    if n == null { return -1 }\n    val twice = n * 2\n    n = null\n    if n == null { return twice }\n    return 0\n}\nprint(f(null))\nprint(f(4))");
+        same("fn f(x: Int?): Int {\n    var n = x\n    var sum = 0\n    while true {\n        if n == null { break }\n        sum += n\n        if n > 3 { n = null } else { n = n + 1 }\n    }\n    return sum\n}\nprint(f(1))\nprint(f(null))");
+        same("fn f(x: Any): String {\n    var v = x\n    if v is Int {\n        val n = v + 1\n        v = \"text \" + n.toString()\n    }\n    if v is String { v = v + \"!\"\n        return \"done\" }\n    return \"no\"\n}\nprint(f(1))\nprint(f(true))");
+        same("fn f(x: String?): Int {\n    var s = x\n    if s != null && s.length() > 1 {\n        s = s + \"a\"\n        s = null\n        return 1\n    }\n    return 0\n}\nprint(f(\"ab\"))\nprint(f(null))");
+        same("fn f(x: Array<Int>?): Int {\n    var a = x\n    var sum = 0\n    if a != null {\n        for n in a { a = [n]\n sum += n }\n    }\n    return sum\n}\nprint(f([1, 2]))\nprint(f(null))");
+        same("enum E { A, B }\nfn f(e: E, x: Int?): Int {\n    var n = x\n    if n == null { return 0 }\n    match e { A => n = null, B => return n + 1 }\n    if n == null { return 5 }\n    return n\n}\nprint(f(E.A, 1))\nprint(f(E.B, 1))");
+    }
+
+    private static void matchStatements() {
+        same("enum Shape { Circle(r: Int), Box(w: Int, h: Int), Empty }\nfn show(s: Shape) {\n    match s {\n        Circle(r) => print(r * 3)\n        Box(w, h) => {\n            val area = w * h\n            print(area)\n        }\n        Empty => print(\"empty\")\n    }\n}\nshow(Shape.Circle(2))\nshow(Shape.Box(3, 4))\nshow(Shape.Empty)\nfn area(s: Shape): Int {\n    match s {\n        Circle(r) => return r * r * 3\n        Box(w, h) => { return w * h }\n        else => return 0\n    }\n}\nprint(area(Shape.Circle(2)) + area(Shape.Box(2, 5)) + area(Shape.Empty))");
+        same("fn half(n: Int): Result<Int, String> = n % 2 == 0 ? Success(n / 2) : Failure(\"odd \" + n.toString())\nvar total = 0\nfor i in 0 ..< 6 {\n    match half(i) {\n        Success(v) => total += v\n        Failure(e) => { if i == 5 { break } else { continue } }\n    }\n    print(i)\n}\nprint(total)\nmatch half(3) { Success(v) => print(v), Failure(e) => print(e) }\nmatch half(3) { Failure(e) => print(e), else => print(\"fine\") }\nmatch half(4) { Failure(e) => print(e), else => { print(\"fine\") } }\nmatch half(4) { Success => print(\"yes\"), Failure => { } }\nfn twice(n: Int): Result<Int, String> {\n    match half(n) {\n        Success(v) => { val again = half(v)?\n            return Success(again) }\n        Failure(e) => return Failure(e + \"!\")\n    }\n}\nprint(twice(8))\nprint(twice(6))\nprint(twice(3))");
+        same("enum Option<T> { Some(value: T), None }\nfn show<T>(o: Option<T>) {\n    match o {\n        Some(v) => print(v)\n        None => { }\n    }\n}\nshow(Option<Int>.Some(4))\nshow(Option<String>.Some(\"x\"))\nshow(Option<Double>.None)\nfn unit(o: Option<Int>) { match o { Some(v) => { if v > 1 { return }\n    print(\"small\") }, None => return, } \n    print(\"end\") }\nunit(Option<Int>.Some(1))\nunit(Option<Int>.Some(2))\nunit(Option<Int>.None)");
+        same("enum Op { Add(n: Int), Stop }\nvar fs: Array<() -> Int> = []\nfor op in [Op.Add(1), Op.Add(2), Op.Stop] {\n    match op {\n        Add(n) => { defer { print(\"leaving \" + n.toString()) }\n            fs = fs.append(() => n * 10) }\n        Stop => fs = fs.append(() => 0)\n    }\n}\nprint(fs.map((f) => f()))\nmatch Op.Add(1 / 0) { Add(n) => print(n), Stop => print(0) }");
     }
 
     private static void limits() throws Exception {

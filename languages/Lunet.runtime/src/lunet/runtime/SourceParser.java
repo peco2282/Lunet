@@ -316,6 +316,15 @@ public final class SourceParser {
                     throw error(line, column, "Invalid number: " + text);
                 }
                 text = text.replace("_", "");
+            } else if (c == '\'') {
+                // the number of the character, so it is an Int from here on
+                index = characterEnd(source, index);
+                if (index < 0) throw error(line, column, "Expected one character between ' and '");
+                char escape = source.charAt(start + 2);
+                int code = source.charAt(start + 1) != '\\' ? source.codePointAt(start + 1)
+                        : escape == '\'' ? escape : unescape(escape, line, column);
+                kind = Kind.INT;
+                text = Integer.toString(code);
             } else if (c == '"' || source.startsWith("$\"", index)) {
                 kind = c == '"' ? Kind.STRING : Kind.TEMPLATE;
                 index += c == '"' ? 1 : 2;
@@ -335,6 +344,7 @@ public final class SourceParser {
                             index++;
                         } else if (!quoted && braces > 0 && next == '{') braces++;
                         else if (!quoted && braces > 0 && next == '}') braces--;
+                        else if (!quoted && braces > 0 && next == '\'') index = Math.max(index, characterEnd(source, index - 1));
                         else if (braces == 0 && next == '"') break;
                         continue;
                     }
@@ -364,6 +374,16 @@ public final class SourceParser {
         }
         result.add(new Token(Kind.END, "", line, index - lineStart + 1, true, true));
         return result;
+    }
+
+    /** Where a character literal such as 'a' or '\n' that begins here ends, or -1. */
+    private static int characterEnd(String source, int from) {
+        int at = from + 1;
+        if (at < source.length() && source.charAt(at) == '\\') at++;
+        else if (at < source.length() && source.charAt(at) == '\'') return -1;
+        if (at >= source.length() || source.charAt(at) == '\n') return -1;
+        at += Character.charCount(source.codePointAt(at));
+        return at < source.length() && source.charAt(at) == '\'' ? at + 1 : -1;
     }
 
     private static char unescape(char escape, int line, int column) {
@@ -405,6 +425,7 @@ public final class SourceParser {
             case "var" -> variable("MutableVariableDeclaration");
             case "if" -> ifStatement();
             case "when" -> whenStatement();
+            case "match" -> matchStatement();
             case "while" -> whileStatement();
             case "do" -> doStatement();
             case "for" -> forStatement();
@@ -417,7 +438,8 @@ public final class SourceParser {
                 advance();
                 if (!inFunction) throw error(token, "return is only allowed inside a function");
                 Token after = peek();
-                boolean bare = after.newlineBefore || after.kind == Kind.END || after.text.equals(";") || after.text.equals("}");
+                boolean bare = after.newlineBefore || after.kind == Kind.END || after.text.equals(";") || after.text.equals(",")
+                        || after.text.equals("}");
                 yield new SourceNode("ReturnStatement").at(token)
                         .add("value", bare ? new SourceNode("UnitLiteral").at(token) : expression());
             }
@@ -549,6 +571,57 @@ public final class SourceParser {
             accept(";");
         }
         throw error(keyword, "when needs an else branch");
+    }
+
+    /** A match whose cases do something instead of giving a value: each has a block or a single statement. */
+    private SourceNode matchStatement() {
+        SourceNode node = new SourceNode("MatchStatement").at(advance()).add("subject", postfix(false));
+        expect("{");
+        int outer = parentheses;
+        parentheses = 0;
+        while (!accept("}")) {
+            Token name = advance();
+            if (name.kind != Kind.NAME) throw error(name, "Expected a case name");
+            if (name.text.equals("else")) {
+                if (node.child("elseBody") != null) throw error(name, "Duplicate else");
+                expect("=>");
+                node.add("elseBody", caseBody());
+            } else {
+                SourceNode matchCase = new SourceNode("EnumCase").at(name).with("name", name.text);
+                scopes.push(new HashMap<>());
+                bindings(matchCase);
+                expect("=>");
+                node.add("cases", matchCase.add("body", caseBody()));
+                scopes.pop();
+            }
+            if (!accept(",")) endStatement();
+        }
+        parentheses = outer;
+        return node;
+    }
+
+    private SourceNode caseBody() {
+        if (peek().kind == Kind.SYMBOL && peek().text.equals("{")) return block();
+        SourceNode block = new SourceNode("Block").at(peek());
+        scopes.push(new HashMap<>());
+        block.add("statements", statement(false));
+        scopes.pop();
+        return block;
+    }
+
+    /** The names for the values of a case, as in `Circle(r)`. */
+    private void bindings(SourceNode matchCase) {
+        if (!accept("(")) return;
+        if (!peek().text.equals(")")) {
+            do {
+                Token binding = name();
+                SourceNode parameter = new SourceNode("Parameter").at(binding).with("name", binding.text);
+                if (accept(":")) parameter.add("typeAnnotation", type());
+                declare(binding, parameter);
+                matchCase.add("bindings", parameter);
+            } while (accept(","));
+        }
+        expect(")");
     }
 
     private SourceNode whileStatement() {
@@ -1494,18 +1567,7 @@ public final class SourceParser {
                 if (name.kind != Kind.NAME) throw error(name, "Expected a case name");
                 SourceNode matchCase = new SourceNode("EnumCase").at(name).with("name", name.text);
                 scopes.push(new HashMap<>());
-                if (accept("(")) {
-                    if (!peek().text.equals(")")) {
-                        do {
-                            Token binding = name();
-                            SourceNode parameter = new SourceNode("Parameter").at(binding).with("name", binding.text);
-                            if (accept(":")) parameter.add("typeAnnotation", type());
-                            declare(binding, parameter);
-                            matchCase.add("bindings", parameter);
-                        } while (accept(","));
-                    }
-                    expect(")");
-                }
+                bindings(matchCase);
                 expect("=>");
                 matchCase.add("value", expression());
                 scopes.pop();
@@ -1537,6 +1599,7 @@ public final class SourceParser {
                     else if (next == '"') quoted = !quoted;
                     else if (!quoted && next == '{') depth++;
                     else if (!quoted && next == '}' && --depth == 0) break;
+                    else if (!quoted && next == '\'') end = Math.max(end, characterEnd(raw, end) - 1);
                 }
                 if (end >= raw.length()) throw error(token, "Unterminated ${ in a string");
                 template.add("parts", new SourceNode("TemplateExpression").add("expression",

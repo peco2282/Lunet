@@ -30,7 +30,9 @@ public final class LexerRuntimeTest {
     private static final List<String> CASES = List.of("", "\n", "   ", "a", "\uFEFFval a = 1", "\uFEFF", "a\uFEFF",
             "1 1.5 1.5e3 1.5e-3 1.5E+3 1_000 1_000.5_0 007 1.abs() 0..<n 0..n 1.2.3 1..2", "1e5", "1_", "1__0", "_1", "1a",
             "1.5e", "1.5e+", "1.5e+a", "1.5_", "1.5e1_0", "1.5e-1_0", "1.5f", "1.5e3+2", "1.5e+3-2", "1.a", "1.", "1.5e+3e+4",
-            "\u0661", "a\u0661", "1\u0661", "1.5\u0661", "名前 = 1", "é ß Ω ж 가 ー 々", "𠮷", "a𠮷", "😀", "@", "#", "~", "^", "`", "'a'", "\\", "$", "$a", "\0",
+            "\u0661", "a\u0661", "1\u0661", "1.5\u0661", "名前 = 1", "é ß Ω ж 가 ー 々", "𠮷", "a𠮷", "😀", "@", "#", "~", "^", "`", "'a' '0'", "'\\n' '\\'' '\\\\' '\\\"' '\\$' '\"'", "'漢' '😀' a", "''", "'''", "'ab'", "'", "'a", "'\n'", "'\\'", "'\\", "'\\q'", "'\\😀'", "'\\\n'", "'\0'", "'\t'",
+            "$\"${'\"'}\" a", "$\"${'}'}\" a", "$\"${'\\''}\" a", "$\"${'😀'}\" a", "$\"${''}\" a", "$\"${'a}\" a", "$\"it's ${\"it's\"}\" a", "$\"${'\n'}\"", "$\"${'\\", "$\"${'",
+            "\\", "$", "$a", "\0",
             "??=", "??", "?.?:", "..<", "...", "..", ".", "=>->|>::", "== != <= >= && || += -= *= /= %=", "===", "<<=", "&&&", "|||>",
             "(){}[],:;=<>+-*/%!?.&|", "a?.b?:c", "=!=", "?" + "?", "a ? ? b",
             "// comment", "// comment\na", "a // 😀", "a /* b */ c", "a /* b\n */ c", "a /*\n😀 */ c", "/* 😀 */ c", "/**/a", "/*/", "/* a", "/* a *", "\n /* a\n", "a/*b*/c",
@@ -38,7 +40,7 @@ public final class LexerRuntimeTest {
             "\"\"", "\"a\"", "\"a", "\"a\nb\"", "\"a\\nb\\t\\r\\\"\\\\\\$\"", "\"\\q\"", "\"\\", "\"\\\"", "\"\\\n\"", "\"😀\" a", "\"😀\\n😀\" a", "\"\\😀\"", "\"${a}\"",
             "$\"\"", "$\"a${b}c\" d", "$\"a${\"b\"}c\" d", "$\"${\"}\"}\"", "$\"${ {a} }\"", "$\"a{b}\"", "$\"\\${a\" b", "$\"\\\"\"", "$\"a", "$\"${a\"", "$\"${a}",
             "$\"\\", "$\"\\\n\"\na", "$\"a\\", "$\"$\"", "$\"$${a}\"", "$\"😀${\"😀\"}\" a", "$\"\\😀\" a", "$\"${\"\\\"}\"}\"", "$ \"a\"", "$\"}\"");
-    private static final String[] PIECES = {"\"", "$\"", "${", "{", "}", "\\", "\n", " ", "/*", "*/", "//", "1", "_", ".", "e", "+", "=", "?", "<",
+    private static final String[] PIECES = {"\"", "'", "'a'", "$\"", "${", "{", "}", "\\", "\n", " ", "/*", "*/", "//", "1", "_", ".", "e", "+", "=", "?", "<",
             "&", "|", ":", ">", "-", "é", "漢", "😀", "\u0661", "@", "\r", "\0", "\t"};
 
     public static void main(String[] args) throws Exception {
@@ -154,8 +156,8 @@ public final class LexerRuntimeTest {
         if (java < 20 || java > 23) return;
         Path file = folder.resolve("letters.ln");
         Files.copy(Path.of("compiler/letters.ln"), folder.resolve("table.ln"));
-        Files.writeString(file, "import \"table.ln\"\nval letters = letterRanges()\nval digits = digitRanges()\n"
-                + "print((128 ..< 65536).filter((c) => inRanges(letters, c)).join(\" \"))\nprint((128 ..< 65536).filter((c) => inRanges(digits, c)).join(\" \"))");
+        Files.writeString(file, "import \"table.ln\"\n"
+                + "print((128 ..< 65536).filter((c) => isWideLetter(c)).join(\" \"))\nprint((128 ..< 65536).filter((c) => isWideDigit(c)).join(\" \"))");
         List<String> printed = new ArrayList<>();
         VmRuntime.run(VmCompiler.compile(SourceParser.load(file), natives(List.of())), natives(List.of()), printed::add, true);
         String letters = IntStream.range(128, 65536).filter(c -> Character.isLetter((char) c)).mapToObj(Integer::toString).collect(Collectors.joining(" "));

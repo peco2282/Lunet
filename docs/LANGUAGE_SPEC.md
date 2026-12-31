@@ -133,7 +133,7 @@ taskScopeはyieldまたは退出時に子タスクを回収し、失敗時には
 
 print / assert、文字列加工、配列集約・reverse / distinct / sorted等は既存の組み込みConceptとInterpreter処理として実装されている。標準ライブラリ向けのcallable抽象は`NativeFunctionDeclaration`（`native fn max(a: Int, b: Int): Int = "math.max"`）で、実行側の`NativeLibrary`に明示登録した関数だけを呼べる（reflectionは使わない）。標準関数は`math.max／min／clamp／pow／gcd／isqrt`、`string.reverse／padStart／isDigits／toInt／count／words／lines`、`array.sum／max／min／mean／indexOf／take／drop／rangeOf`（`Array<Int>`）、`random.next／between／shuffle`（シード引数による決定的な関数）、`time.isLeapYear／daysInMonth／dayOfWeek／daysBetween`（暦計算のみ）。関数は`::name`で関数値として参照できる（genericと既定引数付きは不可）。メソッドは`::receiver.method`で、レシーバを一度評価して束縛した関数値にできる（仮想ディスパッチ、レシーバのクラス型引数を置換した署名、ラムダのレシーバも可。nullableレシーバと既定引数付きは不可）。genericメソッドは`::receiver.method<Int>`のように型引数を明示するか、期待する関数型から推論して参照する。`::Type.method`はレシーバを先頭の引数に取る関数値になる。`::receiver?.method`はnullなレシーバに対してnull（nullable関数型）になる。パッケージ配布基盤は未実装。今後の公開APIはLunet固有の型・関数として定義する。
 
-モジュールの単位はFile。`import other`（Fileの先頭の文）で、同じモデル内の別Fileの直下の関数・record・class・interfaceを使える。importは推移せず、循環を許し、import先の文は実行しない。変数は公開せず、import先の宣言は定義元の直下の変数を使えない。見える名前の重複は診断する（詳細は[MODULES_DESIGN.md](MODULES_DESIGN.md)）。別モデルのimport、Package / Namespace、export / public / internal / private、定数の公開と初期化順序は未実装。MPSの物理モデルやJava packageをLunetのモジュールと同一視しない。Phase 10で宣言identity・可視性・初期化失敗の扱いを設計し、Phase 12のローダー・パッケージ基盤はそれを再利用する。
+モジュールの単位はFile。`import other`（Fileの先頭の文）で、同じモデル内の別Fileの直下の関数・record・class・interfaceを使える。importは推移せず、循環を許し、import先の文は実行しない。変数は公開しない。import先の宣言が使う定義元の直下の`val`だけは、最初に1回計算する（`var`は使えない）。見える名前の重複は診断する（詳細は[MODULES_DESIGN.md](MODULES_DESIGN.md)）。別モデルのimport、Package / Namespace、export / public / internal / private、定数の公開と初期化順序は未実装。MPSの物理モデルやJava packageをLunetのモジュールと同一視しない。Phase 10で宣言identity・可視性・初期化失敗の扱いを設計し、Phase 12のローダー・パッケージ基盤はそれを再利用する。
 
 既存の単一File実行・Sandbox統合mainを維持する。SavedModelはローカル実参照を復元する限定ローダーで、live SNode Adapter / Run Configuration / テキストREPLは未実装。将来のMPS接続は管理されたread action内でidentityを維持したNodeスナップショットを作る。
 
@@ -311,7 +311,7 @@ val result = closure()
 
 依存境界と複数境界: 上限境界は`T: Cmp<T>`や`B: Array<A>`のように同じ宣言の型パラメータを含められる（型パラメータそのものは不可）。`T: A & B`は`A`と`B`の両方を満たす型引数だけを許す（部分はclass／record／interface型）。Editorでは境界の位置で`&`を入力して作る。
 
-Smart Castの対象: 不変のval／Parameterと、ローカルのvarの条件事実（`is`、`!`、`&&`、`||`）が、if・when・while・短絡式の本体と、return／break／continueで抜ける先行if・whenの後続文に伝わる。varは、事実の有効範囲に代入やラムダ越えがある場合は絞り込まない。
+Smart Castの対象: 不変のval／Parameterと、ローカルのvarの条件事実（`is`、`!`、`&&`、`||`）が、if・when・while・短絡式の本体と、return／break／continueで抜ける先行if・whenの後続文に伝わる。varは、事実の有効範囲に代入やラムダ越えがある場合は絞り込まない。実行側（`.ln`と保存済みモデルの実行）は、確認してから使うまでに代入が挟まらないvarも絞り込む（[テキスト構文](TEXT_SYNTAX.md)の「文」）。
 
 null検査: `x == null`／`x != null`はBoolを返す（オペランドはnullableか型パラメータ）。`x != null`が真、または`x == null`が偽の経路では、`x`はnullableを外した型として扱われる（Smart Castと同じ経路・制限）。
 

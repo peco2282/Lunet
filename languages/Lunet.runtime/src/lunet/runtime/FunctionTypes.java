@@ -37,7 +37,7 @@ final class FunctionTypes {
         return signature;
     }
 
-    static Node signature(Node lambda, Environment env, Map<Node, Node> parents, int depth) {
+    static Node signature(Node lambda, Environment env, ParentMap parents, int depth) {
         limit(depth);
         Node implementation = lambda.child("implementation");
         if (implementation == null) throw new RuntimeError("Missing function lambda implementation");
@@ -74,7 +74,7 @@ final class FunctionTypes {
         return signature;
     }
 
-    static Node expected(Node lambda, Environment env, Map<Node, Node> parents, int depth) {
+    static Node expected(Node lambda, Environment env, ParentMap parents, int depth) {
         limit(depth);
         // the "type" child of an unbound method reference names the receiver, not the expected function type
         Node type = lambda.kind().endsWith("MethodReference") ? null : lambda.child("type");
@@ -145,7 +145,7 @@ final class FunctionTypes {
         return type != null && "FunctionType".equals(type.kind()) ? type : null;
     }
 
-    static Node parameterType(Node parameter, Environment env, Map<Node, Node> parents, int depth) {
+    static Node parameterType(Node parameter, Environment env, ParentMap parents, int depth) {
         limit(depth);
         Node contextual = env.contextualType(parameter);
         if (contextual != null) return contextual;

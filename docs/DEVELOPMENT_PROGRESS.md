@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## コンパイラを書くための文法（2026-12-31、`native-c`ブランチ）
+
+- `.ln`に、文字の番号のリテラル`'a'`、文としての`match`、import先のファイル直下の`val`、代入する`var`のnull・型による絞り込みを加えた。`compiler/`の字句解析もこの書き方に直した。
+- ラムダや関数が代入する`var`は絞り込まない。以前は、呼び出しの間にnullに変わる場合を見逃していた。
+- 型検査で代入を探す処理が、ソースの長さの2乗の時間を使っていた。一覧を作って直した（約13,000行で15秒→1.4秒）。
+- 検証: `tests/run_tests.py`が70/70成功（Windows、clang 22）。import先の定数は`tests/ImportedConstantRuntimeTest.java`、ほかは`VmRuntimeTest`と`SourceParserRuntimeTest`。MPSの文法は変えていない。Windows以外は未確認。
+
 ## Lunetで書いたコンパイラ: 字句解析（2026-12-31、`native-c`ブランチ）
 
 - `compiler/lexer.ln`に、Java版と同じ結果を返す字句解析を書いた。文字の表は`compiler/letters.ln`、確認用の表示は`compiler/tokens.ln`。`lunet`はまだJava版を使う。続きは[Cへの変換](NATIVE.md)の道筋。

@@ -59,6 +59,10 @@
           ]
         },
         {
+          "name": "constant.character.lunet",
+          "match": "'(\\\\.|[^'\\\\])'"
+        },
+        {
           "name": "constant.numeric.lunet",
           "match": "\\b[0-9]+(\\.[0-9]+([eE][+-]?[0-9]+)?)?\\b"
         },

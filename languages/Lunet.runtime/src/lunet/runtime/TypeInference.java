@@ -5,10 +5,10 @@ import java.util.*;
 
 /** Call-local inference from declared expression types. Never evaluates an expression. */
 final class TypeInference {
-    private final Map<Node, Node> parents;
+    private final ParentMap parents;
     /** Receiver class arguments, visible while the method's own parameters are inferred. */
     private Map<Node, Node> fixed = Map.of();
-    private TypeInference(Map<Node, Node> parents) { this.parents = parents; }
+    private TypeInference(ParentMap parents) { this.parents = parents; }
 
     private record Type(String kind, String role, Node nested, Node target) implements Node {
         public String property(String name) { return null; }
@@ -30,12 +30,12 @@ final class TypeInference {
         return new Type(kind, role, nested, null);
     }
 
-    static Map<Node, Node> arguments(Node call, Environment caller, Map<Node, Node> parents) {
+    static Map<Node, Node> arguments(Node call, Environment caller, ParentMap parents) {
         return new TypeInference(parents).arguments(call, caller, 0);
     }
 
     /** Construction without explicit type arguments: Box(1) infers T from the field types, like a generic call. */
-    static Node constructionType(Node construction, Node type, List<Node> fields, Environment caller, Map<Node, Node> parents) {
+    static Node constructionType(Node construction, Node type, List<Node> fields, Environment caller, ParentMap parents) {
         Node declaration = type.target();
         if (declaration == null || declaration.children("typeParameters").isEmpty() || !type.children("typeArguments").isEmpty()) return type;
         if (declaration.child("superType") != null) {
@@ -64,13 +64,13 @@ final class TypeInference {
     }
 
     /** Type arguments of a generic method; the receiver's bindings are already known. */
-    static Map<Node, Node> methodArguments(Node call, Map<Node, Node> receiver, Environment caller, Map<Node, Node> parents) {
+    static Map<Node, Node> methodArguments(Node call, Map<Node, Node> receiver, Environment caller, ParentMap parents) {
         TypeInference inference = new TypeInference(parents);
         inference.fixed = receiver;
         return inference.arguments(call, caller, 0);
     }
 
-    static Node typeOf(Node expression, Environment caller, Map<Node, Node> parents, int depth) {
+    static Node typeOf(Node expression, Environment caller, ParentMap parents, int depth) {
         return new TypeInference(parents).expression(expression, caller, depth);
     }
 
@@ -515,7 +515,7 @@ final class TypeInference {
      * {@code skip} is the number of leading expected parameters that are not method parameters (an unbound receiver).
      */
     static Map<Node, Node> referenceArguments(Node reference, Map<Node, Node> classBindings, Environment caller,
-                                              Map<Node, Node> parents, int skip, int depth) {
+                                              ParentMap parents, int skip, int depth) {
         Node method = reference.target();
         List<Node> parameters = method.children("typeParameters"), explicit = reference.children("typeArguments");
         if (!explicit.isEmpty()) {
@@ -649,27 +649,32 @@ final class TypeInference {
     /** Same stable-declaration and branch facts as the MPS variable-reference rule. */
     private Node refinedType(Node reference) {
         Node target = "VariableReference".equals(reference.kind()) ? reference.target() : pathRoot(reference);
-        // A var is narrowed only where nothing assigns it between the check and the use. File-level vars
-        // are excluded once reassigned, because any call may assign them.
-        boolean flowVar = "MutableVariableDeclaration".equals(target == null ? "" : target.kind()) && reassigned(target);
-        if (target == null || !("VariableDeclaration".equals(target.kind()) || "Parameter".equals(target.kind())
-                || "ThisExpression".equals(target.kind())
-                || "MutableVariableDeclaration".equals(target.kind())
-                        && (!flowVar || "Block".equals(parents.get(target) == null ? "" : parents.get(target).kind())))) return null;
-        boolean lambdaCrossed = false;
+        if (target == null || !Set.of("VariableDeclaration", "MutableVariableDeclaration", "Parameter", "ThisExpression")
+                .contains(target.kind())) return null;
+        // A var is narrowed only where nothing assigns it between the check and the use. One that a function or a
+        // lambda assigns is not narrowed at all, because any call may do that.
+        List<Node> assignments = "MutableVariableDeclaration".equals(target.kind()) ? parents.assignments(target) : List.of();
+        boolean flowVar = !assignments.isEmpty();
+        for (Node assignment : assignments) if (assignedByCall(assignment, target)) return null;
+        boolean lambdaCrossed = false, deferCrossed = false;
         boolean nonNull;
         Node child = reference;
         for (int depth = 0; depth < 128; depth++) {
             Node owner = parents.get(child);
             if (owner == null) return null;
             if ("LambdaBody".equals(owner.kind())) lambdaCrossed = true;
+            if ("DeferStatement".equals(child.kind())) deferCrossed = true;
             nonNull = false;
             Deque<Node> positive = new ArrayDeque<>(), negative = new ArrayDeque<>();
-            if ("Block".equals(owner.kind())) {
+            // a deferred block runs after everything else in the block it belongs to
+            boolean stable = !flowVar || !lambdaCrossed && (deferCrossed ? !assignedWithin(owner, assignments)
+                    : undisturbed(child, reference, assignments));
+            if (stable && Set.of("Block", "File").contains(owner.kind())) {
                 List<Node> statements = owner.children("statements");
                 int position = statements.indexOf(child);
                 for (int i = position - 1; i >= 0; i--) {
                     Node previous = statements.get(i);
+                    if (assignedWithin(previous, assignments)) break;
                     if ("WhenStatement".equals(previous.kind())) {
                         // The leading branches that exit tell what held when the statement completed.
                         for (Node branch : previous.children("branches")) {
@@ -698,7 +703,7 @@ final class TypeInference {
                 if ("&&".equals(owner.property("operator"))) enqueue(positive, owner.child("left"));
                 if ("||".equals(owner.property("operator"))) enqueue(negative, owner.child("left"));
             }
-            if (flowVar && (lambdaCrossed || assignedWithin(owner, target))) { positive.clear(); negative.clear(); }
+            if (!stable) { positive.clear(); negative.clear(); }
             while (!positive.isEmpty() || !negative.isEmpty()) {
                 boolean truth = !positive.isEmpty();
                 Node condition = (truth ? positive : negative).removeFirst();
@@ -817,6 +822,9 @@ final class TypeInference {
             } else if ("WhenStatement".equals(last.kind())) {
                 exits.add(last.child("elseBody"));
                 for (Node branch : last.children("branches")) exits.add(branch.child("body"));
+            } else if ("MatchStatement".equals(last.kind())) {
+                if (last.child("elseBody") != null) exits.add(last.child("elseBody"));
+                for (Node matchCase : last.children("cases")) exits.add(matchCase.child("body"));
             } else {
                 return false;
             }
@@ -828,24 +836,47 @@ final class TypeInference {
         return true;
     }
 
-    /** Some assignment to the declaration lies inside the region. */
-    private boolean assignedWithin(Node region, Node declaration) {
-        for (Node node : parents.keySet()) {
-            if (!"AssignmentStatement".equals(node.kind()) && !"NullCoalescingAssignment".equals(node.kind())) continue;
-            Node written = node.child("target");
-            if (written == null || written.target() != declaration) continue;
-            Node up = node;
-            for (int steps = 0; up != null && steps < 128; steps++, up = parents.get(up)) if (up == region) return true;
-        }
+    private boolean within(Node node, Node region) {
+        for (int steps = 0; node != null && steps < 256; steps++, node = parents.get(node)) if (node == region) return true;
         return false;
     }
 
-    private boolean reassigned(Node declaration) {
-        for (Node node : parents.keySet()) {
-            if (!"AssignmentStatement".equals(node.kind()) && !"NullCoalescingAssignment".equals(node.kind())) continue;
-            Node written = node.child("target");
-            if (written != null && written.target() == declaration) return true;
+    private boolean assignedWithin(Node region, List<Node> assignments) {
+        return assignments.stream().anyMatch(each -> within(each, region));
+    }
+
+    /** Whether no assignment in the region may happen between the beginning of the region and the use in it. */
+    private boolean undisturbed(Node region, Node use, List<Node> assignments) {
+        for (Node assignment : assignments) {
+            if (!within(assignment, region)) continue;
+            Node below = use, common = use;
+            // the innermost node with both of them, and the part of it that holds the use
+            while (!within(assignment, common)) {
+                below = common;
+                common = parents.get(common);
+            }
+            // an enclosing loop comes back to the use after the assignment, but not to what it goes through
+            boolean once = "ForStatement".equals(common.kind()) && below == common.child("iterable");
+            for (Node at = common; ; at = parents.get(at)) {
+                if (Set.of("WhileStatement", "DoWhileStatement", "ForStatement").contains(at.kind()) && !(once && at == common)) return false;
+                if (at == region) break;
+            }
+            // the value is computed before it is assigned; a condition comes first, and only one branch follows
+            if (common == assignment || once || BRANCHING.contains(common.kind())) continue;
+            if (!"Block".equals(common.kind())) return false;
+            for (Node statement : common.children("statements")) {
+                if (statement == below) break;
+                if (within(assignment, statement)) return false;
+            }
         }
+        return true;
+    }
+
+    private static final Set<String> BRANCHING = Set.of("IfStatement", "WhenStatement", "WhenBranch", "MatchStatement", "EnumCase");
+
+    private boolean assignedByCall(Node assignment, Node declaration) {
+        Node home = parents.get(declaration);
+        for (Node at = assignment; at != null && at != home; at = parents.get(at)) if (ObjectSupport.callable(at)) return true;
         return false;
     }
 

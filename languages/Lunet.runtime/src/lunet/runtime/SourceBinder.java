@@ -17,7 +17,7 @@ final class SourceBinder {
     private static final Set<String> SCALARS = Set.of("IntType", "StringType", "BoolType", "DoubleType");
     private static final Set<String> NOMINAL = Set.of("RecordType", "ClassType", "InterfaceType");
 
-    private final Map<Node, Node> parents = new IdentityHashMap<>();
+    private final ParentMap parents = new ParentMap();
     private final Environment root = new Environment(null);
     /** The declared result of the enclosing function or lambda; null when unknown. */
     private Node returnType;
@@ -202,6 +202,7 @@ final class SourceBinder {
                 }
                 block(node.node("elseBody"), env);
             }
+            case "MatchStatement" -> matchStatement(node, env);
             case "WhileStatement", "DoWhileStatement" -> {
                 condition(node.node("condition"), "while", env);
                 block(node.node("body"), env);
@@ -348,6 +349,9 @@ final class SourceBinder {
                     && returns(node.child("body")) && returns(node.child("elseBody"));
             case "WhenStatement" -> returns(node.child("elseBody"))
                     && node.children("branches").stream().allMatch(b -> returns(b.child("body")));
+            // without an else every case is there
+            case "MatchStatement" -> node.children("cases").stream().allMatch(c -> returns(c.child("body")))
+                    && (node.child("elseBody") == null || returns(node.child("elseBody")));
             case "DoWhileStatement" -> returns(node.child("body"));
             case "WhileStatement" -> "BoolLiteral".equals(node.child("condition").kind())
                     && "true".equals(node.child("condition").property("value")) && !breaks(node.child("body"));
@@ -364,6 +368,8 @@ final class SourceBinder {
             case "IfStatement" -> breaks(node.child("body")) || breaks(node.child("elseBody"));
             case "WhenStatement" -> breaks(node.child("elseBody"))
                     || node.children("branches").stream().anyMatch(b -> breaks(b.child("body")));
+            case "MatchStatement" -> breaks(node.child("elseBody"))
+                    || node.children("cases").stream().anyMatch(c -> breaks(c.child("body")));
             default -> false;
         };
     }
@@ -957,8 +963,31 @@ final class SourceBinder {
         if (type == null) throw error(node, "Cannot tell what is matched; add a type annotation");
         if ("ResultType".equals(type.kind())) return resultMatch(node, type, expected, env);
         if (!"EnumType".equals(type.kind())) throw error(node, "match needs an enum or a Result, not " + name(type));
-        Node declaration = type.target();
         Node result = node.child("type") != null ? node.child("type") : expected;
+        enumCases(node, type);
+        for (Node item : node.children("cases")) {
+            SourceNode matchCase = (SourceNode) item;
+            SourceNode value = matchCase.node("value");
+            Node actual = expression(value, result, env);
+            require(value, result, actual, "Case " + matchCase.property("name"));
+            if (result == null) result = actual;
+        }
+        SourceNode otherwise = node.node("elseValue");
+        if (otherwise != null) {
+            require(otherwise, result, expression(otherwise, result, env), "else of match");
+        }
+        if (result == null) throw error(node, "Write the result type: match value as T { ... }");
+        if (node.child("type") == null) {
+            SourceNode copy = SourceNode.copy(result);
+            node.add("type", copy);
+            parents.put(copy, node);
+        }
+        return result;
+    }
+
+    /** Finds the entries that the cases name, and gives their bindings types. */
+    private void enumCases(SourceNode node, Node type) {
+        Node declaration = type.target();
         Set<Node> covered = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         for (Node item : node.children("cases")) {
             SourceNode matchCase = (SourceNode) item;
@@ -981,26 +1010,49 @@ final class SourceBinder {
                     throw error(binding, "'" + binding.property("name") + "' is " + name(field) + ", not " + name(written));
                 }
             }
-            SourceNode value = matchCase.node("value");
-            Node actual = expression(value, result, env);
-            require(value, result, actual, "Case " + matchCase.property("name"));
-            if (result == null) result = actual;
         }
-        SourceNode otherwise = node.node("elseValue");
-        if (otherwise != null) {
-            require(otherwise, result, expression(otherwise, result, env), "else of match");
-        } else {
-            for (Node entry : declaration.children("entries")) {
-                if (!covered.contains(entry)) throw error(node, "match is not exhaustive: missing " + entry.property("name"));
+        if (node.child("elseValue") != null || node.child("elseBody") != null) return;
+        for (Node entry : declaration.children("entries")) {
+            if (!covered.contains(entry)) throw error(node, "match is not exhaustive: missing " + entry.property("name"));
+        }
+    }
+
+    private void matchStatement(SourceNode node, Environment env) {
+        Node type = expression(node.node("subject"), null, env);
+        if (type == null) throw error(node, "Cannot tell what is matched; add a type annotation");
+        if ("EnumType".equals(type.kind())) enumCases(node, type);
+        else if ("ResultType".equals(type.kind())) {
+            node.with("result", "true");
+            Set<String> covered = new java.util.HashSet<>();
+            for (Node item : node.children("cases")) {
+                SourceNode matchCase = (SourceNode) item;
+                String name = item.property("name");
+                if (!(name.equals("Success") || name.equals("Failure")) || !covered.add(name)) {
+                    throw error(item, "A Result match has one Success and one Failure case");
+                }
+                if (matchCase.children("bindings").size() > 1) throw error(matchCase, name + " binds one value");
+                if (!matchCase.children("bindings").isEmpty()) resultBinding(matchCase, type);
             }
+            if (covered.size() != 2 && node.child("elseBody") == null) throw error(node, "A Result match needs Success and Failure");
+        } else throw error(node, "match needs an enum or a Result, not " + name(type));
+        for (Node item : node.children("cases")) block(((SourceNode) item).node("body"), env);
+        if (node.child("elseBody") != null) block(node.node("elseBody"), env);
+    }
+
+    private SourceNode resultBinding(SourceNode matchCase, Node type) {
+        String name = matchCase.property("name");
+        SourceNode parameter = matchCase.node("bindings");
+        Node side = type.children("typeArguments").size() == 2
+                ? type.children("typeArguments").get(name.equals("Success") ? 0 : 1) : null;
+        if (parameter.child("typeAnnotation") == null) {
+            if (side == null || "NothingType".equals(side.kind())) throw error(parameter, "Write the type of " + parameter.property("name"));
+            SourceNode copy = SourceNode.copy(side);
+            parameter.add("typeAnnotation", copy);
+            parents.put(copy, parameter);
+        } else {
+            require(parameter, parameter.child("typeAnnotation"), side, "Value of " + name);
         }
-        if (result == null) throw error(node, "Write the result type: match value as T { ... }");
-        if (node.child("type") == null) {
-            SourceNode copy = SourceNode.copy(result);
-            node.add("type", copy);
-            parents.put(copy, node);
-        }
-        return result;
+        return parameter;
     }
 
     private Node resultMatch(SourceNode node, Node type, Node expected, Environment env) {
@@ -1017,17 +1069,7 @@ final class SourceBinder {
         for (String name : List.of("Success", "Failure")) {
             SourceNode matchCase = cases.get(name);
             if (matchCase.children("bindings").size() != 1) throw error(matchCase, name + " binds one value");
-            SourceNode parameter = matchCase.node("bindings");
-            Node side = type.children("typeArguments").size() == 2
-                    ? type.children("typeArguments").get(name.equals("Success") ? 0 : 1) : null;
-            if (parameter.child("typeAnnotation") == null) {
-                if (side == null || "NothingType".equals(side.kind())) throw error(parameter, "Write the type of " + parameter.property("name"));
-                SourceNode copy = SourceNode.copy(side);
-                parameter.add("typeAnnotation", copy);
-                parents.put(copy, parameter);
-            } else {
-                require(parameter, parameter.child("typeAnnotation"), side, "Value of " + name);
-            }
+            SourceNode parameter = resultBinding(matchCase, type);
             SourceNode value = matchCase.node("value");
             SourceNode handler = new SourceNode("FunctionDeclaration").with("name", name);
             handler.line = matchCase.line;
