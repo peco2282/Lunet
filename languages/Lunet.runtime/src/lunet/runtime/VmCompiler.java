@@ -20,9 +20,9 @@ import lunet.runtime.VmProgram.Type;
  * 式の型は {@link SourceBinder} が {@link SourceNode#type} に残したものを使います。型引数の情報は残しません。
  * 変換できない機能は {@link Unsupported} で知らせ、呼び出し側が構文木のまま実行します。
  */
-final class VmCompiler {
+public final class VmCompiler {
     /** The program uses something only the tree interpreter can run. */
-    static final class Unsupported extends RuntimeException {
+    public static final class Unsupported extends RuntimeException {
         Unsupported(String message) { super(message, null, false, false); }
     }
 
@@ -49,7 +49,7 @@ final class VmCompiler {
 
     private VmCompiler(Map<Node, Node> parents) { this.parents = parents; }
 
-    static VmProgram compile(Node root, NativeLibrary natives) {
+    public static VmProgram compile(Node root, NativeLibrary natives) {
         Interpreter checks = new Interpreter(1, 1, text -> { }).withNatives(natives);
         VmCompiler compiler = new VmCompiler(checks.prepare(root));
         compiler.analyze(root);
@@ -835,6 +835,7 @@ final class VmCompiler {
             boolean append = selfUpdate(node, "ArrayAppend"), update = selfUpdate(node, "ArrayUpdated");
             if ((append || update) && slot.kind == 'R' && !slot.cell
                     && !mentions(value, slot.global ? each -> assigns(each) || runsCode(each) : VmCompiler::assigns)) {
+                current = value;
                 if (append) {
                     // a longer array is as private as the one it replaces
                     Operand element = boxed(expression(value.child("value")));
@@ -865,15 +866,11 @@ final class VmCompiler {
         private Operand compound(Node node, Operand before, String operator) {
             Operand value = value(node.child("value"));
             String sign = operator.substring(0, 1);
-            if (before.kind == 'R' && value.kind == 'R' && !isArray(node.child("value")) && !arrayTarget(node)) {
-                return rt("elementwise", before, value, constant(VmRuntime.operator(sign)));
+            // an array, or a number that is boxed because its type is a type parameter
+            if (before.kind == 'R' || value.kind == 'R') {
+                return rt("combine", boxed(before), boxed(value), constant(VmRuntime.operator(sign)));
             }
-            return arithmetic(before, value, sign, true);
-        }
-
-        private boolean arrayTarget(Node node) {
-            Node target = node.child("target");
-            return target != null && isArray(target);
+            return arithmetic(before, value, sign);
         }
 
         private void assignField(Node node) {
@@ -891,13 +888,7 @@ final class VmCompiler {
                 else jumpTo(end);
                 result = present(expression(value), "??= fallback must be non-null");
             } else if (node.property("operator") != null) {
-                Operand before = field(receiver, owner, index);
-                // a field of type T holds a boxed number
-                if (before.kind == 'R' && !isArray(value)) {
-                    Operand right = expression(value);
-                    if (right.kind != 'R') before = coerce(before, right.kind);
-                    result = arithmetic(before, right, node.property("operator").substring(0, 1), true);
-                } else result = compound(node, before, node.property("operator"));
+                result = compound(node, field(receiver, owner, index), node.property("operator"));
             } else result = expression(value);
             emit(Op.PUTF, owner.id, index, receiver.register, coerce(result, kind).register);
             mark(end);
@@ -1180,7 +1171,15 @@ final class VmCompiler {
             return nodes.subList(at + 1, nodes.size()).stream().anyMatch(node -> mentions(node, VmCompiler::assigns));
         }
 
-        Operand expression(Node node) { return checked(value(node)); }
+        Operand expression(Node node) {
+            Operand value = value(node);
+            if (!value.raw) return value;
+            Node outer = current;
+            current = node;
+            value = checked(value);
+            current = outer;
+            return value;
+        }
 
         /** Reads an array that is only looked at. */
         private Operand borrowed(Node node, Node... rest) {
@@ -1255,7 +1254,7 @@ final class VmCompiler {
                     Operand second = value(right);
                     // without a type either one may be an array
                     if (first.kind == 'R' || second.kind == 'R') return site(node, List.of(boxed(first), boxed(second)));
-                    return arithmetic(first, second, operator, false);
+                    return arithmetic(first, second, operator);
                 }
                 case "NegateExpression" -> {
                     Operand operand = value(node.child("operand"));
@@ -1461,12 +1460,8 @@ final class VmCompiler {
 
         private Operand raw(Operand value) { return new Operand(value.kind, value.register, value.variable, true); }
 
-        /** Arithmetic on two numbers, or on arrays when neither side is a plain number. */
-        private Operand arithmetic(Operand left, Operand right, String operator, boolean assignment) {
-            if (left.kind == 'R' || right.kind == 'R') {
-                if (!assignment) throw new IllegalStateException("Unboxed operands expected");
-                return rt("elementwise", boxed(left), boxed(right), constant(VmRuntime.operator(operator)));
-            }
+        /** Arithmetic on two unboxed numbers. */
+        private Operand arithmetic(Operand left, Operand right, String operator) {
             if (left.kind == 'D' && right.kind == 'D') {
                 boolean divides = operator.equals("/") || operator.equals("%");
                 if (divides) right = checked(right);
@@ -1513,7 +1508,8 @@ final class VmCompiler {
             }
             Operand item = expression(node.child("left"));
             if (mentions(container, VmCompiler::assigns)) item = copy(item);
-            return rt("contains", boxed(item), borrowed(container));
+            // the search may leave an index in the array, which changes in place do not keep up to date
+            return rt("contains", boxed(item), expression(container));
         }
 
         private Operand access(Node node) {

@@ -227,26 +227,28 @@ public final class VmRuntime {
 
     public static int length(Value value) { return array(value).size; }
 
+    // a negative index is left to the array access itself, which the JIT often shows to be needless
+
     public static int getInt(Value value, int index) {
         Value.ArrayValue array = array(value);
         int[] ints = array.ints;
-        if (index < 0 || index >= array.size) throw outside();
+        if (index >= array.size) throw outside();
         return ints != null ? ints[index] : unboxInt(array.items[index]);
     }
     public static double getDouble(Value value, int index) {
         Value.ArrayValue array = array(value);
         double[] doubles = array.doubles;
-        if (index < 0 || index >= array.size) throw outside();
+        if (index >= array.size) throw outside();
         return doubles != null ? doubles[index] : unboxDouble(array.items[index]);
     }
     public static boolean getBool(Value value, int index) {
         Value.ArrayValue array = array(value);
-        if (index < 0 || index >= array.size) throw outside();
+        if (index >= array.size) throw outside();
         return unboxBool(array.items[index]);
     }
     public static Value get(Value value, int index) {
         Value.ArrayValue array = array(value);
-        if (index < 0 || index >= array.size) throw outside();
+        if (index >= array.size) throw outside();
         return array.items != null ? array.items[index] : array.get(index);
     }
     /** `value[position]` of an array or a String, with an Int or a range. */
@@ -263,9 +265,10 @@ public final class VmRuntime {
         return Value.ArrayValue.concat(List.of(first, second));
     }
 
+    private static RuntimeError outside(int index) { return new RuntimeError("Array index out of bounds: " + index); }
     private static Value.ArrayValue target(Value value, int index) {
         Value.ArrayValue array = array(value);
-        if (index < 0 || index >= array.size) throw new RuntimeError("Array index out of bounds: " + index);
+        if (index < 0 || index >= array.size) throw outside(index);
         return array;
     }
     /** `updated`; when nothing else can see the array, owned is 1 and it is changed in place. */
@@ -336,6 +339,31 @@ public final class VmRuntime {
     private static Value filled(Value value, String operation) {
         if (length(value) == 0) throw new RuntimeError("Cannot reduce empty array with " + operation);
         return value;
+    }
+
+    /** What `x op= y` does when only running tells whether x is a number or an array. */
+    public static Value combine(Value left, Value right, int operator) {
+        if (left instanceof Value.IntValue && right instanceof Value.IntValue) {
+            int a = unboxInt(left), b = unboxInt(right);
+            return boxInt(switch (OPERATORS[operator]) {
+                case "+" -> Math.addExact(a, b);
+                case "-" -> Math.subtractExact(a, b);
+                case "*" -> Math.multiplyExact(a, b);
+                case "/" -> divide(a, b);
+                default -> remainder(a, b);
+            });
+        }
+        if (left instanceof Value.DoubleValue && right instanceof Value.DoubleValue) {
+            double a = unboxDouble(left), b = unboxDouble(right);
+            return boxDouble(finite(switch (OPERATORS[operator]) {
+                case "+" -> a + b;
+                case "-" -> a - b;
+                case "*" -> a * b;
+                case "/" -> divideDouble(a, b);
+                default -> remainderDouble(a, b);
+            }));
+        }
+        return elementwise(left, right, operator);
     }
 
     public static Value builder(int expected) { return new VmObject.Builder(expected); }
@@ -497,6 +525,7 @@ public final class VmRuntime {
         if (problem instanceof RuntimeError known) error = known;
         else if (problem instanceof StackOverflowError) error = new RuntimeError("Evaluation depth limit exceeded");
         else if (problem instanceof ArithmeticException) error = new RuntimeError("Int overflow");
+        else if (problem instanceof ArrayIndexOutOfBoundsException) error = outside();
         else if (problem instanceof OutOfMemoryError) error = new RuntimeError("Out of memory");
         else if (problem instanceof RuntimeException other) throw other;
         else throw (Error) problem;

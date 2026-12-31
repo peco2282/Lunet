@@ -74,7 +74,7 @@ public final class Main {
                 if (compiled && VmProgram.recognizes(path)) program = VmProgram.read(path);
                 else {
                     file = source ? SourceParser.load(path) : CompiledProgram.read(path);
-                    if (vm || list || build != null) {
+                    if (source && (vm || list || build != null)) {
                         try {
                             program = VmCompiler.compile(file, natives);
                         } catch (VmCompiler.Unsupported reason) {

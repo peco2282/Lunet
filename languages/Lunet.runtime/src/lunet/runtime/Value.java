@@ -273,18 +273,13 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
             return items != null ? of(copy) : new ArrayValue(java.util.Arrays.asList(copy));
         }
 
-        /** Changes this array itself. Only compiled programs do so, for arrays that nothing else can see. */
-        void overwrite(int index, int value) { ints[index] = value; forget(); }
-        void overwrite(int index, double value) { doubles[index] = value; forget(); }
-        void overwrite(int index, Value value) { items[index] = value; forget(); }
-        private void forget() {
-            if (shared.index != null || shared.checkedType != null || shared.uniformCount != 0) {
-                shared.index = null;
-                shared.checkedType = null;
-                shared.checkedCount = 0;
-                shared.uniformCount = 0;
-            }
-        }
+        /**
+         * Changes this array itself. Only compiled programs do so, for a copy that nothing else has seen since it was
+         * made, so nothing remembered about the elements can be out of date.
+         */
+        void overwrite(int index, int value) { ints[index] = value; }
+        void overwrite(int index, double value) { doubles[index] = value; }
+        void overwrite(int index, Value value) { items[index] = value; }
 
         ArrayValue slice(int from, int to) {
             java.util.Objects.checkFromToIndex(from, to, size);

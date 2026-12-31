@@ -32,9 +32,11 @@ def main():
     library.mkdir(exist_ok=True)
     for source in sorted((module.parents[1] / "stdlib").glob("*.ln")):
         (library / source.name).write_bytes(source.read_bytes())
-    (target / "lunet.cmd").write_bytes(b'@java -jar "%~dp0lunet.jar" %*\r\n')
+    # 大きい関数も機械語にし、繰り返し起きたエラーにも位置を付ける
+    options = b"-XX:-DontCompileHugeMethods -XX:-OmitStackTraceInFastThrow"
+    (target / "lunet.cmd").write_bytes(b'@java ' + options + b' -jar "%~dp0lunet.jar" %*\r\n')
     launcher = target / "lunet"
-    launcher.write_bytes(b'#!/bin/sh\nexec java -jar "$(dirname "$0")/lunet.jar" "$@"\n')
+    launcher.write_bytes(b'#!/bin/sh\nexec java ' + options + b' -jar "$(dirname "$0")/lunet.jar" "$@"\n')
     os.chmod(launcher, 0o755)
     print(target)
     return 0

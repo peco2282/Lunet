@@ -504,6 +504,7 @@ public final class SourceParserRuntimeTest {
     private static List<String> run(String source) {
         List<String> printed = new ArrayList<>();
         new Interpreter(100_000, 128, printed::add).executeFile(SourceParser.parse(source));
+        VmRuntimeTest.same(source);
         return printed;
     }
 
@@ -513,6 +514,7 @@ public final class SourceParserRuntimeTest {
 
     private static void value(String source, String name, String expected) {
         String actual = Value.display(new Interpreter().executeFile(SourceParser.parse(source)).get(name));
+        VmRuntimeTest.same(source + "\nprint(" + name + ")");
         if (!actual.equals(expected)) throw new AssertionError(source + " -> " + actual + ", expected " + expected);
         checks++;
     }

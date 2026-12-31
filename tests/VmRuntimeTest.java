@@ -1,0 +1,222 @@
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import lunet.runtime.Interpreter;
+import lunet.runtime.NativeLibrary;
+import lunet.runtime.Node;
+import lunet.runtime.RuntimeError;
+import lunet.runtime.SourceParser;
+import lunet.runtime.VmCompiler;
+import lunet.runtime.VmProgram;
+import lunet.runtime.VmRuntime;
+
+/** 構文木の実行、VM、JVM への変換、保存した .lnc の4通りで、出力とエラーの位置が同じになることを確かめます。 */
+public final class VmRuntimeTest {
+    private static int checks;
+
+    public static void main(String[] args) throws Exception {
+        numbers();
+        control();
+        inPlace();
+        closures();
+        objects();
+        generics();
+        defer();
+        errors();
+        limits();
+        System.out.println("VM: " + checks + " programs agree");
+    }
+
+    private static void numbers() {
+        same("print(7 / 2)\nprint(-7 / 2)\nprint(-7 % 3)\nprint(1.5 * 2.0 - 3.0)\nprint(-(1.0 - 1.0))\nprint(0.0 * -1.0)");
+        same("val a = 2147483647\nprint(a + 1)");
+        same("val a = -2147483647 - 1\nprint(a)\nprint(-a)");
+        same("val a = -2147483647 - 1\nprint(a / -1)");
+        same("val z = 0\nprint(1 % z)");
+        same("val z = 0.0\nprint(1.0 / z)");
+        same("val a = 1.0e200\nval b = a * a\nprint(b)");
+        same("print((2.5).round())\nprint((-2.5).round())\nprint((-2.5).toInt())\nprint((9.0).sqrt())\nprint((-3).abs())");
+        same("print((1.0e10).toInt())");
+        same("print(1 < 2 && 2.0 >= 2.0 || !(\"a\" == \"b\"))\nprint(\"a\" < \"b\")\nprint([1, 2] == [1, 2])");
+        same("print([1, 2, 3] * 2 + 1)\nprint([1.0, 2.0] / [4.0, 8.0])\nprint([1, 5] > 2)\nprint([[1, 2], [3, 4]] * [10, 100])");
+        same("print([1, 2] + [1, 2, 3])");
+    }
+
+    private static void control() {
+        same("var i = 0\nwhile i < 5 { i += 1; if i == 2 { continue }; if i == 4 { break }; print(i) }");
+        same("var i = 0\ndo { i += 1; if i == 2 { continue }; print(i) } while i < 4");
+        same("for i in 0 ..< 3 { for j in i ..< 3 { if j == 2 { break }; print(i * 10 + j) } }");
+        same("val r = 1 ..< 4\nfor i in r { print(i) }\nprint(r)\nprint(3 in r)\nprint(5 in [1, 5])");
+        same("fn f(n: Int): String { when { n < 0 -> { return \"neg\" }\n n == 0 -> { return \"zero\" }\n else -> { return \"pos\" } } }\n"
+                + "print(f(-1))\nprint(f(0))\nprint(f(3))");
+        same("var xs = [1, 2, 3]\nfor x in xs { xs = xs.append(x * 10); print(x) }\nprint(xs)");
+        same("val xs = collect as Array<Int> { for i in 0 ..< 10 { if i % 3 == 0 { yield i } } }\nprint(xs)");
+        same("fn f(a: Int, b: Int = 2, c: Int = 3): Int = a * 100 + b * 10 + c\nprint(f(1))\nprint(f(1, c = 5))\nprint(f(c = 7, a = 4))");
+        same("fn half(n: Int): Result<Int, String> = n % 2 == 0 ? Success(n / 2) : Failure($\"odd ${n}\")\n"
+                + "fn quarter(n: Int): Result<Int, String> { val h = half(n)?\n val q = half(h)?\n return Success(q) }\n"
+                + "print(quarter(12))\nprint(quarter(6))\nprint(quarter(3))\nprint(quarter(6).unwrapOr(-1))\nprint(quarter(8).map((v) => v + 1))");
+    }
+
+    /** `x = x.updated(…)` changes the array itself only while nothing else can see it. */
+    private static void inPlace() {
+        same("var a = [1, 2, 3]\nval b = a\na = a.updated(0, 9)\nval c = a\na = a.updated(1, 8)\na = a.updated(2, 7)\nprint(a)\nprint(b)\nprint(c)");
+        same("var a = [1.0, 2.0]\nvar kept = [a]\nfor i in 0 ..< 3 { a = a.updated(0, i.toDouble()); kept = kept.append(a) }\nprint(kept)");
+        same("var a = [\"x\", \"y\"]\nval f = () => a\na = a.updated(0, \"p\")\nval b = f()\na = a.updated(0, \"q\")\nprint(b)\nprint(a)");
+        same("fn keep(xs: Array<Int>): Array<Int> = xs\nvar a = [1, 2]\na = a.updated(0, 5)\nval k = keep(a)\na = a.updated(0, 6)\nprint(k)\nprint(a)");
+        same("var a = [1, 2]\na = a.updated(0, 5)\nfor v in a { a = a.updated(1, 50); print(v) }\nprint(a)");
+        same("var a = [1, 2, 3]\na = a.updated(0, 4)\nprint(a.contains(4))\na = a.updated(0, 5)\nprint(a.contains(4))\nprint(5 in a)\nprint(a.indexOf(5))");
+        same("var a = [1, 2, 3]\na = a.updated(0, 4)\nval s = a[0 ..< 3]\na = a.updated(0, 5)\nprint(s)\nprint(a)");
+        same("var g = [0, 0]\nfn put(i: Int): Int { g = g.updated(i, i + 1)\n return i }\nval before = g\nval u = put(0)\nval mid = g\nval w = put(1)\nprint(before)\nprint(mid)\nprint(g)");
+        same("var a = [0]\nfor i in 1 ..< 20 { a = a.append(i); a = a.updated(0, i) }\nprint(a)");
+        same("var a = [1, 2]\na = a.updated(2, 1)");
+        same("record R(xs: Array<Int>)\nvar a = [1, 2]\na = a.updated(0, 3)\nval r = R(a)\na = a.updated(0, 4)\nprint(r)");
+    }
+
+    private static void closures() {
+        same("fn counter(): () -> Int { var n = 0\n return () => { n += 1\n return n } }\nval c = counter()\nval d = counter()\nprint(c())\nprint(c())\nprint(d())");
+        same("var fs: Array<() -> Int> = []\nfor i in 0 ..< 3 { var k = i\n val f: () -> Int = () => { k += 10\n return k }\n fs = fs.append(f) }\nfor f in fs { print(f()); print(f()) }");
+        same("fn apply(f: (Int, Int) -> Int): Int = f(3, 4)\nprint(apply((a, b) => a * b))\nfn add(a: Int, b: Int): Int = a + b\nprint(apply(::add))");
+        same("var total = 0.0\nval r = [1.0, 2.0].map((v) => { total += v\n return total })\nprint(r)\nprint(total)");
+        same("print([3, 1, 2].map((n) => { if n == 1 { return -1 }\n return n * 2 }))\nprint([1, 2, 3, 4].reduce((a, b) => a * b))\n"
+                + "print([1, 2, 3].fold(\"\", (s, n) => $\"${s}${n}\"))\nprint([1, 2, 3].any((n) => n > 2))\nprint([1, 2, 3].all((n) => n > 2))\nprint([1, 2, 3].find((n) => n > 1))");
+        same("val f = (a: Int, b: Int, c: Int, d: Int) => a + b * c - d\nprint(f(1, 2, 3, 4))");
+        same("var x = 1\nfn get(): Int = x\nx = 5\nprint(get())");
+        same("val a = early()\nval later = 3\nfn early(): Int = later");
+    }
+
+    private static void objects() {
+        same("record P(x: Int, y: Double)\nval p = P(1, 2.5)\nprint(p)\nprint(p == P(1, 2.5))\nprint(p with { x = 9 })\nprint([p, p].distinct())");
+        same("interface S { fn name(): String\n fn hi(): String = \"hi \" concat this.name() }\n"
+                + "abstract class A(val n: String) implements S { abstract fn legs(): Int }\n"
+                + "class D(var age: Int) extends A { override fn legs(): Int = 4\n override fn name(): String = this.n\n fn grow(): Int { this.age += 1\n return this.age } }\n"
+                + "val d = D(\"rex\", 3)\nprint(d.hi())\nprint(d.grow())\nprint(d.age)\nval a: A = d\nprint(a.legs())");
+        same("enum E { A, B(n: Int), C(s: String, d: Double) }\nfn f(e: E): String = match e { A => \"a\"\n B(n) => $\"${n + 1}\"\n C(s, d) => $\"${s}${d}\" }\n"
+                + "print(f(E.A))\nprint(f(E.B(4)))\nprint(f(E.C(\"z\", 0.5)))\nprint(E.B(4) == E.B(4))\nprint([E.A, E.B(1)])");
+        same("class N(val v: Int, var next: N?)\nval a = N(1, null)\nval b = N(2, a)\nprint(b.next?.v)\nprint(a.next?.v ?: 7)\na.next ??= b\nprint(a.next == null)");
+    }
+
+    private static void generics() {
+        same("fn id<T>(x: T): T = x\nprint(id(3) + 1)\nprint(id(2.5) * 2.0)\nprint(id(true) && false)\nprint(id(\"s\"))");
+        same("class Box<T>(var v: T) { fn get(): T = this.v\n fn set(x: T): T { this.v = x\n return x } }\nval b = Box<Int>(4)\nb.v += 3\nprint(b.get() * 2)\nprint(b.set(9) - 1)\n"
+                + "val c = Box<Array<Int>>([1, 2])\nc.v += 1\nprint(c.v)");
+        same("interface Fold<T> { abstract fn join(a: T, b: T): T }\nclass Add() implements Fold<Int> { override fn join(a: Int, b: Int): Int = a + b }\n"
+                + "fn all<T>(xs: Array<T>, f: Fold<T>): T { var r = xs[0]\n for i in 1 ..< xs.length { r = f.join(r, xs[i]) }\n return r }\nprint(all([1, 2, 3], Add()))");
+        same("fn pick<T>(xs: Array<T>, f: (T) -> Bool): Array<T> = xs.filter(f)\nprint(pick([1, 2, 3], (n) => n > 1))\nprint(pick([1.5, 0.5], (n) => n > 1.0))");
+    }
+
+    private static void defer() {
+        same("fn f(n: Int): Int { defer { print(\"out\") }\n if n > 0 { return n }\n print(\"in\")\n return 0 }\nprint(f(1))\nprint(f(0))");
+        same("fn f(): Int { var x = 1\n defer { x = 2\n print(x) }\n return x }\nprint(f())");
+        same("fn f(): Int { defer { print(\"a\") }\n defer { print(\"b\") }\n val z = 0\n return 1 / z }\nprint(f())");
+        same("for i in 0 ..< 3 { defer { print(i) }\n if i == 1 { continue }\n print(\"body\") }");
+        same("fn f(): Int { defer { val z = 0\n print(1 / z) }\n return 3 }\nprint(f())");
+        same("fn f(): Int { val xs = [1]\n defer { print(xs[5]) }\n val z = 0\n return 1 / z }\nprint(f())");
+    }
+
+    private static void errors() {
+        same("fn f(xs: Array<Int>): Int = xs[3]\nprint(1)\nprint(f([1]))");
+        same("val xs = [1.0]\nprint(xs[-1])");
+        same("val xs = [\"a\"]\nprint(xs[1])");
+        same("print(\"abc\"[1])\nprint(\"abc\"[7])");
+        same("assert(1 + 1 == 3)");
+        same("val x: Any = 3\nprint(x is Int)\nprint(x is String)\nprint(x as String)");
+        same("print([1, 2, 3].reduce((a, b) => a / (b - 2)))");
+        same("val xs: Array<Int> = []\nprint(xs.max())");
+    }
+
+    private static void limits() throws Exception {
+        String endless = "fn f(n: Int): Int = f(n + 1) + 1\nprint(f(0))";
+        for (boolean translate : new boolean[] {false, true}) {
+            String output = compiled(SourceParser.parse(endless), translate);
+            if (!output.startsWith("! Evaluation depth limit exceeded")) throw new AssertionError(output);
+        }
+        checks++;
+        // a function whose jumps are too long for the short form
+        StringBuilder large = new StringBuilder("var a = 0\nfor i in 0 ..< 2 {\n");
+        for (int i = 0; i < 1500; i++) large.append("a = (a + ").append(i).append(") % 1000\n");
+        same(large.append("}\nprint(a)").toString());
+        // one that does not fit into a JVM method at all
+        StringBuilder huge = new StringBuilder("var a = 0\n");
+        for (int i = 0; i < 6000; i++) huge.append("a = (a + ").append(i).append(") % 1000\n");
+        same(huge.append("print(a)").toString());
+        Path file = Files.createTempFile("lunet", ".lnc");
+        try {
+            VmCompiler.compile(SourceParser.parse("print([1, 2].map((n) => n * 2))"), natives()).write(file);
+            byte[] bytes = Files.readAllBytes(file);
+            for (int i = 0; i < bytes.length; i += 5) {
+                byte[] damaged = bytes.clone();
+                damaged[i] ^= 0x55;
+                Files.write(file, damaged);
+                try {
+                    VmProgram.read(file);
+                } catch (RuntimeError expected) {
+                    // refused; anything else would escape
+                }
+            }
+        } finally {
+            Files.delete(file);
+        }
+        checks++;
+    }
+
+    static void same(String source) {
+        String expected = tree(SourceParser.parse(source));
+        for (boolean translate : new boolean[] {false, true}) {
+            String actual;
+            try {
+                actual = compiled(SourceParser.parse(source), translate);
+            } catch (VmCompiler.Unsupported reason) {
+                // tasks are the only thing left to the syntax tree
+                if (source.contains("async")) return;
+                throw reason;
+            }
+            if (!actual.equals(expected)) {
+                String shown = source.length() > 2000 ? source.substring(0, 200) + "…" : source;
+                throw new AssertionError((translate ? "JVM" : "VM") + " differs for\n" + shown + "\n--- tree\n" + expected
+                        + "\n--- compiled\n" + actual);
+            }
+        }
+        checks++;
+    }
+
+    private static NativeLibrary natives() { return NativeLibrary.standard(); }
+
+    private static String tree(Node file) {
+        List<String> printed = new ArrayList<>();
+        try {
+            new Interpreter(10_000_000, Interpreter.MAX_DEPTH, printed::add).withNatives(natives()).executeFile(file);
+        } catch (RuntimeError error) {
+            printed.add("! " + error.describe());
+        }
+        return String.join("\n", printed);
+    }
+
+    /** Goes through a file, so that saving and loading are covered as well. */
+    private static String compiled(Node file, boolean translate) {
+        List<String> printed = new ArrayList<>();
+        try {
+            Path saved = Files.createTempFile("lunet", ".lnc");
+            VmProgram program;
+            try {
+                VmCompiler.compile(file, natives()).write(saved);
+                program = VmProgram.read(saved);
+            } finally {
+                Files.delete(saved);
+            }
+            VmRuntime.run(program, natives(), printed::add, translate);
+        } catch (RuntimeError error) {
+            printed.add("! " + error.describe());
+        } catch (java.io.IOException error) {
+            throw new AssertionError(error);
+        } catch (VmCompiler.Unsupported reason) {
+            throw reason;
+        } catch (RuntimeException | LinkageError error) {
+            StringWriter trace = new StringWriter();
+            error.printStackTrace(new java.io.PrintWriter(trace));
+            printed.add("crash " + trace);
+        }
+        return String.join("\n", printed);
+    }
+}

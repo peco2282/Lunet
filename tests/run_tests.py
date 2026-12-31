@@ -48,6 +48,12 @@ def main():
                 failures.append(source.name)
                 print(result.stdout + result.stderr)
                 return
+            # 命令列を JVM に変換せずに実行しても同じ出力になることを確かめる（変換した方は下の .lnc で動く）
+            slow = run([*java, "-Dnative.encoding=UTF-8", "lunet.runtime.Main", "--vm-interpret", f"examples/{source.name}",
+                        *arguments], input=stdin)
+            if slow.returncode != 0 or slow.stdout != result.stdout:
+                failures.append(source.name + " (VM)")
+                print(slow.stdout + slow.stderr)
             # .lnc に変換してから実行しても、同じ出力になることを確かめる
             program = str(Path(output) / (source.stem + ".lnc"))
             built = run([*java, "lunet.runtime.Main", "--build", program, f"examples/{source.name}"])
@@ -63,7 +69,7 @@ def main():
             jobs += [pool.submit(check_example, source) for source in sorted((ROOT / "examples").glob("*.ln"))]
             for job in jobs:
                 job.result()
-    total = len(tests) + 2 * len(list((ROOT / "examples").glob("*.ln")))
+    total = len(tests) + 3 * len(list((ROOT / "examples").glob("*.ln")))
     print(f"{total - len(failures)}/{total} passed" + (f"; failed: {', '.join(failures)}" if failures else ""))
     return 1 if failures else 0
 
