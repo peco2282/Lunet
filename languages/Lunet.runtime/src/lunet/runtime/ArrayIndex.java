@@ -15,6 +15,11 @@ final class ArrayIndex {
     static boolean supports(Value value) {
         if (value instanceof Value.RecordValue record) return record.fields().stream().allMatch(ArrayIndex::supports);
         if (value instanceof Value.EnumValue constant) return constant.fields().stream().allMatch(ArrayIndex::supports);
+        if (value instanceof VmObject object) {
+            if (!object.type.structural()) return false;
+            for (int i = 0; i < object.type.fields.length(); i++) if (!supports(object.field(i))) return false;
+            return true;
+        }
         return value instanceof Value.IntValue || value instanceof Value.DoubleValue
                 || value instanceof Value.StringValue || value instanceof Value.BoolValue;
     }
@@ -31,6 +36,9 @@ final class ArrayIndex {
         } else if (value instanceof Value.EnumValue constant) {
             hash = System.identityHashCode(constant.entry());
             for (Value field : constant.fields()) hash = hash * 31 + hash(field);
+        } else if (value instanceof VmObject object && object.type.structural()) {
+            hash = System.identityHashCode(object.type);
+            for (int i = 0; i < object.type.fields.length(); i++) hash = hash * 31 + hash(object.field(i));
         } else hash = 0;
         hash *= 0x9E3779B9;
         return hash ^ hash >>> 15;

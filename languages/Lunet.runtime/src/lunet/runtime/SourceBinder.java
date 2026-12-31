@@ -372,6 +372,12 @@ final class SourceBinder {
 
     /** Completes the expression and returns its type, or null when it cannot be told before running. */
     private Node expression(SourceNode node, Node expected, Environment env) {
+        Node type = completed(node, expected, env);
+        node.type = type;
+        return type;
+    }
+
+    private Node completed(SourceNode node, Node expected, Environment env) {
         switch (node.kind) {
             case "Member" -> {
                 return member(node, env);
@@ -1070,6 +1076,7 @@ final class SourceBinder {
             Node written = parameters.get(i).child("typeAnnotation");
             if (written != null) require(parameters.get(i), written, wanted, "Lambda parameter");
             else if (wanted != null) contextual.put(parameters.get(i), wanted);
+            ((SourceNode) parameters.get(i)).type = written != null ? written : wanted;
         }
         local.bindContextualTypes(contextual);
         lambdaBody(implementation, memberType(type, contract.child("returnType")), local);
@@ -1116,6 +1123,8 @@ final class SourceBinder {
         contextual.put(node, wanted == null ? TypeInference.named("AnyType") : wanted);
         for (int i = 0; i < parameters.size(); i++) {
             Node written = parameters.get(i).child("typeAnnotation");
+            ((SourceNode) parameters.get(i)).type = written != null || wanted == null ? written
+                    : wanted.children("parameterTypes").get(i);
             if (written == null) {
                 if (wanted == null) throw error(parameters.get(i), "Write the type of " + parameters.get(i).property("name"));
                 contextual.put(parameters.get(i), wanted.children("parameterTypes").get(i));

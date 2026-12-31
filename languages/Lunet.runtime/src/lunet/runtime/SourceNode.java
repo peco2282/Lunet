@@ -13,6 +13,8 @@ final class SourceNode implements Node {
     int line;
     int column;
     Node target;
+    /** The type the checker found for an expression or a lambda parameter; null when it could not tell. */
+    Node type;
     final Map<String, String> properties = new HashMap<>();
     final Map<String, List<Node>> children = new LinkedHashMap<>();
 

@@ -4,7 +4,8 @@ import java.util.List;
 
 public sealed interface Value permits Value.IntValue, Value.StringValue, Value.BoolValue,
         Value.ArrayValue, Value.RangeValue, Value.RecordValue, Value.NullValue, Value.TaskValue, Value.ResultValue,
-        Value.ObjectValue, Value.LambdaValue, Value.FunctionValue, Value.EnumValue, Value.DoubleValue, Value.UnitValue {
+        Value.ObjectValue, Value.LambdaValue, Value.FunctionValue, Value.EnumValue, Value.DoubleValue, Value.UnitValue,
+        VmObject, VmObject.Cell, VmObject.Buffer, VmObject.Builder, VmObject.Caught {
     static String display(Value value) {
         if (value instanceof IntValue integer) return Integer.toString(integer.value());
         if (value instanceof DoubleValue number) return Double.toString(number.value());
@@ -32,6 +33,7 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
             return constant.fields().isEmpty() ? name
                     : constant.fields().stream().map(Value::display).collect(java.util.stream.Collectors.joining(", ", name + "(", ")"));
         }
+        if (value instanceof VmObject object) return object.display();
         throw new RuntimeError("Cannot display value");
     }
 
@@ -189,6 +191,11 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
             return new ArrayValue(null, values, null, values.length, new Shared(values.length));
         }
 
+        /** The first elements of storage that is handed over; the numbers are known to be finite. */
+        static ArrayValue prefix(int[] ints, double[] doubles, Value[] items, int size) {
+            return new ArrayValue(ints, doubles, items, size, new Shared(size));
+        }
+
         static ArrayValue of(Value[] values) { return new ArrayValue(null, null, values, values.length, new Shared(values.length)); }
 
         /** For another thread: the same elements without the shared bookkeeping. */
@@ -264,6 +271,19 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
             Value[] copy = boxed(size);
             copy[index] = value;
             return items != null ? of(copy) : new ArrayValue(java.util.Arrays.asList(copy));
+        }
+
+        /** Changes this array itself. Only compiled programs do so, for arrays that nothing else can see. */
+        void overwrite(int index, int value) { ints[index] = value; forget(); }
+        void overwrite(int index, double value) { doubles[index] = value; forget(); }
+        void overwrite(int index, Value value) { items[index] = value; forget(); }
+        private void forget() {
+            if (shared.index != null || shared.checkedType != null || shared.uniformCount != 0) {
+                shared.index = null;
+                shared.checkedType = null;
+                shared.checkedCount = 0;
+                shared.uniformCount = 0;
+            }
         }
 
         ArrayValue slice(int from, int to) {

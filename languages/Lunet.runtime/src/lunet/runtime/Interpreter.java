@@ -66,9 +66,47 @@ public final class Interpreter {
         this.output = Objects.requireNonNull(output, "output");
     }
 
+    /** One that only evaluates single operations for a compiled program, which counts no steps. */
+    static Interpreter embedded() {
+        Interpreter interpreter = new Interpreter(Integer.MAX_VALUE, MAX_DEPTH, text -> { });
+        interpreter.held = new Value[0];
+        return interpreter;
+    }
+
+    /** The operands of the operation being evaluated for a compiled program; null in an ordinary run. */
+    private Value[] held;
+
+    /** Stands where an operand was whose value is already known. */
+    static final String HELD = "HeldValue";
+
+    Value evaluateSite(Node node, Value[] operands) {
+        Value[] outer = held;
+        held = operands;
+        steps = 0;
+        try {
+            return evaluateExpression(node, null);
+        } finally {
+            held = outer;
+        }
+    }
+
+    Value combine(Value left, Value right, String operator) {
+        steps = 0;
+        return elementwise(left, right, operator);
+    }
+
     public Map<String, Value> executeFile(Node root) {
         if (maxDepth <= DEFAULT_DEPTH) return execute(root);
-        var run = new java.util.concurrent.FutureTask<>(() -> guarded(() -> execute(root)));
+        return onDeepStack(() -> execute(root));
+    }
+
+    static void onDeepStack(Runnable body) {
+        onDeepStack(() -> { body.run(); return null; });
+    }
+
+    /** Runs the body on a thread with room for deep recursion and passes its error on. */
+    private static <T> T onDeepStack(java.util.function.Supplier<T> body) {
+        var run = new java.util.concurrent.FutureTask<>(() -> guarded(body));
         deepThread(run).start();
         boolean interrupted = false;
         try {
@@ -130,7 +168,8 @@ public final class Interpreter {
         return result;
     }
 
-    private Map<String, Value> executeFileBody(Node root) {
+    /** Checks the program as a whole, before any statement runs. */
+    Map<Node, Node> prepare(Node root) {
         parents.clear();
         functions.clear();
         records.clear();
@@ -148,6 +187,11 @@ public final class Interpreter {
         ObjectSupport.validate(objectDeclarations);
         validateImports(modules, declaringModules);
         for (Node node : parents.keySet()) if ("TryExpression".equals(node.kind())) checkPropagation(node);
+        return parents;
+    }
+
+    private Map<String, Value> executeFileBody(Node root) {
+        prepare(root);
         Map<String, Value> result = new LinkedHashMap<>();
         try {
             for (Node statement : file.children("statements")) {
@@ -564,6 +608,7 @@ public final class Interpreter {
         }
         try {
             return switch (node.kind()) {
+                case HELD -> held[Integer.parseInt(node.property("index"))];
                 case "IntLiteral" -> {
                     try {
                         yield new Value.IntValue(Integer.parseInt(node.property("value")));
@@ -718,7 +763,8 @@ public final class Interpreter {
                 default -> throw new RuntimeError("Unsupported expression: " + node.kind());
             };
         } catch (RuntimeError error) {
-            error.locate(place(node));
+            // a compiled program knows its places itself
+            if (held == null) error.locate(place(node));
             throw error;
         } finally {
             depth--;
@@ -837,7 +883,7 @@ public final class Interpreter {
     /** map and flatMap act on a success, mapError on a failure; the other side passes through unchanged. */
     private Value transformResult(Node node, Environment env) {
         Value.ResultValue result = resultValue(evaluateExpression(require(node.child("operand"), "Result operand"), env));
-        Value.FunctionValue function = functionValue(evaluateExpression(require(node.child("function"), "function"), env));
+        Value function = functionValue(evaluateExpression(require(node.child("function"), "function"), env));
         boolean onSuccess = !"ResultMapError".equals(node.kind());
         if (result.success() != onSuccess) return result;
         Value answer = applyFunction(function, result.value());
@@ -2117,7 +2163,7 @@ public final class Interpreter {
             return new Value.IntValue(total);
         }
         List<Value> items = array(receiver).values();
-        Value.FunctionValue function = functionNode == null ? null
+        Value function = functionNode == null ? null
                 : functionValue(evaluateExpression(functionNode, env));
         for (int i = 0; i < items.size(); i += 16) tick();
         switch (operation) {
@@ -2559,7 +2605,7 @@ public final class Interpreter {
         return type != null && "AnyType".equals(type.kind());
     }
 
-    private static void checkArrayElementTypes(List<Value> values, int depth) {
+    static void checkArrayElementTypes(List<Value> values, int depth) {
         if (values.isEmpty()) return;
         if (depth >= 128) throw new RuntimeError("Array type nesting limit exceeded");
         // Null carries its declared base type; non-null values erase nullable annotations.
@@ -2595,6 +2641,7 @@ public final class Interpreter {
     }
 
     private static boolean sameRuntimeType(Value left, Value right) {
+        if (left instanceof VmObject && right instanceof VmObject) return true;
         if (left.getClass() != right.getClass()) return false;
         if (left instanceof Value.ObjectValue a && right instanceof Value.ObjectValue b) return a.declaration == b.declaration;
         if (left instanceof Value.LambdaValue a && right instanceof Value.LambdaValue b) return a.declaration == b.declaration;
@@ -2615,12 +2662,16 @@ public final class Interpreter {
     private Value arrayAccess(Node node, Environment env) {
         Value source = evaluateExpression(firstChild(node, "array", "operand"), env);
         Value position = evaluateExpression(node.child("index"), env);
+        if (position instanceof Value.RangeValue range) tick(Math.max(0, (long) range.end() - range.start()));
+        return access(source, position);
+    }
+
+    static Value access(Value source, Value position) {
         // .ln also takes a range as the index, and indexes strings by character
         if (source instanceof Value.StringValue text) return characters(text.value(), position);
         Value.ArrayValue array = array(source);
         if (position instanceof Value.RangeValue range) {
             checkRange(range, array.values().size());
-            tick(range.end() - range.start());
             return array.slice(range.start(), range.end());
         }
         int index = integer(position);
@@ -2750,8 +2801,7 @@ public final class Interpreter {
     /** Evaluates the array, then the function once, then applies it to each element in order. */
     private Value transformArray(Node node, Environment env) {
         Value.ArrayValue array = array(evaluateExpression(node.child("array"), env));
-        Value value = evaluateExpression(node.child("function"), env);
-        if (!(value instanceof Value.FunctionValue function)) throw new RuntimeError("Expected function value");
+        Value function = functionValue(evaluateExpression(node.child("function"), env));
         boolean filter = "ArrayFilter".equals(node.kind());
         List<Value> results = new ArrayList<>();
         for (Value element : array.values()) {
@@ -2766,21 +2816,22 @@ public final class Interpreter {
     /** any / all / find stop at the first element that decides the answer. */
     private Value searchArray(Node node, Environment env) {
         Value.ArrayValue array = array(evaluateExpression(node.child("array"), env));
-        Value.FunctionValue function = functionValue(evaluateExpression(node.child("function"), env));
+        Value function = functionValue(evaluateExpression(node.child("function"), env));
         boolean all = "ArrayAll".equals(node.kind()), find = "ArrayFind".equals(node.kind());
         for (Value element : array.values()) {
             tick();
             if (bool(applyFunction(function, element)) != all) return find ? element : new Value.BoolValue(!all);
         }
         if (!find) return new Value.BoolValue(all);
-        Node type = function.type.children("parameterTypes").get(0);
+        if (!(function instanceof Value.FunctionValue typed)) return VmRuntime.nothing();
+        Node type = typed.type.children("parameterTypes").get(0);
         return new Value.NullValue("NullableType".equals(type.kind()) ? type.child("baseType") : type);
     }
 
     private Value foldArray(Node node, Environment env) {
         Value.ArrayValue array = array(evaluateExpression(node.child("array"), env));
         Value accumulator = evaluateExpression(node.child("initial"), env);
-        Value.FunctionValue function = functionValue(evaluateExpression(node.child("function"), env));
+        Value function = functionValue(evaluateExpression(node.child("function"), env));
         for (Value element : array.values()) {
             tick();
             accumulator = applyFunction(function, accumulator, element);
@@ -2788,12 +2839,13 @@ public final class Interpreter {
         return accumulator;
     }
 
-    private static Value.FunctionValue functionValue(Value value) {
-        if (value instanceof Value.FunctionValue function) return function;
+    private static Value functionValue(Value value) {
+        if (value instanceof Value.FunctionValue || value instanceof VmObject) return value;
         throw new RuntimeError("Expected function value");
     }
 
-    private Value applyFunction(Value.FunctionValue function, Value... arguments) {
+    private Value applyFunction(Value callable, Value... arguments) {
+        if (!(callable instanceof Value.FunctionValue function)) return VmRuntime.call(callable, arguments);
         if (isUnbound(function.implementation)) {
             if (function.type.children("parameterTypes").size() != arguments.length) {
                 throw new RuntimeError("Array operation function parameter count mismatch");
@@ -2911,6 +2963,7 @@ public final class Interpreter {
             return left instanceof Value.NullValue && right instanceof Value.NullValue;
         }
         if (left instanceof Value.ObjectValue || right instanceof Value.ObjectValue) return left == right;
+        if (left instanceof VmObject || right instanceof VmObject) return VmRuntime.equal(left, right);
         if (left instanceof Value.EnumValue a && right instanceof Value.EnumValue b) {
             return a.entry() == b.entry() && sameArguments(a.typeArguments(), b.typeArguments())
                     && equalElements(a.fields(), b.fields(), depth);
