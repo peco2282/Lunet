@@ -238,6 +238,20 @@ print(replace("a-b-c", "-", "+"))        // a+b+c
 
 importすると、そこで宣言している関数名（`max`、`count`、`args`など）は、そのファイルで定義できなくなります。必要な関数だけを使いたい場合は、`native fn`の行を自分のファイルに書きます。実行例は`examples/stdlib.ln`です。
 
+## 文字を番号で扱う
+
+1文字ずつ調べる処理は、`stdlib/text.ln`で文字をUnicodeの番号にすると速くなります。
+
+```
+import "../stdlib/text.ln"
+
+val c = codes("a漢")               // [97, 28450]。長さは length() と同じ
+print(c.map((n) => n >= 48 && n <= 57))
+print(fromCodes(c, 1, 2))          // 漢（c[1 ..< 2] の文字列）
+```
+
+`fromCodes`は、範囲が配列からはみ出すときと、文字ではない番号があるときにエラーになります。使用例は`compiler/lexer.ln`です。
+
 ## 数値計算、グラフ、集合
 
 - `stdlib/numeric.ln`: `linspace` `arange` `minimum` `maximum` `clip` `percentile` `covariance` `correlation` `standardize` `fitLine`（最小二乗の直線）、`solve`（連立方程式）`inverse` `det`、`randomUniform(seed, 個数)` `randomNormal(seed, 個数)`、`parseTable(CSVの文字列, 見出しの有無)`、`fail(文)`（エラーで止める）。分散などは要素数で割ります。実行例は`examples/numeric.ln`です。

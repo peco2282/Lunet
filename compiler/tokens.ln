@@ -1,0 +1,26 @@
+// 引数のファイルを字句解析して表示します（--allow-files が必要）。Java版との比較に使います
+import "lexer.ln"
+import "../stdlib/files.ln"
+import "../stdlib/io.ln"
+
+fn kindName(kind: TokenKind): String =
+    match kind {
+        Name => "NAME", Int => "INT", Double => "DOUBLE", String => "STRING",
+        Template => "TEMPLATE", Symbol => "SYMBOL", End => "END"
+    }
+
+fn show(token: Token): String {
+    val before = (token.newline ? "n" : "-") + (token.space ? "s" : "-")
+    val text = token.text.split("\\").join("\\\\").split("\n").join("\\n").split("\r").join("\\r")
+    return $"${token.line}:${token.column} ${before} ${kindName(token.kind)} ${text}"
+}
+
+fn describe(tokens: Array<Token>): String = tokens.map((token) => show(token)).join("\n")
+
+for path in args() {
+    print("== " + path)
+    print(match tokenize(readFile(path)) {
+        Success(tokens) => describe(tokens),
+        Failure(error) => $"error ${error.line}:${error.column} ${error.message}"
+    })
+}

@@ -148,6 +148,14 @@ public final class VmRuntimeTest {
         same("var s = \"\"\nvar kept: Array<String> = []\nfor i in 0 ..< 400 { s = s concat \"ab\"; if i % 150 == 0 { kept = kept.append(s) } }\n"
                 + "val t = s concat \"x\"\nval u = s concat \"y\"\nprint(s.length)\nprint(t == u)\nprint(t[800])\nprint(u[800])\nprint(u[799])\nprint(kept.map((k) => k.length))\nprint(kept[1] == s[0 ..< 302])\nprint(kept.contains(s))");
         same("val s = \"a😀b\"\nprint(s.length)\nprint(s[1])\nprint(s[2])\nprint(s[1 ..< 3])\nvar t = \"\"\nfor i in 0 ..< 200 { t = t concat s }\nprint(t.length)\nprint(t[598])\nprint(t[599])");
+        String codes = "native fn codes(t: String): Array<Int> = \"string.codes\"\nnative fn from(c: Array<Int>, a: Int, b: Int): String = \"string.fromCodes\"\n";
+        same(codes + "val c = codes(\"aé漢😀\")\nprint(c)\nprint(codes(\"\"))\nprint(codes(\"\").append(7))\nprint(from(c, 0, 4) + from(c, 1, 3) + from(c, 0, 1) + from(c, 2, 2) + \"|\")\nprint(from(c, 1, 4).length)\nprint(from([], 0, 0) + \"|\")");
+        same(codes + "print(from([97], 0, 2))");
+        same(codes + "print(from([97], -1, 1))");
+        same(codes + "print(from([97, 98], 2, 1))");
+        same(codes + "print(from([97, 55296], 0, 1))\nprint(from([97, 55296], 0, 2))");
+        same(codes + "print(from([1114111], 0, 1).length)\nprint(from([1114112], 0, 1))");
+        same(codes + "print(from([-1], 0, 1))");
         same("print(\"abc\"[3])");
         same("print(\"\"[0])");
         same("val a = [1, 2, 3]\nprint(a.reversed())\nprint(a.cumsum())\nprint([1.5, 2.5].reversed())\nprint([\"a\", \"b\"].reversed())\nprint((a * 2 + a) / 2 % 3)\nprint(10 - (a - 1))\nprint(12 / a)\nprint(a)");

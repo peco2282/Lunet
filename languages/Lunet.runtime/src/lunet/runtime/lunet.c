@@ -2464,6 +2464,34 @@ static V nat_array_rangeOf(V from, V to) {
     if (count < 0 || count > 10000) fail("rangeOf size out of range");
     return site_toArray(rt_range(I(from), I(to)));
 }
+static V nat_string_codes(V v) {
+    String *s = string(v);
+    if (units(s) > MAX_ARRAY) fail("Array is too long");
+    int64_t n = points(s), at = 0;
+    if (n == 0) return &new_items(0)->h;
+    Array *out = new_ints(n);
+    for (int64_t i = 0; i < n; i++) {
+        int length;
+        INTS(out)[i] = (int32_t) decode(s->p + at, &length);
+        at += length;
+    }
+    return &out->h;
+}
+static V nat_string_fromCodes(V v, V from, V to) {
+    Array *a = int_array(v);
+    if (I(from) < 0 || I(from) > I(to) || I(to) > a->size) fail("fromCodes out of range: %d to %d", I(from), I(to));
+    int64_t bytes = 0, count = I(to) - I(from);
+    for (int64_t i = I(from); i < I(to); i++) {
+        int32_t c = INTS(a)[i];
+        if (c < 0 || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000)) fail("Not a character code: %d", c);
+        bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    }
+    if (count == 1 && bytes == 1) return &ascii[INTS(a)[I(from)]].h;
+    String *s = new_string(NULL, bytes, count);
+    char *p = (char *) s->p;
+    for (int64_t i = I(from); i < I(to); i++) p += encode((uint32_t) INTS(a)[i], p);
+    return &s->h;
+}
 static V nat_string_toInt(V v) { return to_int(trim(string(v)), v); }
 static V nat_string_toDouble(V v) { return rt_boxDouble(to_double(trim(string(v)), v)); }
 static int32_t check_size(int64_t size) {

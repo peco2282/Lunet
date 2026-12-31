@@ -2,6 +2,13 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## Lunetで書いたコンパイラ: 字句解析（2026-12-31、`native-c`ブランチ）
+
+- `compiler/lexer.ln`に、Java版と同じ結果を返す字句解析を書いた。文字の表は`compiler/letters.ln`、確認用の表示は`compiler/tokens.ln`。`lunet`はまだJava版を使う。続きは[Cへの変換](NATIVE.md)の道筋。
+- 文字を番号で扱う`string.codes`と`string.fromCodes`を標準関数に加えた（宣言は`stdlib/text.ln`）。
+- Java版の字句解析の誤りを2つ直した。テンプレートの`\`の直後で改行すると行番号がずれた点と、使えない文字が絵文字などのときにエラー文で化けた点。
+- 検証: `tests/run_tests.py`が69/69成功（Windows、clang 22）。`tests/LexerRuntimeTest.java`は壊したソースを5,000件に増やしても一致し、GCを絶えず動かす設定と未定義動作の検査でも一致した。Windows以外は未確認。
+
 ## 残っていた変換（2026-12-31、`native-c`ブランチ）
 
 - 型引数の実行時検査（`x is Box<Int>`、`x as T`、`x is (Int) -> Int`など）を、VM、JVM変換、Cで動くようにした。調べるところがあるプログラムだけ、型引数の組ごとに関数と型を作る。仕組みは[命令列とVM](BYTECODE.md)の「型引数」。

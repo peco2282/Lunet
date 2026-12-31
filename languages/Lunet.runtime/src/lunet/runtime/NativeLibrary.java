@@ -70,6 +70,28 @@ public final class NativeLibrary {
                     int start = source.offsetByCodePoints(0, from);
                     return text(source.substring(start, source.offsetByCodePoints(start, to - from)));
                 }),
+                // characters as Unicode numbers, for programs that read text one character at a time
+                function("string.codes", List.of(STRING), INTS, a -> {
+                    if (s(a, 0).length() > Interpreter.MAX_ARRAY) throw new RuntimeError("Array is too long");
+                    int[] codes = s(a, 0).codePoints().toArray();
+                    return codes.length == 0 ? new Value.ArrayValue(List.of()) : Value.ArrayValue.of(codes);
+                }),
+                function("string.fromCodes", List.of(INTS, INT, INT), STRING, a -> {
+                    Value.ArrayValue codes = (Value.ArrayValue) a.get(0);
+                    int from = i(a, 1), to = i(a, 2);
+                    if (from < 0 || from > to || to > codes.size()) {
+                        throw new RuntimeError("fromCodes out of range: " + from + " to " + to);
+                    }
+                    if (from == to) return text("");
+                    if (codes.ints == null) throw new RuntimeError("Expected Int");
+                    for (int k = from; k < to; k++) {
+                        int code = codes.ints[k];
+                        if (code < 0 || code > 0x10FFFF || code >= 0xD800 && code < 0xE000) {
+                            throw new RuntimeError("Not a character code: " + code);
+                        }
+                    }
+                    return text(new String(codes.ints, from, to - from));
+                }),
                 function("string.indexOf", List.of(STRING, STRING), INT, a -> {
                     int at = s(a, 0).indexOf(s(a, 1));
                     return integer(at < 0 ? -1 : s(a, 0).codePointCount(0, at));

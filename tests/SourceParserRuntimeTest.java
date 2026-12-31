@@ -32,6 +32,8 @@ public final class SourceParserRuntimeTest {
         if (!run("print(1)\nprint(\"two\")").equals(List.of("1", "two"))) throw new AssertionError("print order");
         checks++;
 
+        fails("val a = 1\nprint($\"\\\n\")", "Line 2, column 7: Unterminated string");
+        fails("print(😀)", "Unexpected character: 😀");
         fails("val a = b", "Unknown variable: b");
         fails("val a = a", "Unknown variable: a");
         fails("if true { val a = 1 }\nprint(a)", "Unknown variable: a");

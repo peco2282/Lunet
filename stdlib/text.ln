@@ -1,0 +1,7 @@
+// 文字を番号（Unicodeの符号位置）で扱います。1文字ずつ調べる処理は、文字列のままより速くなります
+
+/** 文字の番号を順に並べた配列。長さは length() と同じ */
+native fn codes(text: String): Array<Int> = "string.codes"
+
+/** codes[from ..< to] の番号から作った文字列 */
+native fn fromCodes(codes: Array<Int>, from: Int, to: Int): String = "string.fromCodes"

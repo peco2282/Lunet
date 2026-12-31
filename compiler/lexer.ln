@@ -1,0 +1,252 @@
+// .ln の字句解析。Java版（SourceParser.tokenize）と同じ結果を返します
+import "letters.ln"
+import "../stdlib/text.ln"
+
+enum TokenKind { Name, Int, Double, String, Template, Symbol, End }
+
+/** column は UTF-16 で数えます。newline と space は、直前に改行や空白があったか */
+record Token(kind: TokenKind, text: String, line: Int, column: Int, newline: Bool, space: Bool)
+
+/** line が 0 なら、ファイル全体の誤り */
+record SourceError(line: Int, column: Int, message: String)
+
+fn tokenize(source: String): Result<Array<Token>, SourceError> {
+    val all = codes(source)
+    if all.length + all.count((c) => c > 65535) > 1_000_000 {
+        return Failure(SourceError(0, 0, "Source file is too large"))
+    }
+    val start = all.length > 0 && all[0] == 65279 ? 1 : 0
+    val lexer = Lexer(all, letterRanges(), digitRanges(), codes("(){}[],:;=<>+-*/%!?.&|"),
+        ["?.", "?:", "=>", "->", "|>", "::", "..", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%="],
+        start, 1, start)
+    return lexer.tokens()
+}
+
+fn lineBreak(): Int = 10
+fn quote(): Int = 34
+fn dollar(): Int = 36
+fn star(): Int = 42
+fn plus(): Int = 43
+fn minus(): Int = 45
+fn dot(): Int = 46
+fn slash(): Int = 47
+fn backslash(): Int = 92
+fn underscore(): Int = 95
+fn openBrace(): Int = 123
+fn closeBrace(): Int = 125
+
+fn isDigitCode(c: Int): Bool = c >= 48 && c <= 57
+fn isAsciiLetter(c: Int): Bool = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+fn isExponentCode(c: Int): Bool = c == 101 || c == 69
+
+/** `1_000` のような数字の並びの終わり。`_` は数字と数字の間にだけ置けます */
+fn digitsEnd(codes: Array<Int>, from: Int, to: Int): Int {
+    var at = from
+    while at < to && (isDigitCode(codes[at])
+            || (codes[at] == underscore() && at > from && at + 1 < to && isDigitCode(codes[at - 1]) && isDigitCode(codes[at + 1]))) {
+        at += 1
+    }
+    return at
+}
+
+class Lexer(val codes: Array<Int>, val letters: Array<Int>, val digits: Array<Int>, val symbols: Array<Int>,
+        val pairs: Array<String>, var at: Int, var line: Int, var lineStart: Int) {
+
+    /** 終わりを越えた位置は 0 */
+    fn peek(offset: Int): Int = this.at + offset < this.codes.length ? this.codes[this.at + offset] : 0
+
+    fn ended(): Bool = this.at >= this.codes.length
+
+    fn text(from: Int, to: Int): String = fromCodes(this.codes, from, to)
+
+    fn isNameStart(c: Int): Bool =
+        c < 128 ? isAsciiLetter(c) || c == underscore() : inRanges(this.letters, c)
+
+    fn isNamePart(c: Int): Bool =
+        c < 128 ? isAsciiLetter(c) || isDigitCode(c) || c == underscore()
+            : inRanges(this.letters, c) || inRanges(this.digits, c)
+
+    /** コメントと文字列の中の1文字を読む。UTF-16 で2つ分の文字は、列を1つ多く進めます */
+    fn advance(): Int {
+        val c = this.codes[this.at]
+        this.at += 1
+        if c > 65535 { this.lineStart -= 1 }
+        if c == lineBreak() {
+            this.line += 1
+            this.lineStart = this.at
+        }
+        return c
+    }
+
+    fn tokens(): Result<Array<Token>, SourceError> {
+        var result: Array<Token> = []
+        var newline = false
+        var space = false
+        while !this.ended() {
+            val c = this.peek(0)
+            if c == lineBreak() {
+                this.advance()
+                newline = true
+            } else if c == 32 || c == 9 || c == 13 {
+                this.at += 1
+                space = true
+            } else if c == slash() && this.peek(1) == slash() {
+                while !this.ended() && this.peek(0) != lineBreak() { this.advance() }
+            } else if c == slash() && this.peek(1) == star() {
+                val line = this.line
+                this.blockComment()?
+                newline = newline || this.line > line
+                space = true
+            } else {
+                val line = this.line
+                val column = this.at - this.lineStart + 1
+                val token = this.token(c, line, column, newline, space || newline)?
+                result = result.append(token)
+                newline = false
+                space = false
+            }
+        }
+        return Success(result.append(Token(TokenKind.End, "", this.line, this.at - this.lineStart + 1, true, true)))
+    }
+
+    fn blockComment(): Result<Bool, SourceError> {
+        val line = this.line
+        val column = this.at - this.lineStart + 1
+        this.at += 2
+        while !(this.peek(0) == star() && this.peek(1) == slash()) {
+            if this.ended() { return Failure(SourceError(line, column, "Unterminated comment")) }
+            this.advance()
+        }
+        this.at += 2
+        return Success(true)
+    }
+
+    fn token(c: Int, line: Int, column: Int, newline: Bool, space: Bool): Result<Token, SourceError> {
+        val start = this.at
+        if this.isNameStart(c) {
+            this.skipName()
+            return Success(Token(TokenKind.Name, this.text(start, this.at), line, column, newline, space))
+        }
+        if isDigitCode(c) {
+            val double = this.number()
+            val text = this.text(start, this.at)
+            if !this.isNumber(start, this.at, double) {
+                return Failure(SourceError(line, column, "Invalid number: " + text))
+            }
+            return Success(Token(double ? TokenKind.Double : TokenKind.Int, text.split("_").join(""), line, column, newline, space))
+        }
+        if c == quote() {
+            this.at += 1
+            val text = this.string(line, column)?
+            return Success(Token(TokenKind.String, text, line, column, newline, space))
+        }
+        if c == dollar() && this.peek(1) == quote() {
+            this.at += 2
+            val text = this.template(line, column)?
+            return Success(Token(TokenKind.Template, text, line, column, newline, space))
+        }
+        val length = this.symbolLength(c)
+        if length == 0 {
+            return Failure(SourceError(line, column, "Unexpected character: " + this.text(start, start + 1)))
+        }
+        this.at += length
+        return Success(Token(TokenKind.Symbol, this.text(start, this.at), line, column, newline, space))
+    }
+
+    fn skipName() {
+        while !this.ended() && this.isNamePart(this.peek(0)) { this.at += 1 }
+    }
+
+    /** 数を読み飛ばし、小数なら true。`1.5` は1つの数で、`1.abs()` と `0..<n` は違います */
+    fn number(): Bool {
+        this.skipName()
+        if this.peek(0) != dot() || !isDigitCode(this.peek(1)) { return false }
+        this.at += 1
+        this.skipName()
+        val sign = this.peek(0)
+        if (sign == plus() || sign == minus()) && isExponentCode(this.codes[this.at - 1]) && this.at + 1 < this.codes.length {
+            this.at += 1
+            this.skipName()
+        }
+        return true
+    }
+
+    fn isNumber(from: Int, to: Int, double: Bool): Bool {
+        val whole = digitsEnd(this.codes, from, to)
+        if !double { return whole == to }
+        if this.codes[whole] != dot() { return false }
+        val fraction = digitsEnd(this.codes, whole + 1, to)
+        if fraction == to { return true }
+        if !isExponentCode(this.codes[fraction]) { return false }
+        var at = fraction + 1
+        if at < to && (this.codes[at] == plus() || this.codes[at] == minus()) { at += 1 }
+        return at < to && this.codes[at ..< to].all((c) => isDigitCode(c))
+    }
+
+    /** 開始の `"` の次から終わりの `"` まで。エスケープは元の文字に直します */
+    fn string(line: Int, column: Int): Result<String, SourceError> {
+        val start = this.at
+        var escaped = false
+        var value: Array<Int> = []
+        while true {
+            if this.ended() || this.peek(0) == lineBreak() { return this.unterminated(line, column) }
+            val c = this.advance()
+            if c == quote() { break }
+            if c == backslash() {
+                val escape = this.peek(0)
+                val at = codes("ntr\"\\$").indexOf(escape)
+                if at < 0 { return Failure(SourceError(line, column, "Unknown escape in string")) }
+                // 最初のエスケープまでは、ソースの一部をそのまま使えます
+                if !escaped { value = this.codes[start ..< this.at - 1] }
+                escaped = true
+                value = value.append(codes("\n\t\r\"\\$")[at])
+                this.at += 1
+            } else if escaped {
+                value = value.append(c)
+            }
+        }
+        return Success(escaped ? fromCodes(value, 0, value.length) : this.text(start, this.at - 1))
+    }
+
+    /** テンプレートは元の文字のまま返します。`${…}` の中の `"` では終わりません */
+    fn template(line: Int, column: Int): Result<String, SourceError> {
+        val start = this.at
+        var braces = 0
+        var quoted = false
+        while true {
+            if this.ended() || this.peek(0) == lineBreak() { return this.unterminated(line, column) }
+            val c = this.advance()
+            if c == backslash() && this.peek(0) != lineBreak() && !this.ended() {
+                this.advance()
+            } else if braces > 0 && c == quote() {
+                quoted = !quoted
+            } else if quoted {
+                continue
+            } else if c == dollar() && this.peek(0) == openBrace() {
+                braces += 1
+                this.at += 1
+            } else if braces > 0 && c == openBrace() {
+                braces += 1
+            } else if braces > 0 && c == closeBrace() {
+                braces -= 1
+            } else if braces == 0 && c == quote() {
+                break
+            }
+        }
+        return Success(this.text(start, this.at - 1))
+    }
+
+    fn unterminated(line: Int, column: Int): Result<String, SourceError> =
+        Failure(SourceError(line, column, "Unterminated string"))
+
+    /** 記号の長さ。長いものを優先し、記号でなければ 0 */
+    fn symbolLength(c: Int): Int {
+        if !this.symbols.contains(c) { return 0 }
+        if !this.symbols.contains(this.peek(1)) { return 1 }
+        if this.at + 3 <= this.codes.length {
+            val three = this.text(this.at, this.at + 3)
+            if three == "??=" || three == "..<" { return 3 }
+        }
+        return this.pairs.contains(this.text(this.at, this.at + 2)) ? 2 : 1
+    }
+}

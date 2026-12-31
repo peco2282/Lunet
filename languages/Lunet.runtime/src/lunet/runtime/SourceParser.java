@@ -328,7 +328,7 @@ public final class SourceParser {
                     if (index >= source.length() || source.charAt(index) == '\n') throw error(line, column, "Unterminated string");
                     char next = source.charAt(index++);
                     if (kind == Kind.TEMPLATE) {
-                        if (next == '\\' && index < source.length()) index++;
+                        if (next == '\\' && index < source.length() && source.charAt(index) != '\n') index++;
                         else if (braces > 0 && next == '"') quoted = !quoted;
                         else if (!quoted && next == '$' && index < source.length() && source.charAt(index) == '{') {
                             braces++;
@@ -354,7 +354,7 @@ public final class SourceParser {
                         break;
                     }
                 }
-                if (text == null) throw error(line, column, "Unexpected character: " + c);
+                if (text == null) throw error(line, column, "Unexpected character: " + Character.toString(source.codePointAt(index)));
                 index += text.length();
                 kind = Kind.SYMBOL;
             }
