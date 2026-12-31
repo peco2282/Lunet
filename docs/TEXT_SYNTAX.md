@@ -28,6 +28,7 @@ Windows以外では`dist/lunet`を使います。ランタイムを変更した�
 | `--check` | 実行せず、エラーだけを調べる |
 | `--max-steps <n>` | 実行ステップの上限を変える（指定がなければ5億。終わらないループは1分ほどで止まります） |
 | `--build <出力.lnc>` | 型検査まで済ませて`.lnc`に書き出す（実行しない） |
+| `--time` | 読み込みと実行にかかった秒数を、標準エラーに表示する |
 | `--version` / `--help` | 版と使い方を表示する |
 
 評価の深さは10,000まで（式の入れ子を含む。単純な再帰で約3,000回）で、変えられません。それより深い処理はループで書きます。
@@ -52,7 +53,8 @@ VS Codeの色分けは[editors/vscode](../editors/vscode/README.md)にありま�
 ## 基本
 
 - 文は改行か`;`で区切ります。`()`の中では式を複数行に分けられます。
-- コメントは`//`です。
+- コメントは`//`と`/* … */`（入れ子にはできません）です。
+- 数は`1_000_000`のように`_`で区切れます。
 - 変数は`val`（変更不可）と`var`です。型は`val n: Int = 1`のように書け、省略もできます。
 - 変数は使う前に宣言します。`{}`の中の変数は外から見えません。内側の同名の変数は外側を隠します。
 - 型と関数はファイル直下にだけ書けます。後ろで定義したものも使えます。
@@ -90,7 +92,7 @@ print([[1, 2], [3, 4]].dot([[5, 6], [7, 8]]))   // 行列の積 [[19, 22], [43, 
 - `== != < <= > >=`は要素ごとに比べて`Bool`の配列を返します。大小の比較は数の配列だけです。配列全体が同じかを調べるには`(a == b).all((same) => same)`と書きます（形の違いは上の規則で補われます）。
 - `select(条件)`は、条件（同じ形の`Bool`の配列）が真の要素を1次元で返します。`x.select(x > 0)`のように書きます。
 - `x > 0 & x < 5`のように`&`、`|`で条件を組み合わせます。比較より弱いので括弧は要りません。`!`も要素ごとに使えます。
-- `x[1 ..< 3]`は範囲の切り出しです。終端は含みません（`..`も`..<`と同じです）。行列では行を切り出します。列は`x.column(i)`で取り出します。
+- `x[1 ..< 3]`は範囲の切り出しです。終端は含みません（`..`も`..<`と同じです）。行列では行を切り出します。列は`x.column(i)`、列の範囲は`x.columns(1 ..< 3)`で取り出します。
 - `abs() sqrt() exp() log() sin() cos() toInt() floor() ceil() round()`は、配列の全要素に適用できます。
 - `flatten()`は1次元に、`reshape(行, 列)`は行列にします（要素数が合う必要があります）。
 - `sum() mean() min() max()`は多次元なら全要素が対象です。行列では軸を指定でき、`sum(0)`は列ごと、`sum(1)`は行ごとです。
@@ -123,6 +125,7 @@ print(x)       assert(x > 0)   return x
 if a { } else if b { } else { }
 when { a -> { } b -> { } else -> { } }
 while a { }    do { } while a    break    continue
+object.field += 1
 for n in values { }    for i in 0 ..< 10 { }
 defer { }      cancel task       yield value
 ```
@@ -158,11 +161,15 @@ defer { }      cancel task       yield value
 
 ### 組み込みのメンバー
 
-- 文字列: `trim() lowercase() uppercase() length() isBlank() startsWith(s) endsWith(s) contains(s) removePrefix(s) removeSuffix(s) repeat(n) split(s) chars()`。`s[i]`は1文字、`s[a ..< b]`は部分文字列です（数え方は`length()`と同じ）
+- 文字列: `trim() lowercase() uppercase() length() isBlank() startsWith(s) endsWith(s) contains(s) removePrefix(s) removeSuffix(s) repeat(n) split(s) chars()`。`indexOf(部分) reversed() toInt() toDouble()`は`.ln`だけで、読めない数はエラーです。`s[i]`は1文字、`s[a ..< b]`は部分文字列です（数え方は`length()`と同じ）
 - 配列: `length sum() min() max() reversed() distinct() sorted() map(f) filter(f) any(f) all(f) find(f) fold(初期値, f) join(区切り)`、`append(値) concat(配列) updated(位置, 値) slice(開始, 終了) indexOf(値)`（`append`以降は`.ln`だけです。配列を作るものは新しい配列を返し、最大10万要素。`slice`は終了位置を含まず、`indexOf`はなければ-1）。`sum() min() max()`は`Array<Int>`と`Array<Double>`で使えます。`toDouble() mean() dot(other)`は「配列の演算」を参照してください
 - `Int`: `abs() sign() toDouble()`
 - `Double`: `abs() sqrt() exp() log() sin() cos() toInt() floor() ceil() round()`
 - どの型にも`toString()`があります。
+- 配列（`.ln`だけ）: `cumsum() product() argmax() argmin()`は1次元の数の配列、`count()`は`Bool`の配列の真の数（多次元可）、`count(条件)`、`contains(値)`、`take(n)`、`drop(n)`（足りなければあるだけ）、`reduce((a, b) => …)`（空はエラー）、`sortedBy((v) => キー)`（キーは数か文字列）。`join(区切り)`は文字列以外の配列にも使えます。
+- 範囲は配列のメンバーをそのまま使えます（`(0 ..< 5).map((i) => i * i)`、`toArray()`）。
+- `Double`と`Double`の配列は`pow(指数)`、`Double`は`format(小数の桁数)`が使えます。
+- `for c in "text"`は1文字ずつ回します。
 - `Result`: `map(f) mapError(f) flatMap(f) unwrapOr(値)`
 
 ## 関数とラムダ
@@ -212,6 +219,13 @@ print(replace("a-b-c", "-", "+"))        // a+b+c
 ```
 
 importすると、そこで宣言している関数名（`max`、`count`、`args`など）は、そのファイルで定義できなくなります。必要な関数だけを使いたい場合は、`native fn`の行を自分のファイルに書きます。実行例は`examples/stdlib.ln`です。
+
+## 数値計算、グラフ、集合
+
+- `stdlib/numeric.ln`: `linspace` `arange` `minimum` `maximum` `clip` `percentile` `covariance` `correlation` `standardize` `fitLine`（最小二乗の直線）、`solve`（連立方程式）`inverse` `det`、`randomUniform(seed, 個数)` `randomNormal(seed, 個数)`、`parseTable(CSVの文字列, 見出しの有無)`、`fail(文)`（エラーで止める）。分散などは要素数で割ります。実行例は`examples/numeric.ln`です。
+- `stdlib/plot.ln`: `lineChart(題, x, y)`と`scatterChart(題, x, y)`がSVGの文字列を返します。保存には`stdlib/files.ln`の`writeFile`と`--allow-files`を使います。実行例は`examples/plot.ln`です。
+- `stdlib/set.ln`: `emptySet<T>()`で`add` `has` `remove` `size`。検索は線形です。実行例は`examples/set.ln`です。
+- `stdlib/std.ln`の`millis()`は経過時間（ミリ秒）で、2回の差を使います。
 
 ## 辞書
 

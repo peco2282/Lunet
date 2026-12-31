@@ -1,0 +1,26 @@
+// 重複のない集まり。順序は追加順で、検索は先頭から順に調べます
+
+class Set<T>(var items: Array<T>) {
+    fn size(): Int = this.items.length
+
+    fn has(item: T): Bool = item in this.items
+
+    /** 追加できたら true。すでにあれば何もしません */
+    fn add(item: T): Bool {
+        if item in this.items { return false }
+        this.items = this.items.append(item)
+        return true
+    }
+
+    fn remove(item: T): Bool {
+        if !(item in this.items) { return false }
+        this.items = collect as Array<T> {
+            for other in this.items {
+                if other != item { yield other }
+            }
+        }
+        return true
+    }
+}
+
+fn emptySet<T>(): Set<T> = Set<T>([])

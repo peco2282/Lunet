@@ -52,7 +52,7 @@ print(prices.select(prices > prices.mean()))         // 平均より高い値
 | 分野 | 不足している点 |
 | --- | --- |
 | 汎用 | 辞書は線形探索で件数が多いと遅い |
-| 数値計算 | 配列は最大10万要素。3次元以上の軸指定がない |
+| 数値計算 | 配列は最大10万要素。3次元以上の軸指定がない。ほかの候補は[一覧](docs/BACKLOG.md) |
 | 両方 | 配列は要素を1つずつオブジェクトで持つため、大きなデータは遅い。実行は構文木を直接たどる方式 |
 
 数値計算の機能は`.ln`が先行しています。MPS版の配列演算は、左が`Array<Int>`の四則だけです。
@@ -84,7 +84,7 @@ python languages/Lunet.runtime/build_cli.py
 .\languages\Lunet.runtime\dist\lunet.cmd examples/tour.ln
 ```
 
-書き方、実行指定、標準ライブラリは[テキスト構文](docs/TEXT_SYNTAX.md)にあります。テストは次の1行で、JavaテストとExamplesの出力をまとめて確認します。
+初めての場合は[入門](docs/TUTORIAL.md)から読みます。書き方、実行指定、標準ライブラリは[テキスト構文](docs/TEXT_SYNTAX.md)にあります。テストは次の1行で、JavaテストとExamplesの出力をまとめて確認します。
 
 ```powershell
 python tests/run_tests.py

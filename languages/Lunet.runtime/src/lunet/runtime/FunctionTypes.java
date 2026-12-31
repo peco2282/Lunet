@@ -116,8 +116,8 @@ final class FunctionTypes {
                 // the body decides the result type
                 return of(List.of(env.resolveType(input)), TypeInference.nullableAny());
             }
-        } else if (Set.of("ArrayMap", "ArrayFilter", "ArrayAny", "ArrayAll", "ArrayFind", "ArrayFold").contains(parent.kind())
-                && parent.child("function") == lambda) {
+        } else if (Set.of("ArrayMap", "ArrayFilter", "ArrayAny", "ArrayAll", "ArrayFind", "ArrayFold", "ArrayExtra")
+                .contains(parent.kind()) && parent.child("function") == lambda) {
             Node array = env.resolveType(TypeInference.typeOf(parent.child("array"), env, parents, depth + 1));
             Node element = array == null ? null : array.child("elementType");
             if (element != null) {
@@ -125,8 +125,14 @@ final class FunctionTypes {
                     Node accumulator = env.resolveType(TypeInference.typeOf(parent.child("initial"), env, parents, depth + 1));
                     return of(List.of(accumulator, env.resolveType(element)), accumulator);
                 }
-                // map infers its result from the body; the others require Bool
-                Node result = "ArrayMap".equals(parent.kind()) ? TypeInference.nullableAny() : TypeInference.named("BoolType");
+                String operation = "ArrayExtra".equals(parent.kind()) ? parent.property("operation") : null;
+                if ("reduce".equals(operation)) {
+                    Node item = env.resolveType(element);
+                    return of(List.of(item, item), item);
+                }
+                // map and sortedBy infer their result from the body; the others require Bool
+                Node result = "ArrayMap".equals(parent.kind()) || "sortedBy".equals(operation)
+                        ? TypeInference.nullableAny() : TypeInference.named("BoolType");
                 return of(List.of(env.resolveType(element)), result);
             }
         } else if ("ReturnStatement".equals(parent.kind())) {

@@ -593,6 +593,7 @@ public final class Interpreter {
                 case "ArrayAggregate" -> aggregateArray(node, env);
                 case "ArraySelect" -> selectArray(node, env);
                 case "ArrayColumn" -> columnOfArray(node, env);
+                case "ArrayExtra" -> extraMember(node, env);
                 case "ArrayNumeric" -> arrayNumeric(node, env);
                 case "ArrayIndexOf" -> indexInArray(node, env);
                 case "ArrayMap", "ArrayFilter" -> transformArray(node, env);
@@ -1192,7 +1193,14 @@ public final class Interpreter {
             throw new RuntimeError("Field does not belong to class");
         }
         if (!"MutableField".equals(field.kind())) throw new RuntimeError("Cannot assign immutable field");
+        String compound = node.property("operator");
+        // as with variables, the field is read before the right side runs
+        Value current = compound == null ? null : object.fields.get(field);
         Value value = evaluateExpression(node.child("value"), env);
+        if (compound != null) {
+            value = current instanceof Value.ArrayValue ? elementwise(current, value, compound.substring(0, 1))
+                    : compoundValue(current, value, compound);
+        }
         checkType(fieldType(object.declaration, object.typeArguments, field), value, true);
         object.fields.put(field, value);
     }
@@ -1990,6 +1998,195 @@ public final class Interpreter {
         return "std".equals(operation) ? Math.sqrt(variance) : variance;
     }
 
+    private int order(Value left, Value right) {
+        tick();
+        if (left instanceof Value.IntValue a && right instanceof Value.IntValue b) {
+            return Integer.compare(a.value(), b.value());
+        }
+        if (left instanceof Value.DoubleValue a && right instanceof Value.DoubleValue b) {
+            return Double.compare(a.value(), b.value());
+        }
+        if (left instanceof Value.StringValue a && right instanceof Value.StringValue b) {
+            return a.value().compareTo(b.value());
+        }
+        throw new RuntimeError("sorted requires matching element types");
+    }
+
+    /** The members of `.ln` that share the ArrayExtra node; `array` is the receiver, a number for pow and format. */
+    private Value extraMember(Node node, Environment env) {
+        String operation = node.property("operation");
+        Value receiver = evaluateExpression(node.child("array"), env);
+        Node valueNode = node.child("value"), functionNode = node.child("function");
+        Value argument = valueNode == null ? null : evaluateExpression(valueNode, env);
+        switch (operation) {
+            case "toArray" -> {
+                if (!(receiver instanceof Value.RangeValue range)) throw new RuntimeError("Expected a range");
+                long size = Math.max(0, (long) range.end() - range.start());
+                if (size > MAX_ARRAY) throw new RuntimeError("Array is too long");
+                List<Value> numbers = new ArrayList<>((int) size);
+                for (int i = 0; i < size; i++) {
+                    tick();
+                    numbers.add(new Value.IntValue(range.start() + i));
+                }
+                return new Value.ArrayValue(numbers);
+            }
+            case "pow" -> {
+                return power(receiver, number(argument));
+            }
+            case "format" -> {
+                int digits = integer(argument);
+                if (digits < 0 || digits > 100) throw new RuntimeError("format takes 0 to 100 digits");
+                return new Value.StringValue(new java.math.BigDecimal(number(receiver))
+                        .setScale(digits, java.math.RoundingMode.HALF_UP).toPlainString());
+            }
+            case "columns" -> {
+                if (!(argument instanceof Value.RangeValue range)) throw new RuntimeError("Expected a range");
+                List<Value> rows = new ArrayList<>();
+                for (Value row : array(receiver).values()) {
+                    tick();
+                    List<Value> cells = array(row).values();
+                    if (range.start() < 0 || range.start() > range.end() || range.end() > cells.size()) {
+                        throw new RuntimeError("columns out of range: " + range.start() + " to " + range.end());
+                    }
+                    rows.add(new Value.ArrayValue(cells.subList(range.start(), range.end())));
+                }
+                return new Value.ArrayValue(rows);
+            }
+            default -> {
+            }
+        }
+        if (receiver instanceof Value.StringValue string) return stringMember(string.value(), operation, argument);
+        if ("count".equals(operation) && functionNode == null) {
+            int total = 0;
+            for (Value item : flatten(receiver, Integer.parseInt(node.property("rank")))) {
+                tick();
+                if (bool(item)) total++;
+            }
+            return new Value.IntValue(total);
+        }
+        List<Value> items = array(receiver).values();
+        Value.FunctionValue function = functionNode == null ? null
+                : functionValue(evaluateExpression(functionNode, env));
+        for (int i = 0; i < items.size(); i += 16) tick();
+        switch (operation) {
+            case "count" -> {
+                int total = 0;
+                for (Value item : items) {
+                    tick();
+                    if (bool(applyFunction(function, item))) total++;
+                }
+                return new Value.IntValue(total);
+            }
+            case "contains" -> {
+                for (Value item : items) {
+                    tick();
+                    if (equalValues(item, argument, 0)) return new Value.BoolValue(true);
+                }
+                return new Value.BoolValue(false);
+            }
+            case "take", "drop" -> {
+                // like a slice, but asking for more than there is takes what there is
+                int size = Math.min(integer(argument), items.size());
+                if (size < 0) throw new RuntimeError(operation + " needs a size of 0 or more");
+                return new Value.ArrayValue("take".equals(operation)
+                        ? items.subList(0, size) : items.subList(size, items.size()));
+            }
+            case "join" -> {
+                StringBuilder text = new StringBuilder();
+                for (int i = 0; i < items.size(); i++) {
+                    tick();
+                    if (i > 0) text.append(((Value.StringValue) argument).value());
+                    text.append(Value.display(items.get(i)));
+                    if (text.length() > 1_000_000) throw new RuntimeError("String is too long");
+                }
+                return new Value.StringValue(text.toString());
+            }
+            case "reduce" -> {
+                if (items.isEmpty()) throw new RuntimeError("reduce of an empty array");
+                Value result = items.get(0);
+                for (Value item : items.subList(1, items.size())) {
+                    tick();
+                    result = applyFunction(function, result, item);
+                }
+                return result;
+            }
+            case "sortedBy" -> {
+                // the key of each element is computed once
+                List<Map.Entry<Value, Value>> keyed = new ArrayList<>(items.size());
+                for (Value item : items) {
+                    tick();
+                    keyed.add(Map.entry(applyFunction(function, item), item));
+                }
+                keyed.sort((left, right) -> order(left.getKey(), right.getKey()));
+                return new Value.ArrayValue(keyed.stream().map(Map.Entry::getValue).toList());
+            }
+            case "cumsum", "product" -> {
+                boolean sum = "cumsum".equals(operation);
+                Node type = require(node.child("resultType"), "result type");
+                if ("ArrayType".equals(type.kind())) type = type.child("elementType");
+                Value total = "DoubleType".equals(type.kind())
+                        ? new Value.DoubleValue(sum ? 0 : 1) : new Value.IntValue(sum ? 0 : 1);
+                List<Value> running = new ArrayList<>(sum ? items.size() : 0);
+                for (Value item : items) {
+                    tick();
+                    total = scalarOperation(total, item, sum ? "+" : "*");
+                    if (sum) running.add(total);
+                }
+                return sum ? new Value.ArrayValue(running) : total;
+            }
+            case "argmax", "argmin" -> {
+                if (items.isEmpty()) throw new RuntimeError(operation + " of an empty array");
+                int best = 0;
+                for (int i = 1; i < items.size(); i++) {
+                    int order = order(items.get(i), items.get(best));
+                    if ("argmax".equals(operation) ? order > 0 : order < 0) best = i;
+                }
+                return new Value.IntValue(best);
+            }
+            default -> throw new RuntimeError("Unknown array member: " + operation);
+        }
+    }
+
+    /** Positions count code points, as `length()` does. */
+    private Value stringMember(String text, String operation, Value argument) {
+        tick();
+        switch (operation) {
+            case "indexOf" -> {
+                if (!(argument instanceof Value.StringValue part)) throw new RuntimeError("Expected String");
+                int at = text.indexOf(part.value());
+                return new Value.IntValue(at < 0 ? -1 : text.codePointCount(0, at));
+            }
+            case "reversed" -> {
+                return new Value.StringValue(new StringBuilder(text).reverse().toString());
+            }
+            case "toInt" -> {
+                try {
+                    return new Value.IntValue(Integer.parseInt(text));
+                } catch (NumberFormatException error) {
+                    throw new RuntimeError("Not an Int: " + text);
+                }
+            }
+            case "toDouble" -> {
+                if (text.matches("-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?")) {
+                    double number = Double.parseDouble(text);
+                    if (Double.isFinite(number)) return new Value.DoubleValue(number == 0 ? 0 : number);
+                }
+                throw new RuntimeError("Not a Double: " + text);
+            }
+            default -> throw new RuntimeError("Unknown String member: " + operation);
+        }
+    }
+
+    private Value power(Value base, double exponent) {
+        tick();
+        if (base instanceof Value.ArrayValue items) {
+            return new Value.ArrayValue(items.values().stream().map(item -> power(item, exponent)).toList());
+        }
+        double result = Math.pow(number(base), exponent);
+        if (!Double.isFinite(result)) throw new RuntimeError("Double out of range");
+        return new Value.DoubleValue(result);
+    }
+
     private Value columnOfArray(Node node, Environment env) {
         List<Value> rows = array(evaluateExpression(node.child("array"), env)).values();
         int column = integer(evaluateExpression(node.child("value"), env));
@@ -2412,22 +2609,10 @@ public final class Interpreter {
             tick();
             if (!(value instanceof Value.IntValue) && !(value instanceof Value.StringValue)
                     && !(value instanceof Value.DoubleValue)) {
-                throw new RuntimeError("sorted requires Int or String elements");
+                throw new RuntimeError("sorted requires numbers or Strings");
             }
         }
-        result.sort((left, right) -> {
-            tick();
-            if (left instanceof Value.IntValue a && right instanceof Value.IntValue b) {
-                return Integer.compare(a.value(), b.value());
-            }
-            if (left instanceof Value.DoubleValue a && right instanceof Value.DoubleValue b) {
-                return Double.compare(a.value(), b.value());
-            }
-            if (left instanceof Value.StringValue a && right instanceof Value.StringValue b) {
-                return a.value().compareTo(b.value());
-            }
-            throw new RuntimeError("sorted requires matching element types");
-        });
+        result.sort(this::order);
         return new Value.ArrayValue(result);
     }
 

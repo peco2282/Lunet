@@ -16,13 +16,14 @@ public final class Main {
               --allow-files    let the program read and write files
               --check          report errors without running
               --max-steps <n>  execution step limit (default 500000000)
+              --time           report the time to load and to run, on standard error
               --version        print the version
               --help           print this help""";
 
     private Main() {}
 
     public static void main(String[] args) {
-        boolean check = false, files = false;
+        boolean check = false, files = false, time = false;
         // enough for numeric work; an endless loop still stops
         int maxSteps = 500_000_000;
         int at = 0;
@@ -31,6 +32,7 @@ public final class Main {
         while (at < args.length && args[at].startsWith("--")) {
             switch (args[at]) {
                 case "--check" -> check = true;
+                case "--time" -> time = true;
                 case "--build" -> build = ++at < args.length ? args[at] : usageError() + "";
                 case "--allow-files" -> files = true;
                 case "--max-steps" -> maxSteps = ++at < args.length ? positive(args[at]) : usageError();
@@ -54,12 +56,18 @@ public final class Main {
         try {
             if (source || compiled) {
                 Path path = Path.of(args[at]);
+                long started = System.nanoTime();
                 Node file = source ? SourceParser.load(path) : CompiledProgram.read(path);
                 if (build != null) CompiledProgram.write(file, Path.of(build));
                 if (check || build != null) return;
+                long loaded = System.nanoTime();
                 // A source program shows only what it prints.
                 new Interpreter(maxSteps, Interpreter.MAX_DEPTH).withNatives(NativeLibrary.standard().withFiles(files).withConsole(console(),
                         Arrays.asList(args).subList(at + 1, args.length))).executeFile(file);
+                if (time) {
+                    System.err.printf("load %.3f s, run %.3f s%n", (loaded - started) / 1e9,
+                            (System.nanoTime() - loaded) / 1e9);
+                }
                 return;
             }
             new Interpreter().executeFile(SavedModel.load(Path.of(args[0]), args.length == 2 ? args[1] : "main"))

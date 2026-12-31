@@ -1,0 +1,84 @@
+# Lunet 入門
+
+`.ln`の書き方を短くたどります。詳しい規則は[テキスト構文](TEXT_SYNTAX.md)にあります。
+
+## 1. 実行する
+
+JDK 17以降とPython 3を用意し、プロジェクトの直下で一度だけjarを作ります。
+
+```powershell
+python languages/Lunet.runtime/build_cli.py
+```
+
+`hello.ln`に`print("Hello")`と書いて実行します。
+
+```powershell
+.\languages\Lunet.runtime\dist\lunet.cmd hello.ln
+```
+
+## 2. 値と型
+
+```
+val name = "Lunet"          // 変更できない
+var count = 0               // 変更できる
+count += 1
+print($"${name}: ${count}")             // Lunet: 1
+
+val ratio = count.toDouble() / 4.0      // Int と Double は自動で混ざらない
+print(ratio)                            // 0.25
+```
+
+## 3. 関数と型の定義
+
+```
+record Item(name: String, price: Int)
+
+fn total(items: Array<Item>): Int = items.map((item) => item.price).sum()
+
+val cart = [Item("pen", 120), Item("note", 200)]
+print(total(cart))                                      // 320
+print(cart.sortedBy((item) => -item.price)[0].name)     // note
+```
+
+## 4. 失敗と「ない」こと
+
+```
+fn divide(a: Int, b: Int): Result<Int, String> =
+    if b == 0 then Failure("zero") else Success(a / b)
+
+print(match divide(6, 2) { Success(v) => v, Failure(e) => -1 })     // 3
+
+val missing: Int? = null
+print(missing ?: 10)                                                // 10
+```
+
+## 5. 配列でまとめて計算する
+
+```
+val x = [1.0, 2.0, 3.0, 4.0]
+print(x * 2.0 + 1.0)                    // [3.0, 5.0, 7.0, 9.0]
+print(x.select(x > x.mean()))           // [3.0, 4.0]
+print(x.std().format(3))                // 1.118
+
+val table = [[1.0, 10.0], [2.0, 20.0]]
+print(table.column(1))                  // [10.0, 20.0]
+print(table.sum(0))                     // [3.0, 30.0]
+```
+
+## 6. ライブラリを使う
+
+`import`は、書いているファイルからの相対パスです。次はプロジェクトの`examples`に置く場合です。
+
+```
+import "../stdlib/numeric.ln"
+
+val x = [0.0, 1.0, 2.0]
+val line = fitLine(x, x * 2.0 + 1.0)
+print(line)                             // [2.0, 1.0]
+```
+
+## 次に読むもの
+
+- `examples/`の各ファイル
+- [テキスト構文](TEXT_SYNTAX.md)
+- [やることの一覧](BACKLOG.md)

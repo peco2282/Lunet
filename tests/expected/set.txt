@@ -1,0 +1,5 @@
+4
+[to, be, or, not]
+true
+true
+false

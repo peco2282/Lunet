@@ -1,0 +1,11 @@
+import "../stdlib/set.ln"
+
+val seen = emptySet<String>()
+for word in "to be or not to be".split(" ") {
+    seen.add(word)
+}
+print(seen.size())
+print(seen.items)
+print(seen.has("be"))
+print(seen.remove("be"))
+print(seen.has("be"))

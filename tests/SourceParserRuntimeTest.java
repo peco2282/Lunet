@@ -100,6 +100,7 @@ public final class SourceParserRuntimeTest {
         shapes();
         slicesAndMath();
         statistics();
+        members();
 
         // what remains for the run itself
         fails("val a = 1 / 0", "Division by zero");
@@ -176,6 +177,46 @@ public final class SourceParserRuntimeTest {
         fails("val a = [[1]].sum(2)", "Axis must be 0 or 1");
         fails("val a = [1].select([1])", "Mask of select must be Array<Bool>");
         fails("val a = [[\"x\"]].sum()", "needs an array of Int or Double");
+    }
+
+    private static void members() {
+        value("[1, 2, 3].cumsum()", "[1, 3, 6]");
+        value("[2.0, 3.0].product()", "6.0");
+        value("[3, 9, 2].argmax()", "1");
+        value("[3, 9, 2].argmin()", "2");
+        value("([1, 2, 3] > 1).count()", "2");
+        value("[1, 2, 3].count((x) => x < 2)", "1");
+        value("[1, 2, 3].contains(4)", "false");
+        value("[1, 2, 3].take(9)", "[1, 2, 3]");
+        value("[1, 2, 3].drop(2)", "[3]");
+        value("[1, 2, 3].reduce((a, b) => a * b)", "6");
+        value("[3, 1, 2].sortedBy((x) => -x)", "[3, 2, 1]");
+        value("(0 ..< 3).map((i) => i * i)", "[0, 1, 4]");
+        value("(2 ..< 5).toArray()", "[2, 3, 4]");
+        value("(5 ..< 0).toArray()", "[]");
+        value("[[4.0, 9.0]].pow(0.5)", "[[2.0, 3.0]]");
+        value("2.0.pow(3.0)", "8.0");
+        value("1.005.format(1)", "1.0");
+        value("[1, 2].join(\"+\")", "1+2");
+        value("1_000_000 + 1", "1000001");
+        value("/* a\n b */ val r = 1", "r", "1");
+        value("var n = \"\"\nfor c in \"abc\" { n = c + n }\nval r = n", "r", "cba");
+        value("class C(var n: Int, var xs: Array<Int>)\nval c = C(1, [1])\nc.n += 2\nc.n *= 4\nc.xs += 1\n"
+                + "val r = $\"${c.n} ${c.xs}\"", "r", "12 [2]");
+        fails("val a: Array<Int> = []\nprint(a.reduce((x, y) => x))", "empty array");
+        fails("print([1].take(-1))", "0 or more");
+        fails("record P(x: Int)\nprint([P(1)].sorted())", "sorted needs");
+        fails("print([1].sortedBy((x) => [x]))", "can be ordered");
+        fails("print([1].count())", "needs Bool");
+        fails("print(1__0)", "Invalid number");
+        fails("/* open", "Unterminated comment");
+        value("\"lunet\".indexOf(\"ne\")", "2");
+        value("\"abc\".reversed()", "cba");
+        value("\"12\".toInt() + 1", "13");
+        value("\"2.5\".toDouble()", "2.5");
+        value("[[1, 2, 3], [4, 5, 6]].columns(1 ..< 3)", "[[2, 3], [5, 6]]");
+        fails("print(\"x\".toInt())", "Not an Int");
+        fails("print([[1]].columns(0 ..< 2))", "out of range");
     }
 
     private static void statistics() {

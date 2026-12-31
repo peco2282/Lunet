@@ -2,6 +2,14 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 配列のメンバー、数値計算とグラフのライブラリ（2026-12-31）
+
+- 追加（`.ln`だけ）: `cumsum`などの配列のメンバー、範囲を配列として使う、`pow`、`format`、`for`で文字列、`/* */`、`1_000_000`、`object.field += …`、`--time`。
+- 文字列の`indexOf`／`reversed`／`toInt`／`toDouble`、行列の`columns(範囲)`。入門の[TUTORIAL](TUTORIAL.md)。
+- `stdlib/numeric.ln`、`stdlib/plot.ln`、`stdlib/set.ln`。`numeric.ln`はLunet自身で書いている。
+- 型検査の穴を修正: 順序のない要素の`sorted()`は実行前にエラー。
+- 一覧と残りは[BACKLOG](BACKLOG.md)。確認はこのPCのWindowsだけ。
+
 ## 数値計算の集計と .lnc（2026-12-31）
 
 - `.ln`に行列の`column(i)`、`variance()`／`std()`／`median()`（軸指定可）を追加。CSVの形のデータを集計する`examples/stats.ln`。

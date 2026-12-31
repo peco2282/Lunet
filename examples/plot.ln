@@ -1,0 +1,11 @@
+import "../stdlib/numeric.ln"
+import "../stdlib/plot.ln"
+
+val x = linspace(0.0, 6.283185307179586, 61)
+val svg = lineChart("sin(x)", x, x.sin())
+
+// ファイルに書くには import "../stdlib/files.ln" と writeFile("sin.svg", svg) を使い、
+// --allow-files を付けて実行する
+print(svg.startsWith("<svg"))
+print(svg.endsWith("</svg>"))
+print(scatterChart("a < b & c", [1.0, 2.0], [3.0, 3.0]).contains("a &lt; b &amp; c"))

@@ -135,6 +135,20 @@ public final class NativeLibrary {
                     checkSize((long) i(a, 0) * Math.max(1, i(a, 1)));
                     return new Value.ArrayValue(Collections.nCopies(checkSize(i(a, 0)), row));
                 }),
+                // java.util.Random has a specified algorithm, so a seed gives the same numbers everywhere
+                function("array.random", List.of(INT, INT), "Array<Double>", a -> {
+                    java.util.Random random = new java.util.Random(i(a, 0));
+                    return doubles(i(a, 1), random::nextDouble);
+                }),
+                function("array.randomNormal", List.of(INT, INT), "Array<Double>", a -> {
+                    java.util.Random random = new java.util.Random(i(a, 0));
+                    return doubles(i(a, 1), random::nextGaussian);
+                }),
+                function("core.fail", List.of(STRING), BOOL, a -> {
+                    throw new RuntimeError(s(a, 0));
+                }),
+                function("time.millis", List.of(), "Double",
+                        a -> new Value.DoubleValue(System.nanoTime() / 1_000_000.0)),
                 function("array.identity", List.of(INT), "Array<Array<Double>>", a -> {
                     int size = checkSize(i(a, 0));
                     checkSize((long) size * size);
@@ -225,6 +239,12 @@ public final class NativeLibrary {
 
     private static Value filled(int size, Value value) {
         return new Value.ArrayValue(Collections.nCopies(checkSize(size), value));
+    }
+
+    private static Value doubles(int size, java.util.function.DoubleSupplier next) {
+        java.util.ArrayList<Value> values = new java.util.ArrayList<>(checkSize(size));
+        for (int at = 0; at < size; at++) values.add(new Value.DoubleValue(next.getAsDouble()));
+        return new Value.ArrayValue(values);
     }
 
     private static final int MAX_INPUT = 1 << 20;

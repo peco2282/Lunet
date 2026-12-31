@@ -272,6 +272,20 @@ public final class SourceParser {
                 while (index < source.length() && source.charAt(index) != '\n') index++;
                 continue;
             }
+            if (source.startsWith("/*", index)) {
+                int end = source.indexOf("*/", index + 2);
+                if (end < 0) throw error(line, index - lineStart + 1, "Unterminated comment");
+                for (; index < end; index++) {
+                    if (source.charAt(index) == '\n') {
+                        line++;
+                        lineStart = index + 1;
+                        newline = true;
+                    }
+                }
+                index = end + 2;
+                space = true;
+                continue;
+            }
             int column = index - lineStart + 1;
             int start = index;
             Kind kind;
@@ -296,9 +310,12 @@ public final class SourceParser {
                     }
                 }
                 text = source.substring(start, index);
-                if (!text.matches(kind == Kind.INT ? "[0-9]+" : "[0-9]+\\.[0-9]+([eE][+-]?[0-9]+)?")) {
+                // `1_000_000`: a separator stands only between two digits
+                String digits = "[0-9]+(_[0-9]+)*";
+                if (!text.matches(kind == Kind.INT ? digits : digits + "\\." + digits + "([eE][+-]?[0-9]+)?")) {
                     throw error(line, column, "Invalid number: " + text);
                 }
+                text = text.replace("_", "");
             } else if (c == '"' || source.startsWith("$\"", index)) {
                 kind = c == '"' ? Kind.STRING : Kind.TEMPLATE;
                 index += c == '"' ? 1 : 2;
@@ -460,11 +477,11 @@ public final class SourceParser {
         }
         advance();
         if (target.kind.equals("Member") && !target.properties.containsKey("call")) {
-            if (!operator.text.equals("=") && !operator.text.equals("??=")) {
-                throw error(operator, operator.text + " works on variables only");
-            }
-            SourceNode result = new SourceNode(operator.text.equals("=") ? "FieldAssignment" : "NullCoalescingFieldAssignment")
+            SourceNode result = new SourceNode(operator.text.equals("??=") ? "NullCoalescingFieldAssignment" : "FieldAssignment")
                     .at(start).with("name", target.property("name")).add("receiver", target.child("receiver"));
+            if (!operator.text.equals("=") && !operator.text.equals("??=")) {
+                result.with("operator", operator.text).with("broadcast", "true");
+            }
             return result.add("value", expression());
         }
         if (!target.kind.equals("VariableReference")) throw error(start, "This cannot be assigned to");

@@ -1,0 +1,142 @@
+// 数値計算の関数。Lunet 自身で書いています。分散などは要素数で割ります
+
+native fn fail(message: String): Bool = "core.fail"
+native fn randomUniform(seed: Int, size: Int): Array<Double> = "array.random"
+native fn randomNormal(seed: Int, size: Int): Array<Double> = "array.randomNormal"
+native fn tableLines(text: String): Array<String> = "string.lines"
+native fn tableNumber(text: String): Double = "string.toDouble"
+
+// 等間隔の列
+fn linspace(start: Double, end: Double, count: Int): Array<Double> {
+    if count < 2 { return count == 1 ? [start] : [] as Array<Double> }
+    val step = (end - start) / (count - 1).toDouble()
+    return (0 ..< count).map((i) => i == count - 1 ? end : start + step * i.toDouble())
+}
+
+fn arange(start: Double, end: Double, step: Double): Array<Double> {
+    if step == 0.0 { fail("arange needs a step other than 0") }
+    val count = ((end - start) / step).ceil()
+    return (0 ..< count).map((i) => start + step * i.toDouble())
+}
+
+// 要素ごと
+fn minimum(a: Array<Double>, b: Array<Double>): Array<Double> {
+    if a.length != b.length { fail("Array lengths differ") }
+    return (0 ..< a.length).map((i) => a[i] < b[i] ? a[i] : b[i])
+}
+
+fn maximum(a: Array<Double>, b: Array<Double>): Array<Double> {
+    if a.length != b.length { fail("Array lengths differ") }
+    return (0 ..< a.length).map((i) => a[i] > b[i] ? a[i] : b[i])
+}
+
+fn clip(values: Array<Double>, lower: Double, upper: Double): Array<Double> =
+    values.map((v) => v < lower ? lower : v > upper ? upper : v)
+
+// 統計
+/** q は 0 から 100。間の値は直線で補います */
+fn percentile(values: Array<Double>, q: Double): Double {
+    if values.length == 0 { fail("percentile of an empty array") }
+    if q < 0.0 || q > 100.0 { fail("percentile needs 0 to 100") }
+    val ordered = values.sorted()
+    val position = q / 100.0 * (ordered.length - 1).toDouble()
+    val below = position.floor()
+    val above = position.ceil()
+    return ordered[below] + (ordered[above] - ordered[below]) * (position - below.toDouble())
+}
+
+fn covariance(a: Array<Double>, b: Array<Double>): Double {
+    if a.length != b.length { fail("Array lengths differ") }
+    val products = (a - a.mean()) * (b - b.mean())
+    return products.mean()
+}
+
+fn correlation(a: Array<Double>, b: Array<Double>): Double {
+    val spread = a.std() * b.std()
+    if spread == 0.0 { fail("correlation needs values that differ") }
+    return covariance(a, b) / spread
+}
+
+/** 平均 0、標準偏差 1 にそろえます */
+fn standardize(values: Array<Double>): Array<Double> {
+    val spread = values.std()
+    if spread == 0.0 { fail("standardize needs values that differ") }
+    return (values - values.mean()) / spread
+}
+
+/** 最小二乗法で y = 傾き * x + 切片 を当てはめ、[傾き, 切片] を返します */
+fn fitLine(x: Array<Double>, y: Array<Double>): Array<Double> {
+    val variance = x.variance()
+    if variance == 0.0 { fail("fitLine needs x values that differ") }
+    val slope = covariance(x, y) / variance
+    return [slope, y.mean() - slope * x.mean()]
+}
+
+// 線形代数
+fn checkSquare(m: Array<Array<Double>>) {
+    if m.any((row) => row.length != m.length) { fail("The matrix must be square") }
+}
+
+/** 掃き出し法。左の n 列を単位行列にした表を返します。解けなければエラーです */
+fn eliminate(table: Array<Array<Double>>, n: Int): Array<Array<Double>> {
+    var rows = table
+    for column in 0 ..< n {
+        var pivot = column
+        for row in column + 1 ..< n {
+            if rows[row][column].abs() > rows[pivot][column].abs() { pivot = row }
+        }
+        if rows[pivot][column].abs() < 0.000000000001 { fail("The matrix is singular") }
+        val chosen = rows[pivot] / rows[pivot][column]
+        rows = rows.updated(pivot, rows[column]).updated(column, chosen)
+        for row in 0 ..< n {
+            if row != column { rows = rows.updated(row, rows[row] - chosen * rows[row][column]) }
+        }
+    }
+    return rows
+}
+
+/** 連立方程式 a x = b を解きます */
+fn solve(a: Array<Array<Double>>, b: Array<Double>): Array<Double> {
+    checkSquare(a)
+    if b.length != a.length { fail("Array lengths differ") }
+    val table = (0 ..< a.length).map((i) => a[i].append(b[i]))
+    return eliminate(table, a.length).column(a.length)
+}
+
+fn inverse(m: Array<Array<Double>>): Array<Array<Double>> {
+    checkSquare(m)
+    val n = m.length
+    val table = (0 ..< n).map((i) => m[i].concat((0 ..< n).map((j) => i == j ? 1.0 : 0.0)))
+    return eliminate(table, n).map((row) => row.drop(n))
+}
+
+fn det(m: Array<Array<Double>>): Double {
+    checkSquare(m)
+    var rows = m
+    var result = 1.0
+    val n = m.length
+    for column in 0 ..< n {
+        var pivot = column
+        for row in column + 1 ..< n {
+            if rows[row][column].abs() > rows[pivot][column].abs() { pivot = row }
+        }
+        if rows[pivot][column] == 0.0 { return 0.0 }
+        if pivot != column {
+            val moved = rows[pivot]
+            rows = rows.updated(pivot, rows[column]).updated(column, moved)
+            result = -result
+        }
+        result *= rows[column][column]
+        for row in column + 1 ..< n {
+            rows = rows.updated(row, rows[row] - rows[column] * (rows[row][column] / rows[column][column]))
+        }
+    }
+    return result
+}
+
+// CSV の形の文字列を数の表にします。header が真なら 1 行目を読み飛ばします
+fn parseTable(text: String, header: Bool): Array<Array<Double>> {
+    val rows = tableLines(text.trim())
+    val body = header ? rows.drop(1) : rows
+    return body.map((line) => line.split(",").map((cell) => tableNumber(cell.trim())))
+}
