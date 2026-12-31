@@ -70,28 +70,99 @@ public final class SelfCompileTest {
 
             // without leave
             Path closed = Files.writeString(folder.resolve("closed.ln"), "native fn run(command: Array<String>): Int = \"system.run\"\nprint(run([\"x\"]))");
-            expect(1, "Lunet: Running programs is off; build with --allow-run\n  at closed.ln:2:7\n", run(self, "--run", closed.toString()));
+            expect(1, "Lunet: Running programs is off; build with --allow-run\n  at closed.ln:2:7\n", run(self, closed.toString()));
             expect(1, "Lunet: Running programs is off; run with --allow-run\n  at closed.ln:2:7\n", java("--vm", closed.toString()));
             expect(1, "Lunet: Running programs is off; run with --allow-run\n  at closed.ln:2:7\n", java(closed.toString()));
             Path leaving = Files.writeString(folder.resolve("leaving.ln"), "native fn exit(code: Int): Bool = \"system.exit\"\nnative fn run(command: Array<String>): Int = \"system.run\"\n"
                     + "print(run([\"no-such-program-here\"]))\nif true { defer { print(1) }\nexit(3) }");
             for (String mode : List.of("--vm", "--allow-run")) expect(3, "-1\n", java("--allow-run", mode, leaving.toString()));
-            expect(3, "-1\n", run(self, "--allow-run", "--run", leaving.toString()));
+            expect(3, "-1\n", run(self, "--allow-run", leaving.toString()));
 
             // what it says about mistakes
             Path wrong = Files.writeString(folder.resolve("wrong.ln"), "val a: Int = true\nval b: String = 1");
             expect(1, "Lunet: wrong.ln:1:14: Value of 'a' must be Int, not Bool\nwrong.ln:2:17: Value of 'b' must be String, not Int\n", run(self, wrong.toString()));
+            expect(1, "Lunet: wrong.ln:1:14: Value of 'a' must be Int, not Bool\nwrong.ln:2:17: Value of 'b' must be String, not Int\n", run(self, "--check", wrong.toString()));
             Path unknown = Files.writeString(folder.resolve("unknown.ln"), "native fn f(): Int = \"no.such\"\nprint(f())");
             expect(1, "Lunet: Unknown native function: no.such\n", run(self, unknown.toString()));
             expect(0, "", run(self, "--check", source.toString()));
             Result usage = run(self);
             if (usage.status != 2 || !usage.text.startsWith("Usage: lunet")) throw new AssertionError(usage.toString());
+            for (String[] mixed : new String[][] {{"--test"}, {"--check", source.toString(), "x"}, {"--test", "--check", "x"}, {"--no-such", source.toString()}}) {
+                List<String> command = new ArrayList<>(List.of(self));
+                command.addAll(List.of(mixed));
+                if (run(command.toArray(String[]::new)).status != 2) throw new AssertionError(command.toString());
+            }
+            expect(0, "lunet 0.1.0\n", run(self, "--version"));
+            capturing(self);
+            testing(self);
             System.out.println("The compiler written in Lunet compiles itself");
         } finally {
             try (var files = Files.walk(folder)) {
                 for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);
             }
         }
+    }
+
+    /** Programs whose output is taken, and folders, the same in every way of running. */
+    private static void capturing(String self) throws Exception {
+        String library = Path.of("stdlib").toAbsolutePath().toString().replace('\\', '/');
+        Path source = Files.writeString(folder.resolve("capture.ln"), "import \"" + library + "/system.ln\"\nimport \"" + library + "/files.ln\"\nimport \"" + library + "/io.ln\"\n" + """
+                val words = args()
+                if words.length > 1 {
+                    if words[1] == "wait" { while true { } }
+                    if words[1] == "much" { for i in 0 ..< 30000 { print("0123456789012345678901234567890123456789") } }
+                    while hasLine() { print("<" + readLine() + ">") }
+                    printError("told " + words[1])
+                    exit(words[1].length())
+                }
+                val self = words[0]
+                val one = output([self, self, "a/b c"], "x\\ny")
+                print([one.code.toString(), one.text, one.errors])
+                print(output(["no-such-program-here"]))
+                print(outputs([[self, self, "a"], [self, self, "bb"], [self, self, "ccc"]], ["1", "", "3"], 2).map((each) => each.code.toString() + each.text.trim()))
+                print(outputs([[self, self, "wait"], [self, self, "z"]], seconds = 3).map((each) => each.code))
+                print(outputs([]))
+                val folder = temporaryDirectory()
+                print(listFiles(folder))
+                createDirectory(folder + "/x")
+                createDirectory(folder + "/x/")
+                writeFile(folder + "/x/file", "1")
+                print(listFiles(folder))
+                deleteFile(folder + "/x/file")
+                deleteDirectory(folder + "/x")
+                deleteDirectory(folder)
+                print(fileExists(folder))
+                output([self, self, "much"])
+                """);
+        Path program = folder.resolve("capture.exe");
+        expect(0, "", run(self, "--allow-files", "--allow-run", "--native", program.toString(), source.toString()));
+        String expected = "[5, <x>\n<y>\n, told a/b c\n]\nOutput(-1, , )\n[1<1>, 2, 3<3>]\n[-2, 1]\n[]\n[]\n[x]\nfalse\nLunet: The output of a program is too long\n  at system.ln:";
+        List<Result> results = List.of(run(program.toString(), program.toString()), java("--allow-files", "--allow-run", source.toString(), program.toString()),
+                java("--allow-files", "--allow-run", "--vm", source.toString(), program.toString()));
+        for (Result result : results) {
+            if (result.status != 1 || !result.text.startsWith(expected)) throw new AssertionError(expected + "\nbut got\n" + result.text);
+        }
+        for (String call : List.of("deleteDirectory(\"no-such\")", "deleteDirectory(\"\")", "createDirectory(\"no/such/one\")", "createDirectory(\"\")", "createDirectory(\"a\\u{0}b\")",
+                "outputs([[]])", "outputs([[\"x\"]], [\"1\", \"2\"])")) {
+            Path bad = Files.writeString(folder.resolve("bad.ln"), "import \"" + library + "/system.ln\"\nimport \"" + library + "/files.ln\"\n" + call);
+            Result java = java("--allow-files", "--allow-run", bad.toString());
+            if (java.status != 1) throw new AssertionError(call + "\n" + java.text);
+            expect(1, java.text, run(self, "--allow-files", "--allow-run", bad.toString()));
+        }
+    }
+
+    private static void testing(String self) throws Exception {
+        Path tests = Files.createDirectory(folder.resolve("tests"));
+        Files.writeString(tests.resolve("good.ln"), "import \"helper.ln\"\nprint(twice(2)) //> 4\nprint(\"\") //>\n//---\nval a: Int = true\n//! good.ln:1:14: Value of 'a' must be Int, not Bool\n"
+                + "//---\nprint(1)\nprint(1 / 0)\n//> 1\n//! Division by zero\n//!   at good.ln:2:9\n");
+        Files.writeString(tests.resolve("helper.ln"), "fn twice(n: Int): Int = n * 2");
+        Files.writeString(tests.resolve("only_test.ln"), "assert(1 + 1 == 2)\nprint(\"anything\")");
+        expect(0, "4/4 passed\n", run(self, "--test", tests.toString()));
+        Path bad = Files.writeString(folder.resolve("bad.ln"), "print(1) //> 2\n//---\nassert(false)\n//---\nprint(1) //> 1\n//! never\n//---\nprint(1) //> 1\n//> 2\n");
+        expect(1, "FAILED " + bad + ":1: line 1\n    expected: 2\n    actual:   1\nFAILED " + bad + ":3: ends with 1\n    Assertion failed\n      at bad.ln:1:1\nFAILED " + bad
+                + ":5: error line 1\n    expected: never\n    actual:   (nothing)\nFAILED " + bad + ":8: line 2\n    expected: 2\n    actual:   (nothing)\n0/4 passed\n", run(self, "--test", bad.toString()));
+        Path none = Files.writeString(folder.resolve("nothing.ln"), "");
+        expect(1, "Lunet: No tests; a test has //> or //! lines, or is in a file named *_test.ln\n", run(self, "--test", none.toString()));
     }
 
     private record Result(int status, String text) {}

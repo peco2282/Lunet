@@ -2,4 +2,6 @@
 
 native fn hasLine(): Bool = "io.hasLine"
 native fn readLine(): String = "io.readLine"
+/** 1行をエラー出力に書きます */
+native fn printError(message: String): Bool = "io.writeError"
 native fn args(): Array<String> = "io.args"

@@ -446,6 +446,7 @@ for i in 0..<5 {
 | `languages/Lunet.runtime/run.py` | Javaを一時ディレクトリへコンパイルする開発用ランチャー |
 | `languages/Lunet.sandbox/models/Lunet.sandbox.mps` | サンプルAST |
 | `compiler/` | Lunetで書いたコンパイラ。自分自身をコンパイルでき、できた実行ファイルはJavaなしで動く（[使い方](docs/NATIVE.md#lunetで書いたコンパイラ)） |
+| `bootstrap/` | Javaを使わずに`lunet`を作るためのCのソース（生成物）とスクリプト |
 | `tests/` | Javaランタイムテストと保存モデルの構造契約テスト（MPS型推論実行とは別） |
 
 ## 式の入力
@@ -464,7 +465,7 @@ for i in 0..<5 {
 
 ## テキストの .ln を実行する
 
-型検査まで済んだプログラムは、`lunet --build out.lnc main.ln`で独自形式の`.lnc`に書き出し、`lunet out.lnc`で実行できます（[テキスト構文](docs/TEXT_SYNTAX.md)）。中身は独自の命令列で、JVMの機械語に変換して実行します。保存せずに速く実行するには`lunet --vm main.ln`を使います。仕組みと測定結果は[命令列とVM](docs/BYTECODE.md)にあります。`lunet --native out main.ln`では、Cコンパイラを使って、Javaなしで動く実行ファイルを作れます（試作。[Cへの変換](docs/NATIVE.md)）。同じ変換をLunetで書いたコンパイラもあり、作り方も同じ文書にあります。
+型検査まで済んだプログラムは、`lunet --build out.lnc main.ln`で独自形式の`.lnc`に書き出し、`lunet out.lnc`で実行できます（[テキスト構文](docs/TEXT_SYNTAX.md)）。中身は独自の命令列で、JVMの機械語に変換して実行します。保存せずに速く実行するには`lunet --vm main.ln`を使います。仕組みと測定結果は[命令列とVM](docs/BYTECODE.md)にあります。`lunet --native out main.ln`では、Cコンパイラを使って、Javaなしで動く実行ファイルを作れます（試作。[Cへの変換](docs/NATIVE.md)）。同じ変換をLunetで書いたコンパイラもあり、Javaを使わずに、Cコンパイラだけで作成・実行・テストができます（`bootstrap/build.cmd`で`bin/lunet.exe`を作る。[使い方](docs/NATIVE.md#lunetで書いたコンパイラ)）。
 
 ```powershell
 python languages/Lunet.runtime/run.py examples/hello.ln

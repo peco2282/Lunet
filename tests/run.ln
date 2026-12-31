@@ -1,0 +1,71 @@
+// Java を使わない確認をまとめて行います。先に bootstrap/build で bin/lunet を作ります。
+//   bin/lunet --allow-files --allow-run tests/run.ln
+import "../stdlib/io.ln"
+import "../stdlib/files.ln"
+import "../stdlib/system.ln"
+
+fn windows(): Bool = env("OS") == "Windows_NT"
+
+val runtime = "languages/Lunet.runtime/src/lunet/runtime/lunet.c"
+val lunet = if fileExists("bin/lunet.exe") then "bin/lunet.exe" else "bin/lunet"
+val leave = ["--allow-files", "--allow-run"]
+var failures = 0
+
+fn plain(text: String): String = text.split("\r\n").join("\n")
+
+fn report(name: String, good: Bool, told: String) {
+    if good { print("ok      " + name) }
+    else {
+        failures += 1
+        print("FAILED  " + name + "\n" + told)
+    }
+}
+
+fn testing(folder: String): Array<String> = [lunet, "--test", "--runtime", runtime, folder]
+
+fn saved(folder: String, result: Output) {
+    report(folder + ": " + result.text.trim().split("\n").reversed()[0].trim(), result.code == 0, result.text + result.errors)
+}
+
+fn examples() {
+    val names = listFiles("examples").filter((name) => name.endsWith(".ln"))
+    val results = outputs(names.map((name) => [lunet, "--portable", "--runtime", runtime, "examples/" + name].concat(name == "greet.ln" ? ["Hi"] : [])),
+        names.map((name) => name == "greet.ln" ? "Alice\n3\nBob\n4\n\n" : ""))
+    for i in 0 ..< names.length {
+        val expected = readFile("tests/expected/" + names[i].removeSuffix(".ln") + ".txt")
+        report("examples/" + names[i], results[i].code == 0 && plain(results[i].text) == plain(expected), results[i].text + results[i].errors)
+    }
+}
+
+fn bootstrap(target: String): Array<String> {
+    val chosen = env("LUNET_CC").trim()
+    val compilers = if chosen != "" then [chosen.split(" ")] else [["clang"], ["gcc"], ["cc"], ["zig", "cc"]]
+    val compiler = compilers.find((each) => output(each.append("--version")).code == 0) ?: ["cc"]
+    return compiler.concat(["-std=gnu11", "-O1", "-ffp-contract=off", "-fno-math-errno", "-w", "bootstrap/lunet.c", "-o", target])
+        .concat(windows() ? ["-lshell32"] : ["-lm", "-lpthread"])
+}
+
+/** bootstrap/lunet.c から作った lunet と bin/lunet が、今のコンパイラを同じ C にすること。何世代作り直しても同じになります */
+fn generations(first: String, folder: String) {
+    val written = outputs([first, lunet].map((each) => [each].concat(leave)
+        .concat(["--runtime", runtime, "--emit-c", folder + (each == first ? "/a.c" : "/b.c"), "compiler/lunet.ln"])))
+    // 1つの文字列で読むには長すぎます
+    val same = output(windows() ? ["fc", "/b", folder.split("/").join("\\") + "\\a.c", folder.split("/").join("\\") + "\\b.c"]
+        : ["cmp", folder + "/a.c", folder + "/b.c"])
+    report("the compiler compiles itself", written.all((each) => each.code == 0) && same.code == 0,
+        written.map((each) => each.errors).join("") + "Run bootstrap/build again if the compiler changed")
+}
+
+val folder = temporaryDirectory()
+val first = folder + "/first.exe"
+// 時間のかかるものを同時に動かします。1つ目のほかは、ほとんど CPU を1つしか使いません
+val slow = outputs([testing("tests/conformance"), bootstrap(first)])
+saved("tests/conformance", slow[0])
+report("bootstrap/lunet.c", slow[1].code == 0, slow[1].errors)
+if slow[1].code == 0 { generations(first, folder) }
+for name in listFiles(folder) { deleteFile(folder + "/" + name) }
+deleteDirectory(folder)
+examples()
+saved("tests/samples", output(testing("tests/samples")))
+print(failures == 0 ? "All passed" : $"${failures} failed")
+exit(failures == 0 ? 0 : 1)

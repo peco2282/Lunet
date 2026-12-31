@@ -2,6 +2,17 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## Javaなしで作成・実行・テストする（2026-12-31、`native-c`ブランチ）
+
+- `bootstrap/build.cmd`（Linux・macOSは`build.sh`）で、Cコンパイラだけから`bin/lunet`を作れる。元になる`bootstrap/lunet.c`は、コンパイラを自分自身でCにしたもの（約2.3MB）。
+- Lunet版の`lunet main.ln`は、エラーを調べるだけでなく実行するようになった。以前の`--run`はなくした。調べるだけなら`--check`。
+- `lunet --test`を加えた。期待する出力とエラーをソースに`//>`と`//!`で書く（[書き方](TEXT_SYNTAX.md#テスト)）。
+- `tests/conformance/`に、Javaのテストのプログラム693個と結果を保存した。`tests/run.ln`が、これと`examples/`、`tests/samples/`、自分自身のコンパイルを、Javaを使わずに確かめる。
+- 加えた関数: `output`、`outputs`、`createDirectory`、`deleteDirectory`、`temporaryDirectory`、`printError`。直した誤り: Windowsの実行ファイルの`run`が、`bin/x.exe`のように`/`で書いた相対パスのプログラムを始められなかった。
+- Java版はそのまま残している。残る役目は[道筋](NATIVE.md#javaから離れるまでの道筋)に書いた。
+- 検証（Windows、clang 22）: `tests/run_tests.py`が75/75成功。`tests/run.ln`もすべて成功（約1分）。
+- 未確認: LinuxとmacOSでの実行（`build.sh`も含む。`bootstrap/lunet.c`が`zig cc`でx86-64とARM64のLinux、ARM64のmacOS向けにコンパイルできることだけを確認）、`clang`以外での`build.cmd`、MPS。
+
 ## コンパイラを書いて見つけた不便の残り（2026-12-31、`native-c`ブランチ）
 
 - [残項目](BACKLOG.md)の「コンパイラを書いて見つけたこと」に残っていた16項目を直した。Java版とLunet版の両方で、書き方は[テキスト構文](TEXT_SYNTAX.md)に書いた。

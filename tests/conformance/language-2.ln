@@ -1,0 +1,608 @@
+fn f(): Int { return "x" }
+//! language-2.ln:1:22: Return value must be Int, not String
+//---
+if false { val a: Int = true }
+//! language-2.ln:1:25: Value of 'a' must be Int, not Bool
+//---
+fn f(): Int { }
+//! language-2.ln:1:4: Function 'f' may finish without return
+//---
+fn f(n: Int): Int { if n > 0 { return 1 } }
+//! language-2.ln:1:4: Function 'f' may finish without return
+//---
+fn f(): Int { while true { break }
+ }
+//! language-2.ln:1:4: Function 'f' may finish without return
+//---
+fn f(n: Int): Int { if n > 0 { return 1 } else { return 2 } }
+val r = f(0)
+print(r)
+//> 2
+//---
+fn f(): Int { while true { while true { break }
+ return 3 } }
+val r = f()
+print(r)
+//> 3
+//---
+fn f(s: String): String = s
+val r = f(")")
+print(r)
+//> )
+//---
+val c = true
+val r = c ? "+" : "-"
+print(r)
+//> +
+//---
+val r = ["]", "("]
+print(r)
+//> [], (]
+//---
+val a = 1 "}"
+//! language-2.ln:1:11: Expected a new line or ';' before '}'
+//---
+fn f(): Result<Int, String> = Success(1)
+fn g(b: Bool): Result<Int, String> { return Success(if b then f()? else 2) }
+val r = g(true)
+print(r)
+//> Success(1)
+//---
+val n = 1
+print($"a ${1a}")
+//! language-2.ln:2:7: Invalid number: 1a
+//---
+val n = 1
+print($"${nope}")
+//! language-2.ln:2:7: Unknown variable: nope
+//---
+}
+fn f(): Int = 1
+//! language-2.ln:1:1: Expected a statement
+//---
+print(1
+//! language-2.ln:3:1: Expected ')'
+//---
+val a = [1, 2
+print(a)
+//! language-2.ln:2:1: Expected ']'
+//---
+if true {
+  print(1)
+//! language-2.ln:4:1: Missing '}'
+//---
+if (1 == 1) print(1)
+//! language-2.ln:1:13: Expected '{'
+//---
+val a 1
+//! language-2.ln:1:7: Expected '='
+//---
+val a: Integer = 1
+//! language-2.ln:1:8: Expected a type, but 'Integer' is not one
+//---
+fn f(a) : Int = 1
+//! language-2.ln:1:7: Expected ':'
+//---
+fn f() = 1
+//! language-2.ln:1:8: Expected ':' and a result type, or a block
+//---
+fn f(): Int {
+  fn g(): Int = 1
+}
+//! language-2.ln:2:3: Functions and types can only be declared at the top level
+//---
+fn f(): Int = 1
+val a = f
+//! language-2.ln:2:9: Call 'f' with (), or refer to it with ::
+//---
+var a = 1
+a++
+//! language-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+print(1) print(2)
+//! language-2.ln:1:10: Expected a new line or ';' before 'print'
+//---
+val a = 1 +
+//! language-2.ln:3:1: Expected a value
+//---
+val a = 1 === 1
+//! language-2.ln:1:13: Expected a value
+//---
+for (i in 0 ..< 3) { }
+//! language-2.ln:1:5: Expected a name
+//---
+val a = 1
+    + 2
+//! language-2.ln:2:5: Expected a statement
+//---
+print("a)
+print(1)
+//! language-2.ln:1:7: Unterminated string
+//---
+else { }
+//! language-2.ln:1:1: Expected a value
+//---
+val f = (x) = x
+//! language-2.ln:1:10: Unknown variable: x
+//---
+print(1)
+return
+//! language-2.ln:2:1: return is only allowed inside a function
+//---
+val a = b
+print(a)
+val c = d
+//! language-2.ln:1:9: Unknown variable: b
+//! language-2.ln:3:9: Unknown variable: d
+//---
+val r = 1.5 + 2.25
+print(r)
+//> 3.75
+//---
+val r = 7.5 % 2.0
+print(r)
+//> 1.5
+//---
+val r = -(1.0 / 4.0)
+print(r)
+//> -0.25
+//---
+val r = -0.0 == 0.0
+print(r)
+//> true
+//---
+var x = 2.0
+x *= 3.0
+x -= 0.5
+val r = x
+print(r)
+//> 5.5
+//---
+val r = 3.toDouble() / 2.0
+print(r)
+//> 1.5
+//---
+val r = (2.5).round() * 100 + (-2.7).toInt() * 10 + (-2.5).floor()
+print(r)
+//> 277
+//---
+val r = (9.0).sqrt()
+print(r)
+//> 3.0
+//---
+val r = [3.0, 1.0].sorted()
+print(r)
+//> [1.0, 3.0]
+//---
+val r = [1.5, 2.0].sum()
+print(r)
+//> 3.5
+//---
+val xs: Array<Double> = []
+val r = xs.sum()
+print(r)
+//> 0.0
+//---
+val r = "abc" < "abd"
+print(r)
+//> true
+//---
+val r = [1, 2, 3, 4].slice(1, 3)
+print(r)
+//> [2, 3]
+//---
+val r = [1, 2, 3].slice(3, 3).length
+print(r)
+//> 0
+//---
+val r = ["a", "b"].indexOf("b") * 10 + [1].indexOf(2)
+print(r)
+//> 9
+//---
+val a = [1].slice(1, 0)
+//! slice out of range: 1 to 0
+//!   at language-2.ln:1:13
+//---
+val a = [1].indexOf("x")
+//! language-2.ln:1:21: Argument of indexOf must be Int, not String
+//---
+var n = 0
+fn f() { }
+fn g(a: Int) { if a > 0 { return }
+ f() }
+g(1)
+g(0)
+val r = n
+print(r)
+//> 0
+//---
+class C(var n: Int) { fn bump() { this.n = this.n + 1 } }
+val c = C(1)
+c.bump()
+val r = c.n
+print(r)
+//> 2
+//---
+fn run(f: (Int) -> Unit) { f(1) }
+class C(var n: Int) { fn add(a: Int) { this.n = this.n + a } }
+val c = C(1)
+run((a) => { c.add(a) })
+run(::c.add)
+val r = c.n
+print(r)
+//> 3
+//---
+val a = 1 + 1.5
+//! language-2.ln:1:13: Right side of + must be Int, not Double
+//---
+val a = 1.5 + 1
+//! language-2.ln:1:15: Right side of + must be Double, not Int
+//---
+val a: Int = 1.5
+//! language-2.ln:1:14: Value of 'a' must be Int, not Double
+//---
+val a = 1.0 / 0.0
+//! Division by zero
+//!   at language-2.ln:1:13
+//---
+val a = 1.0e308 * 10.0
+//! Double overflow
+//!   at language-2.ln:1:17
+//---
+val a = (3.0e9).toInt()
+//! Int overflow
+//!   at language-2.ln:1:17
+//---
+val a = 1.x
+//! language-2.ln:1:11: Int has no member 'x'
+//---
+fn f() { return 1 }
+//! language-2.ln:1:17: Return value must be Unit, not Int
+//---
+fn f(): Int { return }
+//! language-2.ln:1:15: Return value must be Int, not Unit
+//---
+fn f() { }
+val a: Int = f()
+//! language-2.ln:2:14: Value of 'a' must be Int, not Unit
+//---
+val r = [1.0, 2.0] + [0.5, 0.5]
+print(r)
+//> [1.5, 2.5]
+//---
+val a = [1]
+val b = [2]
+val r = a.concat(b)
+print(r)
+//> [1, 2]
+//---
+val a = [[1]]
+val r = a.dot(a)
+print(r)
+//> [[1]]
+//---
+val r = [1.0, 2.0] * 2.0
+print(r)
+//> [2.0, 4.0]
+//---
+val r = 10 - [1, 2]
+print(r)
+//> [9, 8]
+//---
+val r = -[1, -2]
+print(r)
+//> [-1, 2]
+//---
+val r = [7, 8] % [4, 3]
+print(r)
+//> [3, 2]
+//---
+val r = [[1, 2], [3, 4]] + [[10, 20], [30, 40]]
+print(r)
+//> [[11, 22], [33, 44]]
+//---
+val r = 2.0 * [[1.0], [2.0]]
+print(r)
+//> [[2.0], [4.0]]
+//---
+val r = [[1, 2], [3, 4]].dot([[5, 6], [7, 8]])
+print(r)
+//> [[19, 22], [43, 50]]
+//---
+val r = [1.0, 2.0].dot([3.0, 4.0])
+print(r)
+//> 11.0
+//---
+val r = [[1], [2]].toDouble()
+print(r)
+//> [[1.0], [2.0]]
+//---
+val r = [1, 2].mean()
+print(r)
+//> 1.5
+//---
+var a = [1.0, 2.0]
+a += [1.0, 1.0]
+a *= 3.0
+val r = a
+print(r)
+//> [6.0, 9.0]
+//---
+fn twice(a: Array<Double>): Array<Double> = 2.0 * a
+val r = twice([1.5]) + [1.0]
+print(r)
+//> [4.0]
+//---
+val a = [1.0] + [1]
+//! language-2.ln:1:17: Right side of + must be Array<Double>, not Array<Int>
+//---
+val a = [1.0] * 2
+//! language-2.ln:1:17: Right side of * must be Double, not Int
+//---
+val a = 2 * [1.0]
+//! language-2.ln:1:9: Left side of * must be Double, not Int
+//---
+val a = [[1]] + [1.0]
+//! language-2.ln:1:17: Right side of + must be Array<Int>, not Array<Double>
+//---
+val a = ["x"] * 2
+//! language-2.ln:1:15: * needs an array of Int or Double, not Array<String>
+//---
+val a = [1, 2] + [1, 2, 3]
+//! Array lengths differ: 2 and 3
+//!   at language-2.ln:1:16
+//---
+val r = [1, 2] + [10]
+print(r)
+//> [11, 12]
+//---
+val r = [[1, 2], [3, 4]] + [10, 20]
+print(r)
+//> [[11, 22], [13, 24]]
+//---
+val r = [10, 20] - [[1, 2], [3, 4]]
+print(r)
+//> [[9, 18], [7, 16]]
+//---
+val r = [[1], [2]] * [10, 20]
+print(r)
+//> [[10, 20], [20, 40]]
+//---
+val r = [[[1]], [[2]]] + [5]
+print(r)
+//> [[[6]], [[7]]]
+//---
+var a = [[1, 2]]
+a += [1, 1]
+val r = a
+print(r)
+//> [[2, 3]]
+//---
+val r = [[1, 2]] + [1, 1]
+val s = r.transpose()
+print(s)
+//> [[2], [3]]
+//---
+val r = [[1, 2, 3], [4, 5, 6]].transpose()
+print(r)
+//> [[1, 4], [2, 5], [3, 6]]
+//---
+val r = [["a", "b"]].transpose()
+print(r)
+//> [[a], [b]]
+//---
+val a = [[1, 2], [3]].transpose()
+//! Array shapes differ
+//!   at language-2.ln:1:23
+//---
+val a = [1].transpose()
+//! language-2.ln:1:13: transpose needs a matrix, not Array<Int>
+//---
+val a = [[1, 2], [3, 4]] + [1, 2, 3]
+//! Array lengths differ: 2 and 3
+//!   at language-2.ln:1:26
+//---
+var a = [1]
+a += [[1]]
+//! language-2.ln:2:6: Right side of += has more dimensions than Array<Int>
+//---
+val a = [[1, 2]].dot([[1, 2]])
+//! Array lengths differ
+//!   at language-2.ln:1:18
+//---
+val a = [1] / 0
+//! Division by zero
+//!   at language-2.ln:1:13
+//---
+var a = 1
+a += [1]
+//! language-2.ln:2:6: Right side of += must be Int, not Array<Int>
+//---
+val r = [1, 5, 3] > 2
+print(r)
+//> [false, true, true]
+//---
+val r = 2 > [1, 5]
+print(r)
+//> [true, false]
+//---
+val r = [[1.0], [3.0]] <= [2.0]
+print(r)
+//> [[true], [false]]
+//---
+val r = [1, 2, 3] == 2
+print(r)
+//> [false, true, false]
+//---
+val r = ["a", "b"] != ["a", "c"]
+print(r)
+//> [false, true]
+//---
+val r = [1, 2] == [1, 2]
+print(r)
+//> [true, true]
+//---
+val r = ([[1, 2]] == [1, 3]).flatten()
+print(r)
+//> [true, false]
+//---
+val x = [1, 5, 3]
+val r = x.select(x > 2)
+print(r)
+//> [5, 3]
+//---
+val m = [[1, 5], [7, 2]]
+val r = m.select(m > 1).sum()
+print(r)
+//> 14
+//---
+val r = [1, 2, 3, 4, 5, 6].reshape(2, 3)
+print(r)
+//> [[1, 2, 3], [4, 5, 6]]
+//---
+val r = [[1, 2], [3, 4]].flatten()
+print(r)
+//> [1, 2, 3, 4]
+//---
+val r = [[1, 2], [3, 4]].reshape(1, 4)
+print(r)
+//> [[1, 2, 3, 4]]
+//---
+val r = [[1, 2], [3, 4]].sum()
+print(r)
+//> 10
+//---
+val r = [[1, 2], [3, 4]].sum(0)
+print(r)
+//> [4, 6]
+//---
+val r = [[1, 2], [3, 4]].sum(1)
+print(r)
+//> [3, 7]
+//---
+val r = [[1.0, 9.0], [3.0, 4.0]].max(0)
+print(r)
+//> [3.0, 9.0]
+//---
+val r = [[1, 2], [3, 4]].min(1)
+print(r)
+//> [1, 3]
+//---
+val r = [[1, 2], [3, 4]].mean(1)
+print(r)
+//> [1.5, 3.5]
+//---
+val r = [[1, 2], [3, 4]].mean()
+print(r)
+//> 2.5
+//---
+val t: Array<Int> = [[1, 2]].sum(0) + 1
+val r = t
+print(r)
+//> [2, 3]
+//---
+if [1] > 0 { }
+//! language-2.ln:1:8: Condition of if must be Bool, not Array<Bool>
+//---
+val a = [1.0] > 0
+//! language-2.ln:1:17: Right side of > must be Double, not Int
+//---
+val a = [1, 2, 3].reshape(2, 2)
+//! Cannot reshape 3 elements to 2 x 2
+//!   at language-2.ln:1:19
+//---
+val a = [1].sum(0)
+//! language-2.ln:1:13: sum takes an axis only for a matrix, not Array<Int>
+//---
+val a = [[1]].sum(2)
+//! Axis must be 0 or 1, not 2
+//!   at language-2.ln:1:15
+//---
+val a = [1].select([1])
+//! language-2.ln:1:20: Mask of select must be Array<Bool>, not Array<Int>
+//---
+val a = [["x"]].sum()
+//! language-2.ln:1:17: sum needs an array of Int or Double, not Array<Array<String>>
+//---
+val r = [1, 2, 3, 4][1 ..< 3]
+print(r)
+//> [2, 3]
+//---
+val r = [1, 2, 3][0 .. 1]
+print(r)
+//> [1, 2]
+//---
+val r = [[1, 2], [3, 4], [5, 6]][1 .. 2]
+print(r)
+//> [[3, 4], [5, 6]]
+//---
+print(0 .. 2147483647)
+//! Int overflow
+//!   at language-2.ln:1:9
+//---
+print([1, 2][0 .. 2])
+//! Range out of bounds: 0..<3 of 2
+//!   at language-2.ln:1:13
+//---
+print(0 .. 1.5)
+//! language-2.ln:1:12: End of a range must be Int, not Double
+//---
+val r = [[1, 2], [3, 4], [5, 6]][1 ..< 3]
+print(r)
+//> [[3, 4], [5, 6]]
+//---
+val r0 = 0 ..< 2
+val r = [7, 8, 9][r0]
+print(r)
+//> [7, 8]
+//---
+val r = "lunet"[1]
+print(r)
+//> u
+//---
+val r = "lunet"[1 ..< 3]
+print(r)
+//> un
+//---
+val r = "ab".chars()
+print(r)
+//> [a, b]
+//---
+var n = 0
+for c in "banana".chars() { if c == "a" { n += 1 } }
+val r = n
+print(r)
+//> 3
+//---
+val x = [1, 5, 9]
+val r = x.select(x > 1 & x < 9)
+print(r)
+//> [5]
+//---
+val r = [true, false] | [false, false]
+print(r)
+//> [true, false]
+//---
+val r = !([1, 2] > 1)
+print(r)
+//> [true, false]
+//---
+val r = true & false | true
+print(r)
+//> true
+//---
+val r = [1.0, 4.0].sqrt()
+print(r)
+//> [1.0, 2.0]
+//---
+val r = [[-1, 2]].abs()
+print(r)
+//> [[1, 2]]
+//---
+val r = [1.5, -1.5].round()
+print(r)
+//> [2, -1]
+//---
+val r = (0.0).exp() + (1.0).log() + (0.0).sin() + (0.0).cos()
+print(r)
+//> 2.0

@@ -1,0 +1,943 @@
+fn deep(n: Int): Int = deep(n + 1) + 1
+val t = async 1
+print(await t as Int)
+val u = async [1, 2][5]
+print(await u as Int)
+//> 1
+//! Array index out of bounds
+//!   at programs-2.ln:4:21
+//---
+var i = 0
+while i < 40 {
+val t = async 1
+i += 1 }
+//! Task limit exceeded (32)
+//!   at programs-2.ln:3:9
+//---
+fn spin(): Int {
+var i = 0
+while true { i = (i + 1) % 1000 }
+return i
+}
+val t = async spin()
+cancel t
+print("end")
+//> end
+//---
+fn spin(n: Int): Int = n == 0 ? 1 : spin(n - 1)
+fn long(): Int {
+while true { spin(10) }
+return 1 }
+val t = async long()
+cancel t
+print("end")
+//> end
+//---
+fn fib(n: Int): Int = n < 2 ? n : fib(n - 1) + fib(n - 2)
+val r = taskScope as Int {
+val a = async fib(12)
+val b = async fib(13)
+yield (await a as Int) + (await b as Int) }
+print(r)
+//> 377
+//---
+val r = taskScope as String { yield "x" }
+print(r)
+//> x
+//---
+val r = taskScope as Int { print("in") }
+print(r)
+//> in
+//! taskScope completed without yield
+//!   at programs-2.ln:1:9
+//---
+fn spin(): Int {
+var i = 0
+while true { i = (i + 1) % 1000 }
+return i
+}
+val r = taskScope as Int {
+val t = async spin()
+print("in") }
+print(r)
+//> in
+//! taskScope completed without yield
+//!   at programs-2.ln:6:9
+//---
+fn spin(): Int {
+var i = 0
+while true { i = (i + 1) % 1000 }
+return i
+}
+fn f(): Int {
+val r = taskScope as Int {
+val t = async spin()
+return 5 }
+return r }
+print(f())
+//> 5
+//---
+fn spin(): Int {
+var i = 0
+while true { i = (i + 1) % 1000 }
+return i
+}
+for i in 0 ..< 3 {
+val r = taskScope as Int {
+val t = async spin()
+if i == 1 { break }
+continue }
+print(r) }
+print("end")
+//> end
+//---
+fn spin(): Int {
+var i = 0
+while true { i = (i + 1) % 1000 }
+return i
+}
+fn bad(n: Int): Int = 1 / n
+val r = taskScope as Int {
+val t = async spin()
+yield bad(0) }
+print(r)
+//! Division by zero
+//!   at programs-2.ln:6:25 in bad
+//---
+fn spin(): Int {
+var i = 0
+while true { i = (i + 1) % 1000 }
+return i
+}
+fn bad(n: Int): Int = 1 / n
+val r = taskScope as Int {
+val t = async bad(0)
+val u = async spin()
+yield 1 }
+print(r)
+//! Division by zero
+//!   at programs-2.ln:6:25 in bad
+//---
+val r = taskScope as Int {
+defer { print("out") }
+val q = taskScope as Int { yield 2 }
+yield q + 1 }
+print(r)
+//> out
+//> 3
+//---
+val r = taskScope as Int {
+val xs = collect as Array<Int> { for i in 0 ..< 3 { yield i } }
+yield xs.sum() }
+print(r)
+//> 3
+//---
+fn spin(): Int {
+var i = 0
+while true { i = (i + 1) % 1000 }
+return i
+}
+fn bad(n: Int): Int = 1 / n
+val t = async spin()
+cancel t
+print(bad(0))
+//! Division by zero
+//!   at programs-2.ln:6:25 in bad
+//---
+fn f(): Int = taskScope as Int { yield 3 }
+val t = async f()
+print(await t as Int)
+//> 3
+//---
+fn f(n: Int): Int { var t = 0
+for i in 0 .. n { if i == 3 { continue }
+t += i }
+return t }
+print([f(-1), f(0), f(9)])
+val xs = [1, 2, 3, 4]
+val r = 1 .. 2
+print(xs[r])
+print(xs[0 .. xs.length - 1])
+print(2 in r)
+print(3 in 1 .. 2)
+print(3 in 1 .. 3)
+for i in 0 .. xs.length - 1 { print(xs[i]) }
+fn g(n: Int): IntRange = 0 .. n
+print(g(4))
+//> [0, 0, 42]
+//> [2, 3]
+//> [1, 2, 3, 4]
+//> true
+//> false
+//> true
+//> 1
+//> 2
+//> 3
+//> 4
+//> 0..<5
+//---
+fn last(): Int = 2147483647
+for i in 2147483645 .. last() - 1 { print(i) }
+for i in 0 .. last() { print(i) }
+//> 2147483645
+//> 2147483646
+//! Int overflow
+//!   at programs-2.ln:3:12
+//---
+val xs = [1, 2]
+for i in 0 .. xs.length { print(xs[i]) }
+//> 1
+//> 2
+//! Array index out of bounds
+//!   at programs-2.ln:2:35
+//---
+fn f(n: Int): String { var s = ""
+val add: (Int) -> String = (i: Int) => { s += i.toString() + ","
+return s }
+for i in 0 ..< n { add(i) }
+s += s
+return s }
+print(f(4))
+var g = "あ"
+fn grow(): String { g += "!"
+return g }
+g += grow()
+print(g)
+print(grow())
+class C(var t: String) { }
+val c = C("")
+for i in 0 ..< 300 { c.t += "ab" }
+print(c.t.length())
+//> 0,1,2,3,0,1,2,3,
+//> ああ!
+//> ああ!!
+//> 600
+//---
+var s = "x".repeat(1000)
+for i in 0 ..< 20 { s += s }
+print(s.length())
+//> 1048576000
+//---
+fn f(a: Int, b: Int = a + 1, c: Double = b.toDouble() / 2.0): Double = (a * 100 + b * 10).toDouble() + c
+print(f(3)); print(f(3, 1)); print(f(3, c = 0.5)); print(f(a = 1, b = 2, c = 3.0))
+//> 342.0
+//> 310.5
+//> 340.5
+//> 123.0
+//---
+fn f(a: Int, b: Int = a + 1): Int { if a == 0 { return b }; return f(a - 1) * 10 + b }
+val a = 7
+print(f(3)); print(f(a, a))
+//> 1234
+//> 12345677
+//---
+fn g(xs: Array<Int>, each: (Int) -> Int = (x: Int) => x + xs[0]): Array<Int> = xs.map(each)
+print(g([5, 6]))
+//> [10, 11]
+//---
+fn first<T>(a: T, b: T = a): Array<T> = [a, b]
+print(first(3)); print(first("x", "y"))
+//> [3, 3]
+//> [x, y]
+//---
+fn f(a: Int, b: Int = 10 / a): Int = b
+print(f(5)); print(f(0))
+//> 2
+//! Division by zero
+//!   at programs-2.ln:1:26 in f
+//---
+record Box<T>(value: T)
+val b: Any = Box<Int>(1)
+print(b is Box<Int>); print(b is Box<String>); print(b is Box<Any>); print(b is Box<Int?>)
+print((b as Box<Int>).value + 1)
+print(b as Box<String>)
+//> true
+//> false
+//> false
+//> false
+//> 2
+//! Type mismatch: expected RecordType
+//!   at programs-2.ln:5:9
+//---
+fn has<T>(x: Any): Bool = x is T
+fn get<T>(x: Any): T = x as T
+print(has<Int>(1)); print(has<Int>("a")); print(has<String>("a")); print(has<Array<Int>>([1, 2])); print(has<Array<Int>>([1 as Any, "a" as Any]))
+print(get<Int>(4) + 1); print(get<Double>(1.5) * 2.0)
+print(get<String>(1))
+//> true
+//> false
+//> true
+//> true
+//> false
+//> 5
+//> 3.0
+//! Type mismatch: expected StringType
+//!   at programs-2.ln:2:26 in get
+//---
+record Box<T>(value: T)
+fn wrap<T>(x: T): Any = Box(x)
+fn deep<T>(x: T): Any = wrap<Box<T>>(Box<T>(x))
+print(wrap(1) is Box<Int>); print(wrap("a") is Box<Int>); print(deep(1.5) is Box<Box<Double>>); print(deep(1.5) is Box<Box<Int>>)
+print(wrap(1) == wrap(1)); print(deep(true))
+//> true
+//> false
+//> true
+//> false
+//> true
+//> Box(Box(true))
+//---
+record Box<T>(value: T)
+val a = Box<Int>(1)
+val b: Box<Any> = Box<Any>(1)
+val all: Array<Any> = [a, b, Box<String>("x")]
+print(all.contains(Box<Any>("x"))); print((a as Any) == (b as Any))
+for x in all { print(x is Box<Int>) }
+print(all is Array<Any>); print([a] as Any is Array<Box<Int>>); print([a, a] as Any is Array<Box<Any>>)
+//> true
+//> true
+//> true
+//> false
+//> false
+//> true
+//> true
+//> false
+//---
+enum Opt<T> { None, Some(value: T) }
+val n: Any = Opt<Int>.None
+val s: Any = Opt<Int>.Some(3)
+print(n is Opt<Int>); print(n is Opt<String>); print(s is Opt<Int>); print(s is Opt<Any>)
+print(n == (Opt<Int>.None as Any)); print(s == (Opt<Int>.Some(3) as Any)); print(s == n)
+val o = s as Opt<Int>
+print(match o { None => 0, Some(v) => v + 1 }); print(n); print(s)
+print((n as Opt<String>))
+//> true
+//> false
+//> true
+//> false
+//> true
+//> true
+//> false
+//> 4
+//> Opt.None
+//> Opt.Some(3)
+//! Type mismatch: expected EnumType
+//!   at programs-2.ln:8:10
+//---
+class Cell<T>(var value: T) {
+  fn put(x: T): Unit { this.value = x }
+  fn same(x: Any): Bool = x is T
+  fn copy(): Cell<T> = Cell<T>(this.value)
+  fn pair<U>(other: U): Any = Pair<T, U>(this.value, other)
+  fn is2<U>(x: Any): Bool = x is Pair<T, U>
+}
+record Pair<A, B>(first: A, second: B)
+val c = Cell<Int>(3)
+print(c.same(1)); print(c.same("a")); print((c.copy() as Any) is Cell<Int>); print((c.copy() as Any) is Cell<String>)
+val p = c.pair("x")
+print(p is Pair<Int, String>); print(p is Pair<String, Int>); print(c.is2<String>(p)); print(c.is2<Int>(p)); print(p)
+print(Cell<String>("s").same("a"))
+//> true
+//> false
+//> true
+//> false
+//> true
+//> false
+//> true
+//> false
+//> Pair(3, x)
+//> true
+//---
+abstract class Animal<T>(val food: T) { fn eats(x: Any): Bool = x is T
+ abstract fn name(): String }
+class Dog(var n: Int) extends Animal<Int> { override fn name(): String = "dog" }
+class Any2<T>(val it: T) extends Animal<Array<T>> { override fn name(): String = "any" }
+val d: Any = Dog(1, 2)
+val a: Any = Any2<String>(["p"], "q")
+print(d is Animal<Int>); print(d is Animal<String>); print(a is Animal<Array<String>>); print(a is Animal<String>); print(a is Any2<String>); print(a is Any2<Int>)
+print((d as Animal<Int>).eats(3)); print((a as Animal<Array<String>>).eats(["z"])); print((a as Animal<Array<String>>).eats([1])); print((a as Animal<Array<String>>).name())
+//> true
+//> false
+//> true
+//> false
+//> true
+//> false
+//> true
+//> true
+//> false
+//> any
+//---
+interface Source<out T> { fn get(): T
+ fn holds(x: Any): Bool = x is T
+ fn also<U>(x: U): Any = Two<T, U>(this.get(), x) }
+record Two<A, B>(a: A, b: B)
+class Fixed(val n: Int) implements Source<Int> { override fn get(): Int = this.n }
+record Text<T>(s: T) implements Source<T> { override fn get(): T = this.s }
+val s: Source<Any> = Fixed(4)
+val t: Source<Any> = Text<String>("x")
+print((s as Any) is Source<Int>); print((s as Any) is Source<String>); print((s as Any) is Source<Any>); print((t as Any) is Source<Any>); print((t as Any) is Source<Int>)
+print(s.holds(1)); print(s.holds("a")); print(t.holds("a")); print(s.get())
+print(s.also("q") is Two<Int, String>); print(s.also("q") is Two<Any, String>); print(t.also(1) is Two<String, Int>)
+val f: Any = ::s.get
+print(f is () -> Int); print(f is () -> String); print(f is () -> Any); print((f as () -> Any)())
+//> true
+//> false
+//> true
+//> true
+//> false
+//> true
+//> false
+//> true
+//> 4
+//> true
+//> false
+//> true
+//> true
+//> false
+//> true
+//> 4
+//---
+fun interface Mapper<T> { fn apply(value: T): T
+ fn twice(value: T): T = this.apply(this.apply(value))
+ fn knows(x: Any): Bool = x is T }
+val m = Mapper<Int> { (v) => v + 1 }
+print((m as Any) is Mapper<Int>); print((m as Any) is Mapper<String>); print(m.twice(3)); print(m.knows(1)); print(m.knows("a"))
+fn make<T>(x: T): Mapper<T> = Mapper<T> { (v) => x }
+print((make("s") as Any) is Mapper<String>); print(make(1).apply(5)); print(make("s").knows("q"))
+//> true
+//> false
+//> 5
+//> true
+//> false
+//> true
+//> 1
+//> true
+//---
+record Out<out T>(value: T, n: Int)
+val o: Out<Any> = Out<Int>(1, 2)
+print((o with { n = 5 }) as Any is Out<Int>)
+print((o with { value = 7 }) as Any is Out<Int>)
+print((o as Any) is Out<Any>); print((o as Any) is Out<String>)
+print(o with { value = "s" })
+//> true
+//> true
+//> true
+//> false
+//! Type mismatch: expected IntType
+//!   at programs-2.ln:6:9
+//---
+record Out<out T>(value: T, n: Int)
+val o: Out<Any> = Out<Any>(1, 2)
+print(o with { value = "s" })
+val p: Out<Any> = Out<Int>(1, 2)
+print(p with { value = 3, n = 4 })
+print(p with { value = "s" })
+//> Out(s, 2)
+//> Out(3, 4)
+//! Type mismatch: expected IntType
+//!   at programs-2.ln:6:9
+//---
+val f: Any = (n: Int) => n + 1
+print(f is (Int) -> Int); print(f is (String) -> Int); print(f is (Int) -> Any); print(f is (Any) -> Int); print(f is Int)
+val g = f as (Int) -> Int
+print(g(2))
+print(f as (String) -> Int)
+//> true
+//> false
+//> true
+//> false
+//> false
+//> 3
+//! Type mismatch: expected FunctionType
+//!   at programs-2.ln:5:9
+//---
+fn add(a: Int, b: Int): Int = a + b
+fn pick<T>(f: (T) -> T): Any = f
+class C<T>(val x: T) { fn get(): T = this.x
+ fn both<U>(u: U): Array<Any> = [this.x as Any, u as Any] }
+val f: Any = ::add
+print(f is (Int, Int) -> Int); print(f is (Int) -> Int)
+print(pick<String>((s) => s + "!") is (String) -> String); print(pick<String>((s) => s) is (Int) -> Int)
+val c = C<Double>(1.5)
+val g: Any = ::c.get
+print(g is () -> Double); print(g is () -> Int); print((g as () -> Double)() + 1.0)
+val h: Any = ::C<Int>.get
+print(h is (C<Int>) -> Int); print(h is (C<Double>) -> Int); print((h as (C<Int>) -> Int)(C<Int>(9)))
+val k: Any = ::c.both<Int>
+print(k is (Int) -> Array<Any>); print((k as (Int) -> Array<Any>)(3))
+val q: C<Double>? = null
+print((::q?.get as Any?) == null)
+//> true
+//> false
+//> true
+//> false
+//> true
+//> false
+//> 2.5
+//> true
+//> false
+//> 9
+//> true
+//> [1.5, 3]
+//> true
+//---
+record Box<T>(value: T)
+fn later<T>(x: T): Task = async Box<T>(x)
+val t = later(3)
+val r = await t as Box<Int>
+print(r.value + 1)
+val u = async (await later("a") as Box<String>).value
+print(await u as String)
+print(await later("a") as Box<Int>)
+//> 4
+//! Nested async is not supported
+//!   at programs-2.ln:2:27 in later
+//---
+record Box<T>(value: T)
+fn try1<T>(x: Any): Result<T, String> = if x is T then Success(x as T) else Failure("no")
+print(try1<Int>(1)); print(try1<Box<Int>>(Box("a"))); print(try1<Box<String>>(Box("a")))
+val r: Any = try1<Int>(1)
+print(r is Result<Int, String>); print(r is Result<String, String>)
+//> Success(1)
+//> Failure(no)
+//> Success(Box(a))
+//> true
+//> false
+//---
+record Box<T>(value: T)
+fn count<T>(xs: Array<Any>): Int { var n = 0
+ for x in xs { if x is Box<T> { n = n + 1 } }
+ return n }
+val xs: Array<Any> = [Box(1) as Any, Box("a") as Any, Box(2) as Any, 3 as Any, Box([1]) as Any]
+print(count<Int>(xs)); print(count<String>(xs)); print(count<Array<Int>>(xs)); print(count<Bool>(xs))
+print(xs.filter((x) => x is Box<Int>)); print(xs.map((x) => x is Box<String>))
+val mk = xs.map((x) => Box(x))
+print((mk[0] as Any) is Box<Any>)
+//> 2
+//> 1
+//> 1
+//> 0
+//> [Box(1), Box(2)]
+//> [false, true, false, false, false]
+//> true
+//---
+record Box<T>(value: T)
+fn inner<T>(x: T, make: (T) -> Any = (y) => Box<T>(y), again: Any = make(x)): Any = again
+print(inner(1) is Box<Int>); print(inner("a") is Box<Int>); print(inner("a", (y) => 1))
+//> true
+//> false
+//> 1
+//---
+record Node<T>(value: T, next: Node<T>?)
+fn build<T>(x: T, n: Int): Node<T>? { if n == 0 { return null }
+ return Node<T>(x, build<T>(x, n - 1)) }
+val l: Any? = build("a", 3)
+print(l is Node<String>); print(l is Node<Int>); print(l is Node<Int>?); print(l == build("a", 3)); print(l)
+//> true
+//> false
+//> false
+//> true
+//> Node(a, Node(a, Node(a, null)))
+//---
+fn id<T>(x: Any?): T? = x as T?
+print(id<Int>(3)); print(id<String>("a")); print(id<Int>("a"))
+//> 3
+//> a
+//! Type mismatch: expected NullableType
+//!   at programs-2.ln:1:27 in id
+//---
+class Bag<T>(var items: Array<T>) {
+  fn finder(): (Any) -> Bool = (x: Any) => x is T && this.items.size() > 0
+  fn all(xs: Array<Any>): Array<Bool> = xs.map((x) => x is T)
+  fn nested(): () -> (Any) -> Bool { return () => (x: Any) => x is Array<T> }
+}
+val b = Bag<String>(["a"])
+print(b.finder()("q")); print(b.finder()(1)); print(b.all([1 as Any, "z" as Any])); print(b.nested()()(["q"])); print(b.nested()()([1]))
+val i = Bag<Int>([1])
+print(i.finder()("q")); print(i.finder()(1)); print(i.all([1 as Any, "z" as Any]))
+//> true
+//> false
+//> [false, true]
+//> true
+//> false
+//> false
+//> true
+//> [true, false]
+//---
+enum Tree<T> { Leaf, Fork(left: Tree<T>, value: T, right: Tree<T>) }
+fn put<T>(t: Tree<T>, x: T, less: (T, T) -> Bool): Tree<T> = match t {
+  Leaf => Tree<T>.Fork(Tree<T>.Leaf, x, Tree<T>.Leaf)
+  Fork(l, v, r) => if less(x, v) then Tree<T>.Fork(put(l, x, less), v, r) else Tree<T>.Fork(l, v, put(r, x, less))
+}
+var t = Tree<Int>.Leaf
+for x in [3, 1, 2] { t = put(t, x, (a, b) => a < b) }
+print(t); print((t as Any) is Tree<Int>); print((t as Any) is Tree<String>)
+val u: Any = match t { Leaf => 0, Fork(l, v, r) => v }
+print(u is Int)
+//> Tree.Fork(Tree.Fork(Tree.Leaf, 1, Tree.Fork(Tree.Leaf, 2, Tree.Leaf)), 3, Tree.Leaf)
+//> true
+//> false
+//> true
+//---
+interface Sink<in T> { fn takes(x: T): String }
+class Show<T>(val name: String) implements Sink<T> { override fn takes(x: T): String = this.name
+  fn mine(x: Any): Bool = x is T }
+val s: Sink<Int> = Show<Any>("any")
+print(s.takes(3)); print((s as Any) is Sink<Int>); print((s as Any) is Sink<Any>); print((s as Any) is Show<Any>); print((s as Any) is Show<Int>)
+val f: Any = ::s.takes
+print(f is (Int) -> String); print(f is (Any) -> String); print(f is (String) -> String)
+//> any
+//> true
+//> true
+//> true
+//> false
+//> true
+//> true
+//> true
+//---
+record Out<out T>(value: T) { fn holds(x: Any): Bool = x is T
+  fn swap<U>(u: U): Any = Out<U>(u) }
+fn show(o: Out<Any>): Any = ::o.holds
+val o = Out<Int>(3)
+print(o.holds(3)); print(o.holds("s")); print((show(o) as (Any) -> Bool)(4)); print((show(Out("s")) as (Any) -> Bool)(4)); print(o.swap("t") is Out<String>); print(o.swap("t") is Out<Int>)
+//> true
+//> false
+//> true
+//> false
+//> true
+//> false
+//---
+fn kind<T>(x: T): String { val a: Any = x
+ if a is T { return "same" }
+ return "other" }
+fn call<T>(f: () -> T, x: Any): Bool { val r = f()
+ return x is T }
+print(kind(1)); print(kind([1.5])); print(call(() => 3, 4)); print(call(() => "a", 4)); print(call(() => (n: Int) => n, 4)); print(call(() => (n: Int) => n, (n: Int) => 2))
+//> same
+//> same
+//> true
+//> false
+//> false
+//> true
+//---
+record Box<T>(value: T)
+fn grow<T>(x: T, n: Int): Any = if n == 0 then x as Any else grow<Array<T>>([x], n - 1)
+fn stay<T>(x: Any, n: Int): Bool = if n == 0 then x is Box<T> else stay<T>(x, n - 1)
+print(stay<Int>(Box(1), 5)); print(stay<Int>(Box("a"), 5))
+//> true
+//> false
+//---
+fn sum<T: Any>(xs: Array<T>, f: (T) -> Int): Int { var s = 0
+ for x in xs { s = s + f(x) }
+ return s }
+record Pair<A, B>(a: A, b: B)
+fn swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair(p.b, p.a)
+val p = swap(Pair(1, "x"))
+print((p as Any) is Pair<String, Int>); print((swap(p) as Any) is Pair<Int, String>); print(sum([Pair(1, 2), Pair(3, 4)], (q: Pair<Int, Int>) => q.a * q.b))
+print((p with { b = 9 }) as Any is Pair<String, Int>); print(p with { b = 9 })
+//> true
+//> true
+//> 14
+//> true
+//> Pair(x, 9)
+//---
+class Counter<T>(var n: Int) { fn job(x: T): Task = async this.next(x)
+ fn next(x: T): Any { this.n = this.n + 1
+ return x } }
+val c = Counter<String>(0)
+print(await c.job("a") as String); print(c.n)
+fn wait<T>(t: Task): T = await t as T
+print(wait<Int>(async 1 + 1)); print(wait<Array<Int>>(async [1, 2]))
+print(wait<String>(async 1))
+//> a
+//> 0
+//> 2
+//> [1, 2]
+//! Type mismatch: expected StringType
+//!   at programs-2.ln:6:26 in wait
+//---
+record Box<T>(value: T)
+fn text<T>(r: Result<T, Box<T>>): Any = match r { Success(v) => Box(v), Failure(e) => e }
+fn first<T>(r: Result<T, Box<T>>): T = match r { Success(v) => v, Failure(e) => e.value }
+val a: Result<Int, Box<Int>> = Success(1)
+val b: Result<Int, Box<Int>> = Failure(Box(2))
+print(text(a) is Box<Int>); print(text(b) is Box<String>); print(first(a) + first(b)); print(text(b))
+print((a as Any) is Result<Int, Box<Int>>); print((b as Any) is Result<Int, Box<String>>); print(a.map((x) => Box(x))); print((a.map((x) => Box(x)) as Any) is Result<Box<Int>, Box<Int>>)
+//> true
+//> false
+//> 3
+//> Box(2)
+//> true
+//> false
+//> Success(Box(1))
+//> true
+//---
+print('a')
+print(['0', '漢', '😀', ' ', '"', '\n', '\'', '\\', '$', '{'])
+print('z' - 'a' + 1)
+val c = 'b'
+print(c >= 'a' && c <= 'z')
+print($"${'"'} ${'}'} ${'{' + 1} ${'\''} ${"'"} it's ${"it's"}")
+print(-'a')
+print('a'.toString())
+//> 97
+//> [48, 28450, 128512, 32, 34, 10, 39, 92, 36, 123]
+//> 26
+//> true
+//> 34 125 124 39 ' it's it's
+//> -97
+//> 97
+//---
+fn kind(c: Int): String = c >= '0' && c <= '9' ? "digit" : "other"
+print(kind('7') + kind('x'))
+//> digitother
+//---
+var a: Array<Int>? = [1]
+if a != null { a = a.append(2) }
+print(a)
+//> [1, 2]
+//---
+fn f(n: Int): Array<Int>? {
+    var a: Array<Int>? = null
+    for i in 0 ..< n {
+        if i == 0 { a = [1] } else if a != null { a = a.append(i) }
+    }
+    return a
+}
+print(f(0))
+print(f(4))
+//> null
+//> [1, 1, 2, 3]
+//---
+class Item(val n: Int, var next: Item?) { }
+var at: Item? = Item(1, Item(2, Item(3, null)))
+var total = 0
+while at != null {
+    total += at.n
+    at = at.next
+}
+print(total)
+print(at == null)
+//> 6
+//> true
+//---
+fn f(x: Int?): Int {
+    var n = x
+    if n == null { return -1 }
+    val twice = n * 2
+    n = null
+    if n == null { return twice }
+    return 0
+}
+print(f(null))
+print(f(4))
+//> -1
+//> 8
+//---
+fn f(x: Int?): Int {
+    var n = x
+    var sum = 0
+    while true {
+        if n == null { break }
+        sum += n
+        if n > 3 { n = null } else { n = n + 1 }
+    }
+    return sum
+}
+print(f(1))
+print(f(null))
+//> 10
+//> 0
+//---
+fn f(x: Any): String {
+    var v = x
+    if v is Int {
+        val n = v + 1
+        v = "text " + n.toString()
+    }
+    if v is String { v = v + "!"
+        return "done" }
+    return "no"
+}
+print(f(1))
+print(f(true))
+//> done
+//> no
+//---
+fn f(x: String?): Int {
+    var s = x
+    if s != null && s.length() > 1 {
+        s = s + "a"
+        s = null
+        return 1
+    }
+    return 0
+}
+print(f("ab"))
+print(f(null))
+//> 1
+//> 0
+//---
+fn f(x: Array<Int>?): Int {
+    var a = x
+    var sum = 0
+    if a != null {
+        for n in a { a = [n]
+ sum += n }
+    }
+    return sum
+}
+print(f([1, 2]))
+print(f(null))
+//> 3
+//> 0
+//---
+enum E { A, B }
+fn f(e: E, x: Int?): Int {
+    var n = x
+    if n == null { return 0 }
+    match e { A => n = null, B => return n + 1 }
+    if n == null { return 5 }
+    return n
+}
+print(f(E.A, 1))
+print(f(E.B, 1))
+//> 5
+//> 2
+//---
+enum Shape { Circle(r: Int), Box(w: Int, h: Int), Empty }
+fn show(s: Shape) {
+    match s {
+        Circle(r) => print(r * 3)
+        Box(w, h) => {
+            val area = w * h
+            print(area)
+        }
+        Empty => print("empty")
+    }
+}
+show(Shape.Circle(2))
+show(Shape.Box(3, 4))
+show(Shape.Empty)
+fn area(s: Shape): Int {
+    match s {
+        Circle(r) => return r * r * 3
+        Box(w, h) => { return w * h }
+        else => return 0
+    }
+}
+print(area(Shape.Circle(2)) + area(Shape.Box(2, 5)) + area(Shape.Empty))
+//> 6
+//> 12
+//> empty
+//> 22
+//---
+fn half(n: Int): Result<Int, String> = n % 2 == 0 ? Success(n / 2) : Failure("odd " + n.toString())
+var total = 0
+for i in 0 ..< 6 {
+    match half(i) {
+        Success(v) => total += v
+        Failure(e) => { if i == 5 { break } else { continue } }
+    }
+    print(i)
+}
+print(total)
+match half(3) { Success(v) => print(v), Failure(e) => print(e) }
+match half(3) { Failure(e) => print(e), else => print("fine") }
+match half(4) { Failure(e) => print(e), else => { print("fine") } }
+match half(4) { Success => print("yes"), Failure => { } }
+fn twice(n: Int): Result<Int, String> {
+    match half(n) {
+        Success(v) => { val again = half(v)?
+            return Success(again) }
+        Failure(e) => return Failure(e + "!")
+    }
+}
+print(twice(8))
+print(twice(6))
+print(twice(3))
+//> 0
+//> 2
+//> 4
+//> 3
+//> odd 3
+//> odd 3
+//> fine
+//> yes
+//> Success(2)
+//> Failure(odd 3)
+//> Failure(odd 3!)
+//---
+enum Option<T> { Some(value: T), None }
+fn show<T>(o: Option<T>) {
+    match o {
+        Some(v) => print(v)
+        None => { }
+    }
+}
+show(Option<Int>.Some(4))
+show(Option<String>.Some("x"))
+show(Option<Double>.None)
+fn unit(o: Option<Int>) { match o { Some(v) => { if v > 1 { return }
+    print("small") }, None => return, } 
+    print("end") }
+unit(Option<Int>.Some(1))
+unit(Option<Int>.Some(2))
+unit(Option<Int>.None)
+//> 4
+//> x
+//> small
+//> end
+//---
+enum Op { Add(n: Int), Stop }
+var fs: Array<() -> Int> = []
+for op in [Op.Add(1), Op.Add(2), Op.Stop] {
+    match op {
+        Add(n) => { defer { print("leaving " + n.toString()) }
+            fs = fs.append(() => n * 10) }
+        Stop => fs = fs.append(() => 0)
+    }
+}
+print(fs.map((f) => f()))
+match Op.Add(1 / 0) { Add(n) => print(n), Stop => print(0) }
+//> leaving 1
+//> leaving 2
+//> [10, 20, 0]
+//! Division by zero
+//!   at programs-2.ln:11:16
+//---
+fn f(a: Int?): Int = if a == null then 0 else a
+fn g(a: Int?): Int = a != null ? a + 1 : -1
+fn h(a: Any): Int = a is Int ? a : 0
+print(f(null) + f(2))
+print(g(null) + g(2))
+print(h("x") + h(3))
+//> 2
+//> 2
+//> 3
+//---
+fn f(a: Int): Result<Bool, String> { if a > 2 { return Failure("big") }; return Success(a > 0) }
+fn g(a: Int): Result<Int, String> { if f(a)? { return Success(1) }; var n = 0
+while f(n)? { n += 1 }; return Success(n) }
+print(g(1))
+print(g(0))
+print(g(3))
+//> Success(1)
+//> Success(0)
+//> Failure(big)
+//---
+fn twice(a: Int): Int = a * 2
+fn id<T>(a: T): T = a
+fun interface F<T> { fn run(a: T): T }
+val f = F<Int> { (a) => a + 1 }
+print(id([1, 2].map(::twice)))
+print(id(f.run(1)))
+//> [2, 4]
+//> 2
+//---
+fn f(a: Bool, b: Int?): Int = (a ? 1 : b) ?: 7
+fn id<T>(a: T): T = a
+print(f(true, null) + f(false, null))
+val n: Int? = null
+print(id(true ? n : 1) ?: 5)
+//> 8
+//> 5

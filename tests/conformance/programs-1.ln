@@ -1,0 +1,1277 @@
+print(7 / 2)
+print(-7 / 2)
+print(-7 % 3)
+print(1.5 * 2.0 - 3.0)
+print(-(1.0 - 1.0))
+print(0.0 * -1.0)
+//> 3
+//> -3
+//> -1
+//> 0.0
+//> 0.0
+//> 0.0
+//---
+val a = 2147483647
+print(a + 1)
+//! Int overflow
+//!   at programs-1.ln:2:9
+//---
+val a = -2147483647 - 1
+print(a)
+print(-a)
+//> -2147483648
+//! Integer overflow
+//!   at programs-1.ln:3:7
+//---
+val a = -2147483647 - 1
+print(a / -1)
+//! Int overflow
+//!   at programs-1.ln:2:9
+//---
+val z = 0
+print(1 % z)
+//! Remainder by zero
+//!   at programs-1.ln:2:9
+//---
+val z = 0.0
+print(1.0 / z)
+//! Division by zero
+//!   at programs-1.ln:2:11
+//---
+val a = 1.0e200
+val b = a * a
+print(b)
+//! Double overflow
+//!   at programs-1.ln:2:11
+//---
+print((2.5).round())
+print((-2.5).round())
+print((-2.5).toInt())
+print((9.0).sqrt())
+print((-3).abs())
+//> 3
+//> -2
+//> -2
+//> 3.0
+//> 3
+//---
+print((1.0e10).toInt())
+//! Int overflow
+//!   at programs-1.ln:1:16
+//---
+print(1 < 2 && 2.0 >= 2.0 || !("a" == "b"))
+print("a" < "b")
+print([1, 2] == [1, 2])
+//> true
+//> true
+//> [true, true]
+//---
+print([1, 2, 3] * 2 + 1)
+print([1.0, 2.0] / [4.0, 8.0])
+print([1, 5] > 2)
+print([[1, 2], [3, 4]] * [10, 100])
+//> [3, 5, 7]
+//> [0.25, 0.25]
+//> [false, true]
+//> [[10, 200], [30, 400]]
+//---
+print([1, 2] + [1, 2, 3])
+//! Array lengths differ: 2 and 3
+//!   at programs-1.ln:1:14
+//---
+val a = [1.0, 2.0, 3.0]
+val b = a * 2.0 + a
+print(b)
+print((a + 1.0) / (a - 0.5))
+print(1.0 - (a + a) * (a + 1.0))
+print(a)
+print([1.0] - (a * 2.0))
+print((a * [2.0]) - 1.0)
+//> [3.0, 6.0, 9.0]
+//> [4.0, 2.0, 1.6]
+//> [-3.0, -11.0, -23.0]
+//> [1.0, 2.0, 3.0]
+//> [-1.0, -3.0, -5.0]
+//> [1.0, 3.0, 5.0]
+//---
+val a = [1.0, 2.0]
+print((a + 1.0) / (a - 1.0))
+//! Division by zero
+//!   at programs-1.ln:2:17
+//---
+val a = [1.0e200, 2.0]
+print((a + 1.0) * (a - 1.0))
+//! Double overflow
+//!   at programs-1.ln:2:17
+//---
+val a = [1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308]
+print(a * 1.0)
+print(-1.0 * (a * 0.0))
+//> [1.0E308, 1.0E308, 1.0E308, 1.0E308, 1.0E308, 1.0E308, 1.0E308, 1.0E308]
+//> [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+//---
+for d in [1.0e7, 9999999.0, 0.001, 0.00099, 1.0e300, 1.7976931348623157e308, 123456.789, 1.0e23, 9.007199254740993e15, 0.1, 100.25] { print(d)
+ print(-d) }
+//> 1.0E7
+//> -1.0E7
+//> 9999999.0
+//> -9999999.0
+//> 0.001
+//> -0.001
+//> 9.9E-4
+//> -9.9E-4
+//> 1.0E300
+//> -1.0E300
+//> 1.7976931348623157E308
+//> -1.7976931348623157E308
+//> 123456.789
+//> -123456.789
+//> 1.0E23
+//> -1.0E23
+//> 9.007199254740992E15
+//> -9.007199254740992E15
+//> 0.1
+//> -0.1
+//> 100.25
+//> -100.25
+//---
+print(0.1 + 0.2)
+print(1.0 / 3.0)
+print(2.0 / 3.0 * 100.0)
+print(1.0e6 / 7.0)
+print(-2147483647 - 1)
+print(1000)
+//> 0.30000000000000004
+//> 0.3333333333333333
+//> 66.66666666666666
+//> 142857.14285714287
+//> -2147483648
+//> 1000
+//---
+for d in [0.5, 1.5, 2.5, -0.5, 0.125, 0.375, 1.005, 2.675, 99.995, -0.04, 1.0e21] { print(d.format(0) + " " + d.format(1) + " " + d.format(2)) }
+//> 1 0.5 0.50
+//> 2 1.5 1.50
+//> 3 2.5 2.50
+//> -1 -0.5 -0.50
+//> 0 0.1 0.13
+//> 0 0.4 0.38
+//> 1 1.0 1.00
+//> 3 2.7 2.67
+//> 100 100.0 100.00
+//> 0 0.0 -0.04
+//> 1000000000000000000000 1000000000000000000000.0 1000000000000000000000.00
+//---
+print([3, -1, 2147483647, -2147483647 - 1].sorted())
+val a = (0 ..< 200).toArray() * 7919 % 101
+print(a.sorted())
+print((a.toDouble() / 3.0 - 9.0).sorted())
+print(a.sortedBy((x) => x % 10))
+//> [-2147483648, -1, 3, 2147483647]
+//> [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 20, 20, 21, 21, 22, 22, 23, 23, 24, 24, 25, 25, 26, 26, 27, 27, 28, 28, 29, 29, 30, 30, 31, 31, 32, 32, 33, 33, 34, 34, 35, 35, 36, 36, 37, 37, 38, 38, 39, 39, 40, 40, 41, 41, 42, 42, 43, 43, 44, 44, 45, 45, 46, 46, 47, 47, 48, 48, 49, 49, 50, 50, 51, 51, 52, 52, 53, 53, 54, 54, 55, 55, 56, 56, 57, 57, 58, 58, 59, 59, 60, 61, 61, 62, 62, 63, 63, 64, 64, 65, 65, 66, 66, 67, 67, 68, 68, 69, 69, 70, 70, 71, 71, 72, 72, 73, 73, 74, 74, 75, 75, 76, 76, 77, 77, 78, 78, 79, 79, 80, 80, 81, 81, 82, 82, 83, 83, 84, 84, 85, 85, 86, 86, 87, 87, 88, 88, 89, 89, 90, 90, 91, 91, 92, 92, 93, 93, 94, 94, 95, 95, 96, 96, 97, 97, 98, 98, 99, 99, 100, 100]
+//> [-9.0, -9.0, -8.666666666666666, -8.666666666666666, -8.333333333333334, -8.333333333333334, -8.0, -8.0, -7.666666666666667, -7.666666666666667, -7.333333333333333, -7.333333333333333, -7.0, -7.0, -6.666666666666666, -6.666666666666666, -6.333333333333334, -6.333333333333334, -6.0, -6.0, -5.666666666666666, -5.666666666666666, -5.333333333333334, -5.333333333333334, -5.0, -5.0, -4.666666666666667, -4.666666666666667, -4.333333333333333, -4.333333333333333, -4.0, -4.0, -3.666666666666667, -3.666666666666667, -3.333333333333333, -3.333333333333333, -3.0, -3.0, -2.666666666666667, -2.333333333333333, -2.333333333333333, -2.0, -2.0, -1.666666666666667, -1.666666666666667, -1.333333333333333, -1.333333333333333, -1.0, -1.0, -0.6666666666666661, -0.6666666666666661, -0.3333333333333339, -0.3333333333333339, 0.0, 0.0, 0.3333333333333339, 0.3333333333333339, 0.6666666666666661, 0.6666666666666661, 1.0, 1.0, 1.333333333333334, 1.333333333333334, 1.666666666666666, 1.666666666666666, 2.0, 2.0, 2.333333333333334, 2.333333333333334, 2.666666666666666, 2.666666666666666, 3.0, 3.0, 3.333333333333334, 3.333333333333334, 3.666666666666666, 3.666666666666666, 4.0, 4.0, 4.333333333333334, 4.333333333333334, 4.666666666666666, 4.666666666666666, 5.0, 5.0, 5.333333333333334, 5.333333333333334, 5.666666666666666, 5.666666666666666, 6.0, 6.0, 6.333333333333334, 6.333333333333334, 6.666666666666666, 6.666666666666666, 7.0, 7.0, 7.333333333333332, 7.333333333333332, 7.666666666666668, 7.666666666666668, 8.0, 8.0, 8.333333333333332, 8.333333333333332, 8.666666666666668, 8.666666666666668, 9.0, 9.0, 9.333333333333332, 9.333333333333332, 9.666666666666668, 9.666666666666668, 10.0, 10.0, 10.333333333333332, 10.333333333333332, 10.666666666666668, 10.666666666666668, 11.0, 11.333333333333332, 11.333333333333332, 11.666666666666668, 11.666666666666668, 12.0, 12.0, 12.333333333333332, 12.333333333333332, 12.666666666666668, 12.666666666666668, 13.0, 13.0, 13.333333333333332, 13.333333333333332, 13.666666666666668, 13.666666666666668, 14.0, 14.0, 14.333333333333332, 14.333333333333332, 14.666666666666668, 14.666666666666668, 15.0, 15.0, 15.333333333333332, 15.333333333333332, 15.666666666666668, 15.666666666666668, 16.0, 16.0, 16.333333333333332, 16.333333333333332, 16.666666666666668, 16.666666666666668, 17.0, 17.0, 17.333333333333332, 17.333333333333332, 17.666666666666668, 17.666666666666668, 18.0, 18.0, 18.333333333333332, 18.333333333333332, 18.666666666666668, 18.666666666666668, 19.0, 19.0, 19.333333333333332, 19.333333333333332, 19.666666666666668, 19.666666666666668, 20.0, 20.0, 20.333333333333332, 20.333333333333332, 20.666666666666668, 20.666666666666668, 21.0, 21.0, 21.333333333333332, 21.333333333333332, 21.666666666666668, 21.666666666666668, 22.0, 22.0, 22.333333333333332, 22.333333333333332, 22.666666666666668, 22.666666666666668, 23.0, 23.0, 23.333333333333336, 23.333333333333336, 23.666666666666664, 23.666666666666664, 24.0, 24.0, 24.333333333333336, 24.333333333333336]
+//> [0, 50, 100, 40, 90, 30, 80, 20, 70, 10, 60, 0, 50, 100, 40, 90, 30, 80, 20, 70, 10, 41, 91, 31, 81, 21, 71, 11, 61, 1, 51, 41, 91, 31, 81, 21, 71, 11, 61, 1, 51, 82, 22, 72, 12, 62, 2, 52, 42, 92, 32, 82, 22, 72, 12, 62, 2, 52, 42, 92, 32, 63, 3, 53, 43, 93, 33, 83, 23, 73, 13, 63, 3, 53, 43, 93, 33, 83, 23, 73, 13, 44, 94, 34, 84, 24, 74, 14, 64, 4, 54, 44, 94, 34, 84, 24, 74, 14, 64, 4, 54, 85, 25, 75, 15, 65, 5, 55, 45, 95, 35, 85, 25, 75, 15, 65, 5, 55, 45, 95, 35, 66, 6, 56, 46, 96, 36, 86, 26, 76, 16, 66, 6, 56, 46, 96, 36, 86, 26, 76, 16, 47, 97, 37, 87, 27, 77, 17, 67, 7, 57, 47, 97, 37, 87, 27, 77, 17, 67, 7, 57, 88, 28, 78, 18, 68, 8, 58, 48, 98, 38, 88, 28, 78, 18, 68, 8, 58, 48, 98, 38, 69, 9, 59, 49, 99, 39, 89, 29, 79, 19, 69, 9, 59, 49, 99, 39, 89, 29, 79]
+//---
+print("日本語🎉".reversed())
+print("日本語🎉".chars())
+print(["b", "é", "あ", "🎉", ""].sorted())
+print("aÀß".uppercase())
+//> 🎉語本日
+//> [日, 本, 語, 🎉]
+//> [, b, é, あ, 🎉]
+//> AÀSS
+//---
+native fn n(s: Int, c: Int): Array<Double> = "array.randomNormal"
+native fn r(s: Int, c: Int): Array<Double> = "array.random"
+print(n(42, 50))
+print(r(-1, 50))
+//> [1.1419053154730547, 0.9194079489827879, -0.9498666368908959, -1.1069902863993377, 0.2809776380727795, 0.6846227956326554, -0.8172214073987268, -1.3966434026780434, -0.19094451307087512, 1.4862133923906502, 0.8023071496873626, -0.12151292466549345, 1.4105062239438624, -0.6402327822135738, -1.2096444592532913, 0.35375769787202876, -0.4903496491990076, 0.5507215382743629, -1.2035510019650835, 0.3210160806416416, 1.5511476388671834, 0.43853028624710505, 0.4815980608245389, 1.5196310789680683, -0.2768317291873249, -0.08393897849486337, 1.255833005788796, -0.3252727938665772, -0.17329033306108363, -1.8585851445864527, 1.4238069456328435, -1.363726024075023, -1.964666098753878, -0.9185948439341892, -2.548887393384806, -1.6309606578419305, -0.12200477461989162, 1.289159071801577, -0.2691388556559934, 0.2574914085090889, -0.3199143760045327, -1.7684998592513064, -0.4834503128592458, -0.5099904653893699, 1.1166733769661994, -0.04094720151728288, -1.1076715169200795, 1.8623214176471945, 1.1457411377091524, -1.0586772048930921]
+//> [0.26894263088050496, 0.012269981921235296, 0.6620844841121951, 0.4164383172882866, 0.8261659004768312, 0.8060372517968333, 0.056789399230864124, 0.08237099185730667, 0.7229322031530202, 0.5593032945920244, 0.5992281340242126, 0.9302456148602116, 0.6217126300259462, 0.23263624314841125, 0.17603670286175177, 0.811344216676919, 0.2387231306061055, 0.10828668916950168, 0.5962929479907949, 0.944892932291528, 0.21891574690056248, 0.07957553151875862, 0.7476419870886172, 0.4299026858328707, 0.12839110659472153, 0.867647114173885, 0.18095417865853602, 0.7963896020786817, 0.39470693765033904, 0.3810724103994375, 0.3900259303286997, 0.8451517759651747, 0.2491902220125849, 0.4152318077751044, 0.6045907223125988, 0.4598483433015106, 0.8552434284123983, 0.026103188362395446, 0.8729162299952927, 0.16594762097985438, 0.8427683664062571, 0.20702569299093532, 0.5745210961390775, 0.9581814113396919, 0.4112133341162454, 0.9472048349549335, 0.27405235040559617, 0.3214625569025883, 0.012382968519851434, 0.35717042672609556]
+//---
+val z = 0.0
+fn f(x: Double): Double { var s = 0.0
+ for i in 0 ..< 3 { s = s + x * -1.0 }
+ return s }
+print(f(z))
+print(z * -1.0 + z * -1.0)
+print(z * -1.0 - z)
+print(-(z * -1.0))
+//> 0.0
+//> 0.0
+//> 0.0
+//> 0.0
+//---
+var i = 0
+while i < 5 { i += 1; if i == 2 { continue }; if i == 4 { break }; print(i) }
+//> 1
+//> 3
+//---
+var i = 0
+do { i += 1; if i == 2 { continue }; print(i) } while i < 4
+//> 1
+//> 3
+//> 4
+//---
+for i in 0 ..< 3 { for j in i ..< 3 { if j == 2 { break }; print(i * 10 + j) } }
+//> 0
+//> 1
+//> 11
+//---
+val r = 1 ..< 4
+for i in r { print(i) }
+print(r)
+print(3 in r)
+print(5 in [1, 5])
+//> 1
+//> 2
+//> 3
+//> 1..<4
+//> true
+//> true
+//---
+fn f(n: Int): String { when { n < 0 -> { return "neg" }
+ n == 0 -> { return "zero" }
+ else -> { return "pos" } } }
+print(f(-1))
+print(f(0))
+print(f(3))
+//> neg
+//> zero
+//> pos
+//---
+var xs = [1, 2, 3]
+for x in xs { xs = xs.append(x * 10); print(x) }
+print(xs)
+//> 1
+//> 2
+//> 3
+//> [1, 2, 3, 10, 20, 30]
+//---
+val xs = collect as Array<Int> { for i in 0 ..< 10 { if i % 3 == 0 { yield i } } }
+print(xs)
+//> [0, 3, 6, 9]
+//---
+fn f(a: Int, b: Int = 2, c: Int = 3): Int = a * 100 + b * 10 + c
+print(f(1))
+print(f(1, c = 5))
+print(f(c = 7, a = 4))
+//> 123
+//> 125
+//> 427
+//---
+fn half(n: Int): Result<Int, String> = n % 2 == 0 ? Success(n / 2) : Failure($"odd ${n}")
+fn quarter(n: Int): Result<Int, String> { val h = half(n)?
+ val q = half(h)?
+ return Success(q) }
+print(quarter(12))
+print(quarter(6))
+print(quarter(3))
+print(quarter(6).unwrapOr(-1))
+print(quarter(8).map((v) => v + 1))
+//> Success(3)
+//> Failure(odd 3)
+//> Failure(odd 3)
+//> -1
+//> Success(3)
+//---
+var a = [1, 2, 3]
+val b = a
+a = a.updated(0, 9)
+val c = a
+a = a.updated(1, 8)
+a = a.updated(2, 7)
+print(a)
+print(b)
+print(c)
+//> [9, 8, 7]
+//> [1, 2, 3]
+//> [9, 2, 3]
+//---
+var a = [1.0, 2.0]
+var kept = [a]
+for i in 0 ..< 3 { a = a.updated(0, i.toDouble()); kept = kept.append(a) }
+print(kept)
+//> [[1.0, 2.0], [0.0, 2.0], [1.0, 2.0], [2.0, 2.0]]
+//---
+var a = ["x", "y"]
+val f = () => a
+a = a.updated(0, "p")
+val b = f()
+a = a.updated(0, "q")
+print(b)
+print(a)
+//> [p, y]
+//> [q, y]
+//---
+fn keep(xs: Array<Int>): Array<Int> = xs
+var a = [1, 2]
+a = a.updated(0, 5)
+val k = keep(a)
+a = a.updated(0, 6)
+print(k)
+print(a)
+//> [5, 2]
+//> [6, 2]
+//---
+var a = [1, 2]
+a = a.updated(0, 5)
+for v in a { a = a.updated(1, 50); print(v) }
+print(a)
+//> 5
+//> 2
+//> [5, 50]
+//---
+var a = [1, 2, 3]
+a = a.updated(0, 4)
+print(a.contains(4))
+a = a.updated(0, 5)
+print(a.contains(4))
+print(5 in a)
+print(a.indexOf(5))
+//> true
+//> false
+//> true
+//> 0
+//---
+var a = [1, 2, 3]
+a = a.updated(0, 4)
+val s = a[0 ..< 3]
+a = a.updated(0, 5)
+print(s)
+print(a)
+//> [4, 2, 3]
+//> [5, 2, 3]
+//---
+var g = [0, 0]
+fn put(i: Int): Int { g = g.updated(i, i + 1)
+ return i }
+val before = g
+val u = put(0)
+val mid = g
+val w = put(1)
+print(before)
+print(mid)
+print(g)
+//> [0, 0]
+//> [1, 0]
+//> [1, 2]
+//---
+var a = [0]
+for i in 1 ..< 20 { a = a.append(i); a = a.updated(0, i) }
+print(a)
+//> [19, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+//---
+var a = [1, 2]
+a = a.updated(2, 1)
+//! Array index out of bounds: 2
+//!   at programs-1.ln:2:7
+//---
+record R(xs: Array<Int>)
+var a = [1, 2]
+a = a.updated(0, 3)
+val r = R(a)
+a = a.updated(0, 4)
+print(r)
+//> R([3, 2])
+//---
+var a = [1, 2, 3, 4]
+val b = a
+for i in 0 ..< 4 { a = a.updated(i, a[3 - i] + i) }
+print(a)
+print(b)
+//> [4, 4, 6, 7]
+//> [1, 2, 3, 4]
+//---
+var a = [1.0, 2.0]
+val b = a
+var i = 0
+while i < 2 { a = a.updated(i, a[i] * 0.5 - 1.0); if a[i] < 0.0 { a = a.updated(0, 7.0) }; i += 1 }
+print(a)
+print(b)
+//> [7.0, 0.0]
+//> [1.0, 2.0]
+//---
+var a = [0, 0]
+val b = a
+var i = 0
+do { a = a.updated(i, 5); i += 1 } while i < 2
+val c = a
+for k in 0 ..< 2 { a = a.updated(k, k) }
+print(a)
+print(b)
+print(c)
+//> [0, 1]
+//> [0, 0]
+//> [5, 5]
+//---
+var a = [1, 2]
+val b = a
+for i in 0 ..< 0 { a = a.updated(i, 9) }
+while false { a = a.updated(0, 9) }
+print(a == b)
+//> [true, true]
+//---
+var a = [0, 0, 0]
+var kept = [a]
+for r in 0 ..< 3 { for i in 0 ..< 3 { a = a.updated(i, a[i] + r) }
+ kept = kept.append(a) }
+print(kept)
+//> [[0, 0, 0], [0, 0, 0], [1, 1, 1], [3, 3, 3]]
+//---
+var a = [0, 0, 0]
+var kept = [a]
+for i in 0 ..< 3 { a = a.updated(i, 1)
+ if i == 1 { kept = kept.append(a) } }
+print(kept)
+//> [[0, 0, 0], [1, 1, 0]]
+//---
+var a = [3, 4]
+for v in a { a = a.updated(0, a[0] + v) }
+print(a)
+//> [10, 4]
+//---
+var a = [1, 2]
+for i in 0 ..< 3 { a = a.updated(i, 0) }
+print(a)
+//! Array index out of bounds: 2
+//!   at programs-1.ln:2:26
+//---
+var a: Array<Int> = []
+for i in 0 ..< 3 { a = a.updated(i, 0) }
+print(a)
+//! Array index out of bounds: 0
+//!   at programs-1.ln:2:26
+//---
+var a = [1, 2, 3]
+var s = a[0 ..< 2]
+for i in 0 ..< 2 { s = s.updated(i, 9) }
+print(a)
+print(s)
+//> [1, 2, 3]
+//> [9, 9]
+//---
+fn f(n: Int): Array<Int> { var a = [0, 0, 0, 0]
+ for i in 0 ..< n { a = a.updated(i, i)
+ if i == 2 { return a } }
+ return a }
+print(f(2))
+print(f(4))
+//> [0, 1, 0, 0]
+//> [0, 1, 2, 0]
+//---
+var a = [0, 0]
+val f = () => a
+for i in 0 ..< 2 { a = a.updated(i, 1)
+ val g = f()
+ print(g) }
+//> [1, 0]
+//> [1, 1]
+//---
+val a = [1, 2, 3, 4, 5, 6]
+for i in 0 ..< 2 { for j in 0 ..< 3 { print(a[i * 3 + j]) } }
+for i in 1 ..< 6 { print(a[i] - a[i - 1]) }
+//> 1
+//> 2
+//> 3
+//> 4
+//> 5
+//> 6
+//> 1
+//> 1
+//> 1
+//> 1
+//> 1
+//---
+val a = [1.0, 2.0]
+for i in 0 ..< 2 { print(a[i - 1]) }
+//! Array index out of bounds
+//!   at programs-1.ln:2:27
+//---
+val a = [1, 2]
+val big = 2147483647
+for i in 1 ..< 2 { print(a[big * i + 0]) }
+//! Array index out of bounds
+//!   at programs-1.ln:3:27
+//---
+val a = [1, 2]
+val big = 2147483647
+print(a[big * 2 + 1])
+//! Int overflow
+//!   at programs-1.ln:3:13
+//---
+val z = 0.0
+val n = z * -1.0
+print(n)
+print(z * -1.0 + z * -1.0)
+print(z * -1.0 - z)
+print(z - z)
+print(-(z * -1.0 + 1.0) + 1.0)
+print(z * -1.0 == z)
+print(-z < z)
+print(-4.0 % 2.0)
+print((z * -1.0).toString())
+//> 0.0
+//> 0.0
+//> 0.0
+//> 0.0
+//> 0.0
+//> true
+//> false
+//> 0.0
+//> 0.0
+//---
+val b = 1.0e200
+print(b * b < 1.0)
+//! Double overflow
+//!   at programs-1.ln:2:9
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+for i in 0 ..< 2 { for j in 0 ..< 2 { m = m.updated(i, m[i].updated(j, m[i][j] * 10 + j)) } }
+print(m)
+print(first)
+//> [[10, 21], [30, 41]]
+//> [[1, 2], [3, 4]]
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+m = m.updated(0, m[0].updated(0, 9))
+val row = m[0]
+m = m.updated(0, m[0].updated(1, 8))
+print(row)
+print(m)
+print(first)
+//> [9, 2]
+//> [[9, 8], [3, 4]]
+//> [[1, 2], [3, 4]]
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+m = m.updated(0, m[0].updated(0, 9))
+val row = m[0]
+m = m.updated(1, [5, 5])
+m = m.updated(0, m[0].updated(1, 8))
+print(row)
+print(m)
+//> [9, 2]
+//> [[9, 8], [5, 5]]
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+m = m.updated(0, m[0].updated(0, 9))
+val all = m
+m = m.updated(0, m[0].updated(0, 7))
+print(all)
+print(m)
+//> [[9, 2], [3, 4]]
+//> [[7, 2], [3, 4]]
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+m = m.updated(0, m[0].updated(0, 9))
+m = m.append(m[0])
+m = m.updated(0, m[0].updated(0, 7))
+m = m.updated(2, m[2].updated(1, 6))
+print(m)
+//> [[7, 2], [3, 4], [9, 6]]
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+m = m.updated(0, m[0].updated(0, 9))
+m = m.updated(1, m[0])
+m = m.updated(0, m[0].updated(0, 7))
+print(m)
+//> [[7, 2], [9, 2]]
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+val f = () => m
+m = m.updated(0, m[0].updated(0, 9))
+val a = f()
+m = m.updated(0, m[0].updated(0, 7))
+print(a)
+print(m)
+//> [[9, 2], [3, 4]]
+//> [[7, 2], [3, 4]]
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+for row in m { m = m.updated(0, m[0].updated(0, 9)); m = m.updated(1, m[1].updated(0, 9)); print(row) }
+print(m)
+//> [1, 2]
+//> [3, 4]
+//> [[9, 2], [9, 4]]
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+m = m.updated(0, m[0].updated(0, 9))
+val s = m[0 ..< 1]
+val t = m[0][0 ..< 2]
+m = m.updated(0, m[0].updated(0, 7))
+print(s)
+print(t)
+print(m[0].sum())
+//> [[9, 2]]
+//> [9, 2]
+//> 9
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+fn sum(x: Array<Array<Int>>): Int = x[0][0] + x[1][0]
+m = m.updated(0, m[0].updated(1, sum(m)))
+print(m)
+print(first)
+//> [[1, 4], [3, 4]]
+//> [[1, 2], [3, 4]]
+//---
+val row = [1.0, 2.0]
+var m = [row, row]
+m = m.updated(0, m[0].updated(1, 5.0))
+print(m)
+print(row)
+//> [[1.0, 5.0], [1.0, 2.0]]
+//> [1.0, 2.0]
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+m = m.updated(2, m[2].updated(0, 1))
+//! Array index out of bounds: 2
+//!   at programs-1.ln:3:7
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+m = m.updated(0, m[0].updated(2, 1 / 0))
+//! Array index out of bounds: 2
+//!   at programs-1.ln:3:23
+//---
+var m = [[1, 2], [3, 4]]
+val first = m
+m = m.updated(0, m[0].updated(1, 1 / 0))
+//! Division by zero
+//!   at programs-1.ln:3:36
+//---
+val a = [1]
+print(a.updated(9, 1 / 0))
+//! Array index out of bounds: 9
+//!   at programs-1.ln:2:9
+//---
+var a = [1]
+a = a.updated(9, 1 / 0)
+//! Array index out of bounds: 9
+//!   at programs-1.ln:2:7
+//---
+var s = ""
+var kept: Array<String> = []
+for i in 0 ..< 400 { s = s concat "ab"; if i % 150 == 0 { kept = kept.append(s) } }
+val t = s concat "x"
+val u = s concat "y"
+print(s.length)
+print(t == u)
+print(t[800])
+print(u[800])
+print(u[799])
+print(kept.map((k) => k.length))
+print(kept[1] == s[0 ..< 302])
+print(kept.contains(s))
+//> 800
+//> false
+//> x
+//> y
+//> b
+//> [2, 302, 602]
+//> true
+//> false
+//---
+val s = "a😀b"
+print(s.length)
+print(s[1])
+print(s[2])
+print(s[1 ..< 3])
+var t = ""
+for i in 0 ..< 200 { t = t concat s }
+print(t.length)
+print(t[598])
+print(t[599])
+//> 3
+//> 😀
+//> b
+//> 😀b
+//> 600
+//> 😀
+//> b
+//---
+native fn codes(t: String): Array<Int> = "string.codes"
+native fn from(c: Array<Int>, a: Int, b: Int): String = "string.fromCodes"
+val c = codes("aé漢😀")
+print(c)
+print(codes(""))
+print(codes("").append(7))
+print(from(c, 0, 4) + from(c, 1, 3) + from(c, 0, 1) + from(c, 2, 2) + "|")
+print(from(c, 1, 4).length)
+print(from([], 0, 0) + "|")
+//> [97, 233, 28450, 128512]
+//> []
+//> [7]
+//> aé漢😀é漢a|
+//> 3
+//> |
+//---
+native fn codes(t: String): Array<Int> = "string.codes"
+native fn from(c: Array<Int>, a: Int, b: Int): String = "string.fromCodes"
+print(from([97], 0, 2))
+//! fromCodes out of range: 0 to 2
+//!   at programs-1.ln:3:7
+//---
+native fn codes(t: String): Array<Int> = "string.codes"
+native fn from(c: Array<Int>, a: Int, b: Int): String = "string.fromCodes"
+print(from([97], -1, 1))
+//! fromCodes out of range: -1 to 1
+//!   at programs-1.ln:3:7
+//---
+native fn codes(t: String): Array<Int> = "string.codes"
+native fn from(c: Array<Int>, a: Int, b: Int): String = "string.fromCodes"
+print(from([97, 98], 2, 1))
+//! fromCodes out of range: 2 to 1
+//!   at programs-1.ln:3:7
+//---
+native fn codes(t: String): Array<Int> = "string.codes"
+native fn from(c: Array<Int>, a: Int, b: Int): String = "string.fromCodes"
+print(from([97, 55296], 0, 1))
+print(from([97, 55296], 0, 2))
+//> a
+//! Not a character code: 55296
+//!   at programs-1.ln:4:7
+//---
+native fn codes(t: String): Array<Int> = "string.codes"
+native fn from(c: Array<Int>, a: Int, b: Int): String = "string.fromCodes"
+print(from([1114111], 0, 1).length)
+print(from([1114112], 0, 1))
+//> 1
+//! Not a character code: 1114112
+//!   at programs-1.ln:4:7
+//---
+native fn codes(t: String): Array<Int> = "string.codes"
+native fn from(c: Array<Int>, a: Int, b: Int): String = "string.fromCodes"
+print(from([-1], 0, 1))
+//! Not a character code: -1
+//!   at programs-1.ln:3:7
+//---
+print("abc"[3])
+//! String index out of bounds: 3
+//!   at programs-1.ln:1:12
+//---
+print(""[0])
+//! String index out of bounds: 0
+//!   at programs-1.ln:1:9
+//---
+val a = [1, 2, 3]
+print(a.reversed())
+print(a.cumsum())
+print([1.5, 2.5].reversed())
+print(["a", "b"].reversed())
+print((a * 2 + a) / 2 % 3)
+print(10 - (a - 1))
+print(12 / a)
+print(a)
+//> [3, 2, 1]
+//> [1, 3, 6]
+//> [2.5, 1.5]
+//> [b, a]
+//> [1, 0, 1]
+//> [10, 9, 8]
+//> [12, 6, 4]
+//> [1, 2, 3]
+//---
+print([2147483647, 1] + 1)
+//! Int overflow
+//!   at programs-1.ln:1:23
+//---
+print([-2147483647, 1] - 2)
+//! Int overflow
+//!   at programs-1.ln:1:24
+//---
+print([65536, 1] * 65536)
+//! Int overflow
+//!   at programs-1.ln:1:18
+//---
+print([1, 2] / [1, 0])
+//! Division by zero
+//!   at programs-1.ln:1:14
+//---
+print([5, 6] % 0)
+//! Remainder by zero
+//!   at programs-1.ln:1:14
+//---
+print([2147483647, 1].cumsum())
+//! Int overflow
+//!   at programs-1.ln:1:23
+//---
+print([-2147483647 - 1, 1] / -1)
+//! Int overflow
+//!   at programs-1.ln:1:28
+//---
+fn counter(): () -> Int { var n = 0
+ return () => { n += 1
+ return n } }
+val c = counter()
+val d = counter()
+print(c())
+print(c())
+print(d())
+//> 1
+//> 2
+//> 1
+//---
+var fs: Array<() -> Int> = []
+for i in 0 ..< 3 { var k = i
+ val f: () -> Int = () => { k += 10
+ return k }
+ fs = fs.append(f) }
+for f in fs { print(f()); print(f()) }
+//> 10
+//> 20
+//> 11
+//> 21
+//> 12
+//> 22
+//---
+fn apply(f: (Int, Int) -> Int): Int = f(3, 4)
+print(apply((a, b) => a * b))
+fn add(a: Int, b: Int): Int = a + b
+print(apply(::add))
+//> 12
+//> 7
+//---
+var total = 0.0
+val r = [1.0, 2.0].map((v) => { total += v
+ return total })
+print(r)
+print(total)
+//> [1.0, 3.0]
+//> 3.0
+//---
+print([3, 1, 2].map((n) => { if n == 1 { return -1 }
+ return n * 2 }))
+print([1, 2, 3, 4].reduce((a, b) => a * b))
+print([1, 2, 3].fold("", (s, n) => $"${s}${n}"))
+print([1, 2, 3].any((n) => n > 2))
+print([1, 2, 3].all((n) => n > 2))
+print([1, 2, 3].find((n) => n > 1))
+//> [6, -1, 4]
+//> 24
+//> 123
+//> true
+//> false
+//> 2
+//---
+val f = (a: Int, b: Int, c: Int, d: Int) => a + b * c - d
+print(f(1, 2, 3, 4))
+//> 3
+//---
+var x = 1
+fn get(): Int = x
+x = 5
+print(get())
+//> 5
+//---
+val a = early()
+val later = 3
+fn early(): Int = later
+//! Variable is not initialized: later
+//!   at programs-1.ln:3:19 in early
+//---
+record P(x: Double, y: Double)
+fn walk(n: Int): Double { var p = P(0.0, 1.0)
+ for i in 0 ..< n { val q = p
+ p = P(q.x + q.y * 0.5, q.y - q.x * 0.5) }
+ return p.x }
+print(walk(9))
+//> -2.341796875
+//---
+record P(x: Int, y: Int)
+fn f(n: Int): P { var a = P(1, 2)
+ var b = P(3, 4)
+ for i in 0 ..< n { val t = a
+ a = b
+ b = P(t.y, t.x + a.x) }
+ print(a.x + b.y)
+ return b }
+print(f(5))
+//> 14
+//> P(6, 9)
+//---
+record P(x: Int, y: Int)
+fn f(n: Int): Int { var a = P(1, 2)
+ for i in 0 ..< n { a = P(a.y, a.x + i) }
+ return a.x * 100 + a.y }
+print(f(7))
+//> 1113
+//---
+record P(x: Int, y: Double)
+val p = P(1, 2.5)
+print(p)
+print(p == P(1, 2.5))
+print(p with { x = 9 })
+print([p, p].distinct())
+//> P(1, 2.5)
+//> true
+//> P(9, 2.5)
+//> [P(1, 2.5)]
+//---
+interface S { fn name(): String
+ fn hi(): String = "hi " concat this.name() }
+abstract class A(val n: String) implements S { abstract fn legs(): Int }
+class D(var age: Int) extends A { override fn legs(): Int = 4
+ override fn name(): String = this.n
+ fn grow(): Int { this.age += 1
+ return this.age } }
+val d = D("rex", 3)
+print(d.hi())
+print(d.grow())
+print(d.age)
+val a: A = d
+print(a.legs())
+//> hi rex
+//> 4
+//> 4
+//> 4
+//---
+enum E { A, B(n: Int), C(s: String, d: Double) }
+fn f(e: E): String = match e { A => "a"
+ B(n) => $"${n + 1}"
+ C(s, d) => $"${s}${d}" }
+print(f(E.A))
+print(f(E.B(4)))
+print(f(E.C("z", 0.5)))
+print(E.B(4) == E.B(4))
+print([E.A, E.B(1)])
+//> a
+//> 5
+//> z0.5
+//> true
+//> [E.A, E.B(1)]
+//---
+class N(val v: Int, var next: N?)
+val a = N(1, null)
+val b = N(2, a)
+print(b.next?.v)
+print(a.next?.v ?: 7)
+a.next ??= b
+print(a.next == null)
+//> 1
+//> 7
+//> false
+//---
+fn id<T>(x: T): T = x
+print(id(3) + 1)
+print(id(2.5) * 2.0)
+print(id(true) && false)
+print(id("s"))
+//> 4
+//> 5.0
+//> false
+//> s
+//---
+class Box<T>(var v: T) { fn get(): T = this.v
+ fn set(x: T): T { this.v = x
+ return x } }
+val b = Box<Int>(4)
+b.v += 3
+print(b.get() * 2)
+print(b.set(9) - 1)
+val c = Box<Array<Int>>([1, 2])
+c.v += 1
+print(c.v)
+//> 14
+//> 8
+//> [2, 3]
+//---
+interface Fold<T> { abstract fn join(a: T, b: T): T }
+class Add() implements Fold<Int> { override fn join(a: Int, b: Int): Int = a + b }
+fn all<T>(xs: Array<T>, f: Fold<T>): T { var r = xs[0]
+ for i in 1 ..< xs.length { r = f.join(r, xs[i]) }
+ return r }
+print(all([1, 2, 3], Add()))
+//> 6
+//---
+fn pick<T>(xs: Array<T>, f: (T) -> Bool): Array<T> = xs.filter(f)
+print(pick([1, 2, 3], (n) => n > 1))
+print(pick([1.5, 0.5], (n) => n > 1.0))
+//> [2, 3]
+//> [1.5]
+//---
+fn f(n: Int): Int { defer { print("out") }
+ if n > 0 { return n }
+ print("in")
+ return 0 }
+print(f(1))
+print(f(0))
+//> out
+//> 1
+//> in
+//> out
+//> 0
+//---
+fn f(): Int { var x = 1
+ defer { x = 2
+ print(x) }
+ return x }
+print(f())
+//> 2
+//> 1
+//---
+fn f(): Int { defer { print("a") }
+ defer { print("b") }
+ val z = 0
+ return 1 / z }
+print(f())
+//> b
+//> a
+//! Division by zero
+//!   at programs-1.ln:4:11 in f
+//---
+for i in 0 ..< 3 { defer { print(i) }
+ if i == 1 { continue }
+ print("body") }
+//> body
+//> 0
+//> 1
+//> body
+//> 2
+//---
+fn f(): Int { defer { val z = 0
+ print(1 / z) }
+ return 3 }
+print(f())
+//! Division by zero
+//!   at programs-1.ln:2:10 in f
+//---
+fn f(): Int { val xs = [1]
+ defer { print(xs[5]) }
+ val z = 0
+ return 1 / z }
+print(f())
+//! Division by zero
+//!   at programs-1.ln:4:11 in f
+//---
+fn f(xs: Array<Int>): Int = xs[3]
+print(1)
+print(f([1]))
+//> 1
+//! Array index out of bounds
+//!   at programs-1.ln:1:31 in f
+//---
+val xs = [1.0]
+print(xs[-1])
+//! Array index out of bounds
+//!   at programs-1.ln:2:9
+//---
+val xs = ["a"]
+print(xs[1])
+//! Array index out of bounds
+//!   at programs-1.ln:2:9
+//---
+print("abc"[1])
+print("abc"[7])
+//> b
+//! String index out of bounds: 7
+//!   at programs-1.ln:2:12
+//---
+assert(1 + 1 == 3)
+//! Assertion failed
+//!   at programs-1.ln:1:1
+//---
+val x: Any = 3
+print(x is Int)
+print(x is String)
+print(x as String)
+//> true
+//> false
+//! Type mismatch: expected StringType
+//!   at programs-1.ln:4:9
+//---
+print([1, 2, 3].reduce((a, b) => a / (b - 2)))
+//! Division by zero
+//!   at programs-1.ln:1:36
+//---
+val xs: Array<Int> = []
+print(xs.max())
+//! Cannot reduce empty array with max
+//!   at programs-1.ln:2:10
+//---
+fn fib(n: Int): Int = n < 2 ? n : fib(n - 1) + fib(n - 2)
+val a = async fib(15)
+val b = async fib(16)
+print(await a as Int)
+print(await b as Int)
+print(await a as Int)
+print(a)
+//> 610
+//> 987
+//> 610
+//> <task>
+//---
+var g = 1
+fn up(): Int { g = g + 1
+return g }
+val t = async up() + up()
+g = 50
+print(await t as Int)
+print(g)
+print(up())
+//> 5
+//> 50
+//> 51
+//---
+var a = [1, 2, 3]
+val t = async a[0] + a.size()
+a = a.updated(0, 99)
+val u = async a.sum()
+a = a.updated(1, 7)
+print(await t as Int)
+print(await u as Int)
+print(a)
+//> 4
+//> 104
+//> [99, 7, 3]
+//---
+fn run(): Int {
+var a = [1, 2, 3]
+var n = 5
+val t = async a[0] * 100 + n
+a = a.updated(0, 9)
+n = n + 1
+val u = async a[0] * 100 + n
+for i in 0 ..< 3 { a = a.updated(i, i) }
+return (await t as Int) * 1000 + (await u as Int)
+}
+print(run())
+//> 105906
+//---
+var m = [[1, 2], [3, 4]]
+val t = async m[0][0] + m[1][1]
+m = m.updated(0, m[0].updated(0, 100))
+print(await t as Int)
+print(m)
+//> 5
+//> [[100, 2], [3, 4]]
+//---
+class C(var n: Int) { fn up(): Int { this.n = this.n + 1
+return this.n } }
+val c = C(1)
+val d = [c, c]
+val t = async d[0].up() + d[1].up() + c.up()
+print(await t as Int)
+print(c.n)
+//> 9
+//> 1
+//---
+class C(var n: Int) { fn later(): Int {
+val t = async this.n * 2
+this.n = 100
+return await t as Int } }
+print(C(4).later())
+//> 8
+//---
+var n = 1
+val up: () -> Int = () => { n = n + 1
+return n }
+val t = async up() + up()
+print(await t as Int)
+print(up())
+print(n)
+//> 5
+//> 2
+//> 2
+//---
+record P(x: Int, s: String?)
+val t = async P(3, null)
+val p = await t as P
+print(p)
+print(p == P(3, null))
+val u = async P(p.x + 1, "s")
+print(await u as P)
+//> P(3, null)
+//> true
+//> P(4, s)
+//---
+enum Shape { Dot, Box(w: Int, h: Int) }
+val t = async [Shape.Box(1, 2), Shape.Dot]
+for s in await t as Array<Shape> { print(match s { Dot => 0, Box(w, h) => w + h }) }
+//> 3
+//> 0
+//---
+val t = async [1.5, 2.5] * 2.0
+print((await t as Array<Double>).sum())
+val u = async "a" + "b"
+print(await u as String)
+val v = async 1 < 2
+print(await v as Bool)
+val w = async 1.0 / 8.0
+print(await w as Double)
+//> 8.0
+//> ab
+//> true
+//> 0.125
+//---
+var ts: Array<Task> = []
+for i in 0 ..< 10 { ts = ts.append(async i * i) }
+var sum = 0
+for t in ts { sum += await t as Int }
+print(sum)
+//> 285
+//---
+val t = async 2
+val u = async (await t as Int) + 1
+print(await u as Int)
+//> 3
+//---
+fn half(n: Int): Result<Int, String> = n % 2 == 0 ? Success(n / 2) : Failure("odd")
+val t = async half(5)
+print(await t as Result<Int, String>)
+val u = async half(8)
+print(await u as Result<Int, String>)
+//> Failure(odd)
+//> Success(4)
+//---
+fn bad(n: Int): Int = 1 / n
+val t = async bad(0)
+print(await t as Int)
+//! Division by zero
+//!   at programs-1.ln:1:25 in bad
+//---
+fn bad(n: Int): Int = 1 / n
+val t = async bad(0)
+print("on")
+//> on
+//! Division by zero
+//!   at programs-1.ln:1:25 in bad
+//---
+fn bad(n: Int): Int = 1 / n
+val t = async bad(1)
+val u = async bad(0)
+print(await t as Int)
+//> 1
+//! Division by zero
+//!   at programs-1.ln:1:25 in bad
+//---
+val t = async 1
+print(await t as String)
+//! Type mismatch: expected StringType
+//!   at programs-1.ln:2:7
+//---
+val x: Any = async 3
+print(await (x as Task) as Int)
+//> 3
+//---
+val x: Any = 3
+cancel x as Task
+//! Type mismatch: expected TaskType
+//!   at programs-1.ln:2:10
+//---
+fn f(): Int {
+val t = async 1
+return await t as Int }
+val t = async f()
+print(await t as Int)
+//! Nested async is not supported
+//!   at programs-1.ln:2:9 in f

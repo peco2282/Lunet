@@ -1493,20 +1493,20 @@ fn expressionEnd(raw: Array<Int>, from: Int): Int {
 class Modules(var paths: Array<String>, var parsers: Array<Parser>) {
 
     /** ファイルと、その import 先を読みます。構文解析は、すべてのファイルの宣言が分かってからです */
-    fn open(path: String): Result<Parser, String> {
+    fn open(path: String, text: String?): Result<Parser, String> {
         val existing = this.paths.indexOf(path)
         if existing >= 0 { return Success(this.parsers[existing]) }
         if this.paths.length >= maxFiles { return Failure("Too many imported Files") }
-        if !fileExists(path) { return Failure("Cannot read source file: " + path) }
+        if text == null && !fileExists(path) { return Failure("Cannot read source file: " + path) }
         val name = fileName(path)
-        val tokens = tokenize(readFile(path)).mapError((error) => errorText(name, error))?
+        val tokens = tokenize(text ?: readFile(path)).mapError((error) => errorText(name, error))?
         val parser = newParser(name, tokens)
         this.paths = this.paths.append(path)
         this.parsers = this.parsers.append(parser)
         parser.scan().mapError((error) => errorText(name, error))?
         var at = 0
         while tokens[at].reads("import") && tokens[at + 1].kind == TokenKind.String {
-            val imported = this.open(resolved(path, tokens[at + 1].text))?
+            val imported = this.open(resolved(path, tokens[at + 1].text), null)?
             parser.imports = parser.imports.append(imported)
             at += 2
             if tokens[at].reads(";") { at += 1 }
@@ -1515,10 +1515,10 @@ class Modules(var paths: Array<String>, var parsers: Array<Parser>) {
     }
 }
 
-/** path のファイルと、その import 先すべての構文木。先頭が path のファイルです */
-fn parseProgram(path: String): Result<Array<Node>, String> {
+/** path のファイルと、その import 先すべての構文木。先頭が path のファイルです。text があれば、path のファイルの代わりに使います */
+fn parseProgram(path: String, text: String? = null): Result<Array<Node>, String> {
     val modules = Modules([], [])
-    modules.open(resolved("", path))?
+    modules.open(resolved("", path), text)?
     var errors: Array<String> = []
     for parser in modules.parsers {
         for error in parser.parseFile() { errors = errors.append(errorText(parser.file.value ?: "", error)) }

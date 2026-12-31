@@ -6,7 +6,7 @@
 
 - **本体はテキスト版`.ln`です。** MPS版は現状で凍結し、新機能は`.ln`だけに追加します。依頼がない限りMPSモデルへ機能を追加しません。以下のMPSに関する指針と仕様は、MPSモデルを扱うときに適用します。
 - **数値計算を先に実用にします。** 汎用の言語を目指す方針は変えません。
-- **実行は当面インタプリタです。** 将来はインタプリタでもバイナリでも動くようにする構想で、独自の命令列とVMは`.ln`用に実装済みです（`--vm`と`--build`。[仕様](docs/BYTECODE.md)）。既定の実行は構文木のインタプリタのままです。`.ln`の構文や意味を変えたら`VmCompiler`も合わせ、`tests/VmRuntimeTest.java`に比較を加えます。命令や組み込みの操作を増やしたら、Cへの変換（`CTranslator`と`lunet.c`。[仕様](docs/NATIVE.md)）も合わせます。Lunetで書いたコンパイラ（`compiler/*.ln`）も同じ結果になるように直します（`tests/`の`Lexer`・`Parser`・`Checker`・`Compiler`・`SelfCompile`が比べます）。
+- **実行は当面インタプリタです。** 将来はインタプリタでもバイナリでも動くようにする構想で、独自の命令列とVMは`.ln`用に実装済みです（`--vm`と`--build`。[仕様](docs/BYTECODE.md)）。既定の実行は構文木のインタプリタのままです。`.ln`の構文や意味を変えたら`VmCompiler`も合わせ、`tests/VmRuntimeTest.java`に比較を加えます。命令や組み込みの操作を増やしたら、Cへの変換（`CTranslator`と`lunet.c`。[仕様](docs/NATIVE.md)）も合わせます。Lunetで書いたコンパイラ（`compiler/*.ln`）も同じ結果になるように直します（`tests/`の`Lexer`・`Parser`・`Checker`・`Compiler`・`SelfCompile`が比べます）。結果が変わったら`tests/conformance/`を`ConformanceTest --update`で作り直し、差分を確かめます。`bootstrap/lunet.c`は生成物で、`compiler/`が新しい文法を使うときだけ書き出し直します（[手順](docs/NATIVE.md#bootstraplunetcを新しくする)）。
 - **まず自分用です。** 公開とライセンスは後で判断します。
 
 ## 作業の基本

@@ -2781,6 +2781,13 @@ static V nat_io_readLine(void) {
     return &new_string(b->p, b->length, -1)->h;
 }
 static V nat_io_args(void);
+static V nat_io_writeError(V message) {
+    flush();
+    String *s = string(message);
+    fprintf(stderr, "%.*s\n", (int) s->length, s->p);
+    fflush(stderr);
+    return &TRUE_;
+}
 
 static int allow_files;
 static void file_access(void) { if (!allow_files) fail("File access is off; build with --allow-files"); }
@@ -2869,6 +2876,59 @@ static V nat_io_deleteFile(V path) {
     return &TRUE_;
 }
 static V nat_io_fileExists(V path) { file_access(); return rt_boxBool(is_file(path)); }
+static int is_directory(V path) {
+    if (!is_path(path) || string(path)->length == 0) return 0;
+    path = file_path(path);
+#ifdef _WIN32
+    DWORD kind = GetFileAttributesW(wide(S(path), NULL));
+    return kind != INVALID_FILE_ATTRIBUTES && (kind & FILE_ATTRIBUTE_DIRECTORY);
+#else
+    struct stat info;
+    return stat(new_string(S(path)->p, S(path)->length, -1)->p, &info) == 0 && S_ISDIR(info.st_mode);
+#endif
+}
+static V nat_io_createDirectory(V path) {
+    file_access();
+    if (is_directory(path)) return &TRUE_;
+    V given = path;
+    if (!is_path(path) || string(path)->length == 0) file_failed("createDirectory failed: ", given);
+    path = file_path(path);
+#ifdef _WIN32
+    if (!CreateDirectoryW(wide(S(path), NULL), NULL)) file_failed("createDirectory failed: ", given);
+#else
+    if (mkdir(new_string(S(path)->p, S(path)->length, -1)->p, 0777) != 0) file_failed("createDirectory failed: ", given);
+#endif
+    return &TRUE_;
+}
+static V nat_io_deleteDirectory(V path) {
+    file_access();
+    V given = path;
+    if (!is_directory(path)) file_failed("deleteDirectory failed: ", given);
+    path = file_path(path);
+#ifdef _WIN32
+    if (!RemoveDirectoryW(wide(S(path), NULL))) file_failed("deleteDirectory failed: ", given);
+#else
+    if (rmdir(new_string(S(path)->p, S(path)->length, -1)->p) != 0) file_failed("deleteDirectory failed: ", given);
+#endif
+    return &TRUE_;
+}
+/* A new folder that no other program uses. */
+static V nat_io_temporaryDirectory(void) {
+    file_access();
+#ifdef _WIN32
+    wchar_t folder[MAX_PATH + 1], path[MAX_PATH + 64];
+    DWORD length = GetTempPathW(MAX_PATH + 1, folder);
+    if (length > 0 && length <= MAX_PATH) for (unsigned i = 0; i < 10000; i++) {
+        swprintf(path, MAX_PATH + 64, L"%lslunet-%lx-%llx-%x", folder, GetCurrentProcessId(), GetTickCount64(), i);
+        if (CreateDirectoryW(path, NULL)) return &narrow(path, (int) wcslen(path))->h;
+        if (GetLastError() != ERROR_ALREADY_EXISTS) break;
+    }
+#else
+    char path[] = "/tmp/lunet-XXXXXX";
+    if (mkdtemp(path) != NULL) return text(path);
+#endif
+    fail("temporaryDirectory failed");
+}
 static V nat_io_listFiles(V path) {
     file_access();
     if (!is_path(path)) file_failed("listFiles failed: ", path);
@@ -3300,26 +3360,42 @@ static void put_argument(Buffer *line, String *argument) {
     put(line, "\"", 1);
 }
 #endif
-static V nat_system_run(V command) {
-    if (!allow_run) fail("Running programs is off; build with --allow-run");
-    Array *words = A(command);
+static Array *command_of(V command) {
+    Array *words = array(command);
     if (words->size == 0) fail("run needs a program");
-    flush();
+    return words;
+}
+/* Starts a program with this one's own input and output, or with three files in their place. */
 #ifdef _WIN32
+typedef HANDLE Child, Channel;
+static int start_program(Array *words, Channel *files, Child *child) {
     Buffer *line = (Buffer *) rt_buffer();
-    for (int64_t i = 0; i < words->size; i++) put_argument(line, string(element(words, i)));
+    /* the program itself is only found with the separators of Windows */
+    String *name = string(element(words, 0));
+    name = new_string(name->p, name->length, -1);
+    for (int64_t i = 0; i < name->length; i++) if (name->p[i] == '/') ((char *) name->p)[i] = '\\';
+    put_argument(line, name);
+    for (int64_t i = 1; i < words->size; i++) put_argument(line, string(element(words, i)));
     STARTUPINFOW start = {.cb = sizeof start};
-    PROCESS_INFORMATION process;
-    if (!CreateProcessW(NULL, wide(new_string(line->p, line->length, -1), NULL), NULL, NULL, TRUE, 0, NULL, NULL, &start, &process)) {
-        return box(-1);
+    if (files != NULL) {
+        start.dwFlags = STARTF_USESTDHANDLES;
+        start.hStdInput = files[0];
+        start.hStdOutput = files[1];
+        start.hStdError = files[2];
+        for (int i = 0; i < 3; i++) SetHandleInformation(files[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
     }
-    DWORD code = 1;
-    WaitForSingleObject(process.hProcess, INFINITE);
-    GetExitCodeProcess(process.hProcess, &code);
+    PROCESS_INFORMATION process;
+    int good = CreateProcessW(NULL, wide(new_string(line->p, line->length, -1), NULL), NULL, NULL, TRUE, 0, NULL, NULL, &start, &process);
+    if (files != NULL) for (int i = 0; i < 3; i++) SetHandleInformation(files[i], HANDLE_FLAG_INHERIT, 0);
+    if (!good) return 0;
     CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    return box((int32_t) code);
+    *child = process.hProcess;
+    return 1;
+}
 #else
+typedef pid_t Child;
+typedef int Channel;
+static int start_program(Array *words, Channel *files, Child *child) {
     char **values = calloc((size_t) words->size + 1, sizeof(char *));
     if (values == NULL) fail("Out of memory");
     for (int64_t i = 0; i < words->size; i++) {
@@ -3327,29 +3403,216 @@ static V nat_system_run(V command) {
         values[i] = strndup(word->p, (size_t) word->length);
     }
     /* the pipe closes by itself when the program starts, and brings a byte when it does not */
-    int ends[2], status = 0;
-    pid_t child = -1;
+    int ends[2], good = 0;
     if (pipe(ends) == 0) {
+        fcntl(ends[0], F_SETFD, FD_CLOEXEC);
         fcntl(ends[1], F_SETFD, FD_CLOEXEC);
-        child = fork();
-        if (child == 0) {
+        *child = fork();
+        if (*child == 0) {
+            if (files != NULL) for (int i = 0; i < 3; i++) dup2(files[i], i);
             execvp(values[0], values);
             (void) !write(ends[1], "x", 1);
             _exit(127);
         }
         close(ends[1]);
         char failed;
-        if (child > 0) {
-            ssize_t got = read(ends[0], &failed, 1);
-            waitpid(child, &status, 0);
-            if (got > 0) child = -1;
+        if (*child > 0) {
+            good = read(ends[0], &failed, 1) <= 0;
+            if (!good) waitpid(*child, NULL, 0);
         }
         close(ends[0]);
     }
     for (int64_t i = 0; i < words->size; i++) free(values[i]);
     free(values);
-    return box(child < 0 ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status));
+    return good;
+}
+static int32_t exit_code(int status) { return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status); }
 #endif
+static V nat_system_run(V command) {
+    if (!allow_run) fail("Running programs is off; build with --allow-run");
+    Array *words = command_of(command);
+    flush();
+    Child child;
+    if (!start_program(words, NULL, &child)) return box(-1);
+#ifdef _WIN32
+    DWORD code = 1;
+    WaitForSingleObject(child, INFINITE);
+    GetExitCodeProcess(child, &code);
+    CloseHandle(child);
+    return box((int32_t) code);
+#else
+    int status = 0;
+    waitpid(child, &status, 0);
+    return box(exit_code(status));
+#endif
+}
+
+/* ---- other programs whose output is wanted ----
+ * Each gets files for its input, output and errors, since pipes would have to be read all the while. */
+typedef struct {
+    Child child;
+    Channel files[3];
+    int64_t index;
+    double end;
+} Running;
+static double seconds_now(void) {
+#ifdef _WIN32
+    return (double) GetTickCount64() / 1000;
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double) now.tv_sec + (double) now.tv_nsec / 1e9;
+#endif
+}
+/* A file without a name that others can find; it is gone when nobody uses it any more. */
+static int open_channel(Channel *file) {
+#ifdef _WIN32
+    wchar_t folder[MAX_PATH + 1], path[MAX_PATH + 1];
+    if (!GetTempPathW(MAX_PATH + 1, folder) || !GetTempFileNameW(folder, L"lun", 0, path)) return 0;
+    *file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS,
+        FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    return *file != INVALID_HANDLE_VALUE;
+#else
+    char path[] = "/tmp/lunet-XXXXXX";
+    *file = mkstemp(path);
+    if (*file < 0) return 0;
+    unlink(path);
+    fcntl(*file, F_SETFD, FD_CLOEXEC);
+    return 1;
+#endif
+}
+static void close_channel(Channel file) {
+#ifdef _WIN32
+    CloseHandle(file);
+#else
+    close(file);
+#endif
+}
+static int fill_channel(Channel file, String *content) {
+#ifdef _WIN32
+    DWORD written;
+    return WriteFile(file, content->p, (DWORD) content->length, &written, NULL) && written == (DWORD) content->length
+        && SetFilePointer(file, 0, NULL, FILE_BEGIN) == 0;
+#else
+    for (int64_t done = 0; done < content->length;) {
+        ssize_t count = write(file, content->p + done, (size_t) (content->length - done));
+        if (count <= 0) return 0;
+        done += count;
+    }
+    return lseek(file, 0, SEEK_SET) == 0;
+#endif
+}
+/* The text in it, or NULL when that is too long. */
+static String *channel_text(Channel file) {
+    String *s = new_string(NULL, MAX_INPUT + 1, -1);
+    int64_t length = 0;
+#ifdef _WIN32
+    SetFilePointer(file, 0, NULL, FILE_BEGIN);
+    for (DWORD count; length <= MAX_INPUT && ReadFile(file, (char *) s->p + length, (DWORD) (MAX_INPUT + 1 - length), &count, NULL) && count > 0;) length += count;
+#else
+    lseek(file, 0, SEEK_SET);
+    for (ssize_t count; length <= MAX_INPUT && (count = read(file, (char *) s->p + length, (size_t) (MAX_INPUT + 1 - length))) > 0;) length += count;
+#endif
+    return length > MAX_INPUT ? NULL : new_string(s->p, length, -1);
+}
+/* Whether the program has ended by itself. */
+static int has_ended(Child child, int32_t *code) {
+#ifdef _WIN32
+    if (WaitForSingleObject(child, 0) != WAIT_OBJECT_0) return 0;
+    DWORD value = 1;
+    GetExitCodeProcess(child, &value);
+    *code = (int32_t) value;
+    return 1;
+#else
+    int status = 0;
+    if (waitpid(child, &status, WNOHANG) == 0) return 0;
+    *code = exit_code(status);
+    return 1;
+#endif
+}
+static void end_program(Child child) {
+#ifdef _WIN32
+    TerminateProcess(child, 1);
+    WaitForSingleObject(child, INFINITE);
+#else
+    kill(child, SIGKILL);
+    waitpid(child, NULL, 0);
+#endif
+}
+static int processors(void) {
+#ifdef _WIN32
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    return (int) info.dwNumberOfProcessors;
+#else
+    return (int) sysconf(_SC_NPROCESSORS_ONLN);
+#endif
+}
+/* Runs the programs, `together` of them at a time, and gives the exit code, the output and the errors of each. */
+static V nat_system_capture(V commands, V inputs, V together, V seconds) {
+    if (!allow_run) fail("Running programs is off; build with --allow-run");
+    Array *all = array(commands), *given = array(inputs);
+    if (given->size != 0 && given->size != all->size) fail("capture needs one input for each command");
+    for (int64_t i = 0; i < all->size; i++) command_of(element(all, i));
+    int limit = I(together) > 0 ? I(together) : processors() / 2;
+    limit = limit < 1 ? 1 : limit > 64 ? 64 : limit;
+    flush();
+    Array *results = new_items(all->size);
+    Running running[64];
+    int count = 0, too_long = 0;
+    int64_t next = 0;
+    while (next < all->size || count > 0) {
+        while (next < all->size && count < limit) {
+            Running *slot = &running[count];
+            int open = 0;
+            while (open < 3 && open_channel(&slot->files[open])) open++;
+            if (open < 3 || (given->size > 0 && !fill_channel(slot->files[0], string(element(given, next))))) {
+                for (int i = 0; i < count; i++) end_program(running[i].child);
+                fail("Cannot make a temporary file");
+            }
+            slot->index = next++;
+            slot->end = seconds_now() + I(seconds);
+            if (start_program(A(element(all, slot->index)), slot->files, &slot->child)) { count++; continue; }
+            for (int i = 0; i < 3; i++) close_channel(slot->files[i]);
+            Array *result = new_items(3);
+            ITEMS(results)[slot->index] = &result->h;
+            ITEMS(result)[0] = text("-1");
+            ITEMS(result)[1] = ITEMS(result)[2] = text("");
+        }
+        if (count == 0) continue;
+#ifdef _WIN32
+        HANDLE children[64];
+        for (int i = 0; i < count; i++) children[i] = running[i].child;
+        WaitForMultipleObjects((DWORD) count, children, FALSE, 50);
+#else
+        usleep(1000);
+#endif
+        for (int i = 0; i < count; i++) {
+            Running *slot = &running[i];
+            int32_t code = -2;
+            if (!has_ended(slot->child, &code)) {
+                if (I(seconds) <= 0 || seconds_now() < slot->end) continue;
+                end_program(slot->child);
+            }
+            char number[16];
+            snprintf(number, sizeof number, "%d", code);
+            Array *result = new_items(3);
+            ITEMS(results)[slot->index] = &result->h;
+            ITEMS(result)[0] = text(number);
+            for (int k = 1; k < 3; k++) {
+                String *told = channel_text(slot->files[k]);
+                too_long |= told == NULL;
+                ITEMS(result)[k] = told == NULL ? text("") : &told->h;
+            }
+            for (int k = 0; k < 3; k++) close_channel(slot->files[k]);
+#ifdef _WIN32
+            CloseHandle(slot->child);
+#endif
+            running[i--] = running[--count];
+        }
+    }
+    if (too_long) fail("The output of a program is too long");
+    return &results->h;
 }
 static V nat_system_env(V name) {
     if (!allow_run) fail("The environment is off; build with --allow-run");

@@ -1,0 +1,60 @@
+// C の書き出しと、C コンパイラの呼び出し
+import "node.ln"
+import "checker.ln"
+import "program.ln"
+import "instructions.ln"
+import "c.ln"
+import "../stdlib/files.ln"
+import "../stdlib/system.ln"
+
+/** できた実行ファイルに許すこと */
+record Leave(files: Bool, programs: Bool)
+
+/** 命令列。誤りがあればその説明。text があれば、source のファイルの代わりに使います */
+fn programOf(source: String, text: String? = null): Result<Program, String> {
+    val files = checkedProgram(source, text)?
+    return compileProgram(files).mapError((refusal) => match refusal {
+        Wrong(message) => message
+        Uncovered(message) => "Cannot translate to C: instructions do not cover " + message
+    })
+}
+
+/** 実行時ライブラリを除いた C。先頭の行と残りの行です */
+fn cOf(program: Program, leave: Leave): Result<Array<Array<String>>, String> {
+    val lines = translated(program, leave.files, leave.programs).mapError((message) => "Cannot translate to C: " + message)?
+    return Success([headerOf(program), lines])
+}
+
+/** 文字列の長さの上限より長い文を、分けて書きます */
+fn writeLines(path: String, lines: Array<String>) {
+    writeFile(path, "")
+    var from = 0
+    var size = 0
+    for i in 0 ..< lines.length {
+        size += lines[i].length() + 1
+        if size > 200_000 || i == lines.length - 1 {
+            appendFile(path, lines[from ..< i + 1].join("\n") + "\n")
+            from = i + 1
+            size = 0
+        }
+    }
+}
+
+fn readLibrary(path: String): String = readFile(path).split("\r\n").join("\n").removeSuffix("\n")
+
+fn windows(): Bool = env("OS") == "Windows_NT"
+
+/** 試す C コンパイラ。LUNET_CC があれば、それだけです */
+fn compilers(): Array<Array<String>> {
+    val chosen = env("LUNET_CC").trim()
+    return if chosen != "" then [chosen.split(" ").filter((each) => each != "")] else [["clang"], ["gcc"], ["cc"], ["zig", "cc"]]
+}
+
+fn noCompiler(): String = "No C compiler found; install clang or gcc, or set LUNET_CC to one"
+
+/** level は -O3 のような最適化の指定 */
+fn compileCommand(compiler: Array<String>, level: String, portable: Bool, source: String, target: String): Array<String> {
+    val options = compiler.concat(["-std=gnu11", level, "-falign-functions=32", "-ffp-contract=off", "-fno-math-errno", "-w"])
+    return (portable ? options : options.append("-march=native")).concat([source, "-o", target])
+        .concat(if windows() then ["-lshell32"] else ["-lm", "-lpthread"])
+}

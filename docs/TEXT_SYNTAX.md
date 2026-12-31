@@ -276,6 +276,7 @@ val g = function<(Int) -> Int> { (n) => n * 10 }
 native fn hasLine(): Bool = "io.hasLine"        // まだ入力があるか
 native fn readLine(): String = "io.readLine"    // 1行読む（改行は含まない）
 native fn args(): Array<String> = "io.args"     // ファイル名の後ろに書いた引数
+native fn printError(message: String): Bool = "io.writeError"   // 1行をエラー出力に書く
 ```
 
 ```powershell
@@ -284,7 +285,7 @@ python languages/Lunet.runtime/run.py examples/greet.ln Hi
 
 - 入力が終わった後に`readLine()`を呼ぶと、実行中のエラーになります。先に`hasLine()`を確認します。
 - 入力の文字コードは、コンソールの既定のものです。
-- MPSの「Run Lunet File」や保存済みモデルの実行には、入力がないため、この3つは使えません（`Unknown native function`になります）。
+- MPSの「Run Lunet File」や保存済みモデルの実行には、入出力をつながないため、この4つは使えません（`Unknown native function`になります）。
 - 入力を繰り返し読むループも、ステップの上限を消費します。
 
 ## 標準ライブラリ
@@ -340,7 +341,7 @@ print(counts.size())         // 0
 
 ## ファイルの読み書き
 
-`stdlib/files.ln`に`readFile`、`writeFile`、`appendFile`、`fileExists`、`listFiles`、`deleteFile`があります。`--allow-files`を付けて実行したときだけ動き、付けないと呼び出した時点でエラーになります。付けた場合、プログラムは実行した人が触れるファイルをすべて読み書きできます。信頼できないプログラムには付けないでください。
+`stdlib/files.ln`に`readFile`、`writeFile`、`appendFile`、`fileExists`、`listFiles`、`deleteFile`、`createDirectory`（1段だけ作る。あれば何もしない）、`deleteDirectory`（空のフォルダだけ）、`temporaryDirectory`（新しい一時フォルダを作って場所を返す。消すのは自分で行う）があります。`--allow-files`を付けて実行したときだけ動き、付けないと呼び出した時点でエラーになります。付けた場合、プログラムは実行した人が触れるファイルをすべて読み書きできます。信頼できないプログラムには付けないでください。
 
 ```powershell
 python languages/Lunet.runtime/run.py --allow-files main.ln
@@ -355,11 +356,42 @@ python languages/Lunet.runtime/run.py --allow-files main.ln
 | 関数 | 動作 |
 | --- | --- |
 | `run(command: Array<String>): Int` | プログラムを実行して終わるまで待ち、終了コードを返す。先頭がプログラム、残りが引数。始められなければ`-1` |
+| `output(command, input = ""): Output` | 実行して、`Output(code, text, errors)`（終了コード、標準出力、エラー出力）を返す。`input`は標準入力に渡す |
+| `outputs(commands, inputs = [], together = 0, seconds = 0): Array<Output>` | いくつも同時に実行する。答えは`commands`の順。`together`は同時に動かす数（0ならCPUの半分、最大64）、`seconds`は1つの時間の上限（0なら無制限。過ぎると止めて`code`は`-2`） |
 | `env(name): String` | 環境変数。なければ空の文字列 |
 | `programPath(): String` | 実行ファイル自身の場所。`lunet`で実行しているときは空の文字列 |
 | `exit(code: Int)` | すぐに終わる |
 
-`run`と`env`は`--allow-run`を付けて実行したときだけ動きます。引数はシェルを通さずに渡します。実行したプログラムの入力と出力は、そのまま画面につながります。信頼できないプログラムには付けないでください。
+`run`、`output`、`outputs`、`env`は`--allow-run`を付けて実行したときだけ動きます。引数はシェルを通さずに渡します。`run`で実行したプログラムの入力と出力は、そのまま画面につながります。`output`で受け取れるのは、標準出力とエラー出力のそれぞれ約1MBまでです。信頼できないプログラムには付けないでください。
+
+## テスト
+
+`lunet --test`は、プログラムを実行して、出力をソースに書いた期待と比べます。Lunetで書いた`lunet`（[作り方](NATIVE.md#javaを使わずに作る)）だけの機能です。
+
+```
+// sums.ln
+print([1, 2].sum())     //> 3
+print(1 / 0)
+//! Division by zero
+//!   at sums.ln:3:9
+```
+
+```powershell
+bin\lunet --test sums.ln
+```
+
+| 書き方 | 意味 |
+| --- | --- |
+| `//> 文` | 出力の1行。書いた順に、すべての出力と比べる |
+| `//! 文` | エラーの1行。型検査などの、実行前のエラーにも使う。あれば、終了コードが1であることも確かめる |
+| `//---`だけの行 | ファイルを別々のプログラムに分ける。エラーの行番号は、分けた後のもの |
+
+- どちらも書かなければ、終了コードが0なら成功です。`assert(条件)`だけのテストが書けます。
+- 行の終わりの空白は比べません。
+- フォルダを渡すと、直下の`.ln`のうち、期待の書いてあるものと、名前が`_test.ln`で終わるものを実行します。複数のファイルやフォルダも渡せます。
+- プログラムは入力なしで、CPUの半分の数まで同時に動きます。1つが60秒を超えたら失敗です。
+- `--allow-files`と`--allow-run`は、テストするプログラムへの許可です。
+- 失敗があれば、場所と最初に違う行を表示して、終了コード1で終わります。
 
 ## import先の定数
 

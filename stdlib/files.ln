@@ -6,3 +6,12 @@ native fn appendFile(path: String, text: String): Bool = "io.appendFile"
 native fn fileExists(path: String): Bool = "io.fileExists"
 native fn listFiles(directory: String): Array<String> = "io.listFiles"
 native fn deleteFile(path: String): Bool = "io.deleteFile"
+
+/** フォルダを1つ作ります。すでにあれば何もしません */
+native fn createDirectory(path: String): Bool = "io.createDirectory"
+
+/** 空のフォルダを消します */
+native fn deleteDirectory(path: String): Bool = "io.deleteDirectory"
+
+/** 一時的なファイルを置く、新しいフォルダ。使い終わったら自分で消します */
+native fn temporaryDirectory(): String = "io.temporaryDirectory"

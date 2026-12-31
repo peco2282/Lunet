@@ -26,9 +26,9 @@ fn argumentCount(name: String, expected: Int, actual: Int): String =
 
 fn nameOf(node: Node): String = node.name ?: ""
 
-/** 構文解析と型検査。先頭が path のファイルです */
-fn checkedProgram(path: String): Result<Array<Node>, String> {
-    val files = parseProgram(path)?
+/** 構文解析と型検査。先頭が path のファイルです。text があれば、path のファイルの代わりに使います */
+fn checkedProgram(path: String, text: String? = null): Result<Array<Node>, String> {
+    val files = parseProgram(path, text)?
     checkFiles(files)?
     return Success(files)
 }

@@ -294,6 +294,11 @@ public final class NativeLibrary {
                     }
                 }),
                 function("io.readLine", List.of(), STRING, a -> text(readLine(input))),
+                function("io.writeError", List.of(STRING), BOOL, a -> {
+                    System.out.flush();
+                    System.err.println(s(a, 0));
+                    return new Value.BoolValue(true);
+                }),
                 function("io.args", List.of(), STRINGS, a -> new Value.ArrayValue(values)));
     }
 
@@ -330,6 +335,25 @@ public final class NativeLibrary {
                     Files.delete(path);
                     return new Value.BoolValue(true);
                 }),
+                file(allowed, "io.createDirectory", List.of(STRING), BOOL, a -> {
+                    if (s(a, 0).isEmpty()) throw new RuntimeError("createDirectory failed: ");
+                    Path path = Path.of(s(a, 0));
+                    if (!Files.isDirectory(path)) Files.createDirectory(path);
+                    return new Value.BoolValue(true);
+                }),
+                file(allowed, "io.deleteDirectory", List.of(STRING), BOOL, a -> {
+                    // only an empty one
+                    if (s(a, 0).isEmpty() || !Files.isDirectory(Path.of(s(a, 0)))) throw new RuntimeError("deleteDirectory failed: " + s(a, 0));
+                    Files.delete(Path.of(s(a, 0)));
+                    return new Value.BoolValue(true);
+                }),
+                file(allowed, "io.temporaryDirectory", List.of(), STRING, a -> {
+                    try {
+                        return text(Files.createTempDirectory("lunet-").toString());
+                    } catch (IOException none) {
+                        throw new RuntimeError("temporaryDirectory failed");
+                    }
+                }),
                 file(allowed, "io.listFiles", List.of(STRING), STRINGS, a -> {
                     try (var entries = Files.list(Path.of(s(a, 0)))) {
                         return new Value.ArrayValue(entries.map(p -> p.getFileName().toString()).sorted()
@@ -346,8 +370,7 @@ public final class NativeLibrary {
         return with(
                 function("system.run", List.of(STRINGS), INT, a -> {
                     if (!allowed) throw new RuntimeError("Running programs is off; run with --allow-run");
-                    List<String> command = ((Value.ArrayValue) a.get(0)).values().stream()
-                            .map(each -> ((Value.StringValue) each).value()).toList();
+                    List<String> command = strings(a.get(0));
                     if (command.isEmpty()) throw new RuntimeError("run needs a program");
                     System.out.flush();
                     try {
@@ -358,6 +381,15 @@ public final class NativeLibrary {
                         Thread.currentThread().interrupt();
                         throw new RuntimeError("Interrupted while running " + command.get(0));
                     }
+                }),
+                function("system.capture", List.of("Array<Array<String>>", STRINGS, INT, INT), "Array<Array<String>>", a -> {
+                    if (!allowed) throw new RuntimeError("Running programs is off; run with --allow-run");
+                    List<List<String>> commands = ((Value.ArrayValue) a.get(0)).values().stream().map(NativeLibrary::strings).toList();
+                    List<String> inputs = strings(a.get(1));
+                    if (!inputs.isEmpty() && inputs.size() != commands.size()) throw new RuntimeError("capture needs one input for each command");
+                    if (commands.stream().anyMatch(List::isEmpty)) throw new RuntimeError("run needs a program");
+                    int together = i(a, 2) > 0 ? i(a, 2) : Runtime.getRuntime().availableProcessors() / 2;
+                    return capture(commands, inputs, Math.max(1, Math.min(64, together)), i(a, 3));
                 }),
                 function("system.env", List.of(STRING), STRING, a -> {
                     if (!allowed) throw new RuntimeError("The environment is off; run with --allow-run");
@@ -370,6 +402,67 @@ public final class NativeLibrary {
                     System.exit(i(a, 0));
                     return new Value.BoolValue(true);
                 }));
+    }
+
+    private static List<String> strings(Value array) {
+        return ((Value.ArrayValue) array).values().stream().map(each -> ((Value.StringValue) each).value()).toList();
+    }
+
+    /** Runs the programs, so many of them at a time, and gives the exit code, the output and the errors of each. */
+    private static Value capture(List<List<String>> commands, List<String> inputs, int together, int seconds) {
+        System.out.flush();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(together);
+        try {
+            List<java.util.concurrent.Future<Value>> results = new java.util.ArrayList<>();
+            for (int i = 0; i < commands.size(); i++) {
+                int at = i;
+                results.add(pool.submit(() -> captured(commands.get(at), inputs.isEmpty() ? "" : inputs.get(at), seconds)));
+            }
+            List<Value> values = new java.util.ArrayList<>();
+            for (var result : results) values.add(result.get());
+            return new Value.ArrayValue(values);
+        } catch (java.util.concurrent.ExecutionException failure) {
+            // a new one, since the place is found from the stack of this thread
+            if (failure.getCause() instanceof RuntimeError error) throw new RuntimeError(error.getMessage());
+            throw new RuntimeError("Cannot make a temporary file");
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeError("Interrupted while running programs");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static Value captured(List<String> command, String input, int seconds) throws IOException, InterruptedException {
+        // files, since pipes would have to be read all the while
+        Path[] files = new Path[3];
+        try {
+            for (int i = 0; i < 3; i++) files[i] = Files.createTempFile("lunet", null);
+            Files.writeString(files[0], input);
+            Process process;
+            try {
+                process = new ProcessBuilder(command).redirectInput(files[0].toFile()).redirectOutput(files[1].toFile())
+                        .redirectError(files[2].toFile()).start();
+            } catch (IOException missing) {
+                return new Value.ArrayValue(List.of(text("-1"), text(""), text("")));
+            }
+            int code;
+            try {
+                if (seconds <= 0) code = process.waitFor();
+                else if (process.waitFor(seconds, java.util.concurrent.TimeUnit.SECONDS)) code = process.exitValue();
+                else code = -2;
+            } finally {
+                process.destroyForcibly().waitFor();
+            }
+            List<Value> result = new java.util.ArrayList<>(List.of(text(Integer.toString(code))));
+            for (int i = 1; i < 3; i++) {
+                if (Files.size(files[i]) > MAX_INPUT) throw new RuntimeError("The output of a program is too long");
+                result.add(text(new String(Files.readAllBytes(files[i]), java.nio.charset.StandardCharsets.UTF_8)));
+            }
+            return new Value.ArrayValue(result);
+        } finally {
+            for (Path file : files) if (file != null) file.toFile().delete();
+        }
     }
 
     private interface FileBody {

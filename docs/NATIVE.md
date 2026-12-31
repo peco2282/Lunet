@@ -1,6 +1,6 @@
 # Cへの変換（試作）
 
-`.ln`をC言語に変換し、Cコンパイラで単体の実行ファイルを作る仕組みです。できた実行ファイルはJavaを使いません。作るときには、`lunet`（Java版か、[Lunetで書いたコンパイラ](#lunetで書いたコンパイラ)）とCコンパイラが要ります。`native-c`ブランチの試作で、既定の実行方法は変わっていません。
+`.ln`をC言語に変換し、Cコンパイラで単体の実行ファイルを作る仕組みです。できた実行ファイルはJavaを使いません。作るときに要るのは、`lunet`（Java版か、[Lunetで書いたコンパイラ](#lunetで書いたコンパイラ)）とCコンパイラです。後者なら、Javaは一切要りません。`native-c`ブランチの試作で、既定の実行方法は変わっていません。
 
 ## 使い方
 
@@ -99,34 +99,69 @@
 
 ## Lunetで書いたコンパイラ
 
-`compiler/lunet.ln`は、`.ln`を読み、型を検査し、Cにして、Cコンパイラを呼ぶプログラムです。すべてLunetで書かれていて、自分自身をコンパイルできます。最初の1回だけは、Java版で作ります。
+`compiler/lunet.ln`は、`.ln`を読み、型を検査し、Cにして、Cコンパイラを呼ぶプログラムです。すべてLunetで書かれていて、自分自身をコンパイルできます。
+
+### Javaを使わずに作る
+
+必要なのはCコンパイラだけです。
 
 ```powershell
-.\languages\Lunet.runtime\dist\lunet.cmd --allow-files --allow-run --native lunet-native compiler/lunet.ln
+.\bootstrap\build.cmd
 ```
 
-できた`lunet-native.exe`は、Javaなしで動きます。次からは、これで自分自身を作り直せます（動いている自分には上書きできないので、別の名前にします）。
+LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
+
+1. リポジトリに入れてある`bootstrap/lunet.c`（コンパイラを自分自身でCにしたもの。どのOSでも同じファイル）をコンパイルする。
+2. できた`lunet`で、今の`compiler/lunet.ln`をコンパイルし、`bin/`に`lunet`、`lunet.c`、`stdlib/`を置く。
+
+約15秒かかります。`bin/`はGitに入りません。
+
+### 使い方
 
 ```powershell
-.\lunet-native.exe --allow-files --allow-run --native lunet-next compiler/lunet.ln
-```
-
-```powershell
-.\lunet-native.exe --run examples/hello.ln
+.\bin\lunet.exe examples/greet.ln Hi
 ```
 
 | 指定 | 動作 |
 | --- | --- |
-| （なし）、`--check` | エラーだけを調べる |
+| （なし） | 一時フォルダに実行ファイルを作って動かし、終わったら消す。ソースの後ろはプログラムの引数 |
+| `--check` | エラーだけを調べる |
 | `--native <出力>` | 実行ファイルを作る |
 | `--emit-c <出力.c>` | Cのソースを書き出す |
-| `--run` | 実行ファイルを作って実行し、終わったら消す。ソースの後ろはプログラムの引数 |
-| `--portable` `--allow-files` `--allow-run` | Java版と同じ |
+| `--test` | 期待する出力と比べる（[書き方](TEXT_SYNTAX.md#テスト)） |
+| `--portable` `--allow-files` `--allow-run` `--version` `--help` | Java版と同じ |
 | `--runtime <lunet.c>` | 実行時ライブラリの場所 |
 
-- 実行時ライブラリの`lunet.c`は、実行ファイルと同じフォルダ、なければ作業フォルダの`languages/Lunet.runtime/src/lunet/runtime/`から読みます。ほかの場所で使うときは、`lunet.c`を隣に置きます。
-- 構文木の実行、`--vm`、`.lnc`はありません。`--run`は毎回Cコンパイラを通すので、小さいプログラムでも0.5秒ほどかかります。
+- 実行時ライブラリの`lunet.c`は、実行ファイルと同じフォルダ、なければ作業フォルダの`languages/Lunet.runtime/src/lunet/runtime/`から読みます。
+- 構文木の実行、`--vm`、`.lnc`、`--max-steps`、`--time`はありません。実行にもCコンパイラが要ります。
+- 毎回Cコンパイラを通すので、小さいプログラムでも起動に0.5秒ほどかかります。何度も動かすものは`--native`で作っておきます。
 - 自分自身（約9,000行）のコンパイルは約9秒で、そのほとんどがCコンパイラの時間です。
+
+### Javaを使わずに確かめる
+
+```powershell
+.\bin\lunet.exe --allow-files --allow-run tests/run.ln
+```
+
+約1分で、次のことを確かめます。
+
+- `bootstrap/lunet.c`から作った`lunet`と`bin/lunet`が、今のコンパイラを1バイトも違わないCにすること。
+- `examples/`の出力が`tests/expected/`と同じこと。
+- `tests/samples/`と`tests/conformance/`が期待どおりに動くこと。
+
+`tests/conformance/`は、Javaのテストで使っているプログラム（正しいものと、間違いのあるもの）に、構文木で実行した結果を書き足したものです。手で直さず、Java版の結果から作り直します。`tests/ConformanceTest.java`は、保存したものが今の結果と同じかを調べ、`--update`を渡すと書き直します。import、入力、時間に頼るものや、実行の上限で終わるものは含みません。
+
+### `bootstrap/lunet.c`を新しくする
+
+ふだんは直しません。必要なのは、`compiler/`のソースが、今の`bootstrap/lunet.c`には分からない新しい文法や関数を使うときだけです。新しい文法は、まず使わずに実装して`bin/lunet`を作り、それで次のように書き出してから、`compiler/`で使います。
+
+```powershell
+.\bin\lunet.exe --allow-files --allow-run --emit-c bootstrap/lunet.c compiler/lunet.ln
+```
+
+実行時ライブラリも含まれるので、`lunet.c`の誤りを直したときも、コンパイラの動作に関わるなら書き出し直します。
+
+### 速さ
 
 | 自分自身を処理する時間（起動から終了まで、3回のうち一番速い回） | Lunet版の実行ファイル | Java版の`lunet` |
 | --- | --- | --- |
@@ -146,7 +181,7 @@ Java版の時間には、JVMの起動と準備が含まれます。
 | 型検査 | `checker.ln`（メンバーは`members.ln`、型の規則は`types.ln`、推論は`inference.ln`、絞り込みは`narrowing.ln`） | `CheckerRuntimeTest` | `check.ln` |
 | 命令列 | `instructions.ln`（命令の表は`program.ln`、標準関数の型は`natives.ln`） | `CompilerRuntimeTest`（Cと一緒に比べる） | |
 | Cの出力 | `c.ln` | `CompilerRuntimeTest` | `emit.ln` |
-| コマンド | `lunet.ln` | `SelfCompileTest` | |
+| コマンド | `lunet.ln`（Cコンパイラを呼ぶところは`build.ln`、`--test`は`testing.ln`） | `SelfCompileTest` | |
 
 - 比べる対象は、ほかのテストのプログラム、リポジトリの`.ln`、`tests/samples/`、ランダムに壊したり語を置き換えたりしたソースです。Java版のエラーの文、ノードの種類、命令、補助関数が、（`.ln`からは出ないものを除き）すべて比較に出ることも確かめます。
 - `SelfCompileTest`は、Java版が作った`lunet.ln`のCと、それをコンパイルした実行ファイルが作った`lunet.ln`のCが、1バイトも違わないことを確かめます。つまり、何世代作り直しても同じものになります。
@@ -162,5 +197,9 @@ Java版の時間には、JVMの起動と準備が含まれます。
 1. **Cへの変換を仕上げる。** 文法はほぼすべて変換できます。残りはLinuxとmacOSでの確認です。
 2. **コンパイラをLunetで書く。** 済みです。
 3. **自分自身でコンパイルする。** Windowsで済みです。
-4. **Java版を手放す。** まだJava版が要るのは、最初の実行ファイルを作るとき、`--vm`などCコンパイラなしの実行、2つの結果を比べるテストです。手放すには、作り済みの実行ファイルかCのソースを配り、テストを期待する出力との比較に切り替えます。それまでは、文法の変更を2か所に書く手間が残ります。
-5. **（必要なら）Cコンパイラからも離れる。** 機械語を直接出すと、最適化も自分で持つことになります。速さを優先するなら、CコンパイラかLLVMを使い続けるほうが現実的です。
+4. **Java版なしで使えるようにする。** Windowsで済みです。作る（`bootstrap/`）、実行する、テストする（`--test`、`tests/run.ln`）ことが、Cコンパイラだけでできます。
+5. **Java版を手放す。** まだJava版が要るのは次の3つです。どれも要らないと決めたら消せますが、それまでは、文法の変更を2か所に書く手間が残ります。
+   - Cコンパイラのない環境での実行（構文木、`--vm`、`.lnc`）と、保存済みMPSモデルの実行。
+   - `tests/conformance/`の期待する結果を作ること。手放した後は、新しい結果を手で書くか、確かめてから保存します。
+   - 壊したソースを何千件も作って、2つの実装の結果を比べるテスト。片方だけになると、この見つけ方はできません。
+6. **（必要なら）Cコンパイラからも離れる。** 機械語を直接出すと、最適化も自分で持つことになります。速さを優先するなら、CコンパイラかLLVMを使い続けるほうが現実的です。
