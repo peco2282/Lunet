@@ -165,7 +165,7 @@ match half(n) {
 - すべてのケースを書くか、`else`が必要です。`Result`は`Success`と`Failure`の片方と`else`でも書けます。
 - 値を使わないケースは`Success => …`のように`(v)`を省けます。
 
-`if a != null { … }`の中など、nullでないと分かる場所では`T?`の変数を`T`として使えます。`var`は次に代入するまでです。
+`if a != null { … }`や`a != null ? a.length : 0`の中など、nullでないと分かる場所では`T?`の変数を`T`として使えます。`var`は次に代入するまでです。
 
 ```
 if a != null { a = a.append(1) }        // 右辺のaはnullではない
@@ -195,10 +195,10 @@ while node != null { node = node.next }
 - `+`は、片方が文字列なら連結です。両方とも文字列である必要があります（暗黙の変換はありません）。`concat`も同じ意味です。
 - `< <= > >=`は、数どうしと文字列どうし（文字コード順）で使えます。文字列の大小比較は`.ln`だけです。
 - 文字列テンプレートは`$"合計は${a + b}"`です。
-- `if c then a else b`も書けます。
+- `if c then a else b`も書けます。片方が`T`でもう片方が`T?`なら、全体は`T?`です。
 - nullは、型が決まらない場所では`null as Int?`と書きます。
 - `as`は実行時に検査するキャストです。`??=`と`?.`は[言語仕様](LANGUAGE_SPEC.md)のとおりです。
-- `x?`は`Result`の失敗をそのまま返します。`if c then f()? else 2`や`c ? f()? : 2`とも書けます。
+- `x?`は`Result`の失敗をそのまま返します。`if c then f()? else 2`、`c ? f()? : 2`、`if f()? { … }`とも書けます。
 - `collect as Array<Int> { yield 1 }`、`async 式`、`await t as Int`、`taskScope as Int { … yield v }`。
 
 ### 組み込みのメンバー

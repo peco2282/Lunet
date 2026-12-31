@@ -445,7 +445,7 @@ for i in 0..<5 {
 | `languages/Lunet.runtime/src/lunet/runtime/` | MPS非依存のJava Interpreter・保存モデル読込・CLI |
 | `languages/Lunet.runtime/run.py` | Javaを一時ディレクトリへコンパイルする開発用ランチャー |
 | `languages/Lunet.sandbox/models/Lunet.sandbox.mps` | サンプルAST |
-| `compiler/` | Lunetで書いているコンパイラ（字句解析と構文解析まで。[道筋](docs/NATIVE.md)） |
+| `compiler/` | Lunetで書いているコンパイラ（字句解析、構文解析、型検査まで。[道筋](docs/NATIVE.md)） |
 | `tests/` | Javaランタイムテストと保存モデルの構造契約テスト（MPS型推論実行とは別） |
 
 ## 式の入力
