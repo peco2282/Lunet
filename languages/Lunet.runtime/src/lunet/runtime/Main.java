@@ -11,6 +11,7 @@ public final class Main {
     private static final String USAGE = """
             Usage: lunet [options] <source.ln | program.lnc> [arguments...]
                    lunet --build <program.lnc> <source.ln>
+                   lunet --native <program> <source.ln | program.lnc>
                    lunet <saved-model.mps> [File-name=main]
             Options:
               --allow-files    let the program read and write files
@@ -18,6 +19,10 @@ public final class Main {
               --vm             compile to instructions and machine code first, for speed;
                                there is no step limit then
               --vm-interpret   the same, but execute the instructions one by one
+              --native <file>  build an executable that does not need Java, with a C compiler
+                               (clang, gcc or the one LUNET_CC names)
+              --portable       with --native: for any processor of this kind, not just this one
+              --emit-c <file>  write the C source instead of compiling it
               --list           print the instructions without running
               --max-steps <n>  execution step limit (default 500000000)
               --time           report the time to load and to run, on standard error
@@ -31,7 +36,8 @@ public final class Main {
         // enough for numeric work; an endless loop still stops
         int maxSteps = 500_000_000;
         int at = 0;
-        String build = null;
+        String build = null, executable = null, csource = null;
+        boolean portable = false;
         // options come before the file; everything after it belongs to the program
         while (at < args.length && args[at].startsWith("--")) {
             switch (args[at]) {
@@ -44,6 +50,9 @@ public final class Main {
                 }
                 case "--list" -> list = true;
                 case "--build" -> build = ++at < args.length ? args[at] : usageError() + "";
+                case "--native" -> executable = ++at < args.length ? args[at] : usageError() + "";
+                case "--emit-c" -> csource = ++at < args.length ? args[at] : usageError() + "";
+                case "--portable" -> portable = true;
                 case "--allow-files" -> files = true;
                 case "--max-steps" -> maxSteps = ++at < args.length ? positive(args[at]) : usageError();
                 case "--version" -> {
@@ -63,6 +72,8 @@ public final class Main {
         if (!source && !compiled && (at > 0 || args.length > 2)) usageError();
         // building takes one source file and runs nothing
         if (build != null && (!source || !build.endsWith(".lnc") || check || at + 1 != args.length)) usageError();
+        boolean toC = executable != null || csource != null;
+        if (toC && (build != null || check || list || at + 1 != args.length)) usageError();
         try {
             if (source || compiled) {
                 Path path = Path.of(args[at]);
@@ -74,14 +85,27 @@ public final class Main {
                 if (compiled && VmProgram.recognizes(path)) program = VmProgram.read(path);
                 else {
                     file = source ? SourceParser.load(path) : CompiledProgram.read(path);
-                    if (source && (vm || list || build != null)) {
+                    if (source && (vm || list || build != null || toC)) {
                         try {
                             program = VmCompiler.compile(file, natives);
                         } catch (VmCompiler.Unsupported reason) {
+                            if (toC) throw new RuntimeError("Cannot translate to C: instructions do not cover " + reason.getMessage());
                             System.err.println("Lunet: runs as a syntax tree, since instructions do not cover "
                                     + reason.getMessage());
                         }
                     }
+                }
+                if (toC) {
+                    if (program == null) throw new RuntimeError("Cannot translate to C: " + path.getFileName() + " holds a syntax tree");
+                    try {
+                        if (csource != null) java.nio.file.Files.writeString(Path.of(csource), CTranslator.translate(program, files));
+                        if (executable != null) CTranslator.build(program, files, portable, Path.of(executable));
+                    } catch (VmCompiler.Unsupported reason) {
+                        throw new RuntimeError("Cannot translate to C: " + reason.getMessage());
+                    } catch (java.io.IOException error) {
+                        throw new RuntimeError("Cannot write " + csource);
+                    }
+                    return;
                 }
                 if (build != null) {
                     if (program != null) program.write(Path.of(build));

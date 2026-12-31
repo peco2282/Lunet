@@ -15,6 +15,8 @@ import lunet.runtime.VmRuntime;
 /** 構文木の実行、VM、JVM への変換、保存した .lnc の4通りで、出力とエラーの位置が同じになることを確かめます。 */
 public final class VmRuntimeTest {
     private static int checks;
+    /** When set, the programs are only put here instead of being compared. */
+    static List<String> collected;
 
     public static void main(String[] args) throws Exception {
         numbers();
@@ -239,6 +241,10 @@ public final class VmRuntimeTest {
     }
 
     static void same(String source) {
+        if (collected != null) {
+            collected.add(source);
+            return;
+        }
         String expected = tree(SourceParser.parse(source));
         for (boolean translate : new boolean[] {false, true}) {
             String actual;
@@ -260,7 +266,7 @@ public final class VmRuntimeTest {
 
     private static NativeLibrary natives() { return NativeLibrary.standard(); }
 
-    private static String tree(Node file) {
+    static String tree(Node file) {
         List<String> printed = new ArrayList<>();
         try {
             new Interpreter(10_000_000, Interpreter.MAX_DEPTH, printed::add).withNatives(natives()).executeFile(file);

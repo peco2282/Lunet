@@ -22,10 +22,13 @@ def main():
             return 2
         except subprocess.CalledProcessError as error:
             return error.returncode
+        # C への変換で使う実行時ライブラリ
+        runtime = Path("lunet") / "runtime" / "lunet.c"
+        (Path(output) / runtime).write_bytes((module / "src" / runtime).read_bytes())
         target.mkdir(exist_ok=True)
         with zipfile.ZipFile(target / "lunet.jar", "w", zipfile.ZIP_DEFLATED) as jar:
             jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nMain-Class: lunet.runtime.Main\n\n")
-            for compiled in sorted(Path(output).rglob("*.class")):
+            for compiled in sorted([*Path(output).rglob("*.class"), Path(output) / runtime]):
                 jar.write(compiled, compiled.relative_to(output).as_posix())
     # import して使う標準ライブラリも一緒に置く
     library = target / "stdlib"

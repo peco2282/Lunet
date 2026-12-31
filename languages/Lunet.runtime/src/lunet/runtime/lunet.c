@@ -1,0 +1,2699 @@
+/*
+ * C に変換したプログラムの実行時ライブラリです。CTranslator が、生成した C の先頭にこのファイルをそのまま入れます。
+ * 意味は VmRuntime.java と Interpreter.java に合わせます。仕様は docs/NATIVE.md です。
+ *
+ * Everything is static and in one translation unit, so that the compiler can inline and drop what is not used.
+ */
+#ifndef _WIN32
+#define _GNU_SOURCE
+#endif
+#include <float.h>
+#include <math.h>
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
+#include <io.h>
+#include <fcntl.h>
+#else
+#include <dirent.h>
+#include <pthread.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#define LIKELY(x) __builtin_expect(!!(x), 1)
+#define UNLIKELY(x) __builtin_expect(!!(x), 0)
+#define COLD __attribute__((noinline, cold))
+#define INLINE static inline __attribute__((always_inline))
+
+/* ---- values ----
+ * A value is an Int in the pointer itself (lowest bit set), or points to an object that begins with a tag.
+ * The tags are 64 bits wide so that, by type, a write to an Int or Double element can never change one, and the
+ * compiler may keep them in registers during a loop. */
+
+typedef struct Obj { uint64_t tag; } Obj;
+typedef Obj *V;
+
+enum { T_INT, T_DOUBLE, T_BOOL, T_STRING, T_NULL, T_UNIT, T_INTS, T_DOUBLES, T_ITEMS, T_RANGE, T_RESULT, T_OBJECT,
+    T_CELL, T_BUFFER, T_BUILDER, T_CAUGHT };
+/* an object of the program has its type number above the lowest byte */
+#define OBJECT_TAG(type) ((uint64_t) T_OBJECT | (uint64_t) (type) << 8)
+
+typedef struct { Obj h; double value; } Double;
+typedef struct { int64_t used, capacity; char bytes[]; } Text;
+/* UTF-8; points is the number of characters, or -1 until somebody asks */
+typedef struct { Obj h; const char *p; int64_t length, points; Text *room; } String;
+typedef struct Index Index;
+/* What arrays that share their storage know about it. */
+typedef struct { int64_t used, capacity, scanned; Index *index; } Shared;
+typedef struct { Obj h; int64_t size; void *data; Shared *shared; V owner; } Array;
+typedef struct { Obj h; int32_t start, end; } Range;
+typedef struct { Obj h; V value; int64_t success; } Result;
+typedef struct { Obj h; double d; V r; int32_t i; } Cell;
+typedef struct { Obj h; char *p; int64_t length, capacity, units; } Buffer;
+typedef struct { Obj h; int64_t size, capacity; void *data; int64_t kind; } Builder;
+typedef struct { Obj h; String *message; int64_t place; } Caught;
+
+/* What the program says about one type of its objects. */
+enum { K_RECORD, K_CLASS, K_ENUM, K_LAMBDA, K_FUNCTION };
+typedef struct {
+    const char *name, *fields;
+    const int32_t *offsets;
+    void *body;
+    int32_t kind, tag, arity, count;
+} TypeInfo;
+static const TypeInfo TYPES[];
+
+static Obj NULL_ = {T_NULL}, UNIT_ = {T_UNIT}, TRUE_ = {T_BOOL}, FALSE_ = {T_BOOL};
+#define NOTHING (&NULL_)
+
+INLINE int is_int(V v) { return (int) ((uintptr_t) v & 1); }
+INLINE V box(int32_t i) { return (V) (((uintptr_t) (intptr_t) i << 1) | 1); }
+INLINE int32_t unbox(V v) { return (int32_t) ((intptr_t) v >> 1); }
+INLINE uint64_t tag_of(V v) { return is_int(v) ? T_INT : v->tag; }
+INLINE int kind_of(V v) { return is_int(v) ? T_INT : (int) (v->tag & 255); }
+INLINE int is_array(V v) { uint64_t t = tag_of(v); return t >= T_INTS && t <= T_ITEMS; }
+#define A(v) ((Array *) (v))
+#define S(v) ((String *) (v))
+#define INTS(a) ((int32_t *) (a)->data)
+#define DOUBLES(a) ((double *) (a)->data)
+#define ITEMS(a) ((V *) (a)->data)
+#define TEXT_CONSTANT(bytes, length, points) {{T_STRING}, bytes, length, points, NULL}
+
+#define MAX_ARRAY 10000000
+#define MAX_TEXT 1000000
+
+/* ---- errors ---- */
+
+typedef struct Frame {
+    struct Frame *outer;
+    jmp_buf state;
+} Frame;
+#ifdef _WIN32
+/* without a frame, longjmp only restores the registers instead of unwinding, which would need tables and time */
+#define CATCH(frame) (setjmp((frame)->state) || (((_JUMP_BUFFER *) &(frame)->state)->Frame = 0, 0))
+#define RESUME(frame) longjmp((frame)->state, 1)
+#else
+#define CATCH(frame) _setjmp((frame)->state)
+#define RESUME(frame) _longjmp((frame)->state, 1)
+#endif
+
+static const char *const PLACES[];
+/* where the program is, set before anything outside the generated code that may fail */
+static int place;
+static Frame *frames;
+static V problem;
+static char *stack_end, *stack_base;
+
+static void *allocate(size_t size, int plain);
+static void flush(void);
+static String *new_string(const char *bytes, int64_t length, int64_t points);
+
+COLD __attribute__((noreturn)) static void raise_error(V caught) {
+    if (frames != NULL) {
+        problem = caught;
+        RESUME(frames);
+    }
+    flush();
+    Caught *error = (Caught *) caught;
+    const char *where = error->place >= 0 ? PLACES[error->place] : "";
+    fprintf(stderr, "Lunet: %.*s\n", (int) error->message->length, error->message->p);
+    if (*where) fprintf(stderr, "  at %s\n", where);
+    fflush(stderr);
+    _Exit(1);
+}
+COLD __attribute__((noreturn)) static void fail_text(String *message) {
+    Caught *error = allocate(sizeof(Caught), 0);
+    *error = (Caught) {{T_CAUGHT}, message, place};
+    raise_error(&error->h);
+}
+COLD __attribute__((noreturn, format(printf, 1, 2))) static void fail(const char *format, ...) {
+    char text[512];
+    va_list arguments;
+    va_start(arguments, format);
+    int length = vsnprintf(text, sizeof text, format, arguments);
+    va_end(arguments);
+    fail_text(new_string(text, length < (int) sizeof text ? length : (int) sizeof text - 1, -1));
+}
+COLD __attribute__((noreturn)) static void fail_at(int at, const char *message) { place = at; fail("%s", message); }
+COLD __attribute__((noreturn)) static void overflow_at(int at) { fail_at(at, "Int overflow"); }
+/* the message followed by a text of any length */
+COLD __attribute__((noreturn)) static void fail_with(const char *message, String *text) {
+    size_t length = strlen(message);
+    String *all = new_string(NULL, (int64_t) length + text->length, -1);
+    memcpy((char *) all->p, message, length);
+    memcpy((char *) all->p + length, text->p, (size_t) text->length);
+    fail_text(all);
+}
+
+COLD __attribute__((noreturn)) static void too_deep(int at) { fail_at(at, "Evaluation depth limit exceeded"); }
+INLINE char *stack_now(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    char *now;
+    __asm__("movq %%rsp, %0" : "=r"(now));
+    return now;
+#else
+    return (char *) __builtin_frame_address(0);
+#endif
+}
+#define DEEP(at) do { if (UNLIKELY(stack_now() < stack_end)) too_deep(at); } while (0)
+
+/* ---- memory ----
+ * A mark and sweep collector. Pointers from the stack are recognized conservatively, and may point inside an object.
+ * Objects are at most half a gap apart in size classes; larger ones take whole pages. Nothing is moved. */
+
+#define PAGE_BITS 14
+#define PAGE ((size_t) 1 << PAGE_BITS)
+#define LARGEST_SMALL 2048
+enum { P_FREE, P_SMALL, P_LARGE, P_REST };
+typedef struct {
+    uint8_t kind, plain, class_;
+    /* of a small page: the size of its objects; of a large object: how many pages; of the rest: where it begins */
+    uint32_t number;
+    uint64_t bytes;
+    /* the next page of the same class that is still to be swept, plus one */
+    uint32_t next;
+} Page;
+typedef struct { uint64_t bits[PAGE / 16 / 64]; } Marks;
+
+static char *heap;
+static Page *pages;
+static Marks *marks;
+static size_t page_limit, page_top, page_ready, small_hint, large_hint;
+/* With LUNET_STRESS, for tests, memory is collected all the time and whatever is free is overwritten. */
+#ifdef LUNET_STRESS
+#define LEAST (1u << 16)
+#else
+#define LEAST (32u << 20)
+#endif
+static uint64_t allocated, threshold = LEAST;
+
+static const uint16_t CLASS_SIZES[] = {16, 32, 48, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768,
+    896, 1024, 1360, 1632, 2048};
+#define CLASSES ((int) (sizeof CLASS_SIZES / sizeof *CLASS_SIZES))
+static char *free_at[2][CLASSES], *free_end[2][CLASSES];
+static uint32_t sweeping[2][CLASSES], waiting[2][CLASSES];
+static uint32_t sweep_slot[2][CLASSES];
+
+INLINE int class_of(size_t size) {
+    if (size <= 128) return size == 0 ? 0 : (int) ((size - 1) >> 4);
+    int class_ = 8;
+    while (CLASS_SIZES[class_] < size) class_++;
+    return class_;
+}
+
+static void *reserve(size_t size) {
+#ifdef _WIN32
+    return VirtualAlloc(NULL, size, MEM_RESERVE, PAGE_READWRITE);
+#else
+    void *result = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return result == MAP_FAILED ? NULL : result;
+#endif
+}
+static int commit(void *at, size_t size) {
+#ifdef _WIN32
+    return VirtualAlloc(at, size, MEM_COMMIT, PAGE_READWRITE) != NULL;
+#else
+    (void) at; (void) size;
+    return 1;
+#endif
+}
+
+static void start_memory(void) {
+    size_t physical;
+#ifdef _WIN32
+    MEMORYSTATUSEX status = {.dwLength = sizeof status};
+    GlobalMemoryStatusEx(&status);
+    physical = (size_t) status.ullTotalPhys;
+#else
+    physical = (size_t) sysconf(_SC_PHYS_PAGES) * (size_t) sysconf(_SC_PAGESIZE);
+#endif
+    page_limit = (physical / 2) >> PAGE_BITS;
+    heap = reserve((page_limit + 1) << PAGE_BITS);
+    pages = reserve(page_limit * sizeof(Page));
+    marks = reserve(page_limit * sizeof(Marks));
+    if (heap == NULL || pages == NULL || marks == NULL) {
+        fputs("Lunet: Cannot reserve memory\n", stderr);
+        _Exit(1);
+    }
+    heap = (char *) (((uintptr_t) heap + PAGE - 1) & ~(uintptr_t) (PAGE - 1));
+}
+
+/* Makes sure that the pages below `count` can be used. */
+static int extend(size_t count) {
+    if (count > page_limit) return 0;
+    if (count <= page_ready) return 1;
+    size_t ready = (count + 255) & ~(size_t) 255;
+    if (ready > page_limit) ready = page_limit;
+    if (!commit(heap + (page_ready << PAGE_BITS), (ready - page_ready) << PAGE_BITS)
+            || !commit(pages + page_ready, (ready - page_ready) * sizeof(Page))
+            || !commit(marks + page_ready, (ready - page_ready) * sizeof(Marks))) return 0;
+    page_ready = ready;
+    return 1;
+}
+
+typedef struct { char *at; uint64_t bytes; } Work;
+static Work *work;
+static size_t work_count, work_room;
+static uint64_t live;
+
+static void mark(uintptr_t word) {
+    uintptr_t offset = word - (uintptr_t) heap;
+    if (offset >= (uintptr_t) page_top << PAGE_BITS) return;
+    size_t number = offset >> PAGE_BITS;
+    Page *page = &pages[number];
+    char *start;
+    uint64_t bytes;
+    size_t bit;
+    if (page->kind == P_SMALL) {
+        uint32_t size = page->number, slot = (uint32_t) (offset & (PAGE - 1)) / size;
+        if ((slot + 1) * size > PAGE) return;
+        bytes = size;
+        bit = slot * size / 16;
+        start = heap + (number << PAGE_BITS) + slot * size;
+    } else {
+        if (page->kind == P_FREE) return;
+        if (page->kind == P_REST) {
+            number = page->number;
+            page = &pages[number];
+        }
+        bytes = page->bytes;
+        bit = 0;
+        start = heap + (number << PAGE_BITS);
+    }
+    uint64_t *bits = &marks[number].bits[bit >> 6], one = (uint64_t) 1 << (bit & 63);
+    if (*bits & one) return;
+    *bits |= one;
+    live += bytes;
+    if (page->plain) return;
+    if (work_count == work_room) {
+        work_room = work_room ? work_room * 2 : 4096;
+        work = realloc(work, work_room * sizeof(Work));
+        if (work == NULL) {
+            fputs("Lunet: Out of memory\n", stderr);
+            _Exit(1);
+        }
+    }
+    work[work_count++] = (Work) {start, bytes};
+}
+
+static void mark_words(const void *from, const void *to) {
+    for (const uintptr_t *at = from; (const void *) at < to; at++) mark(*at);
+}
+static void drain(void) {
+    while (work_count > 0) {
+        Work item = work[--work_count];
+        mark_words(item.at, item.at + item.bytes);
+    }
+}
+
+/* The generated code calls mark_words for its global variables here. */
+static void mark_globals(void);
+
+COLD static void collect(void) {
+    jmp_buf registers;
+#if defined(__clang__) || defined(__GNUC__)
+    __builtin_unwind_init();
+#endif
+    memset(&registers, 0, sizeof registers);
+    setjmp(registers);
+    memset(marks, 0, page_top * sizeof(Marks));
+    live = 0;
+    mark_words(&registers, (char *) &registers + sizeof registers);
+    drain();
+    mark_words((void *) ((uintptr_t) stack_now() & ~(uintptr_t) 7), stack_base);
+    mark((uintptr_t) problem);
+    mark_globals();
+    drain();
+    memset(free_at, 0, sizeof free_at);
+    memset(free_end, 0, sizeof free_end);
+    memset(sweeping, 0, sizeof sweeping);
+    memset(waiting, 0, sizeof waiting);
+    for (size_t i = page_top; i-- > 0;) {
+        Page *page = &pages[i];
+        if (page->kind == P_SMALL) {
+            uint64_t any = 0;
+            for (size_t k = 0; k < sizeof marks->bits / 8; k++) any |= marks[i].bits[k];
+            if (any == 0) page->kind = P_FREE;
+            else {
+                page->next = waiting[page->plain][page->class_];
+                waiting[page->plain][page->class_] = (uint32_t) i + 1;
+            }
+        } else if (page->kind == P_LARGE && !(marks[i].bits[0] & 1)) {
+            for (size_t k = 0, n = page->number; k < n; k++) page[k].kind = P_FREE;
+        }
+    }
+    small_hint = large_hint = 0;
+    allocated = 0;
+    threshold = live > LEAST ? live : LEAST;
+#ifdef LUNET_STRESS
+    threshold = LEAST;
+    for (size_t i = 0; i < page_top; i++) {
+        char *start = heap + (i << PAGE_BITS);
+        if (pages[i].kind == P_FREE) memset(start, 0xDD, PAGE);
+        if (pages[i].kind != P_SMALL) continue;
+        for (uint32_t at = 0; at + pages[i].number <= PAGE; at += pages[i].number) {
+            if (!(marks[i].bits[at / 16 >> 6] >> (at / 16 & 63) & 1)) memset(start + at, 0xDD, pages[i].number);
+        }
+    }
+#endif
+}
+
+static size_t find_pages(size_t count) {
+    size_t *hint = count == 1 ? &small_hint : &large_hint, at = *hint, run = 0;
+    while (at < page_top) {
+        Page *page = &pages[at];
+        if (page->kind == P_FREE) {
+            at++;
+            if (++run == count) {
+                *hint = at;
+                return at - count;
+            }
+        } else {
+            run = 0;
+            at += page->kind == P_LARGE ? page->number : 1;
+        }
+    }
+    // the free pages at the end count as well
+    size_t start = page_top - run;
+    if (!extend(start + count)) return SIZE_MAX;
+    page_top = start + count;
+    *hint = page_top;
+    return start;
+}
+static size_t take_pages(size_t count) {
+    size_t found = find_pages(count);
+    if (found == SIZE_MAX) {
+        collect();
+        found = find_pages(count);
+        if (found == SIZE_MAX) fail("Out of memory");
+    }
+    memset(&marks[found], 0, sizeof(Marks));
+    return found;
+}
+
+COLD static void *allocate_large(size_t size, int plain) {
+    size_t count = (size + PAGE - 1) >> PAGE_BITS;
+    if (allocated + (count << PAGE_BITS) > threshold) collect();
+    allocated += count << PAGE_BITS;
+    size_t at = take_pages(count);
+    pages[at] = (Page) {.kind = P_LARGE, .plain = (uint8_t) plain, .number = (uint32_t) count, .bytes = count << PAGE_BITS};
+    for (size_t i = 1; i < count; i++) pages[at + i] = (Page) {.kind = P_REST, .number = (uint32_t) at};
+    char *result = heap + (at << PAGE_BITS);
+    // what is left over from earlier objects would keep others alive
+    if (!plain) memset(result, 0, size);
+    return result;
+}
+
+COLD static void *allocate_slowly(int class_, int plain) {
+    uint32_t size = CLASS_SIZES[class_], slots = (uint32_t) (PAGE / size);
+    for (;;) {
+        uint32_t number = sweeping[plain][class_];
+        if (number != 0) {
+            // the next run of objects that nobody uses
+            uint64_t *bits = marks[number - 1].bits;
+            uint32_t slot = sweep_slot[plain][class_];
+#define USED(slot) (bits[(slot) * size / 16 >> 6] >> ((slot) * size / 16 & 63) & 1)
+            while (slot < slots && USED(slot)) slot++;
+            if (slot < slots) {
+                uint32_t end = slot + 1;
+                while (end < slots && !USED(end)) end++;
+                sweep_slot[plain][class_] = end;
+                char *page = heap + ((size_t) (number - 1) << PAGE_BITS), *result = page + slot * size;
+                free_at[plain][class_] = result + size;
+                free_end[plain][class_] = page + end * size;
+                allocated += (end - slot) * size;
+                return result;
+            }
+#undef USED
+        }
+        if (allocated > threshold) {
+            collect();
+            continue;
+        }
+        sweep_slot[plain][class_] = 0;
+        if (waiting[plain][class_] != 0) {
+            number = waiting[plain][class_];
+            waiting[plain][class_] = pages[number - 1].next;
+        } else {
+            size_t at = take_pages(1);
+            pages[at] = (Page) {.kind = P_SMALL, .plain = (uint8_t) plain, .class_ = (uint8_t) class_, .number = size};
+            number = (uint32_t) at + 1;
+        }
+        sweeping[plain][class_] = number;
+    }
+}
+
+/* `plain` objects hold no pointers. The contents are undefined, except that of large ones that are not plain. */
+INLINE void *allocate_inline(size_t size, int plain) {
+    int class_ = class_of(size);
+    char *result = free_at[plain][class_], *next = result + CLASS_SIZES[class_];
+    // both are null at first
+    if (LIKELY(next <= free_end[plain][class_])) {
+        free_at[plain][class_] = next;
+        return result;
+    }
+    return allocate_slowly(class_, plain);
+}
+static void *allocate(size_t size, int plain) {
+    return size > LARGEST_SMALL ? allocate_large(size, plain) : allocate_inline(size, plain);
+}
+/* one byte more, so that a pointer behind the last element still belongs to the array */
+static void *storage(int64_t count, size_t size, int plain) { return allocate((size_t) count * size + 8, plain); }
+
+/* ---- text ---- */
+
+static int64_t count_points(const char *p, int64_t length) {
+    int64_t count = 0;
+    for (int64_t i = 0; i < length; i++) count += (p[i] & 0xC0) != 0x80;
+    return count;
+}
+static int64_t points(String *s) {
+    if (s->points < 0) s->points = count_points(s->p, s->length);
+    return s->points;
+}
+/* The length in UTF-16, which is what limits are given in. */
+static int64_t units(String *s) {
+    int64_t count = points(s);
+    if (count != s->length) for (int64_t i = 0; i < s->length; i++) count += (unsigned char) s->p[i] >= 0xF0;
+    return count;
+}
+static String *new_string(const char *bytes, int64_t length, int64_t count) {
+    String *s = allocate(sizeof(String) + (size_t) length + 1, 1);
+    char *to = (char *) (s + 1);
+    if (bytes != NULL) memcpy(to, bytes, (size_t) length);
+    to[length] = 0;
+    *s = (String) {{T_STRING}, to, length, count, NULL};
+    return s;
+}
+static V text(const char *bytes) { int64_t n = (int64_t) strlen(bytes); return &new_string(bytes, n, -1)->h; }
+static String *string(V v) {
+    if (tag_of(v) != T_STRING) fail("Expected String");
+    return S(v);
+}
+/* How many bytes the first `count` characters take. */
+static int64_t bytes_of(String *s, int64_t count) {
+    if (points(s) == s->length) return count;
+    int64_t i = 0;
+    while (count > 0) {
+        i++;
+        while (i < s->length && (s->p[i] & 0xC0) == 0x80) i++;
+        count--;
+    }
+    return i;
+}
+static uint32_t decode(const char *p, int *length) {
+    const unsigned char *b = (const unsigned char *) p;
+    if (b[0] < 0x80) { *length = 1; return b[0]; }
+    if (b[0] < 0xE0) { *length = 2; return (b[0] & 0x1Fu) << 6 | (b[1] & 0x3F); }
+    if (b[0] < 0xF0) { *length = 3; return (b[0] & 0x0Fu) << 12 | (b[1] & 0x3Fu) << 6 | (b[2] & 0x3F); }
+    *length = 4;
+    return (b[0] & 7u) << 18 | (b[1] & 0x3Fu) << 12 | (b[2] & 0x3Fu) << 6 | (b[3] & 0x3F);
+}
+static int encode(uint32_t c, char *to) {
+    if (c < 0x80) { to[0] = (char) c; return 1; }
+    if (c < 0x800) { to[0] = (char) (0xC0 | c >> 6); to[1] = (char) (0x80 | (c & 63)); return 2; }
+    if (c < 0x10000) {
+        to[0] = (char) (0xE0 | c >> 12); to[1] = (char) (0x80 | (c >> 6 & 63)); to[2] = (char) (0x80 | (c & 63));
+        return 3;
+    }
+    to[0] = (char) (0xF0 | c >> 18); to[1] = (char) (0x80 | (c >> 12 & 63));
+    to[2] = (char) (0x80 | (c >> 6 & 63)); to[3] = (char) (0x80 | (c & 63));
+    return 4;
+}
+
+static char ascii_bytes[256];
+static String ascii[128];
+static void start_text(void) {
+    for (int i = 0; i < 128; i++) {
+        ascii_bytes[i * 2] = (char) i;
+        ascii[i] = (String) {{T_STRING}, &ascii_bytes[i * 2], 1, 1, NULL};
+    }
+}
+static V one_character(const char *p) {
+    if ((unsigned char) *p < 128) return &ascii[(unsigned char) *p].h;
+    int length;
+    decode(p, &length);
+    return &new_string(p, length, 1)->h;
+}
+static V rt_character(V v, int32_t index) {
+    String *s = string(v);
+    if (index < 0 || index >= points(s)) fail("String index out of bounds: %d", index);
+    return one_character(s->p + bytes_of(s, index));
+}
+
+/* A long text gets room behind it, which the texts made from it share; only the one that ends where the room is
+ * filled to can be continued there. */
+static V rt_concat(V left, V right) {
+    String *a = string(left), *b = string(right);
+    if (b->length == 0) return left;
+    int64_t length = a->length + b->length;
+    int64_t count = a->points < 0 || b->points < 0 ? -1 : a->points + b->points;
+    if (length < 256) {
+        String *s = new_string(NULL, length, count);
+        memcpy((char *) s->p, a->p, (size_t) a->length);
+        memcpy((char *) s->p + a->length, b->p, (size_t) b->length);
+        return &s->h;
+    }
+    Text *room = a->room;
+    if (room == NULL || room->used != a->length || room->capacity < length) {
+        int64_t capacity = length + length / 2;
+        room = allocate(sizeof(Text) + (size_t) capacity, 1);
+        room->capacity = capacity;
+        memcpy(room->bytes, a->p, (size_t) a->length);
+    }
+    memcpy(room->bytes + a->length, b->p, (size_t) b->length);
+    room->used = length;
+    count = points(a) + points(b);
+    String *s = allocate(sizeof(String), 0);
+    *s = (String) {{T_STRING}, room->bytes, length, count, room};
+    return &s->h;
+}
+static int32_t rt_textLength(V v) { return (int32_t) points(string(v)); }
+
+static int same_text(String *a, String *b) {
+    return a == b || (a->length == b->length && memcmp(a->p, b->p, (size_t) a->length) == 0);
+}
+static int starts(String *s, String *part) { return part->length <= s->length && memcmp(s->p, part->p, (size_t) part->length) == 0; }
+static int ends(String *s, String *part) {
+    return part->length <= s->length && memcmp(s->p + s->length - part->length, part->p, (size_t) part->length) == 0;
+}
+static int64_t find_from(String *s, String *part, int64_t from) {
+    if (part->length == 0) return from;
+    const char *end = s->p + s->length - part->length;
+    for (const char *at = s->p + from; at <= end; at++) {
+        at = memchr(at, part->p[0], (size_t) (end - at + 1));
+        if (at == NULL) return -1;
+        if (memcmp(at, part->p, (size_t) part->length) == 0) return at - s->p;
+    }
+    return -1;
+}
+static int rt_startsWith(V v, V part) { return starts(string(v), string(part)); }
+static int rt_endsWith(V v, V part) { return ends(string(v), string(part)); }
+static int rt_containsText(V v, V part) { return find_from(string(v), string(part), 0) >= 0; }
+
+/* As Character.isWhitespace: no-break spaces do not count. */
+static int blank(uint32_t c) {
+    return (c >= 9 && c <= 13) || (c >= 28 && c <= 32) || c == 0x1680 || (c >= 0x2000 && c <= 0x200A && c != 0x2007)
+            || c == 0x2028 || c == 0x2029 || c == 0x205F || c == 0x3000;
+}
+static String *part_of(String *s, int64_t from, int64_t to) {
+    return new_string(s->p + from, to - from, points(s) == s->length ? to - from : -1);
+}
+static String *strip(String *s) {
+    int64_t from = 0, to = s->length;
+    int n;
+    while (from < to && blank(decode(s->p + from, &n))) from += n;
+    while (to > from) {
+        int64_t last = to - 1;
+        while ((s->p[last] & 0xC0) == 0x80) last--;
+        if (!blank(decode(s->p + last, &n))) break;
+        to = last;
+    }
+    return part_of(s, from, to);
+}
+/* As String.trim: everything up to a space. */
+static String *trim(String *s) {
+    int64_t from = 0, to = s->length;
+    while (from < to && (unsigned char) s->p[from] <= ' ') from++;
+    while (to > from && (unsigned char) s->p[to - 1] <= ' ') to--;
+    return part_of(s, from, to);
+}
+static int rt_isBlank(V v) { return strip(string(v))->length == 0; }
+
+/* The order of UTF-16, as compareTo has it: characters outside the first plane come before U+E000. */
+static int text_order(String *a, String *b) {
+    int64_t n = a->length < b->length ? a->length : b->length, i = 0;
+    while (i < n && a->p[i] == b->p[i]) i++;
+    if (i == n) return a->length < b->length ? -1 : a->length > b->length;
+    unsigned char x = (unsigned char) a->p[i], y = (unsigned char) b->p[i];
+    if ((x >= 0xF0) != (y >= 0xF0) && x >= 0xEE && y >= 0xEE) return x >= 0xF0 ? -1 : 1;
+    return x < y ? -1 : 1;
+}
+
+/* The digits Double.toString gives: as few as tell the number from its neighbours, but at least two. */
+static int show_double(double value, char *out) {
+    char *to = out;
+    if (value < 0) { *to++ = '-'; value = -value; }
+    if (value == 0) { memcpy(to, "0.0", 4); return (int) (to - out) + 3; }
+    if (value < 1e7 && value == (double) (int32_t) value) return (int) (to - out) + sprintf(to, "%d.0", (int32_t) value);
+    char digits[40];
+    int exponent = 0;
+    for (int precision = value < DBL_MIN ? 1 : 14; precision <= 16; precision++) {
+        char shown[40];
+        snprintf(shown, sizeof shown, "%.*e", precision, value);
+        int good = strtod(shown, NULL) == value;
+        int significand;
+        if (!good && precision == 15 && frexp(value, &significand) == 0.5) {
+            // the neighbour below a power of two is nearer, so the next decimal above may do when the nearest does not
+            for (int i = precision + 1; i >= 0; i--) {
+                if (shown[i] == '.') continue;
+                if (shown[i] != '9') { shown[i]++; break; }
+                shown[i] = '0';
+            }
+            good = strtod(shown, NULL) == value;
+        }
+        if (!good && precision < 16) continue;
+        digits[0] = shown[0];
+        memcpy(digits + 1, shown + 2, (size_t) precision);
+        digits[precision + 1] = 0;
+        exponent = atoi(strchr(shown, 'e') + 1);
+        break;
+    }
+    int count = (int) strlen(digits);
+    while (count > 1 && digits[count - 1] == '0') count--;
+    if (value >= 1e-3 && value < 1e7) {
+        if (exponent < 0) {
+            *to++ = '0'; *to++ = '.';
+            for (int i = -1; i > exponent; i--) *to++ = '0';
+            memcpy(to, digits, (size_t) count);
+            to += count;
+        } else {
+            for (int i = 0; i <= exponent; i++) *to++ = i < count ? digits[i] : '0';
+            *to++ = '.';
+            if (count <= exponent + 1) *to++ = '0';
+            for (int i = exponent + 1; i < count; i++) *to++ = digits[i];
+        }
+        *to = 0;
+        return (int) (to - out);
+    }
+    *to++ = digits[0]; *to++ = '.';
+    if (count == 1) *to++ = '0';
+    memcpy(to, digits + 1, (size_t) count - 1);
+    to += count - 1;
+    return (int) (to - out) + sprintf(to, "E%d", exponent);
+}
+
+static V rt_buffer(void) {
+    Buffer *b = allocate(sizeof(Buffer), 0);
+    *b = (Buffer) {{T_BUFFER}, NULL, 0, 0, 0};
+    b->p = allocate(64, 1);
+    b->capacity = 64;
+    return &b->h;
+}
+static void put(Buffer *b, const char *bytes, int64_t length) {
+    if (b->length + length > b->capacity) {
+        int64_t capacity = (b->length + length) * 2;
+        char *p = allocate((size_t) capacity, 1);
+        memcpy(p, b->p, (size_t) b->length);
+        b->p = p;
+        b->capacity = capacity;
+    }
+    memcpy(b->p + b->length, bytes, (size_t) length);
+    b->length += length;
+    b->units += length;
+}
+static void puts_(Buffer *b, const char *bytes) { put(b, bytes, (int64_t) strlen(bytes)); }
+static void put_string(Buffer *b, String *s) {
+    put(b, s->p, s->length);
+    b->units += units(s) - s->length;
+}
+static String *finished(Buffer *b) { return new_string(b->p, b->length, b->units == b->length ? b->length : -1); }
+
+static void put_value(Buffer *b, V v) {
+    char number[40];
+    DEEP(place);
+    switch (kind_of(v)) {
+        case T_INT: put(b, number, sprintf(number, "%d", unbox(v))); break;
+        case T_DOUBLE: put(b, number, show_double(((Double *) v)->value, number)); break;
+        case T_BOOL: puts_(b, v == &TRUE_ ? "true" : "false"); break;
+        case T_STRING: put_string(b, S(v)); break;
+        case T_NULL: puts_(b, "null"); break;
+        case T_UNIT: puts_(b, "()"); break;
+        case T_INTS: case T_DOUBLES: case T_ITEMS: {
+            Array *a = A(v);
+            puts_(b, "[");
+            for (int64_t i = 0; i < a->size; i++) {
+                if (i > 0) puts_(b, ", ");
+                if (v->tag == T_INTS) put(b, number, sprintf(number, "%d", INTS(a)[i]));
+                else if (v->tag == T_DOUBLES) put(b, number, show_double(DOUBLES(a)[i], number));
+                else put_value(b, ITEMS(a)[i]);
+            }
+            puts_(b, "]");
+            break;
+        }
+        case T_RANGE: put(b, number, sprintf(number, "%d..<%d", ((Range *) v)->start, ((Range *) v)->end)); break;
+        case T_RESULT:
+            puts_(b, ((Result *) v)->success ? "Success(" : "Failure(");
+            put_value(b, ((Result *) v)->value);
+            puts_(b, ")");
+            break;
+        case T_OBJECT: {
+            const TypeInfo *type = &TYPES[v->tag >> 8];
+            if (type->kind == K_CLASS || type->kind == K_LAMBDA) {
+                puts_(b, "<"); puts_(b, type->name); puts_(b, type->kind == K_CLASS ? " instance>" : " lambda>");
+            } else if (type->kind == K_FUNCTION) puts_(b, "<function>");
+            else {
+                puts_(b, type->name);
+                if (type->kind == K_ENUM && type->count == 0) break;
+                puts_(b, "(");
+                for (int i = 0; i < type->count; i++) {
+                    if (i > 0) puts_(b, ", ");
+                    char *field = (char *) v + type->offsets[i];
+                    switch (type->fields[i]) {
+                        case 'I': put(b, number, sprintf(number, "%d", *(int32_t *) field)); break;
+                        case 'B': puts_(b, *(int32_t *) field ? "true" : "false"); break;
+                        case 'D': put(b, number, show_double(*(double *) field, number)); break;
+                        default: put_value(b, *(V *) field);
+                    }
+                }
+                puts_(b, ")");
+            }
+            break;
+        }
+        default: fail("Cannot display value");
+    }
+}
+static V rt_show(V v) {
+    if (tag_of(v) == T_STRING) return v;
+    Buffer *b = (Buffer *) rt_buffer();
+    put_value(b, v);
+    return &finished(b)->h;
+}
+static V rt_showInt(int32_t value) { char out[16]; return &new_string(out, sprintf(out, "%d", value), -1)->h; }
+static V rt_showBool(int32_t value) { return text(value ? "true" : "false"); }
+static V rt_showDouble(double value) { char out[40]; return &new_string(out, show_double(value, out), -1)->h; }
+
+static void limited(V buffer) { if (((Buffer *) buffer)->units > MAX_TEXT) fail("String template is too long"); }
+static void rt_addText(V b, V v) { put_value((Buffer *) b, v); limited(b); }
+static void rt_addTextInt(V b, int32_t value) { char out[16]; put((Buffer *) b, out, sprintf(out, "%d", value)); limited(b); }
+static void rt_addTextBool(V b, int32_t value) { puts_((Buffer *) b, value ? "true" : "false"); limited(b); }
+static void rt_addTextDouble(V b, double value) { char out[40]; put((Buffer *) b, out, show_double(value, out)); limited(b); }
+static V rt_bufferText(V b) { return &finished((Buffer *) b)->h; }
+
+/* ---- boxes and numbers ---- */
+
+static V rt_nothing(void) { return NOTHING; }
+static V rt_unit(void) { return &UNIT_; }
+INLINE int rt_absent(V v) { return v == NOTHING; }
+INLINE V rt_boxInt(int32_t value) { return box(value); }
+INLINE V rt_boxBool(int32_t value) { return value ? &TRUE_ : &FALSE_; }
+INLINE V new_double(double value) {
+    Double *d = allocate_inline(sizeof(Double), 1);
+    d->h.tag = T_DOUBLE;
+    d->value = value;
+    return &d->h;
+}
+static V rt_boxDouble(double value) {
+    if (!(fabs(value) <= DBL_MAX)) fail("Double overflow");
+    return new_double(value + 0.0);
+}
+INLINE int32_t rt_unboxInt(V v) { if (!is_int(v)) fail("Expected Int"); return unbox(v); }
+INLINE int rt_unboxBool(V v) { if (v != &TRUE_ && v != &FALSE_) fail("Expected Bool"); return v == &TRUE_; }
+INLINE double rt_unboxDouble(V v) { if (tag_of(v) != T_DOUBLE) fail("Expected Double"); return ((Double *) v)->value; }
+
+INLINE int32_t rt_divide(int32_t a, int32_t b) {
+    if (UNLIKELY(b == 0)) fail("Division by zero");
+    if (UNLIKELY(b == -1)) { if (a == INT32_MIN) fail("Int overflow"); return -a; }
+    return a / b;
+}
+INLINE int32_t rt_remainder(int32_t a, int32_t b) {
+    if (UNLIKELY(b == 0)) fail("Remainder by zero");
+    return UNLIKELY(b == -1) ? 0 : a % b;
+}
+INLINE int32_t rt_negate(int32_t value) { if (value == INT32_MIN) fail("Integer overflow"); return -value; }
+INLINE int32_t rt_absInt(int32_t value) { if (value == INT32_MIN) fail("Integer overflow in abs"); return value < 0 ? -value : value; }
+INLINE int32_t rt_signInt(int32_t value) { return (value > 0) - (value < 0); }
+INLINE int32_t rt_maxInt(int32_t a, int32_t b) { return a > b ? a : b; }
+INLINE int32_t rt_minInt(int32_t a, int32_t b) { return a < b ? a : b; }
+INLINE double rt_finite(double value) { if (UNLIKELY(!(fabs(value) <= DBL_MAX))) fail("Double overflow"); return value + 0.0; }
+INLINE double rt_bounded(double value) { if (UNLIKELY(!(fabs(value) <= DBL_MAX))) fail("Double overflow"); return value; }
+INLINE double rt_divideDouble(double a, double b) { if (UNLIKELY(b == 0)) fail("Division by zero"); return a / b; }
+INLINE double rt_remainderDouble(double a, double b) { if (UNLIKELY(b == 0)) fail("Remainder by zero"); return fmod(a, b); }
+INLINE double rt_absDouble(double value) { return fabs(value); }
+INLINE double rt_sqrt(double value) { if (UNLIKELY(value < 0)) fail("sqrt requires a non-negative value"); return sqrt(value); }
+static double rt_exp(double value) { return rt_finite(exp(value)); }
+static double rt_log(double value) { if (value <= 0) fail("log requires a positive value"); return log(value) + 0.0; }
+static double rt_sin(double value) { return sin(value) + 0.0; }
+static double rt_cos(double value) { return cos(value) + 0.0; }
+static double power_of(double base, double exponent) {
+    // as in Java, unlike in C: 1 to the power of NaN aside, nothing else differs for finite numbers
+    double result = pow(base, exponent);
+    if (!(fabs(result) <= DBL_MAX)) fail("Double out of range");
+    return result;
+}
+static double rt_pow(double base, double exponent) { return power_of(base, exponent) + 0.0; }
+static int32_t whole_number(double value) {
+    if (value < INT32_MIN || value > INT32_MAX) fail("Int overflow");
+    return (int32_t) value;
+}
+INLINE int32_t rt_toInt(double value) { return whole_number(trunc(value)); }
+static int32_t rt_floor(double value) { return whole_number(floor(value)); }
+static int32_t rt_ceil(double value) { return whole_number(ceil(value)); }
+static int32_t rt_round(double value) { return whole_number(floor(value + 0.5)); }
+
+/* ---- variables that lambdas share ---- */
+
+static V rt_cell(void) {
+    Cell *cell = allocate_inline(sizeof(Cell), 0);
+    *cell = (Cell) {{T_CELL}, 0, NULL, 0};
+    return &cell->h;
+}
+INLINE int32_t rt_cellInt(V cell) { return ((Cell *) cell)->i; }
+INLINE double rt_cellDouble(V cell) { return ((Cell *) cell)->d; }
+INLINE V rt_cellValue(V cell) { return ((Cell *) cell)->r; }
+INLINE void rt_setCellInt(V cell, int32_t value) { ((Cell *) cell)->i = value; }
+INLINE void rt_setCellDouble(V cell, double value) { ((Cell *) cell)->d = value; }
+INLINE void rt_setCellValue(V cell, V value) { ((Cell *) cell)->r = value; }
+
+/* ---- ranges ---- */
+
+static V rt_range(int32_t start, int32_t end) {
+    Range *range = allocate(sizeof(Range), 1);
+    *range = (Range) {{T_RANGE}, start, end};
+    return &range->h;
+}
+static Range *range_of(V v) { if (tag_of(v) != T_RANGE) fail("Expected a range"); return (Range *) v; }
+static int32_t rt_rangeStart(V v) { return range_of(v)->start; }
+static int32_t rt_rangeEnd(V v) { return range_of(v)->end; }
+static int32_t rt_rangeSize(int32_t start, int32_t end) {
+    int64_t size = (int64_t) end - start;
+    if (size > MAX_ARRAY) fail("Array is too long");
+    return size < 0 ? 0 : (int32_t) size;
+}
+INLINE int rt_within(int32_t value, int32_t start, int32_t end) { return value >= start && value < end; }
+INLINE int rt_bothTrue(int32_t a, int32_t b) { return (a & b) != 0; }
+INLINE int rt_eitherTrue(int32_t a, int32_t b) { return (a | b) != 0; }
+
+/* ---- arrays ---- */
+
+static Array *array_of(uint64_t tag, void *data, int64_t size) {
+    Array *a = allocate_inline(sizeof(Array), 0);
+    *a = (Array) {{tag}, size, data, NULL, NULL};
+    return a;
+}
+static Array *new_ints(int64_t size) { return array_of(T_INTS, storage(size, 4, 1), size); }
+static Array *new_doubles(int64_t size) { return array_of(T_DOUBLES, storage(size, 8, 1), size); }
+static Array *new_items(int64_t size) { return array_of(T_ITEMS, storage(size, sizeof(V), 0), size); }
+static Array *array(V v) { if (!is_array(v)) fail("Expected Array"); return A(v); }
+static size_t width_of(Array *a) { return a->h.tag == T_INTS ? 4 : 8; }
+
+static V element(Array *a, int64_t i) {
+    if (a->h.tag == T_INTS) return box(INTS(a)[i]);
+    return a->h.tag == T_DOUBLES ? new_double(DOUBLES(a)[i]) : ITEMS(a)[i];
+}
+/* Ints and Doubles are kept unboxed when all elements are of that kind. */
+static Array *unboxed(Array *a) {
+    int64_t n = a->size;
+    if (a->h.tag != T_ITEMS || n == 0) return a;
+    V *items = ITEMS(a);
+    uint64_t kind = tag_of(items[0]);
+    if (kind != T_INT && kind != T_DOUBLE) return a;
+    for (int64_t i = 1; i < n; i++) if (tag_of(items[i]) != kind) return a;
+    if (kind == T_INT) {
+        Array *out = new_ints(n);
+        for (int64_t i = 0; i < n; i++) INTS(out)[i] = unbox(items[i]);
+        return out;
+    }
+    Array *out = new_doubles(n);
+    for (int64_t i = 0; i < n; i++) DOUBLES(out)[i] = ((Double *) items[i])->value;
+    return out;
+}
+static Array *boxed_copy(Array *a, int64_t size) {
+    Array *out = new_items(size);
+    for (int64_t i = 0; i < a->size && i < size; i++) ITEMS(out)[i] = element(a, i);
+    return out;
+}
+static Array *part(Array *a, int64_t from, int64_t to) {
+    if (from == 0 && to == a->size) return a;
+    size_t width = width_of(a);
+    Array *out = array_of(a->h.tag, storage(to - from, width, a->h.tag != T_ITEMS), to - from);
+    memcpy(out->data, (char *) a->data + from * (int64_t) width, (size_t) (to - from) * width);
+    return unboxed(out);
+}
+static Array *copy_of(Array *a) {
+    size_t width = width_of(a);
+    Array *out = array_of(a->h.tag, storage(a->size, width, a->h.tag != T_ITEMS), a->size);
+    memcpy(out->data, a->data, (size_t) a->size * width);
+    return out;
+}
+
+INLINE int32_t rt_length(V v) { return (int32_t) A(v)->size; }
+
+COLD static int32_t slow_int(V v, int64_t index, int at) {
+    place = at;
+    Array *a = array(v);
+    if (index < 0 || index >= a->size) fail("Array index out of bounds");
+    return a->h.tag == T_INTS ? INTS(a)[index] : rt_unboxInt(element(a, index));
+}
+COLD static double slow_double(V v, int64_t index, int at) {
+    place = at;
+    Array *a = array(v);
+    if (index < 0 || index >= a->size) fail("Array index out of bounds");
+    return a->h.tag == T_DOUBLES ? DOUBLES(a)[index] : rt_unboxDouble(element(a, index));
+}
+/* With 64 bits the sum of a base and an offset cannot overflow, and one that would is never an index. */
+COLD static int32_t slow_int_at(V v, int64_t index, int at) {
+    if (index != (int32_t) index) overflow_at(at);
+    return slow_int(v, index, at);
+}
+COLD static double slow_double_at(V v, int64_t index, int at) {
+    if (index != (int32_t) index) overflow_at(at);
+    return slow_double(v, index, at);
+}
+INLINE int32_t rt_getInt(V v, int32_t index, int at) {
+    if (LIKELY(A(v)->h.tag == T_INTS && (uint64_t) (int64_t) index < (uint64_t) A(v)->size)) return INTS(A(v))[(int64_t) index];
+    return slow_int(v, index, at);
+}
+INLINE double rt_getDouble(V v, int32_t index, int at) {
+    if (LIKELY(A(v)->h.tag == T_DOUBLES && (uint64_t) (int64_t) index < (uint64_t) A(v)->size)) return DOUBLES(A(v))[(int64_t) index];
+    return slow_double(v, index, at);
+}
+INLINE int32_t rt_getIntAt(V v, int32_t base, int32_t offset, int at) {
+    int64_t index = (int64_t) base + offset;
+    if (LIKELY(A(v)->h.tag == T_INTS && (uint64_t) index < (uint64_t) A(v)->size)) return INTS(A(v))[index];
+    return slow_int_at(v, index, at);
+}
+INLINE double rt_getDoubleAt(V v, int32_t base, int32_t offset, int at) {
+    int64_t index = (int64_t) base + offset;
+    if (LIKELY(A(v)->h.tag == T_DOUBLES && (uint64_t) index < (uint64_t) A(v)->size)) return DOUBLES(A(v))[index];
+    return slow_double_at(v, index, at);
+}
+INLINE int32_t rt_product(int32_t a, int32_t b, int at) {
+    int32_t result;
+    if (UNLIKELY(__builtin_mul_overflow(a, b, &result))) overflow_at(at);
+    return result;
+}
+COLD static V slow_get(V v, int32_t index, int at) {
+    place = at;
+    Array *a = array(v);
+    if (index < 0 || index >= a->size) fail("Array index out of bounds");
+    return element(a, index);
+}
+INLINE V rt_get(V v, int32_t index, int at) {
+    if (LIKELY(A(v)->h.tag == T_ITEMS && (uint64_t) (int64_t) index < (uint64_t) A(v)->size)) return ITEMS(A(v))[(int64_t) index];
+    return slow_get(v, index, at);
+}
+INLINE int rt_getBool(V v, int32_t index, int at) {
+    V item = rt_get(v, index, at);
+    if (LIKELY(item == &TRUE_)) return 1;
+    if (UNLIKELY(item != &FALSE_)) fail_at(at, "Expected Bool");
+    return 0;
+}
+
+static Array *target(V v, int32_t index) {
+    Array *a = array(v);
+    if (index < 0 || index >= a->size) fail("Array index out of bounds: %d", index);
+    return a;
+}
+static void rt_checkIndex(V v, int32_t index) { target(v, index); }
+static V rt_own(V v, int32_t owned) { return owned ? v : &copy_of(array(v))->h; }
+static V rt_ownRow(V matrix, int32_t index, V mark_) {
+    V *rows = ITEMS(array(matrix));
+    Array *row = array(rows[index]);
+    if (row->owner == mark_) return &row->h;
+    row = copy_of(row);
+    row->owner = mark_;
+    rows[index] = &row->h;
+    return &row->h;
+}
+COLD static void slow_set(V v, int32_t index, V value, int at) {
+    place = at;
+    ITEMS(target(v, index))[index] = value;
+}
+INLINE void rt_setInt(V v, int32_t index, int32_t value, int at) {
+    if (LIKELY(A(v)->h.tag == T_INTS && (uint64_t) (int64_t) index < (uint64_t) A(v)->size)) INTS(A(v))[(int64_t) index] = value;
+    else slow_set(v, index, box(value), at);
+}
+INLINE void rt_setDouble(V v, int32_t index, double value, int at) {
+    if (LIKELY(A(v)->h.tag == T_DOUBLES && (uint64_t) (int64_t) index < (uint64_t) A(v)->size)) DOUBLES(A(v))[(int64_t) index] = value;
+    else slow_set(v, index, new_double(value), at);
+}
+
+static V rt_update(V v, int32_t index, V value, int32_t owned) {
+    Array *a = target(v, index);
+    uint64_t kind = tag_of(value);
+    if (a->h.tag == T_INTS && kind == T_INT) {
+        if (!owned) a = copy_of(a);
+        INTS(a)[index] = unbox(value);
+        return &a->h;
+    }
+    if (a->h.tag == T_DOUBLES && kind == T_DOUBLE) {
+        if (!owned) a = copy_of(a);
+        DOUBLES(a)[index] = ((Double *) value)->value;
+        return &a->h;
+    }
+    if (a->h.tag != T_ITEMS) {
+        a = boxed_copy(a, a->size);
+        ITEMS(a)[index] = value;
+        return &unboxed(a)->h;
+    }
+    if (!owned) a = copy_of(a);
+    ITEMS(a)[index] = value;
+    return &a->h;
+}
+static V rt_updateInt(V v, int32_t index, int32_t value, int32_t owned) { return rt_update(v, index, box(value), owned); }
+static V rt_updateDouble(V v, int32_t index, double value, int32_t owned) {
+    Array *a = target(v, index);
+    if (a->h.tag != T_DOUBLES) return rt_update(v, index, new_double(value), owned);
+    if (!owned) a = copy_of(a);
+    DOUBLES(a)[index] = value;
+    return &a->h;
+}
+
+/* Writes into the room behind the array if no other array continues there. */
+static V rt_append(V v, V value) {
+    Array *a = array(v);
+    int64_t n = a->size;
+    if (n >= MAX_ARRAY) fail("Array is too long");
+    uint64_t kind = tag_of(value);
+    if (n == 0 || (a->h.tag == T_INTS && kind != T_INT) || (a->h.tag == T_DOUBLES && kind != T_DOUBLE)) {
+        Array *out = boxed_copy(a, n + 1);
+        ITEMS(out)[n] = value;
+        return &unboxed(out)->h;
+    }
+    Shared *shared = a->shared;
+    void *data = a->data;
+    if (shared == NULL || shared->used != n || shared->capacity == n) {
+        int64_t capacity = n + (n >> 1) + 8;
+        size_t width = width_of(a);
+        data = storage(capacity, width, a->h.tag != T_ITEMS);
+        memcpy(data, a->data, (size_t) n * width);
+        // what is known about these elements stays true for a longer array with the same beginning
+        if (shared == NULL || shared->used != n) {
+            shared = allocate(sizeof(Shared), 0);
+            *shared = (Shared) {0, 0, 0, NULL};
+        }
+        shared->capacity = capacity;
+    }
+    if (a->h.tag == T_INTS) ((int32_t *) data)[n] = unbox(value);
+    else if (a->h.tag == T_DOUBLES) ((double *) data)[n] = ((Double *) value)->value;
+    else ((V *) data)[n] = value;
+    shared->used = n + 1;
+    Array *out = array_of(a->h.tag, data, n + 1);
+    out->shared = shared;
+    return &out->h;
+}
+
+/* The arrays one after another. */
+static Array *joined(Array **parts, int64_t count) {
+    int64_t total = 0, at = 0;
+    uint64_t kind = 0;
+    for (int64_t i = 0; i < count; i++) {
+        if (parts[i]->size == 0) continue;
+        total += parts[i]->size;
+        kind = kind == 0 || kind == parts[i]->h.tag ? parts[i]->h.tag : T_ITEMS;
+    }
+    if (kind == 0) kind = T_ITEMS;
+    size_t width = kind == T_INTS ? 4 : 8;
+    Array *out = array_of(kind, storage(total, width, kind != T_ITEMS), total);
+    for (int64_t i = 0; i < count; i++) {
+        Array *each = parts[i];
+        if (each->h.tag == kind) memcpy((char *) out->data + at * (int64_t) width, each->data, (size_t) each->size * width);
+        else for (int64_t k = 0; k < each->size; k++) ITEMS(out)[at + k] = element(each, k);
+        at += each->size;
+    }
+    return out;
+}
+static V rt_join(V left, V right) {
+    Array *parts[] = {array(left), array(right)};
+    if (parts[0]->size + parts[1]->size > MAX_ARRAY) fail("Array is too long");
+    return &joined(parts, 2)->h;
+}
+
+static V rt_at(V v, V position) {
+    if (tag_of(v) == T_STRING) {
+        if (is_int(position)) return rt_character(v, unbox(position));
+        if (tag_of(position) != T_RANGE) fail("Expected Int");
+    }
+    int64_t size = tag_of(v) == T_STRING ? points(S(v)) : array(v)->size;
+    if (tag_of(position) == T_RANGE) {
+        int32_t from = ((Range *) position)->start, to = ((Range *) position)->end;
+        if (from < 0 || from > to || to > size) fail("Range out of bounds: %d..<%d of %d", from, to, (int) size);
+        if (tag_of(v) == T_STRING) return &part_of(S(v), bytes_of(S(v), from), bytes_of(S(v), to))->h;
+        return &part(A(v), from, to)->h;
+    }
+    int32_t index = rt_unboxInt(position);
+    if (index < 0 || index >= size) fail("Array index out of bounds");
+    return element(A(v), index);
+}
+
+static V rt_builder(int32_t expected) {
+    Builder *b = allocate(sizeof(Builder), 0);
+    int64_t capacity = expected < 8 ? 8 : expected > MAX_ARRAY ? MAX_ARRAY : expected;
+    *b = (Builder) {{T_BUILDER}, 0, capacity, NULL, 0};
+    return &b->h;
+}
+COLD static void grow_builder(Builder *b, int kind) {
+    size_t width = kind == T_INTS ? 4 : 8;
+    int64_t capacity = b->capacity;
+    if (b->data != NULL) {
+        if (b->size >= MAX_ARRAY) fail("Array is too long");
+        capacity += (capacity >> 1) + 1;
+        if (capacity > MAX_ARRAY) capacity = MAX_ARRAY;
+    }
+    void *data = storage(capacity, width, kind != T_ITEMS);
+    if (b->data != NULL) memcpy(data, b->data, (size_t) b->size * width);
+    b->data = data;
+    b->capacity = capacity;
+    b->kind = kind;
+}
+#define ADD(type, tag, value) do { Builder *b = (Builder *) builder; \
+    if (UNLIKELY(b->data == NULL || b->size == b->capacity)) grow_builder(b, tag); \
+    ((type *) b->data)[b->size++] = value; } while (0)
+INLINE void rt_addInt(V builder, int32_t value) { ADD(int32_t, T_INTS, value); }
+INLINE void rt_addDouble(V builder, double value) { ADD(double, T_DOUBLES, value); }
+INLINE void rt_addValue(V builder, V value) { ADD(V, T_ITEMS, value); }
+INLINE void rt_addBool(V builder, int32_t value) { ADD(V, T_ITEMS, value ? &TRUE_ : &FALSE_); }
+static Array *built(V builder) {
+    Builder *b = (Builder *) builder;
+    if (b->data == NULL) return new_items(0);
+    return unboxed(array_of((uint64_t) b->kind, b->data, b->size));
+}
+static V rt_built(V builder) { return &built(builder)->h; }
+
+static void check_alike(Array *a, int depth) {
+    if (a->h.tag != T_ITEMS || a->size == 0) return;
+    if (depth >= 128) fail("Array type nesting limit exceeded");
+    V *items = ITEMS(a);
+    for (int64_t i = 0; i < a->size; i++) if (items[i] == NOTHING) return;
+    int nested = is_array(items[0]);
+    for (int64_t i = 0; i < a->size; i++) {
+        if (nested ? !is_array(items[i]) : kind_of(items[i]) != kind_of(items[0])) fail("Array elements have different types");
+    }
+    if (nested) check_alike(joined((Array **) items, a->size), depth + 1);
+}
+static V rt_builtAlike(V builder) {
+    Array *a = built(builder);
+    check_alike(a, 0);
+    return &a->h;
+}
+
+/* ---- comparing ---- */
+
+static V field_of(V object, const TypeInfo *type, int i) {
+    char *field = (char *) object + type->offsets[i];
+    switch (type->fields[i]) {
+        case 'I': return box(*(int32_t *) field);
+        case 'B': return rt_boxBool(*(int32_t *) field);
+        case 'D': return new_double(*(double *) field);
+        default: return *(V *) field;
+    }
+}
+static int rt_equal(V a, V b) {
+    if (is_int(a) || is_int(b)) return a == b;
+    if (a->tag == T_STRING && b->tag == T_STRING) return same_text(S(a), S(b));
+    if (is_array(a) && is_array(b)) {
+        Array *x = A(a), *y = A(b);
+        if (x->size != y->size) return 0;
+        if (a->tag == T_INTS && b->tag == T_INTS) return memcmp(x->data, y->data, (size_t) x->size * 4) == 0;
+        for (int64_t i = 0; i < x->size; i++) if (!rt_equal(element(x, i), element(y, i))) return 0;
+        return 1;
+    }
+    if (a->tag != b->tag) return 0;
+    switch (kind_of(a)) {
+        case T_DOUBLE: return ((Double *) a)->value == ((Double *) b)->value;
+        case T_RANGE: return ((Range *) a)->start == ((Range *) b)->start && ((Range *) a)->end == ((Range *) b)->end;
+        case T_RESULT: return ((Result *) a)->success == ((Result *) b)->success
+                && rt_equal(((Result *) a)->value, ((Result *) b)->value);
+        case T_OBJECT: {
+            const TypeInfo *type = &TYPES[a->tag >> 8];
+            if (type->kind >= K_LAMBDA) fail("Comparison does not support this kind of value");
+            if (a == b) return 1;
+            if (type->kind == K_CLASS) return 0;
+            DEEP(place);
+            for (int i = 0; i < type->count; i++) {
+                char *x = (char *) a + type->offsets[i], *y = (char *) b + type->offsets[i];
+                char kind = type->fields[i];
+                if (kind == 'R' ? !rt_equal(*(V *) x, *(V *) y) : kind == 'D' ? *(double *) x != *(double *) y
+                        : *(int32_t *) x != *(int32_t *) y) return 0;
+            }
+            return 1;
+        }
+        default: return a == b;
+    }
+}
+static int order(V a, V b, const char *message) {
+    if (is_int(a) && is_int(b)) return (unbox(a) > unbox(b)) - (unbox(a) < unbox(b));
+    uint64_t kind = tag_of(a);
+    if (kind == T_DOUBLE && tag_of(b) == T_DOUBLE) {
+        double x = ((Double *) a)->value, y = ((Double *) b)->value;
+        return (x > y) - (x < y);
+    }
+    if (kind != T_STRING || tag_of(b) != T_STRING) fail("%s", message);
+    return text_order(S(a), S(b));
+}
+static int32_t rt_order(V a, V b) { return order(a, b, "Expected String"); }
+
+/* An index of the first positions of values, for arrays that are searched often and only grow at their end. */
+struct Index { int64_t covered, room; int32_t *slots; uint32_t *hashes; };
+
+static int indexable(V v) {
+    int kind = kind_of(v);
+    if (kind == T_OBJECT) {
+        const TypeInfo *type = &TYPES[v->tag >> 8];
+        if (type->kind != K_RECORD && type->kind != K_ENUM) return 0;
+        for (int i = 0; i < type->count; i++) {
+            if (type->fields[i] == 'R' && !indexable(*(V *) ((char *) v + type->offsets[i]))) return 0;
+        }
+        return 1;
+    }
+    return kind == T_INT || kind == T_DOUBLE || kind == T_STRING || kind == T_BOOL;
+}
+static uint64_t mix(uint64_t h) { h *= 0x9E3779B97F4A7C15u; return h ^ h >> 32; }
+static uint64_t hash(V v) {
+    uint64_t h = 0;
+    switch (kind_of(v)) {
+        case T_INT: return mix((uint64_t) (uint32_t) unbox(v));
+        case T_DOUBLE: memcpy(&h, &((Double *) v)->value, 8); return mix(h);
+        case T_BOOL: return v == &TRUE_ ? 1 : 2;
+        case T_STRING: {
+            String *s = S(v);
+            int64_t i = 0;
+            h = (uint64_t) s->length;
+            for (; i + 8 <= s->length; i += 8) { uint64_t word; memcpy(&word, s->p + i, 8); h = mix(h ^ word); }
+            uint64_t rest = 0;
+            memcpy(&rest, s->p + i, (size_t) (s->length - i));
+            return mix(h ^ rest);
+        }
+        case T_OBJECT: {
+            const TypeInfo *type = &TYPES[v->tag >> 8];
+            if (type->kind != K_RECORD && type->kind != K_ENUM) return 0;
+            h = v->tag;
+            for (int i = 0; i < type->count; i++) h = mix(h) + hash(field_of(v, type, i));
+            return mix(h);
+        }
+        default: return 0;
+    }
+}
+static void enter_index(Index *index, uint32_t h, int32_t position) {
+    int64_t mask = index->room - 1, slot = h & mask;
+    while (index->slots[slot] != 0) slot = (slot + 1) & mask;
+    index->slots[slot] = position + 1;
+    index->hashes[slot] = h;
+}
+static void enlarge(Index *index) {
+    int64_t old = index->room;
+    int32_t *slots = index->slots;
+    uint32_t *hashes = index->hashes;
+    int64_t room = old * 2;
+    int32_t *more = storage(room, 4, 1);
+    memset(more, 0, (size_t) room * 4);
+    uint32_t *more_hashes = storage(room, 4, 1);
+    index->room = room;
+    index->slots = more;
+    index->hashes = more_hashes;
+    // in the order of their positions, so that the first of several equal values is found first
+    int32_t *order_ = storage(index->covered + 1, 4, 1);
+    uint32_t *of = storage(index->covered + 1, 4, 1);
+    for (int64_t i = 0; i < old; i++) if (slots[i] != 0) { order_[slots[i] - 1] = 1; of[slots[i] - 1] = hashes[i]; }
+    for (int64_t i = 0; i < index->covered; i++) enter_index(index, of[i], (int32_t) i);
+}
+static int64_t position_of(Array *a, V wanted) {
+    int64_t n = a->size;
+    if (n > 8 && indexable(wanted)) {
+        Shared *shared = a->shared;
+        if (shared == NULL) {
+            shared = allocate(sizeof(Shared), 0);
+            *shared = (Shared) {n, n, 0, NULL};
+            a->shared = shared;
+        }
+        if (shared->index != NULL || shared->scanned > 4 * n + 64) {
+            Index *index = shared->index;
+            if (index == NULL) {
+                index = allocate(sizeof(Index), 0);
+                *index = (Index) {0, 64, NULL, NULL};
+                index->slots = storage(64, 4, 1);
+                memset(index->slots, 0, 64 * 4);
+                index->hashes = storage(64, 4, 1);
+                shared->index = index;
+            }
+            for (; index->covered < n; index->covered++) {
+                if (index->covered * 2 >= index->room) enlarge(index);
+                uint64_t h = a->h.tag == T_INTS ? mix((uint64_t) (uint32_t) INTS(a)[index->covered]) : hash(element(a, index->covered));
+                enter_index(index, (uint32_t) h, (int32_t) index->covered);
+            }
+            uint32_t h = (uint32_t) hash(wanted);
+            int64_t mask = index->room - 1;
+            for (int64_t slot = h & mask; index->slots[slot] != 0; slot = (slot + 1) & mask) {
+                int64_t at = index->slots[slot] - 1;
+                // positions behind this array belong to a longer one that shares the storage
+                if (index->hashes[slot] == h && at < n && rt_equal(element(a, at), wanted)) return at;
+            }
+            return -1;
+        }
+        shared->scanned += n;
+    }
+    if (a->h.tag == T_INTS) {
+        if (is_int(wanted)) for (int64_t i = 0, x = unbox(wanted); i < n; i++) if (INTS(a)[i] == x) return i;
+        return -1;
+    }
+    if (a->h.tag == T_DOUBLES) {
+        if (tag_of(wanted) == T_DOUBLE) for (int64_t i = 0; i < n; i++) if (DOUBLES(a)[i] == ((Double *) wanted)->value) return i;
+        return -1;
+    }
+    for (int64_t i = 0; i < n; i++) if (rt_equal(ITEMS(a)[i], wanted)) return i;
+    return -1;
+}
+static int scalar(V v) { int kind = kind_of(v); return kind <= T_STRING; }
+static int rt_contains(V item, V container) {
+    if (tag_of(container) == T_RANGE) {
+        int32_t number = rt_unboxInt(item);
+        return number >= ((Range *) container)->start && number < ((Range *) container)->end;
+    }
+    Array *a = array(container);
+    if (a->size == 0) return 0;
+    V first = element(a, 0);
+    if (scalar(item) && scalar(first) && kind_of(item) != kind_of(first)) fail("Membership type mismatch");
+    return position_of(a, item) >= 0;
+}
+
+/* ---- array arithmetic ---- */
+
+enum { O_ADD, O_SUB, O_MUL, O_DIV, O_REM, O_EQ, O_NE, O_LT, O_LE, O_GT, O_GE, O_AND, O_OR };
+
+static int32_t int_operation(int32_t a, int32_t b, int operator_) {
+    int32_t result;
+    int wrong;
+    switch (operator_) {
+        case O_ADD: wrong = __builtin_add_overflow(a, b, &result); break;
+        case O_SUB: wrong = __builtin_sub_overflow(a, b, &result); break;
+        case O_MUL: wrong = __builtin_mul_overflow(a, b, &result); break;
+        case O_DIV: return rt_divide(a, b);
+        default: return rt_remainder(a, b);
+    }
+    if (wrong) fail("Int overflow");
+    return result;
+}
+static double double_operation(double a, double b, int operator_) {
+    switch (operator_) {
+        case O_ADD: return a + b;
+        case O_SUB: return a - b;
+        case O_MUL: return a * b;
+        case O_DIV: return rt_divideDouble(a, b);
+        default: return rt_remainderDouble(a, b);
+    }
+}
+INLINE int holds(int operator_, int less, int same) {
+    switch (operator_) {
+        case O_EQ: return same;
+        case O_NE: return !same;
+        case O_LT: return less;
+        case O_LE: return less || same;
+        case O_GT: return !less && !same;
+        default: return !less;
+    }
+}
+static V scalar_operation(V a, V b, int operator_) {
+    if (operator_ == O_AND) { int x = rt_unboxBool(a), y = rt_unboxBool(b); return rt_boxBool(x & y); }
+    if (operator_ == O_OR) { int x = rt_unboxBool(a), y = rt_unboxBool(b); return rt_boxBool(x | y); }
+    if (operator_ == O_EQ || operator_ == O_NE) return rt_boxBool((operator_ == O_EQ) == rt_equal(a, b));
+    if (tag_of(a) == T_DOUBLE) {
+        double x = ((Double *) a)->value, y = rt_unboxDouble(b);
+        if (operator_ >= O_LT) return rt_boxBool(holds(operator_, x < y, x == y));
+        return rt_boxDouble(double_operation(x, y, operator_));
+    }
+    int32_t x = rt_unboxInt(a), y = rt_unboxInt(b);
+    if (operator_ >= O_LT) return rt_boxBool(holds(operator_, x < y, x == y));
+    return box(int_operation(x, y, operator_));
+}
+
+/* Each result depends only on the operands at the same place, which may be where it is written. */
+#define EACH _Pragma("clang loop vectorize(assume_safety) interleave(enable)") for (int64_t i = 0; i < count; i++)
+#define DOUBLE_LOOP(x, y, op) EACH { double r = x op y + 0.0; out[i] = r; bad |= !(fabs(r) <= DBL_MAX); }
+#define DOUBLE_CASES(x, y) switch (operator_) { \
+    case O_ADD: DOUBLE_LOOP(x, y, +) break; case O_SUB: DOUBLE_LOOP(x, y, -) break; \
+    case O_MUL: DOUBLE_LOOP(x, y, *) break; default: DOUBLE_LOOP(x, y, /) break; }
+static int64_t double_piece(double *out, const double *a, int step_a, const double *b, int step_b, int64_t count, int operator_) {
+    int64_t bad = 0;
+    double first = a[0], second = b[0];
+    if (!step_a) DOUBLE_CASES(first, b[i])
+    else if (!step_b) DOUBLE_CASES(a[i], second)
+    else DOUBLE_CASES(a[i], b[i])
+    return bad;
+}
+#define INT_CASES(x, y) switch (operator_) { \
+    case O_ADD: EACH { int32_t p = x, q = y, r = (int32_t) ((uint32_t) p + (uint32_t) q); out[i] = r; bad |= (p ^ r) & (q ^ r); } break; \
+    case O_SUB: EACH { int32_t p = x, q = y, r = (int32_t) ((uint32_t) p - (uint32_t) q); out[i] = r; bad |= (p ^ q) & (p ^ r); } break; \
+    default: EACH { int64_t r = (int64_t) x * y; out[i] = (int32_t) r; bad |= -(int32_t) ((int32_t) r != r); } }
+static int32_t int_piece(int32_t *out, const int32_t *a, int step_a, const int32_t *b, int step_b, int64_t count, int operator_) {
+    int32_t bad = 0, first = a[0], second = b[0];
+    if (operator_ >= O_DIV) {
+        for (int64_t i = 0; i < count; i++) {
+            out[i] = operator_ == O_DIV ? rt_divide(step_a ? a[i] : first, step_b ? b[i] : second)
+                    : rt_remainder(step_a ? a[i] : first, step_b ? b[i] : second);
+        }
+    } else if (!step_a) INT_CASES(first, b[i])
+    else if (!step_b) INT_CASES(a[i], second)
+    else INT_CASES(a[i], b[i])
+    return bad;
+}
+
+/* Operands of one dimension with unboxed numbers of the same kind; NULL if they are anything else. */
+static Array *vectors(V left, V right, int operator_, Array *room) {
+    double da, db;
+    int32_t ia, ib;
+    const void *a, *b;
+    int64_t size_a = 1, size_b = 1;
+    uint64_t kind, tag = tag_of(left), other = tag_of(right);
+    if (tag == T_INT) { ia = unbox(left); a = &ia; kind = T_INTS; }
+    else if (tag == T_DOUBLE) { da = ((Double *) left)->value; a = &da; kind = T_DOUBLES; }
+    else if (tag == T_INTS || tag == T_DOUBLES) { a = A(left)->data; size_a = A(left)->size; kind = tag; }
+    else return NULL;
+    if (other == T_INT && kind == T_INTS) { ib = unbox(right); b = &ib; }
+    else if (other == T_DOUBLE && kind == T_DOUBLES) { db = ((Double *) right)->value; b = &db; }
+    else if (other == kind) { b = A(right)->data; size_b = A(right)->size; }
+    else return NULL;
+    if (operator_ >= O_AND) return NULL;
+    int64_t n = size_a == size_b || size_b == 1 ? size_a : size_b;
+    if (size_a != size_b && size_a != 1 && size_b != 1) fail("Array lengths differ: %d and %d", (int) size_a, (int) size_b);
+    int step_a = size_a != 1, step_b = size_b != 1;
+    if (operator_ >= O_EQ) {
+        Array *out = new_items(n);
+        V *to = ITEMS(out);
+        if (kind == T_INTS) for (int64_t i = 0; i < n; i++) {
+            int32_t x = ((const int32_t *) a)[i * step_a], y = ((const int32_t *) b)[i * step_b];
+            to[i] = holds(operator_, x < y, x == y) ? &TRUE_ : &FALSE_;
+        } else for (int64_t i = 0; i < n; i++) {
+            double x = ((const double *) a)[i * step_a], y = ((const double *) b)[i * step_b];
+            to[i] = holds(operator_, x < y, x == y) ? &TRUE_ : &FALSE_;
+        }
+        return out;
+    }
+    Array *out = room != NULL && room->h.tag == kind && room->size == n ? room : NULL;
+    if (kind == T_INTS) {
+        if (out == NULL) out = new_ints(n);
+        // a single number is read before anything is written, so it may be in the array that is reused
+        if (int_piece(INTS(out), a, step_a, b, step_b, n, operator_) < 0) fail("Int overflow");
+        return out;
+    }
+    // divisors are needed again to explain an error
+    if (out == NULL || operator_ == O_REM || (operator_ == O_DIV && &out->h == right)) out = new_doubles(n);
+    const double *x = a, *y = b;
+    if (operator_ == O_REM) {
+        for (int64_t i = 0; i < n; i++) DOUBLES(out)[i] = rt_remainderDouble(x[i * step_a], y[i * step_b]) + 0.0;
+        return out;
+    }
+    if (double_piece(DOUBLES(out), x, step_a, y, step_b, n, operator_)) {
+        if (operator_ == O_DIV) for (int64_t i = 0; i < size_b; i++) if (y[i] == 0) fail("Division by zero");
+        fail("Double overflow");
+    }
+    return out;
+}
+
+/* How deeply arrays are nested; an empty array counts as one level. */
+static int rank_of(V v) {
+    int rank = 0;
+    while (is_array(v)) {
+        rank++;
+        if (v->tag != T_ITEMS || A(v)->size == 0) break;
+        v = ITEMS(A(v))[0];
+    }
+    return rank;
+}
+/* Combines arrays as NumPy does, matching dimensions from the innermost one. */
+static V broadcast(V left, int rank_a, V right, int rank_b, int operator_, Array *room) {
+    if (rank_a == 0 && rank_b == 0) return scalar_operation(left, right, operator_);
+    if (rank_a <= 1 && rank_b <= 1) {
+        Array *fast = vectors(left, right, operator_, room);
+        if (fast != NULL) return &fast->h;
+    }
+    Array *a = rank_a >= rank_b ? array(left) : NULL, *b = rank_b >= rank_a ? array(right) : NULL;
+    int64_t size = a == NULL ? b->size : b == NULL || b->size == 1 ? a->size : b->size;
+    if (a != NULL && b != NULL && a->size != b->size && a->size != 1 && b->size != 1) {
+        fail("Array lengths differ: %d and %d", (int) a->size, (int) b->size);
+    }
+    Array *out = new_items(size);
+    for (int64_t i = 0; i < size; i++) {
+        V x = a == NULL ? left : element(a, a->size == 1 ? 0 : i), y = b == NULL ? right : element(b, b->size == 1 ? 0 : i);
+        ITEMS(out)[i] = broadcast(x, a == NULL ? rank_a : rank_a - 1, y, b == NULL ? rank_b : rank_b - 1, operator_, NULL);
+    }
+    return &unboxed(out)->h;
+}
+static V rt_elementwise(V left, V right, int32_t operator_) {
+    return broadcast(left, rank_of(left), right, rank_of(right), operator_, NULL);
+}
+/* The same for operands of which some are results that nothing else uses: bit 0 for the left one, bit 1 for the other. */
+static V rt_elementwiseReusing(V left, V right, int32_t operator_, int32_t free_) {
+    Array *room = (free_ & 1) && is_array(left) ? A(left) : (free_ & 2) && is_array(right) ? A(right) : NULL;
+    return broadcast(left, rank_of(left), right, rank_of(right), operator_, room);
+}
+static V rt_combine(V left, V right, int32_t operator_) { return rt_elementwise(left, right, operator_); }
+
+static Array *filled(V v, const char *operation) {
+    Array *a = array(v);
+    if (a->size == 0) fail("Cannot reduce empty array with %s", operation);
+    return a;
+}
+static int32_t ints_sum(Array *a) {
+    // no sum of so few Ints leaves 64 bits, but every sum on the way has to fit into 32
+    int64_t total = 0;
+    int bad = 0;
+    for (int64_t i = 0; i < a->size; i++) { total += INTS(a)[i]; bad |= total != (int32_t) total; }
+    if (bad) fail("Int overflow");
+    return (int32_t) total;
+}
+static int32_t rt_intsSum(V v) {
+    Array *a = array(v);
+    return a->size == 0 ? 0 : ints_sum(a);
+}
+#define EXTREME(name, tag, get, type, test) static type name(V v) { \
+    Array *a = filled(v, #test[0] == '<' ? "min" : "max"); type best = get(a)[0]; \
+    for (int64_t i = 1; i < a->size; i++) { type x = get(a)[i]; best = x test best ? x : best; } return best; }
+EXTREME(rt_intsMin, T_INTS, INTS, int32_t, <)
+EXTREME(rt_intsMax, T_INTS, INTS, int32_t, >)
+EXTREME(rt_doublesMin, T_DOUBLES, DOUBLES, double, <)
+EXTREME(rt_doublesMax, T_DOUBLES, DOUBLES, double, >)
+static double rt_doublesSum(V v) {
+    Array *a = array(v);
+    double total = 0;
+    for (int64_t i = 0; i < a->size; i++) total += DOUBLES(a)[i];
+    return rt_finite(total);
+}
+
+/* ---- Result ---- */
+
+static V result(int success, V value) {
+    Result *r = allocate_inline(sizeof(Result), 0);
+    r->h.tag = T_RESULT;
+    r->value = value;
+    r->success = success;
+    return &r->h;
+}
+static V rt_success(V value) { return result(1, value); }
+static V rt_failure(V value) { return result(0, value); }
+static Result *result_of(V v) { if (tag_of(v) != T_RESULT) fail("Expected a Result"); return (Result *) v; }
+static int rt_succeeded(V v) { return (int) result_of(v)->success; }
+static V rt_payload(V v) { return result_of(v)->value; }
+
+/* ---- function values ---- */
+
+INLINE void *body_of(V function, int count, int at) {
+    if (UNLIKELY(kind_of(function) != T_OBJECT)) fail_at(at, "Expected function value");
+    const TypeInfo *type = &TYPES[function->tag >> 8];
+    if (UNLIKELY(type->body == NULL || type->arity != count)) fail_at(at, "Function value argument count mismatch");
+    return type->body;
+}
+static V call1(V function, V a) {
+    int at = place;
+    V answer = ((V (*)(V, V)) body_of(function, 1, at))(function, a);
+    place = at;
+    return answer;
+}
+
+/* ---- operations with a site of their own ---- */
+
+static V site_negate(V v) {
+    if (is_int(v)) return box(int_operation(0, unbox(v), O_SUB));
+    if (tag_of(v) == T_DOUBLE) return rt_boxDouble(-((Double *) v)->value);
+    Array *a = is_array(v) ? A(v) : NULL;
+    if (a == NULL) fail("Expected Int");
+    if (v->tag == T_DOUBLES) {
+        Array *out = new_doubles(a->size);
+        for (int64_t i = 0; i < a->size; i++) DOUBLES(out)[i] = -DOUBLES(a)[i] + 0.0;
+        return &out->h;
+    }
+    Array *out = new_items(a->size);
+    for (int64_t i = 0; i < a->size; i++) ITEMS(out)[i] = site_negate(element(a, i));
+    return &unboxed(out)->h;
+}
+static V site_not(V v) {
+    if (!is_array(v)) return rt_boxBool(!rt_unboxBool(v));
+    Array *a = A(v), *out = new_items(a->size);
+    for (int64_t i = 0; i < a->size; i++) ITEMS(out)[i] = site_not(element(a, i));
+    return &out->h;
+}
+
+enum { N_abs, N_sqrt, N_exp, N_log, N_sin, N_cos, N_toInt, N_floor, N_ceil, N_round, N_toDouble };
+static double number_result(double x, int operation) {
+    switch (operation) {
+        case N_abs: return fabs(x);
+        case N_sqrt: return rt_sqrt(x);
+        case N_exp: return exp(x);
+        case N_log: return rt_log(x);
+        case N_sin: return sin(x);
+        default: return cos(x);
+    }
+}
+static V site_number(V v, int operation) {
+    if (is_array(v)) {
+        Array *a = A(v);
+        if (v->tag == T_INTS && operation == N_toDouble) {
+            Array *out = new_doubles(a->size);
+            for (int64_t i = 0; i < a->size; i++) DOUBLES(out)[i] = INTS(a)[i];
+            return &out->h;
+        }
+        if (v->tag == T_DOUBLES && operation <= N_cos) {
+            Array *out = new_doubles(a->size);
+            int bad = 0;
+            for (int64_t i = 0; i < a->size; i++) {
+                double r = number_result(DOUBLES(a)[i], operation) + 0.0;
+                DOUBLES(out)[i] = r;
+                bad |= !(fabs(r) <= DBL_MAX);
+            }
+            if (bad) fail("Double overflow");
+            return &out->h;
+        }
+        Array *out = new_items(a->size);
+        for (int64_t i = 0; i < a->size; i++) ITEMS(out)[i] = site_number(element(a, i), operation);
+        return &unboxed(out)->h;
+    }
+    if (operation == N_toDouble) return new_double(rt_unboxInt(v));
+    if (operation == N_abs && is_int(v)) return box(rt_absInt(unbox(v)));
+    double x = rt_unboxDouble(v);
+    switch (operation) {
+        case N_toInt: return box(rt_toInt(x));
+        case N_floor: return box(rt_floor(x));
+        case N_ceil: return box(rt_ceil(x));
+        case N_round: return box(rt_round(x));
+        default: return rt_boxDouble(number_result(x, operation));
+    }
+}
+
+/* The elements in row order; `depth` is the number of array levels the static type says there are. */
+static void collect_parts(Array *a, int depth, Builder *parts, int64_t *size) {
+    if (depth <= 1) {
+        rt_addValue(&parts->h, &a->h);
+        *size += a->size;
+    } else for (int64_t i = 0; i < a->size; i++) collect_parts(array(element(a, i)), depth - 1, parts, size);
+    if (*size > MAX_ARRAY) fail("Array is too long");
+}
+static Array *flattened(V v, int depth) {
+    if (depth <= 1) return array(v);
+    Builder *parts = (Builder *) rt_builder(8);
+    int64_t size = 0;
+    collect_parts(array(v), depth, parts, &size);
+    return joined((Array **) parts->data, parts->size);
+}
+static V site_flatten(V v, int rank) { return &flattened(v, rank)->h; }
+static V site_reshape(V v, V first, V second, int rank) {
+    Array *a = flattened(v, rank);
+    int32_t rows = rt_unboxInt(first), columns = rt_unboxInt(second);
+    if (rows < 0 || columns < 0 || (int64_t) rows * columns != a->size || rows > MAX_ARRAY) {
+        fail("Cannot reshape %d elements to %d x %d", (int) a->size, rows, columns);
+    }
+    Array *out = new_items(rows);
+    for (int64_t row = 0; row < rows; row++) ITEMS(out)[row] = &part(a, row * columns, (row + 1) * columns)->h;
+    return &out->h;
+}
+
+/* Sorts keys by their lowest bytes; every pass keeps the order of the one before. Answers where the result is. */
+static uint64_t *radix_sort(uint64_t *keys, int64_t n, int bytes) {
+    uint64_t *other = storage(n, 8, 1);
+    for (int shift = 0; shift < bytes * 8; shift += 8) {
+        int64_t counts[256] = {0}, at = 0;
+        for (int64_t i = 0; i < n; i++) counts[keys[i] >> shift & 255]++;
+        if (counts[keys[0] >> shift & 255] == n) continue;
+        for (int i = 0; i < 256; i++) { int64_t count = counts[i]; counts[i] = at; at += count; }
+        for (int64_t i = 0; i < n; i++) other[counts[keys[i] >> shift & 255]++] = keys[i];
+        uint64_t *swap = keys;
+        keys = other;
+        other = swap;
+    }
+    return keys;
+}
+static uint64_t *sort_keys(uint64_t *keys, int64_t n, int bytes) {
+    if (n > 64) return radix_sort(keys, n, bytes);
+    for (int64_t i = 1; i < n; i++) {
+        uint64_t key = keys[i];
+        int64_t k = i;
+        for (; k > 0 && keys[k - 1] > key; k--) keys[k] = keys[k - 1];
+        keys[k] = key;
+    }
+    return keys;
+}
+#define SIGN ((uint64_t) 1 << 63)
+static Array *sorted_doubles(Array *a) {
+    int64_t n = a->size;
+    Array *out = new_doubles(n);
+    if (n == 0) return out;
+    uint64_t *keys = storage(n, 8, 1);
+    memcpy(keys, a->data, (size_t) n * 8);
+    for (int64_t i = 0; i < n; i++) keys[i] ^= keys[i] & SIGN ? ~(uint64_t) 0 : SIGN;
+    keys = sort_keys(keys, n, 8);
+    for (int64_t i = 0; i < n; i++) keys[i] ^= keys[i] & SIGN ? SIGN : ~(uint64_t) 0;
+    memcpy(out->data, keys, (size_t) n * 8);
+    return out;
+}
+/* Sorts items by the keys at the same places; equal ones keep their order. */
+static void merge_sort(V *keys, V *items, V *key_room, V *room, int64_t n) {
+    static const char *const message = "sorted requires matching element types";
+    if (n <= 8) {
+        for (int64_t i = 1; i < n; i++) {
+            V key = keys[i], item = items[i];
+            int64_t k = i;
+            for (; k > 0 && order(keys[k - 1], key, message) > 0; k--) { keys[k] = keys[k - 1]; items[k] = items[k - 1]; }
+            keys[k] = key;
+            items[k] = item;
+        }
+        return;
+    }
+    int64_t half = n / 2, i = 0, k = half, to = 0;
+    merge_sort(keys, items, key_room, room, half);
+    merge_sort(keys + half, items + half, key_room, room, n - half);
+    if (order(keys[half - 1], keys[half], message) <= 0) return;
+    memcpy(key_room, keys, (size_t) half * sizeof(V));
+    memcpy(room, items, (size_t) half * sizeof(V));
+    while (i < half) {
+        if (k < n && order(key_room[i], keys[k], message) > 0) { keys[to] = keys[k]; items[to++] = items[k++]; }
+        else { keys[to] = key_room[i]; items[to++] = room[i++]; }
+    }
+}
+static Array *sorted_by(Array *a, Array *keys) {
+    int64_t n = a->size;
+    Array *items = boxed_copy(a, n);
+    keys = boxed_copy(keys, n);
+    Array *room = new_items(n), *key_room = new_items(n);
+    merge_sort(ITEMS(keys), ITEMS(items), ITEMS(key_room), ITEMS(room), n);
+    return unboxed(items);
+}
+static V site_sorted(V v) {
+    Array *a = array(v);
+    if (v->tag == T_DOUBLES) return &sorted_doubles(a)->h;
+    if (v->tag == T_INTS) {
+        int64_t n = a->size;
+        Array *out = new_ints(n);
+        uint64_t *keys = storage(n, 8, 1);
+        for (int64_t i = 0; i < n; i++) keys[i] = (uint32_t) INTS(a)[i] ^ 0x80000000u;
+        keys = sort_keys(keys, n, 4);
+        for (int64_t i = 0; i < n; i++) INTS(out)[i] = (int32_t) ((uint32_t) keys[i] ^ 0x80000000u);
+        return &out->h;
+    }
+    for (int64_t i = 0; i < a->size; i++) {
+        int kind = kind_of(ITEMS(a)[i]);
+        if (kind != T_INT && kind != T_DOUBLE && kind != T_STRING) fail("sorted requires numbers or Strings");
+    }
+    return &sorted_by(a, a)->h;
+}
+static V site_sortedBy(V v, V function) {
+    Array *a = array(v);
+    if (kind_of(function) != T_OBJECT) fail("Expected function value");
+    Array *keys = new_items(a->size);
+    for (int64_t i = 0; i < a->size; i++) ITEMS(keys)[i] = call1(function, element(a, i));
+    return &sorted_by(a, keys)->h;
+}
+
+enum { G_sum, G_mean, G_min, G_max, G_variance, G_std, G_median };
+static const char *const AGGREGATES[] = {"sum", "mean", "min", "max", "variance", "std", "median"};
+static double statistic(Array *a, int operation) {
+    int64_t n = a->size;
+    if (operation == G_median) {
+        double *sorted = DOUBLES(sorted_doubles(a));
+        return n % 2 == 1 ? sorted[n / 2] : sorted[n / 2 - 1] / 2 + sorted[n / 2] / 2;
+    }
+    double total = 0, squares = 0;
+    for (int64_t i = 0; i < n; i++) total += DOUBLES(a)[i];
+    double mean = total / (double) n;
+    if (operation == G_mean) return mean;
+    for (int64_t i = 0; i < n; i++) squares += (DOUBLES(a)[i] - mean) * (DOUBLES(a)[i] - mean);
+    double variance = squares / (double) n;
+    return operation == G_std ? sqrt(variance) : variance;
+}
+static V aggregate(Array *a, int operation, int doubles) {
+    if (a->size == 0) {
+        if (operation != G_sum) fail("%s of an empty array", AGGREGATES[operation]);
+        return doubles ? new_double(0) : box(0);
+    }
+    if (a->h.tag == T_INTS) {
+        if (operation == G_sum) return box(ints_sum(a));
+        if (operation == G_min) return box(rt_intsMin(&a->h));
+        if (operation == G_max) return box(rt_intsMax(&a->h));
+        a = A(site_number(&a->h, N_toDouble));
+    }
+    if (a->h.tag != T_DOUBLES) fail(doubles ? "Expected Double" : "Expected Int");
+    if (operation == G_sum) {
+        double total = DOUBLES(a)[0];
+        for (int64_t i = 1; i < a->size; i++) total += DOUBLES(a)[i];
+        return rt_boxDouble(total);
+    }
+    if (operation == G_min) return new_double(rt_doublesMin(&a->h));
+    if (operation == G_max) return new_double(rt_doublesMax(&a->h));
+    return rt_boxDouble(statistic(a, operation));
+}
+
+/* How long the rows of a matrix are, which has to be the same for all. */
+static int64_t matrix_width(Array *rows) {
+    int64_t width = rows->size == 0 ? 0 : array(element(rows, 0))->size;
+    for (int64_t i = 0; i < rows->size; i++) if (array(element(rows, i))->size != width) fail("Array shapes differ");
+    return width;
+}
+static Array *column_of(Array *rows, int64_t column) {
+    int64_t n = rows->size;
+    uint64_t kind = 0;
+    for (int64_t i = 0; i < n; i++) {
+        Array *row = array(element(rows, i));
+        if (column < 0 || column >= row->size) fail("Array index out of bounds: %d", (int) column);
+        kind = kind == 0 || kind == row->h.tag ? row->h.tag : T_ITEMS;
+    }
+    if (kind == T_INTS || kind == T_DOUBLES) {
+        Array *out = kind == T_INTS ? new_ints(n) : new_doubles(n);
+        for (int64_t i = 0; i < n; i++) {
+            if (kind == T_INTS) INTS(out)[i] = INTS(A(ITEMS(rows)[i]))[column];
+            else DOUBLES(out)[i] = DOUBLES(A(ITEMS(rows)[i]))[column];
+        }
+        return out;
+    }
+    Array *out = new_items(n);
+    for (int64_t i = 0; i < n; i++) ITEMS(out)[i] = element(A(ITEMS(rows)[i]), column);
+    return unboxed(out);
+}
+static V site_column(V v, V column) { return &column_of(array(v), rt_unboxInt(column))->h; }
+static V site_transpose(V v) {
+    Array *rows = array(v);
+    int64_t width = matrix_width(rows);
+    Array *out = new_items(width);
+    for (int64_t i = 0; i < width; i++) ITEMS(out)[i] = &column_of(rows, i)->h;
+    return &out->h;
+}
+static V site_aggregate(V v, V axis, int operation, int doubles, int rank) {
+    if (axis == NULL) return aggregate(flattened(v, rank), operation, doubles);
+    int32_t direction = rt_unboxInt(axis);
+    if (direction != 0 && direction != 1) fail("Axis must be 0 or 1, not %d", direction);
+    Array *rows = array(v);
+    int64_t width = matrix_width(rows), n = direction == 1 ? rows->size : width;
+    Array *out = new_items(n);
+    for (int64_t i = 0; i < n; i++) ITEMS(out)[i] = aggregate(direction == 1 ? A(ITEMS(rows)[i]) : column_of(rows, i), operation, doubles);
+    return &unboxed(out)->h;
+}
+static V site_select(V v, V mask, int rank) {
+    Array *values = flattened(v, rank), *wanted = flattened(mask, rank);
+    if (values->size != wanted->size) fail("Array lengths differ: %d and %d", (int) values->size, (int) wanted->size);
+    int64_t count = 0, at = 0;
+    for (int64_t i = 0; i < wanted->size; i++) count += rt_unboxBool(ITEMS(wanted)[i]);
+    size_t width = width_of(values);
+    Array *out = array_of(values->h.tag, storage(count, width, values->h.tag != T_ITEMS), count);
+    for (int64_t i = 0; i < wanted->size; i++) {
+        if (ITEMS(wanted)[i] != &TRUE_) continue;
+        if (width == 4) INTS(out)[at++] = INTS(values)[i];
+        else ITEMS(out)[at++] = ITEMS(values)[i];
+    }
+    return &(count == 0 ? new_items(0) : unboxed(out))->h;
+}
+static V site_slice(V v, V start, V end) {
+    Array *a = array(v);
+    int32_t from = rt_unboxInt(start), to = rt_unboxInt(end);
+    if (from < 0 || from > to || to > a->size) fail("slice out of range: %d to %d", from, to);
+    return &part(a, from, to)->h;
+}
+static V site_reverse(V v) {
+    Array *a = array(v), *out = copy_of(a);
+    int64_t n = a->size;
+    if (v->tag == T_INTS) for (int64_t i = 0; i < n; i++) INTS(out)[i] = INTS(a)[n - 1 - i];
+    else if (v->tag == T_DOUBLES) for (int64_t i = 0; i < n; i++) DOUBLES(out)[i] = DOUBLES(a)[n - 1 - i];
+    else for (int64_t i = 0; i < n; i++) ITEMS(out)[i] = ITEMS(a)[n - 1 - i];
+    return &out->h;
+}
+static V site_indexOf(V v, V value) { return box((int32_t) position_of(array(v), value)); }
+static V site_distinct(V v) {
+    Array *a = array(v);
+    V out = &new_items(0)->h;
+    for (int64_t i = 0; i < a->size; i++) {
+        V each = element(a, i);
+        if (position_of(A(out), each) < 0) out = rt_append(out, each);
+    }
+    return out;
+}
+static V site_toArray(V v) {
+    Range *range = range_of(v);
+    int32_t size = rt_rangeSize(range->start, range->end);
+    Array *out = size == 0 ? new_items(0) : new_ints(size);
+    for (int32_t i = 0; i < size; i++) INTS(out)[i] = range->start + i;
+    return &out->h;
+}
+static V site_pow(V v, V exponent) {
+    double e = rt_unboxDouble(exponent);
+    if (!is_array(v)) return rt_boxDouble(power_of(rt_unboxDouble(v), e));
+    Array *a = A(v);
+    if (v->tag == T_DOUBLES) {
+        Array *out = new_doubles(a->size);
+        for (int64_t i = 0; i < a->size; i++) DOUBLES(out)[i] = power_of(DOUBLES(a)[i], e) + 0.0;
+        return &out->h;
+    }
+    Array *out = new_items(a->size);
+    for (int64_t i = 0; i < a->size; i++) ITEMS(out)[i] = site_pow(element(a, i), exponent);
+    return &unboxed(out)->h;
+}
+/* The exact value is rounded, halves away from zero; printf takes the even neighbour for those. */
+static V site_format(V v, V count) {
+    int digits = rt_unboxInt(count);
+    double value = rt_unboxDouble(v);
+    if (digits < 0 || digits > 100) fail("format takes 0 to 100 digits");
+    char out[1500];
+    double shifted = ldexp(fabs(value), digits + 1);
+    if (shifted == floor(shifted)) {
+        // only such a number can be half way, and it ends at the next digit or before
+        int length = snprintf(out, sizeof out, "%.*f", digits + 1, value);
+        int up = out[length - 1] >= '5';
+        length -= digits == 0 ? 2 : 1;
+        out[length] = 0;
+        for (int i = length - 1; up; i--) {
+            if (i < 0 || out[i] == '-') {
+                memmove(out + i + 2, out + i + 1, (size_t) (length - i));
+                out[i + 1] = '1';
+                length++;
+                break;
+            }
+            if (out[i] == '.') continue;
+            if (out[i] != '9') { out[i]++; break; }
+            out[i] = '0';
+        }
+    } else snprintf(out, sizeof out, "%.*f", digits, value);
+    // there is no negative zero
+    return text(out + (out[0] == '-' && strspn(out + 1, "0.") == strlen(out + 1)));
+}
+static V site_columns(V v, V range) {
+    Array *rows = array(v), *out = new_items(rows->size);
+    int32_t from = range_of(range)->start, to = range_of(range)->end;
+    for (int64_t i = 0; i < rows->size; i++) {
+        Array *row = array(element(rows, i));
+        if (from < 0 || from > to || to > row->size) fail("columns out of range: %d to %d", from, to);
+        ITEMS(out)[i] = &part(row, from, to)->h;
+    }
+    return &out->h;
+}
+static V site_count(V v, int rank) {
+    Array *a = flattened(v, rank);
+    int32_t total = 0;
+    for (int64_t i = 0; i < a->size; i++) total += rt_unboxBool(element(a, i));
+    return box(total);
+}
+static V site_contains(V v, V value) { return rt_boxBool(position_of(array(v), value) >= 0); }
+static V take_or_drop(V v, V count, int take) {
+    Array *a = array(v);
+    int64_t size = rt_unboxInt(count) < a->size ? rt_unboxInt(count) : a->size;
+    if (size < 0) fail("%s needs a size of 0 or more", take ? "take" : "drop");
+    return &(take ? part(a, 0, size) : part(a, size, a->size))->h;
+}
+static V site_take(V v, V count) { return take_or_drop(v, count, 1); }
+static V site_drop(V v, V count) { return take_or_drop(v, count, 0); }
+static V join_with(V v, V separator, int only_strings) {
+    Array *a = array(v);
+    Buffer *b = (Buffer *) rt_buffer();
+    for (int64_t i = 0; i < a->size; i++) {
+        V each = element(a, i);
+        if (only_strings && tag_of(each) != T_STRING) fail("join requires String elements");
+        if (i > 0) put_string(b, string(separator));
+        put_value(b, each);
+        if (b->units > MAX_TEXT) fail("String is too long");
+    }
+    return &finished(b)->h;
+}
+static V site_join(V v, V separator) { return join_with(v, separator, 0); }
+static V site_joinStrings(V v, V separator) { return join_with(v, separator, 1); }
+static V site_cumsum(V v) {
+    Array *a = array(v);
+    if (a->size == 0) return v;
+    if (v->tag == T_INTS) {
+        Array *out = new_ints(a->size);
+        int64_t total = 0;
+        for (int64_t i = 0; i < a->size; i++) {
+            total += INTS(a)[i];
+            if (total != (int32_t) total) fail("Int overflow");
+            INTS(out)[i] = (int32_t) total;
+        }
+        return &out->h;
+    }
+    if (v->tag != T_DOUBLES) fail("Expected Double");
+    Array *out = new_doubles(a->size);
+    double total = 0;
+    for (int64_t i = 0; i < a->size; i++) DOUBLES(out)[i] = total += DOUBLES(a)[i];
+    // once out of range, a sum never comes back
+    if (!(fabs(total) <= DBL_MAX)) fail("Double overflow");
+    return &out->h;
+}
+static V site_product(V v, int doubles) {
+    Array *a = array(v);
+    V total = doubles ? new_double(1) : box(1);
+    for (int64_t i = 0; i < a->size; i++) total = scalar_operation(total, element(a, i), O_MUL);
+    return total;
+}
+static V extreme_at(V v, int sign, const char *name) {
+    Array *a = array(v);
+    if (a->size == 0) fail("%s of an empty array", name);
+    int64_t best = 0;
+    for (int64_t i = 1; i < a->size; i++) {
+        if (order(element(a, i), element(a, best), "sorted requires matching element types") * sign > 0) best = i;
+    }
+    return box((int32_t) best);
+}
+static V site_argmax(V v) { return extreme_at(v, 1, "argmax"); }
+static V site_argmin(V v) { return extreme_at(v, -1, "argmin"); }
+
+static V site_mean(V v) {
+    Array *a = array(v);
+    if (a->size == 0) fail("mean of an empty array");
+    double total = 0;
+    for (int64_t i = 0; i < a->size; i++) total += v->tag == T_INTS ? INTS(a)[i] : rt_unboxDouble(element(a, i));
+    return rt_boxDouble(total / (double) a->size);
+}
+static V site_dot(V left, V right, int doubles) {
+    Array *a = array(left), *b = array(right);
+    if (a->size != b->size) fail("Array lengths differ");
+    if (left->tag == T_DOUBLES && right->tag == T_DOUBLES) {
+        double total = 0;
+        for (int64_t i = 0; i < a->size; i++) total += DOUBLES(a)[i] * DOUBLES(b)[i];
+        return rt_boxDouble(total);
+    }
+    V total = doubles ? new_double(0) : box(0);
+    for (int64_t i = 0; i < a->size; i++) {
+        total = scalar_operation(total, scalar_operation(element(a, i), element(b, i), O_MUL), O_ADD);
+    }
+    return total;
+}
+static int all_doubles(Array *rows) {
+    if (rows->size == 0) return 0;
+    for (int64_t i = 0; i < rows->size; i++) {
+        V row = element(rows, i);
+        if (tag_of(row) != T_DOUBLES || A(row)->size != A(ITEMS(rows)[0])->size) return 0;
+    }
+    return 1;
+}
+static V site_matmul(V left, V right, int doubles) {
+    Array *a = array(left), *b = array(right), *out = new_items(a->size);
+    if (all_doubles(a) && all_doubles(b) && A(ITEMS(a)[0])->size == b->size) {
+        int64_t width = A(ITEMS(b)[0])->size, depth = b->size;
+        for (int64_t row = 0; row < a->size; row++) {
+            Array *line = new_doubles(width);
+            memset(line->data, 0, (size_t) width * 8);
+            ITEMS(out)[row] = &line->h;
+        }
+        // in pieces that stay in the cache; every sum is still added up in the same order
+        enum { WIDE = 512, DEEP_ = 64 };
+        for (int64_t from = 0; from < width; from += WIDE) {
+            int64_t count = width - from < WIDE ? width - from : WIDE;
+            for (int64_t first = 0; first < depth; first += DEEP_) {
+                int64_t last = depth - first < DEEP_ ? depth : first + DEEP_;
+                for (int64_t row = 0; row < a->size; row++) {
+                    double *restrict to = DOUBLES(A(ITEMS(out)[row])) + from;
+                    const double *factors = DOUBLES(A(ITEMS(a)[row]));
+                    int64_t k = first;
+#define LINE(k) (DOUBLES(A(ITEMS(b)[k])) + from)
+                    for (; k + 4 <= last; k += 4) {
+                        const double *p = LINE(k), *q = LINE(k + 1), *r = LINE(k + 2), *s = LINE(k + 3);
+                        double f = factors[k], g = factors[k + 1], h = factors[k + 2], j = factors[k + 3];
+                        for (int64_t i = 0; i < count; i++) to[i] = to[i] + f * p[i] + g * q[i] + h * r[i] + j * s[i];
+                    }
+                    for (; k < last; k++) {
+                        const double *p = LINE(k);
+                        double f = factors[k];
+                        for (int64_t i = 0; i < count; i++) to[i] += f * p[i];
+                    }
+#undef LINE
+                }
+            }
+        }
+        for (int64_t row = 0; row < a->size; row++) {
+            double *line = DOUBLES(A(ITEMS(out)[row]));
+            for (int64_t i = 0; i < width; i++) if (!(fabs(line[i] += 0.0) <= DBL_MAX)) fail("Double overflow");
+        }
+        return &out->h;
+    }
+    int64_t width = matrix_width(b);
+    for (int64_t row = 0; row < a->size; row++) {
+        Array *cells = new_items(width);
+        for (int64_t i = 0; i < width; i++) ITEMS(cells)[i] = site_dot(ITEMS(a)[row], &column_of(b, i)->h, doubles);
+        if (array(ITEMS(a)[row])->size != b->size) fail("Array lengths differ");
+        ITEMS(out)[row] = &unboxed(cells)->h;
+    }
+    return &out->h;
+}
+
+/* ---- more text ---- */
+
+static V site_split(V v, V separator) {
+    String *s = string(v), *by = string(separator);
+    if (by->length == 0) fail("split separator must not be empty");
+    V parts = rt_builder(8);
+    int64_t from = 0;
+    for (int64_t at = find_from(s, by, 0); at >= 0; at = find_from(s, by, from)) {
+        rt_addValue(parts, &part_of(s, from, at)->h);
+        from = at + by->length;
+    }
+    rt_addValue(parts, &part_of(s, from, s->length)->h);
+    return rt_built(parts);
+}
+static V site_repeat(V v, V times) {
+    String *s = string(v);
+    int32_t count = rt_unboxInt(times);
+    if (count < 0) fail("repeat count must not be negative");
+    if (units(s) * count > MAX_TEXT) fail("String is too long");
+    String *out = new_string(NULL, s->length * count, points(s) * count);
+    for (int32_t i = 0; i < count; i++) memcpy((char *) out->p + i * s->length, s->p, (size_t) s->length);
+    return &out->h;
+}
+static V site_removePrefix(V v, V part) { String *s = string(v), *p = string(part); return starts(s, p) ? &part_of(s, p->length, s->length)->h : v; }
+static V site_removeSuffix(V v, V part) { String *s = string(v), *p = string(part); return ends(s, p) ? &part_of(s, 0, s->length - p->length)->h : v; }
+static V site_trim(V v) { return &strip(string(v))->h; }
+#ifdef _WIN32
+static wchar_t *wide(String *s, int *length) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s->p, (int) s->length, NULL, 0);
+    wchar_t *out = storage(n + 1, sizeof(wchar_t), 1);
+    MultiByteToWideChar(CP_UTF8, 0, s->p, (int) s->length, out, n);
+    out[n] = 0;
+    if (length != NULL) *length = n;
+    return out;
+}
+static String *narrow(const wchar_t *from, int n) {
+    int length = WideCharToMultiByte(CP_UTF8, 0, from, n, NULL, 0, NULL, NULL);
+    String *out = new_string(NULL, length, -1);
+    WideCharToMultiByte(CP_UTF8, 0, from, n, (char *) out->p, length, NULL, NULL);
+    return out;
+}
+#else
+#include <wctype.h>
+#endif
+static V with_case(V v, int upper) {
+    String *s = string(v);
+    if (points(s) == s->length) {
+        String *out = new_string(s->p, s->length, s->length);
+        char *p = (char *) out->p;
+        for (int64_t i = 0; i < s->length; i++) {
+            if (upper ? p[i] >= 'a' && p[i] <= 'z' : p[i] >= 'A' && p[i] <= 'Z') p[i] ^= 32;
+        }
+        return &out->h;
+    }
+    if (upper) {
+        Buffer *b = (Buffer *) rt_buffer();
+        for (int64_t i = 0; i < s->length; i++) {
+            if (i + 1 < s->length && !memcmp(s->p + i, "\xC3\x9F", 2)) { put(b, "SS", 2); i++; }
+            else put(b, s->p + i, 1);
+        }
+        s = new_string(b->p, b->length, -1);
+    }
+#ifdef _WIN32
+    int n;
+    wchar_t *from = wide(s, &n), *to = storage(n + 1, sizeof(wchar_t), 1);
+    if (n == 0) return v;
+    LCMapStringEx(LOCALE_NAME_INVARIANT, upper ? LCMAP_UPPERCASE : LCMAP_LOWERCASE, from, n, to, n, NULL, NULL, 0);
+    return &narrow(to, n)->h;
+#else
+    Buffer *b = (Buffer *) rt_buffer();
+    for (int64_t i = 0; i < s->length;) {
+        int length;
+        char out[4];
+        uint32_t c = decode(s->p + i, &length);
+        i += length;
+        put(b, out, encode((uint32_t) (upper ? towupper(c) : towlower(c)), out));
+    }
+    return &new_string(b->p, b->length, -1)->h;
+#endif
+}
+static V site_lowercase(V v) { return with_case(v, 0); }
+static V site_uppercase(V v) { return with_case(v, 1); }
+static V site_chars(V v) {
+    String *s = string(v);
+    if (units(s) > MAX_ARRAY) fail("Array is too long");
+    int64_t n = points(s), at = 0;
+    Array *out = new_items(n);
+    for (int64_t i = 0; i < n; i++) {
+        ITEMS(out)[i] = one_character(s->p + at);
+        at++;
+        while (at < s->length && (s->p[at] & 0xC0) == 0x80) at++;
+    }
+    return &out->h;
+}
+static V site_find(V v, V part) {
+    int64_t at = find_from(string(v), string(part), 0);
+    return box(at < 0 ? -1 : (int32_t) count_points(S(v)->p, at));
+}
+static V site_reversedText(V v) {
+    String *s = string(v), *out = new_string(NULL, s->length, points(s));
+    char *to = (char *) out->p + s->length;
+    for (int64_t i = 0; i < s->length;) {
+        int64_t end = i + 1;
+        while (end < s->length && (s->p[end] & 0xC0) == 0x80) end++;
+        to -= end - i;
+        memcpy(to, s->p + i, (size_t) (end - i));
+        i = end;
+    }
+    return &out->h;
+}
+static V to_int(String *s, V shown) {
+    int64_t i = s->length > 0 && (s->p[0] == '-' || s->p[0] == '+'), total = 0;
+    int good = i < s->length;
+    for (; good && i < s->length; i++) {
+        good = s->p[i] >= '0' && s->p[i] <= '9';
+        total = total * 10 + (s->p[i] - '0');
+        if (total > 2147483648) good = 0;
+    }
+    if (s->length > 0 && s->p[0] == '-') total = -total;
+    if (!good || total != (int32_t) total) fail_with("Not an Int: ", S(shown));
+    return box((int32_t) total);
+}
+static int64_t digits(String *s, int64_t at) { while (at < s->length && s->p[at] >= '0' && s->p[at] <= '9') at++; return at; }
+static double to_double(String *s, V shown) {
+    int64_t at = s->length > 0 && s->p[0] == '-', end = digits(s, at);
+    int good = end > at;
+    if (good && end < s->length && s->p[end] == '.') { at = end + 1; end = digits(s, at); good = end > at; }
+    if (good && end < s->length && (s->p[end] == 'e' || s->p[end] == 'E')) {
+        at = end + 1;
+        at += at < s->length && (s->p[at] == '-' || s->p[at] == '+');
+        end = digits(s, at);
+        good = end > at;
+    }
+    if (!good || end != s->length) fail_with("Not a Double: ", S(shown));
+    return strtod(new_string(s->p, s->length, -1)->p, NULL);
+}
+static V site_toInt(V v) { return to_int(string(v), v); }
+static V site_toDouble(V v) {
+    double value = to_double(string(v), v);
+    if (!(fabs(value) <= DBL_MAX)) fail_with("Not a Double: ", S(v));
+    return new_double(value + 0.0);
+}
+
+/* ---- native functions ---- */
+
+static double now(void) {
+#ifdef _WIN32
+    LARGE_INTEGER ticks, second;
+    QueryPerformanceCounter(&ticks);
+    QueryPerformanceFrequency(&second);
+    return (double) ticks.QuadPart * 1000.0 / (double) second.QuadPart;
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double) t.tv_sec * 1e3 + (double) t.tv_nsec / 1e6;
+#endif
+}
+#define I(v) rt_unboxInt(v)
+static V nat_math_max(V a, V b) { return box(rt_maxInt(I(a), I(b))); }
+static V nat_math_min(V a, V b) { return box(rt_minInt(I(a), I(b))); }
+static V nat_math_clamp(V v, V low, V high) {
+    if (I(low) > I(high)) fail("clamp requires lower <= upper");
+    return box(rt_minInt(rt_maxInt(I(v), I(low)), I(high)));
+}
+static V nat_math_pow(V b, V e) {
+    int32_t base = I(b), exponent = I(e), total = 1;
+    if (exponent < 0) fail("pow requires a non-negative exponent");
+    if (base == 0) return box(exponent == 0);
+    if (base == 1) return box(1);
+    if (base == -1) return box(exponent % 2 == 0 ? 1 : -1);
+    for (int32_t i = 0; i < exponent; i++) if (__builtin_mul_overflow(total, base, &total)) fail("Integer overflow");
+    return box(total);
+}
+static V nat_math_gcd(V a, V b) {
+    int64_t x = llabs((int64_t) I(a)), y = llabs((int64_t) I(b));
+    while (y != 0) { int64_t t = x % y; x = y; y = t; }
+    if (x > INT32_MAX) fail("Integer overflow");
+    return box((int32_t) x);
+}
+static V nat_math_isqrt(V v) {
+    if (I(v) < 0) fail("isqrt requires a non-negative argument");
+    return box((int32_t) floor(sqrt(I(v))));
+}
+static V nat_string_reverse(V v) { return site_reversedText(v); }
+static V nat_string_substring(V v, V from, V to) {
+    String *s = string(v);
+    if (I(from) < 0 || I(from) > I(to) || I(to) > points(s)) fail("substring out of range: %d to %d", I(from), I(to));
+    return &part_of(s, bytes_of(s, I(from)), bytes_of(s, I(to)))->h;
+}
+static V nat_string_indexOf(V v, V part) { return site_find(v, part); }
+static int64_t occurrences(String *s, String *part) {
+    int64_t count = 0;
+    for (int64_t at = find_from(s, part, 0); at >= 0; at = find_from(s, part, at + part->length)) count++;
+    return count;
+}
+static V nat_string_replace(V v, V part, V with) {
+    String *s = string(v), *old = string(part), *new = string(with);
+    if (old->length == 0) fail("replace requires a non-empty part");
+    if (units(s) + occurrences(s, old) * (units(new) - units(old)) > MAX_TEXT) fail("replace result is too long");
+    Buffer *b = (Buffer *) rt_buffer();
+    int64_t from = 0;
+    for (int64_t at = find_from(s, old, 0); at >= 0; at = find_from(s, old, from)) {
+        put(b, s->p + from, at - from);
+        put(b, new->p, new->length);
+        from = at + old->length;
+    }
+    put(b, s->p + from, s->length - from);
+    return &new_string(b->p, b->length, -1)->h;
+}
+static V nat_string_padStart(V v, V count, V with) {
+    String *s = string(v), *fill = string(with);
+    int32_t width = I(count);
+    if (fill->length == 0) fail("padStart requires a non-empty fill");
+    if (width < 0 || width > 10000) fail("padStart width out of range");
+    Buffer *b = (Buffer *) rt_buffer();
+    int64_t missing = width - units(s);
+    for (int64_t at = 0; missing > 0;) {
+        int length;
+        uint32_t c = decode(fill->p + at, &length);
+        // half a character cannot be written
+        if (c >= 0x10000 && missing == 1) put(b, "?", 1);
+        else put(b, fill->p + at, length);
+        missing -= c >= 0x10000 ? 2 : 1;
+        at = at + length < fill->length ? at + length : 0;
+    }
+    put(b, s->p, s->length);
+    return &new_string(b->p, b->length, -1)->h;
+}
+static int32_t exact(int64_t value) { if (value != (int32_t) value) fail("Integer overflow"); return (int32_t) value; }
+static Array *int_array(V v) { Array *a = array(v); if (a->size > 0 && v->tag != T_INTS) fail("Expected Int"); return a; }
+static int64_t wide_sum(Array *a) { int64_t total = 0; for (int64_t i = 0; i < a->size; i++) total += INTS(a)[i]; return total; }
+static V nat_array_sum(V v) { return box(exact(wide_sum(int_array(v)))); }
+static V nat_array_max(V v) { if (int_array(v)->size == 0) fail("max of an empty array"); return box(rt_intsMax(v)); }
+static V nat_array_min(V v) { if (int_array(v)->size == 0) fail("min of an empty array"); return box(rt_intsMin(v)); }
+static V nat_array_mean(V v) {
+    Array *a = int_array(v);
+    if (a->size == 0) fail("mean of an empty array");
+    return box((int32_t) (wide_sum(a) / a->size));
+}
+static V nat_array_indexOf(V v, V value) { return site_indexOf(v, value); }
+static int64_t clipped(V count, Array *a) { return I(count) < 0 ? 0 : I(count) > a->size ? a->size : I(count); }
+static V nat_array_take(V v, V count) { Array *a = int_array(v); return &part(a, 0, clipped(count, a))->h; }
+static V nat_array_drop(V v, V count) { Array *a = int_array(v); return &part(a, clipped(count, a), a->size)->h; }
+static V nat_array_rangeOf(V from, V to) {
+    int64_t count = (int64_t) I(to) - I(from);
+    if (count < 0 || count > 10000) fail("rangeOf size out of range");
+    return site_toArray(rt_range(I(from), I(to)));
+}
+static V nat_string_toInt(V v) { return to_int(trim(string(v)), v); }
+static V nat_string_toDouble(V v) { return rt_boxDouble(to_double(trim(string(v)), v)); }
+static int32_t check_size(int64_t size) {
+    if (size < 0 || size > MAX_ARRAY) fail("Array size out of range: %lld", (long long) size);
+    return (int32_t) size;
+}
+static V nat_array_filled(V count, V value) {
+    int32_t size = check_size(I(count));
+    Array *out = size == 0 ? new_items(0) : new_doubles(size);
+    double x = rt_unboxDouble(value);
+    for (int32_t i = 0; i < size; i++) DOUBLES(out)[i] = x;
+    return &out->h;
+}
+static V nat_array_filledMatrix(V rows, V columns, V value) {
+    V row = nat_array_filled(columns, value);
+    check_size((int64_t) I(rows) * (I(columns) > 1 ? I(columns) : 1));
+    int32_t size = check_size(I(rows));
+    Array *out = new_items(size);
+    for (int32_t i = 0; i < size; i++) ITEMS(out)[i] = row;
+    return &out->h;
+}
+static V nat_array_identity(V count) {
+    int32_t size = check_size(I(count));
+    check_size((int64_t) size * size);
+    Array *out = new_items(size);
+    for (int32_t i = 0; i < size; i++) {
+        V row = nat_array_filled(count, new_double(0));
+        DOUBLES(A(row))[i] = 1;
+        ITEMS(out)[i] = row;
+    }
+    return &out->h;
+}
+/* java.util.Random, whose algorithm is specified */
+typedef struct { uint64_t seed; double kept; int has; } Random;
+static Random random_from(int32_t seed) { return (Random) {((uint64_t) (int64_t) seed ^ 0x5DEECE66DuLL) & 0xFFFFFFFFFFFFuLL, 0, 0}; }
+static int64_t random_bits(Random *r, int bits) {
+    r->seed = (r->seed * 0x5DEECE66DuLL + 0xB) & 0xFFFFFFFFFFFFuLL;
+    return (int64_t) (r->seed >> (48 - bits));
+}
+static double random_double(Random *r) {
+    int64_t high = random_bits(r, 26) << 27;
+    return (double) (high + random_bits(r, 27)) * 0x1.0p-53;
+}
+static double random_normal(Random *r) {
+    if (r->has) { r->has = 0; return r->kept; }
+    double a, b, s;
+    do {
+        a = 2 * random_double(r) - 1;
+        b = 2 * random_double(r) - 1;
+        s = a * a + b * b;
+    } while (s >= 1 || s == 0);
+    double factor = sqrt(-2 * log(s) / s);
+    r->kept = b * factor;
+    r->has = 1;
+    return a * factor;
+}
+static V random_array(V seed, V count, double (*next)(Random *)) {
+    Random r = random_from(I(seed));
+    int32_t size = check_size(I(count));
+    Array *out = size == 0 ? new_items(0) : new_doubles(size);
+    for (int32_t i = 0; i < size; i++) DOUBLES(out)[i] = next(&r) + 0.0;
+    return &out->h;
+}
+static V nat_array_random(V seed, V count) { return random_array(seed, count, random_double); }
+static V nat_array_randomNormal(V seed, V count) { return random_array(seed, count, random_normal); }
+static V nat_core_fail(V message) { fail_text(string(message)); }
+static V nat_time_millis(void) { return new_double(now()); }
+static V nat_string_count(V v, V part) {
+    if (string(part)->length == 0) fail("count requires a non-empty part");
+    return box((int32_t) occurrences(string(v), string(part)));
+}
+static V nat_string_words(V v) {
+    String *s = trim(string(v));
+    V words = rt_builder(8);
+    for (int64_t at = 0; at < s->length;) {
+        int64_t end = at;
+#define SPACE(c) ((c) == ' ' || ((c) >= 9 && (c) <= 13))
+        while (end < s->length && !SPACE(s->p[end])) end++;
+        rt_addValue(words, &part_of(s, at, end)->h);
+        while (end < s->length && SPACE(s->p[end])) end++;
+        at = end;
+    }
+    return rt_built(words);
+}
+static V nat_string_lines(V v) {
+    String *s = string(v);
+    V lines = rt_builder(8);
+    int64_t from = 0;
+    for (int64_t at = 0; at < s->length;) {
+        int length;
+        uint32_t c = decode(s->p + at, &length);
+        if (c == '\r' && at + 1 < s->length && s->p[at + 1] == '\n') length = 2;
+        if ((c >= 10 && c <= 13) || c == 0x85 || c == 0x2028 || c == 0x2029) {
+            rt_addValue(lines, &part_of(s, from, at)->h);
+            from = at + length;
+        }
+        at += length;
+    }
+    rt_addValue(lines, &part_of(s, from, s->length)->h);
+    return rt_built(lines);
+}
+static V nat_string_isDigits(V v) { String *s = string(v); return rt_boxBool(s->length > 0 && digits(s, 0) == s->length); }
+static uint32_t random_step(int32_t seed) {
+    uint32_t x = seed == 0 ? 0x2545F491u : (uint32_t) seed;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return x;
+}
+static V nat_random_next(V seed) { return box((int32_t) random_step(I(seed))); }
+static V nat_random_between(V seed, V low, V high) {
+    if (I(low) > I(high)) fail("between requires low <= high");
+    int64_t span = (int64_t) I(high) - I(low) + 1;
+    return box((int32_t) (I(low) + random_step(I(seed)) % span));
+}
+static V nat_random_shuffle(V seed, V v) {
+    Array *a = copy_of(int_array(v));
+    uint32_t state = (uint32_t) I(seed);
+    for (int64_t k = a->size - 1; k > 0; k--) {
+        state = random_step((int32_t) state);
+        int64_t other = state % (uint64_t) (k + 1);
+        int32_t swap = INTS(a)[k];
+        INTS(a)[k] = INTS(a)[other];
+        INTS(a)[other] = swap;
+    }
+    return &a->h;
+}
+static int leap(int32_t year) { return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0); }
+static int32_t month_length(int32_t year, int32_t month) {
+    static const int8_t lengths[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    return month == 2 && leap(year) ? 29 : lengths[month - 1];
+}
+/* days since 0000-03-01 */
+static int64_t day_number(V y, V m, V d) {
+    int32_t year = I(y), month = I(m), day = I(d);
+    if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > month_length(year, month)) fail("Invalid date");
+    if (month < 3) { year--; month += 12; }
+    return 365LL * year + year / 4 - year / 100 + year / 400 + (153 * (month - 3) + 2) / 5 + day - 1;
+}
+static V nat_time_isLeapYear(V year) { return rt_boxBool(leap(I(year))); }
+static V nat_time_daysInMonth(V year, V month) { day_number(year, month, box(1)); return box(month_length(I(year), I(month))); }
+static V nat_time_dayOfWeek(V year, V month, V day) { return box((int32_t) ((day_number(year, month, day) + 2) % 7)); }
+static V nat_time_daysBetween(V y1, V m1, V d1, V y2, V m2, V d2) {
+    int64_t first = day_number(y1, m1, d1);
+    return box((int32_t) (day_number(y2, m2, d2) - first));
+}
+
+/* ---- input, output and files ---- */
+
+static char out_buffer[1 << 16];
+static size_t out_used;
+static int interactive;
+static void flush(void) {
+    fwrite(out_buffer, 1, out_used, stdout);
+    fflush(stdout);
+    out_used = 0;
+}
+static void write_out(const char *bytes, size_t length) {
+    if (length > sizeof out_buffer - out_used) {
+        fwrite(out_buffer, 1, out_used, stdout);
+        out_used = 0;
+        if (length > sizeof out_buffer) { fwrite(bytes, 1, length, stdout); return; }
+    }
+    memcpy(out_buffer + out_used, bytes, length);
+    out_used += length;
+}
+static void print(V v) {
+    String *s = S(rt_show(v));
+    write_out(s->p, (size_t) s->length);
+#ifdef _WIN32
+    write_out("\r\n", 2);
+#else
+    write_out("\n", 1);
+#endif
+    if (interactive) flush();
+}
+
+#define MAX_INPUT (1 << 20)
+static V nat_io_hasLine(void) {
+    flush();
+    int c = getc(stdin);
+    if (c != EOF) ungetc(c, stdin);
+    return rt_boxBool(c != EOF);
+}
+static V nat_io_readLine(void) {
+    flush();
+    int c = getc(stdin);
+    if (c == EOF) fail("No more input; check io.hasLine first");
+    Buffer *b = (Buffer *) rt_buffer();
+    for (; c != EOF && c != '\n'; c = getc(stdin)) {
+        if (b->length >= MAX_INPUT) fail("Input line is too long");
+        char byte = (char) c;
+        put(b, &byte, 1);
+    }
+    if (b->length > 0 && b->p[b->length - 1] == '\r') b->length--;
+    return &new_string(b->p, b->length, -1)->h;
+}
+static V nat_io_args(void);
+
+static int allow_files;
+static void file_access(void) { if (!allow_files) fail("File access is off; build with --allow-files"); }
+COLD __attribute__((noreturn)) static void file_failed(const char *message, V path) { fail_with(message, S(path)); }
+static FILE *open_file(V path, const char *mode) {
+#ifdef _WIN32
+    wchar_t wide_mode[4] = {(wchar_t) mode[0], (wchar_t) mode[1], 0, 0};
+    return _wfopen(wide(string(path), NULL), wide_mode);
+#else
+    return fopen(new_string(S(path)->p, S(path)->length, -1)->p, mode);
+#endif
+}
+static int is_file(V path) {
+#ifdef _WIN32
+    DWORD kind = GetFileAttributesW(wide(string(path), NULL));
+    return kind != INVALID_FILE_ATTRIBUTES && !(kind & FILE_ATTRIBUTE_DIRECTORY);
+#else
+    struct stat info;
+    return stat(new_string(string(path)->p, S(path)->length, -1)->p, &info) == 0 && S_ISREG(info.st_mode);
+#endif
+}
+static V nat_io_readFile(V path) {
+    file_access();
+    FILE *file = is_file(path) ? open_file(path, "rb") : NULL;
+    if (file == NULL) file_failed("readFile failed: ", path);
+    String *s = new_string(NULL, MAX_INPUT + 1, -1);
+    size_t length = fread((char *) s->p, 1, MAX_INPUT + 1, file);
+    fclose(file);
+    if (length > MAX_INPUT) file_failed("File is too large: ", path);
+    return &new_string(s->p, (int64_t) length, -1)->h;
+}
+static V write_file(V path, V content, const char *mode, const char *message) {
+    file_access();
+    FILE *file = open_file(path, mode);
+    if (file == NULL) file_failed(message, path);
+    size_t length = (size_t) string(content)->length;
+    int good = fwrite(S(content)->p, 1, length, file) == length;
+    if (fclose(file) != 0 || !good) file_failed(message, path);
+    return &TRUE_;
+}
+static V nat_io_writeFile(V path, V content) { return write_file(path, content, "wb", "writeFile failed: "); }
+static V nat_io_appendFile(V path, V content) { return write_file(path, content, "ab", "appendFile failed: "); }
+static V nat_io_fileExists(V path) { file_access(); return rt_boxBool(is_file(path)); }
+static V nat_io_listFiles(V path) {
+    file_access();
+    V names = rt_builder(8);
+#ifdef _WIN32
+    WIN32_FIND_DATAW entry;
+    HANDLE search = FindFirstFileW(wide(S(rt_concat(path, text("\\*"))), NULL), &entry);
+    if (search == INVALID_HANDLE_VALUE) file_failed("listFiles failed: ", path);
+    do {
+        if (!wcscmp(entry.cFileName, L".") || !wcscmp(entry.cFileName, L"..")) continue;
+        rt_addValue(names, &narrow(entry.cFileName, (int) wcslen(entry.cFileName))->h);
+    } while (FindNextFileW(search, &entry));
+    FindClose(search);
+#else
+    DIR *directory = opendir(new_string(string(path)->p, S(path)->length, -1)->p);
+    if (directory == NULL) file_failed("listFiles failed: ", path);
+    for (struct dirent *entry; (entry = readdir(directory)) != NULL;) {
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) rt_addValue(names, text(entry->d_name));
+    }
+    closedir(directory);
+#endif
+    Array *sorted = A(site_sorted(rt_built(names)));
+    return &part(sorted, 0, sorted->size < 10000 ? sorted->size : 10000)->h;
+}
+
+/* ---- starting ---- */
+
+static void program(void);
+static int argument_count;
+#ifdef _WIN32
+static wchar_t **arguments;
+#else
+static char **arguments;
+#endif
+static V nat_io_args(void) {
+    Array *out = new_items(argument_count - 1);
+    for (int i = 1; i < argument_count; i++) {
+#ifdef _WIN32
+        ITEMS(out)[i - 1] = &narrow(arguments[i], (int) wcslen(arguments[i]))->h;
+#else
+        ITEMS(out)[i - 1] = text(arguments[i]);
+#endif
+    }
+    return &out->h;
+}
+
+#define STACK_SIZE ((size_t) 512 << 20)
+__attribute__((noinline)) static void run(void) {
+    char here;
+    stack_base = (char *) (((uintptr_t) &here) & ~(uintptr_t) 7);
+    stack_end = stack_base - STACK_SIZE + (1 << 20);
+    program();
+    flush();
+}
+#ifdef _WIN32
+static DWORD WINAPI start_thread(void *unused) { run(); return 0; }
+int main(void) {
+    arguments = CommandLineToArgvW(GetCommandLineW(), &argument_count);
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stdin), _O_BINARY);
+    interactive = _isatty(_fileno(stdout));
+    UINT before = GetConsoleOutputCP();
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+    start_memory();
+    start_text();
+    HANDLE thread = CreateThread(NULL, STACK_SIZE, start_thread, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (thread == NULL) { fputs("Lunet: Cannot start\n", stderr); return 1; }
+    WaitForSingleObject(thread, INFINITE);
+    SetConsoleOutputCP(before);
+    return 0;
+}
+#else
+#include <locale.h>
+static void *start_thread(void *unused) { run(); return NULL; }
+int main(int count, char **values) {
+    setlocale(LC_CTYPE, "C.UTF-8");
+    argument_count = count;
+    arguments = values;
+    interactive = isatty(1);
+    start_memory();
+    start_text();
+    pthread_t thread;
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, STACK_SIZE);
+    if (pthread_create(&thread, &attributes, start_thread, NULL) != 0) { fputs("Lunet: Cannot start\n", stderr); return 1; }
+    pthread_join(thread, NULL);
+    return 0;
+}
+#endif
+
+/* ---- the program ---- */
