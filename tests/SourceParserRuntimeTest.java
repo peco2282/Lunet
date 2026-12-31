@@ -260,7 +260,11 @@ public final class SourceParserRuntimeTest {
 
     private static void slicesAndMath() {
         value("[1, 2, 3, 4][1 ..< 3]", "[2, 3]");
-        value("[1, 2, 3][0 .. 1]", "[1]");
+        value("[1, 2, 3][0 .. 1]", "[1, 2]");
+        value("[[1, 2], [3, 4], [5, 6]][1 .. 2]", "[[3, 4], [5, 6]]");
+        fails("print(0 .. 2147483647)", "Int overflow");
+        fails("print([1, 2][0 .. 2])", "Range out of bounds: 0..<3 of 2");
+        fails("print(0 .. 1.5)", "End of a range must be Int");
         value("[[1, 2], [3, 4], [5, 6]][1 ..< 3]", "[[3, 4], [5, 6]]");
         value("val r0 = 0 ..< 2\nval r = [7, 8, 9][r0]", "r", "[7, 8]");
         value("\"lunet\"[1]", "u");

@@ -870,7 +870,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 // .ln では、配列全体にも要素ごとに使えます
                 result.broadcast = kind == Kind.BinaryExpression
                 if kind == Kind.LogicalBinaryExpression || kind == Kind.MaskExpression || kind == Kind.ComparisonExpression ||
-                        kind == Kind.BinaryExpression { result.operator = token.text }
+                        kind == Kind.BinaryExpression || token.text == ".." { result.operator = token.text }
             }
             left = result
         }

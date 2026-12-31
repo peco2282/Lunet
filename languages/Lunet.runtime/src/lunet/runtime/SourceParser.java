@@ -1123,7 +1123,8 @@ public final class SourceParser {
             SourceNode node = new SourceNode(kind).at(token);
             node.add(kind.equals("RangeExpression") ? "start" : "left", left);
             node.add(kind.equals("RangeExpression") ? "end" : "right", right);
-            if (kind.equals("LogicalBinaryExpression") || kind.equals("MaskExpression") || kind.equals("ComparisonExpression") || kind.equals("BinaryExpression")) {
+            if (kind.equals("LogicalBinaryExpression") || kind.equals("MaskExpression") || kind.equals("ComparisonExpression") || kind.equals("BinaryExpression")
+                    || token.text.equals("..")) {
                 node.with("operator", token.text);
             }
             // only .ln applies these to whole arrays of any depth

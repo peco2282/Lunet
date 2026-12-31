@@ -286,6 +286,11 @@ public final class VmRuntimeTest {
         same("val r = taskScope as Int {\nval xs = collect as Array<Int> { for i in 0 ..< 3 { yield i } }\nyield xs.sum() }\nprint(r)");
         same(spin + bad + "val t = async spin()\ncancel t\nprint(bad(0))");
         same("fn f(): Int = taskScope as Int { yield 3 }\nval t = async f()\nprint(await t as Int)");
+        // .. includes its end
+        same("fn f(n: Int): Int { var t = 0\nfor i in 0 .. n { if i == 3 { continue }\nt += i }\nreturn t }\nprint([f(-1), f(0), f(9)])\nval xs = [1, 2, 3, 4]\nval r = 1 .. 2\n"
+                + "print(xs[r])\nprint(xs[0 .. xs.length - 1])\nprint(2 in r)\nprint(3 in 1 .. 2)\nprint(3 in 1 .. 3)\nfor i in 0 .. xs.length - 1 { print(xs[i]) }\nfn g(n: Int): IntRange = 0 .. n\nprint(g(4))");
+        same("fn last(): Int = 2147483647\nfor i in 2147483645 .. last() - 1 { print(i) }\nfor i in 0 .. last() { print(i) }");
+        same("val xs = [1, 2]\nfor i in 0 .. xs.length { print(xs[i]) }");
         // += on texts, in a variable, a captured one, a field and with a value that changes the variable
         same("fn f(n: Int): String { var s = \"\"\nval add: (Int) -> String = (i: Int) => { s += i.toString() + \",\"\nreturn s }\nfor i in 0 ..< n { add(i) }\ns += s\nreturn s }\nprint(f(4))\n"
                 + "var g = \"あ\"\nfn grow(): String { g += \"!\"\nreturn g }\ng += grow()\nprint(g)\nprint(grow())\nclass C(var t: String) { }\nval c = C(\"\")\nfor i in 0 ..< 300 { c.t += \"ab\" }\nprint(c.t.length())");

@@ -157,6 +157,22 @@ fn attach(node: Node, role: Role, child: Node) {
     child.parent = node
 }
 
+/** `a .. b` を `a ..< b + 1` に直します。型検査より後では、範囲は1種類だけです */
+fn includeEnd(range: Node): Result<Bool, SourceError> {
+    val next = nodeAt(Kind.BinaryExpression, range.line, range.column)
+    val one = nodeAt(Kind.IntLiteral, range.line, range.column)
+    one.value = "1"
+    next.operator = "+"
+    attach(next, Role.Left, need(range, Role.End)?)
+    attach(next, Role.Right, one)
+    one.type = simple(Kind.IntType)
+    next.type = simple(Kind.IntType)
+    range.operator = null
+    range.replace(Role.End, next)
+    next.parent = range
+    return Success(true)
+}
+
 fn numericElement(node: Node, array: Node?, operator: String): Result<Node, SourceError> {
     val element = innermost(array)
     if element != null && (element.kind == Kind.IntType || element.kind == Kind.DoubleType) { return Success(element) }
@@ -612,6 +628,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if kind == Kind.RangeExpression {
             this.requireKind(need(node, Role.Start)?, Kind.IntType, "Int", "Start of a range", scope)?
             this.requireKind(need(node, Role.End)?, Kind.IntType, "Int", "End of a range", scope)?
+            if node.operator != null { includeEnd(node)? }
             return Success(simple(Kind.IntRangeType))
         }
         if kind == Kind.InExpression {

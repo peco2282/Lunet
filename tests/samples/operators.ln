@@ -18,7 +18,16 @@ print(!(true || true))      //> false
 print(!false && !false)     //> true
 print(4 in 1 .. 2 + 3)      //> true
 print(5 in 1 ..< 2 + 3)     //> false
-print(0 .. 1 + 1)           //> 0..<2
+print(5 in 1 .. 2 + 3)      //> true
+print(0 .. 1 + 1)           //> 0..<3
+print([7, 8, 9][0 .. 1])    //> [7, 8]
+for i in 3 .. 5 { print(i) }    //> 3
+//> 4
+//> 5
+for i in 0 .. -1 { print(i) }
+fn upTo(n: Int): Array<Int> = collect as Array<Int> { for i in 1 .. n { yield i } }
+print(upTo(0))              //> []
+print([upTo(1), upTo(3)])   //> [[1], [1, 2, 3]]
 val none = null as Int?
 print(none ?: 1 + 2)        //> 3
 print((none ?: 1) + 2)      //> 3

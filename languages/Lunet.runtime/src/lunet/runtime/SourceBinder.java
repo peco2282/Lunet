@@ -384,6 +384,22 @@ final class SourceBinder {
         return type;
     }
 
+    /** `a .. b` becomes `a ..< b + 1`, once, so that everything after the checker knows only one sort of range. */
+    private void includeEnd(SourceNode range) {
+        SourceNode end = range.node("end"), one = new SourceNode("IntLiteral").with("value", "1");
+        SourceNode next = new SourceNode("BinaryExpression").with("operator", "+").add("left", end).add("right", one);
+        for (SourceNode made : List.of(one, next)) {
+            made.line = range.line;
+            made.column = range.column;
+            made.type = scalar("IntType");
+        }
+        range.properties.remove("operator");
+        range.set("end", next);
+        parents.put(end, next);
+        parents.put(one, next);
+        parents.put(next, range);
+    }
+
     private Node completed(SourceNode node, Node expected, Environment env) {
         switch (node.kind) {
             case "Member" -> {
@@ -433,6 +449,7 @@ final class SourceBinder {
             case "RangeExpression" -> {
                 requireKind(node.node("start"), "IntType", "Int", "Start of a range", env);
                 requireKind(node.node("end"), "IntType", "Int", "End of a range", env);
+                if (node.property("operator") != null) includeEnd(node);
                 return scalar("IntRangeType");
             }
             case "InExpression" -> {
