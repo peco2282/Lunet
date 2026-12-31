@@ -1,0 +1,42 @@
+// null、Result、キャスト。`?` の読み分け
+class Node(val value: Int, var next: Node?) {}
+val chain = Node(1, Node(2, null))
+print(chain.next?.value)    //> 2
+print(chain.next?.next?.value)              //> null
+print(chain.next?.next?.value ?: -1)        //> -1
+var at: Node? = chain
+var sum = 0
+while at != null { sum += at.value; at = at.next }
+print(sum)                  //> 3
+val any: Any = 5
+print(any is Int ? "int" : "other")         //> int
+print(any is Int? ? "maybe" : "other")      //> maybe
+print(any as Int + 1)       //> 6
+val listed: Array<Int?> = [1, null]
+print(listed)               //> [1, null]
+val nested: Array<Array<Int>>? = [[1], [2, 3]]
+if nested != null { print(nested.length) }  //> 2
+
+fn half(n: Int): Result<Int, String> = n % 2 == 0 ? Success(n / 2) : Failure($"odd ${n}")
+fn quarter(n: Int): Result<Int, String> { return Success(half(half(n)?)?) }
+fn plusOne(n: Int): Result<Int, String> { return Success(half(n)? + 1) }
+fn parts(n: Int): Result<Array<Int>, String> { return Success([half(n)?, half(n)? * 2]) }
+fn choose(n: Int, b: Bool): Result<Int, String> { return Success(if b then half(n)? else 0) }
+fn chosen(n: Int, b: Bool): Result<Int, String> { return Success(b ? half(n)? : 0) }
+fn check(n: Int): Result<Bool, String> {
+    half(n)?
+    val ok = half(n)? == 1
+    return Success(ok)
+}
+print(quarter(8))           //> Success(2)
+print(quarter(6))           //> Failure(odd 3)
+print(plusOne(4))           //> Success(3)
+print(parts(4))             //> Success([2, 4])
+print(choose(4, true))      //> Success(2)
+print(choose(3, false))     //> Success(0)
+print(chosen(4, true))      //> Success(2)
+print(chosen(3, true))      //> Failure(odd 3)
+print(check(2))             //> Success(true)
+match half(3) { Success(v) => print(v), Failure(e) => print(e) }    //> odd 3
+print(half(4).map((v) => v * 100).unwrapOr(0))          //> 200
+print(match half(5) { Success(v) => v, Failure(e) => -1 })          //> -1

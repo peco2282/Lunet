@@ -1,0 +1,41 @@
+// 記号や予約語に見える文字列、エスケープ、テンプレート
+print(")")                  //> )
+print("}")                  //> }
+print("(" + ")" + "{" + "}" + "[" + "]")    //> (){}[]
+fn echo(text: String): String = text
+print(echo(")"))            //> )
+print(echo(","))            //> ,
+print([";", "=>", "->", "::"].join(" "))    //> ; => -> ::
+val yes = true
+print(yes ? "+" : "-")      //> +
+print(yes ? ")" : "(")      //> )
+print(yes ? "?" : ":")      //> ?
+print(if yes then "then" else "else")       //> then
+val word = "else"
+print(word)                 //> else
+print("// not a comment")   //> // not a comment
+print("/* nor this */")     //> /* nor this */
+print("tab:\t|")            //> tab:	|
+print("quote \" slash \\ dollar \$")        //> quote " slash \ dollar $
+print("${not a template}")  //> ${not a template}
+val name = "Lunet"
+val n = 3
+print($"hi ${name}!")       //> hi Lunet!
+print($"${n}${n}${n}")      //> 333
+print($"${n + 1} / ${n * 2}")               //> 4 / 6
+print($"{n} $n \${n}")      //> {n} $n ${n}
+print($"${"inner"}")        //> inner
+print($"${"}"}{")           //> }{
+print($"a${$"b${$"c${n}"}"}")              //> abc3
+print($"${n > 2 ? "big" : "small"}")        //> big
+print($"${[1, 2, 3].map((x) => x * n).join(",")}")      //> 3,6,9
+val good: Result<Int, String> = Success(1)
+print($"${match good { Success(v) => v, Failure(e) => 0 }}")   //> 1
+print($"${'{'} ${'}'} ${'"'} ${'\''}")      //> 123 125 34 39
+print($"")                  //>
+print($"${name}".length())  //> 5
+print("abc"[1])             //> b
+print("abcdef"[1 ..< 3])    //> bc
+print("漢字😀".length())    //> 3
+print('a' + 1)              //> 98
+print(['a', 'z', '\n', '漢'])               //> [97, 122, 10, 28450]

@@ -1,0 +1,1519 @@
+// .ln の構文解析。Java版（SourceParser）と同じ構文木と、同じ誤りを返します
+import "lexer.ln"
+import "node.ln"
+import "numbers.ln"
+import "../stdlib/files.ln"
+import "../stdlib/text.ln"
+
+val keywords = ["val", "var", "fn", "if", "then", "else", "while", "do", "for", "in", "break", "continue", "return",
+    "print", "assert", "true", "false", "null", "when", "match", "enum", "record", "class", "interface", "abstract",
+    "override", "native", "import", "defer", "async", "await", "cancel", "yield", "collect", "taskScope", "this", "is",
+    "as", "concat", "with"]
+val builtInTypes = ["Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing", "Double", "Unit"]
+val builtInKinds = [Kind.IntType, Kind.StringType, Kind.BoolType, Kind.AnyType, Kind.IntRangeType, Kind.TaskType,
+    Kind.NothingType, Kind.DoubleType, Kind.UnitType]
+val declarationWords = ["fn", "record", "class", "abstract", "interface", "fun", "enum", "native"]
+val assignments = ["=", "??=", "+=", "-=", "*=", "/=", "%="]
+
+/** 二項演算子と、その結びつきの強さと、作るノード。`x > 0 & x < 5` に括弧が要らないよう、`&` は比較より弱くします */
+val operators = ["||", "&&", "|", "&", "==", "!=", "<", "<=", ">", ">=", "in", "is", "?:", "..", "..<",
+    "+", "-", "concat", "*", "/", "%"]
+val ranks = [1, 2, 3, 4, 5, 5, 6, 6, 6, 6, 6, 6, 7, 8, 8, 9, 9, 9, 10, 10, 10]
+val operatorKinds = [Kind.LogicalBinaryExpression, Kind.LogicalBinaryExpression, Kind.MaskExpression, Kind.MaskExpression,
+    Kind.ComparisonExpression, Kind.ComparisonExpression, Kind.ComparisonExpression, Kind.ComparisonExpression,
+    Kind.ComparisonExpression, Kind.ComparisonExpression, Kind.InExpression, Kind.TypeTestExpression,
+    Kind.ElvisExpression, Kind.RangeExpression, Kind.RangeExpression, Kind.BinaryExpression, Kind.BinaryExpression,
+    Kind.StringConcatenation, Kind.BinaryExpression, Kind.BinaryExpression, Kind.BinaryExpression]
+/** 後ろに値が来ない記号。`x?` の後がこれなら、条件式ではなく失敗の伝播です */
+val tryEnds = [")", "]", "}", ",", ";", ":", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
+    "&&", "||", "&", "|", "?:", "|>", "concat", "then", "else"]
+
+val maxNesting = 100
+val maxFiles = 64
+val maxErrors = 20
+
+/** 名前と宣言の対応。追加した順に並びます */
+class Names(var keys: Array<String>, var nodes: Array<Node>) {
+    fn has(name: String): Bool = this.keys.contains(name)
+
+    fn find(name: String): Node? {
+        val at = this.keys.indexOf(name)
+        return if at < 0 then null else this.nodes[at]
+    }
+
+    /** すでにある名前なら、置き換えて前の宣言を返します */
+    fn put(name: String, node: Node): Node? {
+        val at = this.keys.indexOf(name)
+        if at < 0 {
+            this.keys = this.keys.append(name)
+            this.nodes = this.nodes.append(node)
+            return null
+        }
+        val previous = this.nodes[at]
+        this.nodes = this.nodes.updated(at, node)
+        return previous
+    }
+}
+
+fn noNames(): Names = Names([], [])
+
+fn node(kind: Kind, token: Token): Node = nodeAt(kind, token.line, token.column)
+
+fn fail(token: Token, message: String): Result<Nothing, SourceError> =
+    Failure(SourceError(token.line, token.column, message))
+
+fn isCall(kind: Kind): Bool =
+    kind == Kind.FunctionCall || kind == Kind.GenericFunctionCall || kind == Kind.PipelineCall ||
+        kind == Kind.FunctionValueCall || kind == Kind.SafeFunctionValueCall
+
+fn isText(token: Token): Bool = token.kind == TokenKind.String || token.kind == TokenKind.Template
+
+/** ここの `?` が、条件式ではなく失敗の伝播か */
+fn endsTry(next: Token): Bool =
+    next.newline || next.kind == TokenKind.End || (!isText(next) && tryEnds.contains(next.text))
+
+/** 何も返さない関数は、ブロックの終わりまで進んでもかまいません */
+fn returnNothing(function: Node) {
+    val type = function.child(Role.ReturnType)
+    val block = function.child(Role.Body)
+    if type == null || block == null { return }
+    if type.kind != Kind.UnitType { return }
+    block.add(Role.Statements, nodeAt(Kind.ReturnStatement, block.line, block.column)
+        .add(Role.Value, nodeAt(Kind.UnitLiteral, 0, 0)))
+}
+
+fn newParser(source: String?, tokens: Array<Token>): Parser =
+    Parser(tokens, 0, Node(Kind.File, 0, 0, "main", source, null, null, [], false, false, false, false),
+        noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false)
+
+/**
+ * parentheses は開いている括弧の数で、0なら改行で式が終わります。
+ * scopes と typeScopes は、いちばん内側のスコープが最後です。owner は宣言中の型です。
+ */
+class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
+        val ownTypes: Names, val ownFunctions: Names, val types: Names, val functions: Names,
+        var imports: Array<Parser>, var scopes: Array<Names>, var typeScopes: Array<Names>, var owner: Node?,
+        var parentheses: Int, var nesting: Int, var loops: Int, var inFunction: Bool) {
+
+    // ---- ファイル ----
+
+    /** ファイル直下の宣言を先に探し、書いた場所より前でも使えるようにします */
+    fn scan(): Result<Bool, SourceError> {
+        var braces = 0
+        for i in 0 ..< this.tokens.length - 1 {
+            val token = this.tokens[i]
+            if token.kind == TokenKind.Symbol {
+                if token.text == "{" { braces += 1 }
+                if token.text == "}" && braces > 0 { braces -= 1 }
+                continue
+            }
+            if braces != 0 || token.kind != TokenKind.Name { continue }
+            val name = this.tokens[i + 1]
+            if name.kind != TokenKind.Name || keywords.contains(name.text) { continue }
+            val kind = this.declarationKind(i)
+            if kind == null { continue }
+            val stub = node(kind, name).named(name.text)
+            val isType = token.text != "fn"
+            val previous = (isType ? this.ownTypes : this.ownFunctions).put(name.text, stub)
+            if previous != null || (isType && builtInTypes.contains(name.text)) {
+                return fail(name, "Duplicate " + (isType ? "type" : "function") + " name: " + name.text)
+            }
+        }
+        return Success(true)
+    }
+
+    fn declarationKind(at: Int): Kind? {
+        val word = this.tokens[at].text
+        if word == "record" { return Kind.RecordDeclaration }
+        if word == "enum" { return Kind.EnumDeclaration }
+        if word == "class" {
+            return if this.follows(at, "abstract") then Kind.AbstractClassDeclaration else Kind.ClassDeclaration
+        }
+        if word == "interface" {
+            return if this.follows(at, "fun") then Kind.FunctionalInterfaceDeclaration else Kind.InterfaceDeclaration
+        }
+        if word == "fn" {
+            return if this.follows(at, "native") then Kind.NativeFunctionDeclaration else Kind.FunctionDeclaration
+        }
+        return null
+    }
+
+    fn follows(at: Int, word: String): Bool = at > 0 && this.tokens[at - 1].reads(word)
+
+    /** 構文解析の誤りを、直下の文ごとに1つずつ集めます */
+    fn parseFile(): Array<SourceError> {
+        var errors: Array<SourceError> = []
+        match this.header() {
+            Success => {}
+            Failure(error) => return [error]
+        }
+        var lost: Array<String> = []
+        while this.peek().kind != TokenKind.End {
+            val start = this.position
+            match this.topStatement() {
+                Success(statement) => this.file.add(Role.Statements, statement)
+                Failure(error) => {
+                    // 宣言に失敗した変数は、使った場所でもう一度は知らせません
+                    if !lost.any((name) => error.message == "Unknown variable: " + name) { errors = errors.append(error) }
+                    val first = this.tokens[start].text
+                    if (first == "val" || first == "var") && start + 1 < this.tokens.length {
+                        lost = lost.append(this.tokens[start + 1].text)
+                    }
+                    this.resume(start)
+                }
+            }
+        }
+        return errors
+    }
+
+    fn header(): Result<Bool, SourceError> {
+        for module in this.imports {
+            this.importNames(this.types, module.ownTypes)?
+            this.importNames(this.functions, module.ownFunctions)?
+        }
+        this.importNames(this.types, this.ownTypes)?
+        this.importNames(this.functions, this.ownFunctions)?
+        this.scopes = [noNames()]
+        var imported = 0
+        while this.at("import") {
+            val keyword = this.advance()
+            val target = this.advance()
+            if target.kind != TokenKind.String { return fail(target, "import needs a file name in quotes") }
+            if imported >= this.imports.length { return fail(keyword, "import is only available when running a file") }
+            this.file.add(Role.Statements, node(Kind.ImportDeclaration, keyword).to(this.imports[imported].file))
+            imported += 1
+            this.endStatement()?
+        }
+        return Success(true)
+    }
+
+    fn importNames(names: Names, added: Names): Result<Bool, SourceError> {
+        for i in 0 ..< added.keys.length {
+            val previous = names.put(added.keys[i], added.nodes[i])
+            if previous != null && previous != added.nodes[i] {
+                return Failure(SourceError(0, 0, "Duplicate declaration name among File and imports: " + added.keys[i]))
+            }
+        }
+        return Success(true)
+    }
+
+    fn topStatement(): Result<Node, SourceError> {
+        val statement = this.statement(true)?
+        this.endStatement()?
+        return Success(statement)
+    }
+
+    /** すべての括弧の外で、直下の文が始められる次の行まで進みます */
+    fn resume(start: Int) {
+        this.scopes = [this.scopes[0]]
+        this.typeScopes = []
+        this.owner = null
+        this.inFunction = false
+        this.loops = 0
+        this.parentheses = 0
+        this.nesting = 0
+        var open: Array<String> = []
+        this.position = start
+        while this.peek().kind != TokenKind.End {
+            val token = this.peek()
+            if this.position > start && open.length == 0 && token.newline && token.kind == TokenKind.Name &&
+                    token.text != "else" { return }
+            this.position += 1
+            if token.kind != TokenKind.Symbol { continue }
+            val last = open.length == 0 ? "" : open[open.length - 1]
+            if token.text == "{" || token.text == "(" || token.text == "[" {
+                open = open.append(token.text)
+            } else if (token.text == ")" && last == "(") || (token.text == "]" && last == "[") {
+                open = open[0 ..< open.length - 1]
+            } else if token.text == "}" {
+                // 閉じる波括弧は、その中で開いたままの括弧も終わらせます
+                var size = open.length
+                while size > 0 && open[size - 1] != "{" { size -= 1 }
+                open = open[0 ..< (size > 0 ? size - 1 : 0)]
+            }
+        }
+    }
+
+    // ---- 文 ----
+
+    fn statement(topLevel: Bool): Result<Node, SourceError> {
+        val token = this.peek()
+        val word = token.kind == TokenKind.Name ? token.text : ""
+        if declarationWords.contains(word) && (word != "fun" || this.next(1).reads("interface")) {
+            if !topLevel { return fail(token, "Functions and types can only be declared at the top level") }
+            return this.declaration()
+        }
+        if token.reads("{") { return this.block() }
+        this.enter()?
+        val result = this.simpleStatement(token, word)?
+        this.nesting -= 1
+        return Success(result)
+    }
+
+    fn simpleStatement(token: Token, word: String): Result<Node, SourceError> {
+        if !keywords.contains(word) { return this.expressionStatement() }
+        if word == "val" { return this.variable(Kind.VariableDeclaration) }
+        if word == "var" { return this.variable(Kind.MutableVariableDeclaration) }
+        if word == "if" { return this.ifStatement() }
+        if word == "return" {
+            this.advance()
+            if !this.inFunction { return fail(token, "return is only allowed inside a function") }
+            val after = this.peek()
+            val bare = after.newline || after.kind == TokenKind.End || after.reads(";") || after.reads(",") || after.reads("}")
+            val value = if bare then node(Kind.UnitLiteral, token) else this.expression()?
+            return Success(node(Kind.ReturnStatement, token).add(Role.Value, value))
+        }
+        if word == "while" { return this.whileStatement() }
+        if word == "for" { return this.forStatement() }
+        if word == "match" { return this.matchStatement() }
+        if word == "when" { return this.whenStatement() }
+        if word == "do" { return this.doStatement() }
+        if word == "print" { return this.call(Kind.PrintStatement, Role.Value) }
+        if word == "assert" { return this.call(Kind.AssertStatement, Role.Condition) }
+        if word == "break" || word == "continue" {
+            this.advance()
+            if this.loops == 0 { return fail(token, word + " is only allowed inside a loop") }
+            return Success(node(word == "break" ? Kind.BreakStatement : Kind.ContinueStatement, token))
+        }
+        if word == "defer" {
+            this.advance()
+            return Success(node(Kind.DeferStatement, token).add(Role.Body, this.block()?))
+        }
+        if word == "cancel" {
+            this.advance()
+            return Success(node(Kind.CancelStatement, token).add(Role.Operand, this.expression()?))
+        }
+        if word == "yield" {
+            this.advance()
+            return Success(node(Kind.YieldStatement, token).add(Role.Value, this.expression()?))
+        }
+        if word == "import" { return fail(token, "import must come before other statements") }
+        return this.expressionStatement()
+    }
+
+    fn endStatement(): Result<Bool, SourceError> {
+        if this.accept(";") { return Success(true) }
+        val next = this.peek()
+        if next.kind == TokenKind.End || next.reads("}") || next.newline { return Success(true) }
+        return fail(next, "Expected a new line or ';' before '" + next.text + "'")
+    }
+
+    fn call(kind: Kind, role: Role): Result<Node, SourceError> {
+        val token = this.advance()
+        this.expect("(")?
+        this.parentheses += 1
+        val value = this.expression()?
+        this.parentheses -= 1
+        this.expect(")")?
+        return Success(node(kind, token).add(role, value))
+    }
+
+    /** 代入か呼び出し。値だけの式は文にできません */
+    fn expressionStatement(): Result<Node, SourceError> {
+        val start = this.peek()
+        if start.kind != TokenKind.Name { return fail(start, "Expected a statement") }
+        val target = this.postfix(true)?
+        val operator = this.peek()
+        if operator.kind != TokenKind.Symbol || !assignments.contains(operator.text) {
+            if isCall(target.kind) || target.kind == Kind.TryExpression || (target.kind == Kind.Member && target.called) {
+                return Success(node(Kind.ExpressionStatement, start).add(Role.Value, target))
+            }
+            return fail(start, "Expected a statement (a value on its own is not one; use print or val)")
+        }
+        this.advance()
+        val coalescing = operator.text == "??="
+        val result = nodeAt(Kind.AssignmentStatement, start.line, start.column)
+        val receiver = target.child(Role.Receiver)
+        if target.kind == Kind.Member && !target.called && receiver != null {
+            result.kind = coalescing ? Kind.NullCoalescingFieldAssignment : Kind.FieldAssignment
+            result.named(target.name).add(Role.Receiver, receiver)
+        } else {
+            val variable = target.target
+            if target.kind != Kind.VariableReference || variable == null { return fail(start, "This cannot be assigned to") }
+            if variable.kind != Kind.MutableVariableDeclaration {
+                return fail(start, "Cannot assign to '" + start.text + "'; declare it with var")
+            }
+            if coalescing { result.kind = Kind.NullCoalescingAssignment }
+            result.add(Role.Target, target)
+        }
+        if operator.text != "=" && !coalescing {
+            result.operator = operator.text
+            result.broadcast = true
+        }
+        return Success(result.add(Role.Value, this.expression()?))
+    }
+
+    fn variable(kind: Kind): Result<Node, SourceError> {
+        this.advance()
+        val name = this.name()?
+        val declaration = node(kind, name).named(name.text)
+        if this.accept(":") { declaration.add(Role.TypeAnnotation, this.type()?) }
+        this.expect("=")?
+        // 初期値を先に読むので、宣言は自分自身を参照できません
+        declaration.add(Role.Value, this.expression()?)
+        this.declare(name, declaration)?
+        return Success(declaration)
+    }
+
+    fn declare(name: Token, declaration: Node): Result<Bool, SourceError> {
+        if this.scopes[this.scopes.length - 1].put(name.text, declaration) != null {
+            return fail(name, "Duplicate variable name: " + name.text)
+        }
+        return Success(true)
+    }
+
+    fn openScope() { this.scopes = this.scopes.append(noNames()) }
+
+    fn closeScope() { this.scopes = this.scopes[0 ..< this.scopes.length - 1] }
+
+    fn ifStatement(): Result<Node, SourceError> {
+        this.enter()?
+        val statement = node(Kind.IfStatement, this.advance())
+        statement.add(Role.Condition, this.expression()?).add(Role.Body, this.block()?)
+        if this.at("else") {
+            this.advance()
+            // `else if` は、if が1つ入った else のブロックです
+            val next = this.peek()
+            if next.reads("if") {
+                statement.add(Role.ElseBody, node(Kind.Block, next).add(Role.Statements, this.ifStatement()?))
+            } else {
+                statement.add(Role.ElseBody, this.block()?)
+            }
+        }
+        this.nesting -= 1
+        return Success(statement)
+    }
+
+    fn whenStatement(): Result<Node, SourceError> {
+        val keyword = this.advance()
+        val statement = node(Kind.WhenStatement, keyword)
+        this.expect("{")?
+        while !this.accept("}") {
+            if this.at("else") {
+                this.advance()
+                this.accept("->")
+                statement.add(Role.ElseBody, this.block()?)
+                this.accept(";")
+                this.expect("}")?
+                return Success(statement)
+            }
+            val branch = node(Kind.WhenBranch, this.peek()).add(Role.Condition, this.expression()?)
+            this.expect("->")?
+            statement.add(Role.Branches, branch.add(Role.Body, this.block()?))
+            this.accept(";")
+        }
+        return fail(keyword, "when needs an else branch")
+    }
+
+    /** 各ケースは、値ではなくブロックか1つの文です */
+    fn matchStatement(): Result<Node, SourceError> {
+        val result = node(Kind.MatchStatement, this.advance()).add(Role.Subject, this.postfix(false)?)
+        this.expect("{")?
+        val outer = this.parentheses
+        this.parentheses = 0
+        while !this.accept("}") {
+            val name = this.advance()
+            if name.kind != TokenKind.Name { return fail(name, "Expected a case name") }
+            if name.text == "else" {
+                if result.has(Role.ElseBody) { return fail(name, "Duplicate else") }
+                this.expect("=>")?
+                result.add(Role.ElseBody, this.caseBody()?)
+            } else {
+                val matchCase = node(Kind.EnumCase, name).named(name.text)
+                this.openScope()
+                this.bindings(matchCase)?
+                this.expect("=>")?
+                result.add(Role.Cases, matchCase.add(Role.Body, this.caseBody()?))
+                this.closeScope()
+            }
+            if !this.accept(",") { this.endStatement()? }
+        }
+        this.parentheses = outer
+        return Success(result)
+    }
+
+    fn caseBody(): Result<Node, SourceError> {
+        if this.at("{") { return this.block() }
+        val block = node(Kind.Block, this.peek())
+        this.openScope()
+        block.add(Role.Statements, this.statement(false)?)
+        this.closeScope()
+        return Success(block)
+    }
+
+    /** `Circle(r)` の `(r)`。ケースの値につける名前 */
+    fn bindings(matchCase: Node): Result<Bool, SourceError> {
+        if !this.accept("(") { return Success(true) }
+        if !this.at(")") {
+            do {
+                val binding = this.name()?
+                val parameter = node(Kind.Parameter, binding).named(binding.text)
+                if this.accept(":") { parameter.add(Role.TypeAnnotation, this.type()?) }
+                this.declare(binding, parameter)?
+                matchCase.add(Role.Bindings, parameter)
+            } while this.accept(",")
+        }
+        return this.expect(")")
+    }
+
+    fn whileStatement(): Result<Node, SourceError> {
+        val statement = node(Kind.WhileStatement, this.advance()).add(Role.Condition, this.expression()?)
+        this.loops += 1
+        statement.add(Role.Body, this.block()?)
+        this.loops -= 1
+        return Success(statement)
+    }
+
+    fn doStatement(): Result<Node, SourceError> {
+        val statement = node(Kind.DoWhileStatement, this.advance())
+        this.loops += 1
+        statement.add(Role.Body, this.block()?)
+        this.loops -= 1
+        if !this.at("while") { return fail(this.peek(), "Expected 'while' after a do block") }
+        this.advance()
+        return Success(statement.add(Role.Condition, this.expression()?))
+    }
+
+    fn forStatement(): Result<Node, SourceError> {
+        val keyword = this.advance()
+        val name = this.name()?
+        val variable = node(Kind.VariableDeclaration, name).named(name.text)
+        if this.accept(":") { variable.add(Role.TypeAnnotation, this.type()?) }
+        this.expectWord("in")?
+        val statement = node(Kind.ForStatement, keyword).add(Role.Variable, variable).add(Role.Iterable, this.expression()?)
+        this.openScope()
+        this.declare(name, variable)?
+        this.loops += 1
+        statement.add(Role.Body, this.block()?)
+        this.loops -= 1
+        this.closeScope()
+        return Success(statement)
+    }
+
+    fn block(): Result<Node, SourceError> {
+        this.enter()?
+        val block = node(Kind.Block, this.peek())
+        this.expect("{")?
+        this.openScope()
+        val outer = this.parentheses
+        this.parentheses = 0
+        while !this.accept("}") {
+            if this.peek().kind == TokenKind.End { return fail(this.peek(), "Missing '}'") }
+            block.add(Role.Statements, this.statement(false)?)
+            this.endStatement()?
+        }
+        this.parentheses = outer
+        this.closeScope()
+        this.nesting -= 1
+        return Success(block)
+    }
+
+    // ---- 宣言 ----
+
+    fn declaration(): Result<Node, SourceError> {
+        val word = this.advance().text
+        if word == "native" { this.expectWord("fn")? }
+        if word == "abstract" { this.expectWord("class")? }
+        if word == "fun" { this.expectWord("interface")? }
+        val name = this.name()?
+        val isFunction = word == "fn" || word == "native"
+        val declaration = (isFunction ? this.ownFunctions : this.ownTypes).find(name.text)
+        if declaration == null { return fail(name, "Expected a name") }
+        this.typeParameters(declaration)?
+        if isFunction {
+            this.function(declaration, word == "native")?
+        } else if word == "enum" {
+            this.entries(declaration)?
+        } else {
+            this.owner = declaration
+            this.typeBody(declaration)?
+            this.owner = null
+        }
+        this.closeTypeScope()
+        return Success(declaration)
+    }
+
+    fn closeTypeScope() { this.typeScopes = this.typeScopes[0 ..< this.typeScopes.length - 1] }
+
+    /** 上限の型は互いの名前を使えるので、名前をすべて宣言してから読みます */
+    fn typeParameters(declaration: Node): Result<Bool, SourceError> {
+        val scope = noNames()
+        this.typeScopes = this.typeScopes.append(scope)
+        if !this.accept("<") { return Success(true) }
+        val start = this.position
+        do {
+            var kind = Kind.TypeParameter
+            if (this.at("out") || this.at("in")) && this.next(1).kind == TokenKind.Name {
+                kind = this.advance().text == "out" ? Kind.OutTypeParameter : Kind.InTypeParameter
+            }
+            val name = this.name()?
+            val parameter = node(kind, name).named(name.text)
+            if scope.put(name.text, parameter) != null { return fail(name, "Duplicate type parameter: " + name.text) }
+            declaration.add(Role.TypeParameters, parameter)
+            if this.accept(":") { this.skipType() }
+        } while this.accept(",")
+        this.expect(">")?
+        this.position = start
+        for parameter in declaration.children(Role.TypeParameters) {
+            while !this.at(parameter.name ?: "") { this.advance() }
+            this.advance()
+            if this.accept(":") { parameter.add(Role.UpperBound, this.bound()?) }
+            this.accept(",")
+        }
+        return this.expect(">")
+    }
+
+    fn skipType() {
+        var depth = 0
+        while this.peek().kind != TokenKind.End {
+            val text = this.peek().text
+            if depth == 0 && (text == "," || text == ">") { return }
+            if text == "<" || text == "(" { depth += 1 }
+            if text == ">" || text == ")" { depth -= 1 }
+            this.advance()
+        }
+    }
+
+    fn bound(): Result<Node, SourceError> {
+        val left = this.type()?
+        if !this.accept("&") { return Success(left) }
+        return Success(nodeAt(Kind.IntersectionType, 0, 0).add(Role.Left, left).add(Role.Right, this.bound()?))
+    }
+
+    /** 列挙子の引数はフィールドなので、役割を role で受け取ります */
+    fn parameters(function: Node, role: Role, allowDefaults: Bool): Result<Bool, SourceError> {
+        this.expect("(")?
+        this.parentheses += 1
+        if !this.at(")") {
+            do {
+                val name = this.name()?
+                val parameter = node(Kind.Parameter, name).named(name.text)
+                this.expect(":")?
+                parameter.add(Role.TypeAnnotation, this.type()?)
+                if this.accept("=") {
+                    if !allowDefaults { return fail(name, "Only top-level functions support default values") }
+                    parameter.add(Role.DefaultValue, this.expression()?)
+                }
+                this.declare(name, parameter)?
+                function.add(role, parameter)
+            } while this.accept(",")
+        }
+        this.parentheses -= 1
+        return this.expect(")")
+    }
+
+    fn function(function: Node, isNative: Bool): Result<Bool, SourceError> {
+        this.openScope()
+        this.parameters(function, Role.Params, true)?
+        if isNative {
+            this.expect(":")?
+            function.add(Role.ReturnType, this.type()?)
+            this.expect("=")?
+            val symbol = this.advance()
+            if symbol.kind != TokenKind.String { return fail(symbol, "A native function names its symbol in quotes") }
+            function.value = symbol.text
+        } else {
+            // `: T`。省けるのは、何も返さずブロックを持つ関数だけです
+            val next = this.peek()
+            if this.accept(":") {
+                function.add(Role.ReturnType, this.type()?)
+            } else if next.reads("{") {
+                function.add(Role.ReturnType, node(Kind.UnitType, next))
+            } else {
+                return fail(next, "Expected ':' and a result type, or a block")
+            }
+            this.body(function)?
+            returnNothing(function)
+        }
+        this.closeScope()
+        return Success(true)
+    }
+
+    /** `{ ... }`、`= 式`、`=> 式` */
+    fn body(function: Node): Result<Bool, SourceError> {
+        val outerFunction = this.inFunction
+        val outerLoops = this.loops
+        val outerParentheses = this.parentheses
+        this.inFunction = true
+        this.loops = 0
+        if this.accept("=") || this.accept("=>") {
+            function.add(Role.ExpressionBody, this.expression()?)
+        } else {
+            function.add(Role.Body, this.block()?)
+        }
+        this.inFunction = outerFunction
+        this.loops = outerLoops
+        this.parentheses = outerParentheses
+        return Success(true)
+    }
+
+    /** record・class・interface の、名前と型引数より後 */
+    fn typeBody(declaration: Node): Result<Bool, SourceError> {
+        val isRecord = declaration.kind == Kind.RecordDeclaration
+        val isClass = declaration.kind == Kind.ClassDeclaration || declaration.kind == Kind.AbstractClassDeclaration
+        if isRecord || (isClass && this.at("(")) { this.fields(declaration, isClass)? }
+        if isClass && this.at("extends") {
+            this.advance()
+            declaration.add(Role.SuperType, this.supertype(Kind.ClassType)?)
+        }
+        if (isRecord || isClass) && this.at("implements") {
+            this.advance()
+            val bracketed = this.accept("[")
+            do { declaration.add(Role.Interfaces, this.supertype(Kind.InterfaceType)?) } while this.accept(",")
+            if bracketed { this.expect("]")? }
+        }
+        return this.methods(declaration, !isRecord && !isClass)
+    }
+
+    fn fields(declaration: Node, allowMutable: Bool): Result<Bool, SourceError> {
+        this.expect("(")?
+        this.parentheses += 1
+        if !this.at(")") {
+            do {
+                var kind = Kind.RecordField
+                if this.at("var") {
+                    if !allowMutable { return fail(this.peek(), "Record fields cannot be var") }
+                    this.advance()
+                    kind = Kind.MutableField
+                } else if this.at("val") {
+                    this.advance()
+                }
+                val name = this.name()?
+                this.expect(":")?
+                declaration.add(Role.Fields, node(kind, name).named(name.text).add(Role.TypeAnnotation, this.type()?))
+            } while this.accept(",")
+        }
+        this.parentheses -= 1
+        return this.expect(")")
+    }
+
+    fn supertype(kind: Kind): Result<Node, SourceError> {
+        val token = this.peek()
+        val type = this.type()?
+        if type.kind != kind {
+            return fail(token, "Expected " + (kind == Kind.ClassType ? "a class" : "an interface") + " name")
+        }
+        return Success(type)
+    }
+
+    fn methods(declaration: Node, inInterface: Bool): Result<Bool, SourceError> {
+        if !this.accept("{") { return Success(true) }
+        while !this.accept("}") {
+            var overrides = false
+            var isAbstract = false
+            while this.at("override") || this.at("abstract") {
+                if this.advance().text == "override" { overrides = true } else { isAbstract = true }
+            }
+            this.expectWord("fn")?
+            val name = this.name()?
+            val method = node(Kind.MethodDeclaration, name).named(name.text)
+            method.overrides = overrides
+            this.typeParameters(method)?
+            this.openScope()
+            this.parameters(method, Role.Params, false)?
+            method.add(Role.ReturnType, if this.accept(":") then this.type()? else node(Kind.UnitType, name))
+            val bodiless = !this.at("{") && !this.at("=") && !this.at("=>")
+            if isAbstract || (bodiless && inInterface) {
+                if !bodiless { return fail(name, "An abstract method has no body") }
+                method.kind = Kind.AbstractMethodDeclaration
+            } else {
+                this.body(method)?
+                returnNothing(method)
+            }
+            this.closeScope()
+            this.closeTypeScope()
+            declaration.add(Role.Methods, method)
+            this.accept(";")
+        }
+        return Success(true)
+    }
+
+    fn entries(declaration: Node): Result<Bool, SourceError> {
+        this.expect("{")?
+        while !this.accept("}") {
+            val name = this.name()?
+            val entry = node(Kind.EnumEntry, name).named(name.text)
+            if this.at("(") {
+                this.openScope()
+                this.parameters(entry, Role.Fields, false)?
+                this.closeScope()
+            }
+            declaration.add(Role.Entries, entry)
+            if !this.accept(",") { this.accept(";") }
+        }
+        return Success(true)
+    }
+
+    // ---- 型 ----
+
+    fn type(): Result<Node, SourceError> {
+        this.enter()?
+        val token = this.peek()
+        var result = if this.accept("(") then this.functionType(token)? else this.namedType(this.advance())?
+        // 型に付くのは、すぐ後ろの `?` だけです。`x is Int ? a : b` は条件式です
+        while this.at("?") && !this.peek().space {
+            this.advance()
+            result = node(Kind.NullableType, token).add(Role.BaseType, result)
+        }
+        this.nesting -= 1
+        return Success(result)
+    }
+
+    /** `(A, B) -> C` か、括弧で囲んだ型 */
+    fn functionType(token: Token): Result<Node, SourceError> {
+        var parameters: Array<Node> = []
+        if !this.at(")") {
+            do { parameters = parameters.append(this.type()?) } while this.accept(",")
+        }
+        this.expect(")")?
+        if this.accept("->") {
+            return Success(node(Kind.FunctionType, token).addAll(Role.ParameterTypes, parameters)
+                .add(Role.ReturnType, this.type()?))
+        }
+        if parameters.length != 1 { return fail(this.peek(), "Expected '->'") }
+        return Success(parameters[0])
+    }
+
+    fn namedType(token: Token): Result<Node, SourceError> {
+        if token.kind != TokenKind.Name { return fail(token, "Expected a type") }
+        val builtIn = builtInTypes.indexOf(token.text)
+        if builtIn >= 0 { return Success(node(builtInKinds[builtIn], token)) }
+        if token.text == "Array" {
+            this.expect("<")?
+            val array = node(Kind.ArrayType, token).add(Role.ElementType, this.type()?)
+            this.expect(">")?
+            return Success(array)
+        }
+        if token.text == "Result" {
+            val result = node(Kind.ResultType, token)
+            this.typeArguments(result)?
+            return Success(result)
+        }
+        var i = this.typeScopes.length
+        while i > 0 {
+            i -= 1
+            val parameter = this.typeScopes[i].find(token.text)
+            if parameter != null { return Success(node(Kind.TypeParameterType, token).to(parameter)) }
+        }
+        val declaration = this.types.find(token.text)
+        if declaration == null { return fail(token, "Expected a type, but '" + token.text + "' is not one") }
+        val type = node(this.typeKind(declaration), token).to(declaration)
+        this.typeArguments(type)?
+        return Success(type)
+    }
+
+    fn typeKind(declaration: Node): Kind {
+        val kind = declaration.kind
+        if kind == Kind.RecordDeclaration { return Kind.RecordType }
+        if kind == Kind.EnumDeclaration { return Kind.EnumType }
+        if kind == Kind.ClassDeclaration || kind == Kind.AbstractClassDeclaration { return Kind.ClassType }
+        return Kind.InterfaceType
+    }
+
+    fn typeArguments(owner: Node): Result<Bool, SourceError> {
+        if !this.accept("<") { return Success(true) }
+        do { owner.add(Role.TypeArguments, this.type()?) } while this.accept(",")
+        return this.expect(">")
+    }
+
+    // ---- 式 ----
+
+    fn expression(): Result<Node, SourceError> {
+        this.enter()?
+        var result = this.conditional()?
+        while this.accept("|>") { result = this.pipeline([result])? }
+        this.nesting -= 1
+        return Success(result)
+    }
+
+    fn pipeline(arguments: Array<Node>): Result<Node, SourceError> {
+        val name = this.name()?
+        val function = this.functions.find(name.text)
+        if function == null { return fail(name, "Unknown function: " + name.text) }
+        return Success(node(Kind.PipelineCall, name).to(function).addAll(Role.Arguments, arguments))
+    }
+
+    fn conditional(): Result<Node, SourceError> {
+        val condition = this.binary(1)?
+        val token = this.peek()
+        if !token.reads("?") || !this.sameLine(token) { return Success(condition) }
+        this.advance()
+        this.parentheses += 1
+        val result = node(Kind.ConditionalExpression, token).add(Role.Condition, condition)
+            .add(Role.TrueValue, this.expression()?)
+        this.expect(":")?
+        this.parentheses -= 1
+        return Success(result.add(Role.FalseValue, this.expression()?))
+    }
+
+    /** 括弧の外では、改行で式が終わります */
+    fn sameLine(token: Token): Bool = !token.newline || this.parentheses > 0
+
+    /** 同じ強さの演算子は左から結びつきます */
+    fn binary(minimum: Int): Result<Node, SourceError> {
+        var left = this.unary()?
+        while true {
+            val token = this.peek()
+            if !this.sameLine(token) || isText(token) { return Success(left) }
+            val at = operators.indexOf(token.text)
+            if at < 0 { return Success(left) }
+            if ranks[at] < minimum { return Success(left) }
+            this.advance()
+            val kind = operatorKinds[at]
+            val result = node(kind, token)
+            if kind == Kind.TypeTestExpression {
+                result.add(Role.Operand, left).add(Role.Type, this.type()?)
+            } else {
+                val right = this.binary(ranks[at] + 1)?
+                val range = kind == Kind.RangeExpression
+                result.add(range ? Role.Start : Role.Left, left).add(range ? Role.End : Role.Right, right)
+                // .ln では、配列全体にも要素ごとに使えます
+                result.broadcast = kind == Kind.BinaryExpression
+                if kind == Kind.LogicalBinaryExpression || kind == Kind.MaskExpression || kind == Kind.ComparisonExpression ||
+                        kind == Kind.BinaryExpression { result.operator = token.text }
+            }
+            left = result
+        }
+    }
+
+    fn unary(): Result<Node, SourceError> {
+        this.enter()?
+        val token = this.peek()
+        var result = node(Kind.NegateExpression, token)
+        if this.accept("-") {
+            result.broadcast = true
+            result.add(Role.Operand, this.unary()?)
+        } else if this.accept("!") {
+            result.kind = Kind.LogicalNotExpression
+            result.add(Role.Operand, this.unary()?)
+        } else if token.reads("async") {
+            this.advance()
+            result.kind = Kind.AsyncExpression
+            result.add(Role.Operand, this.expression()?)
+        } else if token.reads("await") {
+            this.advance()
+            result.kind = Kind.AwaitExpression
+            result.add(Role.Operand, this.postfix(false)?)
+            this.expectWord("as")?
+            result.add(Role.ResultType, this.type()?)
+        } else {
+            result = this.postfix(true)?
+        }
+        this.nesting -= 1
+        return Success(result)
+    }
+
+    fn postfix(allowCast: Bool): Result<Node, SourceError> {
+        var result = this.primary()?
+        var links = 0
+        while true {
+            val token = this.peek()
+            if isText(token) { return Success(result) }
+            val sameLine = this.sameLine(token)
+            if this.at(".") || this.at("?.") {
+                this.advance()
+                result = this.member(result, token.text == "?.")?
+            } else if !sameLine {
+                return Success(result)
+            } else if this.accept("[") {
+                this.parentheses += 1
+                val index = this.expression()?
+                this.parentheses -= 1
+                this.expect("]")?
+                result = node(Kind.ArrayAccess, token).add(Role.Array, result).add(Role.Index, index)
+            } else if this.at("(") {
+                result = node(Kind.FunctionValueCall, token).add(Role.Function, result)
+                this.arguments(result, false)?
+            } else if this.at("?") && this.next(1).reads("(") && !this.next(1).space {
+                this.advance()
+                result = node(Kind.SafeFunctionValueCall, token).add(Role.Function, result)
+                this.arguments(result, false)?
+            } else if this.at("?") && endsTry(this.next(1)) {
+                this.advance()
+                result = node(Kind.TryExpression, token).add(Role.Operand, result)
+            } else if allowCast && this.at("as") {
+                this.advance()
+                result = node(Kind.CheckedCastExpression, token).add(Role.Operand, result).add(Role.Type, this.type()?)
+            } else if this.at("with") && this.next(1).reads("{") {
+                this.advance()
+                result = this.update(result, token)?
+            } else {
+                return Success(result)
+            }
+            links += 1
+            if links > maxNesting { return fail(token, "Code is nested too deeply") }
+        }
+    }
+
+    fn update(receiver: Node, token: Token): Result<Node, SourceError> {
+        val result = node(Kind.RecordUpdateExpression, token).add(Role.Receiver, receiver)
+        this.expect("{")?
+        this.parentheses += 1
+        while !this.accept("}") {
+            val name = this.name()?
+            this.expect("=")?
+            result.add(Role.Updates, node(Kind.RecordFieldUpdate, name).named(name.text).add(Role.Value, this.expression()?))
+            this.accept(",")
+        }
+        this.parentheses -= 1
+        return Success(result)
+    }
+
+    /** 何を指すかがレシーバの型で決まるメンバー */
+    fn member(receiver: Node, safe: Bool): Result<Node, SourceError> {
+        val name = this.advance()
+        if name.kind != TokenKind.Name { return fail(name, "Expected a member name") }
+        val member = node(Kind.Member, name).named(name.text).add(Role.Receiver, receiver)
+        member.safe = safe
+        if this.at("<") && !this.peek().space {
+            // 型引数として読めなければ、比較の `<` です
+            val start = this.position
+            val depth = this.nesting
+            val holder = nodeAt(Kind.Holder, 0, 0)
+            match this.typeArguments(holder) {
+                Success => member.addAll(Role.TypeArguments, holder.children(Role.TypeArguments))
+                Failure => {
+                    this.position = start
+                    this.nesting = depth
+                }
+            }
+        }
+        if this.at("(") && this.sameLine(this.peek()) {
+            member.called = true
+            this.arguments(member, false)?
+        }
+        return Success(member)
+    }
+
+    /** `(a, b = 1)`。名前付き引数は、関数を名前で呼ぶときだけ使えます */
+    fn arguments(call: Node, allowNamed: Bool): Result<Bool, SourceError> {
+        this.expect("(")?
+        this.parentheses += 1
+        if !this.at(")") {
+            do {
+                if this.peek().kind == TokenKind.Name && this.next(1).reads("=") {
+                    val name = this.advance()
+                    this.advance()
+                    if !allowNamed { return fail(name, "Named arguments work only when calling a function by name") }
+                    call.add(Role.Arguments, node(Kind.NamedArgument, name).named(name.text).add(Role.Value, this.expression()?))
+                } else {
+                    call.add(Role.Arguments, this.expression()?)
+                }
+            } while this.accept(",")
+        }
+        this.parentheses -= 1
+        return this.expect(")")
+    }
+
+    fn primary(): Result<Node, SourceError> {
+        val token = this.peek()
+        match token.kind {
+            Name => return this.word(token)
+            Int => {
+                this.advance()
+                if !fitsInt(token.text) { return fail(token, "Int literal is out of range: " + token.text) }
+                return Success(node(Kind.IntLiteral, token).valued(token.text))
+            }
+            Double => {
+                this.advance()
+                if !fitsDouble(token.text) { return fail(token, "Double literal is out of range: " + token.text) }
+                return Success(node(Kind.DoubleLiteral, token).valued(token.text))
+            }
+            String => {
+                this.advance()
+                return Success(node(Kind.StringLiteral, token).valued(token.text))
+            }
+            Template => {
+                this.advance()
+                return this.template(token)
+            }
+            Symbol => {
+                if this.at("(") { return this.parenthesized() }
+                if this.accept("[") { return this.array(token) }
+                if this.accept("::") { return this.reference(token) }
+            }
+            End => {}
+        }
+        return fail(token, "Expected a value")
+    }
+
+    fn array(token: Token): Result<Node, SourceError> {
+        val array = node(Kind.ArrayLiteral, token)
+        this.parentheses += 1
+        while !this.accept("]") {
+            array.add(Role.Elements, this.expression()?)
+            if !this.accept(",") {
+                this.expect("]")?
+                break
+            }
+        }
+        this.parentheses -= 1
+        return Success(array)
+    }
+
+    /** 名前か予約語で始まる値 */
+    fn word(token: Token): Result<Node, SourceError> {
+        val word = token.text
+        if word == "Success" || word == "Failure" {
+            this.advance()
+            this.expect("(")?
+            this.parentheses += 1
+            val result = node(word == "Success" ? Kind.SuccessExpression : Kind.FailureExpression, token)
+                .add(Role.Value, this.expression()?)
+            this.parentheses -= 1
+            this.expect(")")?
+            return Success(result)
+        }
+        if !keywords.contains(word) {
+            this.advance()
+            // `function<(Int) -> Int> { ... }` は、ほかから決まらないラムダの型を書く形です
+            if word == "function" && this.at("<") && this.variableNamed(word) == null && !this.functions.has(word) {
+                return this.typedLambda(token)
+            }
+            return this.named(token)
+        }
+        if word == "true" || word == "false" {
+            this.advance()
+            return Success(node(Kind.BoolLiteral, token).valued(word))
+        }
+        if word == "null" {
+            this.advance()
+            val literal = node(Kind.NullLiteral, token)
+            if this.at("as") {
+                this.advance()
+                literal.add(Role.Type, this.type()?)
+            }
+            return Success(literal)
+        }
+        if word == "this" {
+            this.advance()
+            return this.thisExpression(token)
+        }
+        if word == "if" {
+            this.advance()
+            val result = node(Kind.IfExpression, token).add(Role.Condition, this.expression()?)
+            this.expectWord("then")?
+            result.add(Role.TrueValue, this.expression()?)
+            this.expectWord("else")?
+            return Success(result.add(Role.FalseValue, this.expression()?))
+        }
+        if word == "match" {
+            this.advance()
+            return this.matchExpression(token)
+        }
+        if word == "collect" || word == "taskScope" {
+            this.advance()
+            this.expectWord("as")?
+            val scope = node(word == "collect" ? Kind.CollectExpression : Kind.TaskScopeExpression, token)
+                .add(Role.ResultType, this.type()?)
+            return Success(scope.add(Role.Body, this.block()?))
+        }
+        return fail(token, "Expected a value")
+    }
+
+    /** その名前の変数や引数。いちばん内側のものを選びます */
+    fn variableNamed(name: String): Node? {
+        var i = this.scopes.length
+        while i > 0 {
+            i -= 1
+            val declaration = this.scopes[i].find(name)
+            if declaration != null { return declaration }
+        }
+        return null
+    }
+
+    fn named(token: Token): Result<Node, SourceError> {
+        val variable = this.variableNamed(token.text)
+        if variable != null { return Success(node(Kind.VariableReference, token).to(variable)) }
+        if this.types.has(token.text) { return this.typeValue(token) }
+        val function = this.functions.find(token.text)
+        if function != null {
+            val call = node(Kind.FunctionCall, token).to(function)
+            if this.at("<") {
+                this.typeArguments(call)?
+                call.kind = Kind.GenericFunctionCall
+            }
+            if !this.at("(") { return fail(token, "Call '" + token.text + "' with (), or refer to it with ::") }
+            this.arguments(call, true)?
+            return Success(call)
+        }
+        return fail(token, (this.at("(") ? "Unknown function: " : "Unknown variable: ") + token.text)
+    }
+
+    /** 型の名前で始まる値。生成、列挙子、関数型インターフェースのラムダ */
+    fn typeValue(token: Token): Result<Node, SourceError> {
+        val type = this.namedType(token)?
+        if type.kind == Kind.EnumType {
+            this.expect(".")?
+            val entry = this.name()?
+            val value = node(Kind.EnumValue, token).named(entry.text).add(Role.Type, type)
+            if this.at("(") { this.arguments(value, false)? }
+            return Success(value)
+        }
+        if type.kind == Kind.InterfaceType {
+            return Success(node(Kind.LambdaExpression, token).add(Role.Type, type)
+                .add(Role.Implementation, this.bracedLambda()?))
+        }
+        val construction = node(type.kind == Kind.ClassType ? Kind.ClassConstruction : Kind.RecordConstruction, token)
+            .add(Role.Type, type)
+        this.arguments(construction, false)?
+        return Success(construction)
+    }
+
+    fn thisExpression(token: Token): Result<Node, SourceError> {
+        val owner = this.owner
+        if owner == null { return fail(token, "this is only available inside a class, record or interface") }
+        val type = node(this.typeKind(owner), token).to(owner)
+        for parameter in owner.children(Role.TypeParameters) {
+            type.add(Role.TypeArguments, node(Kind.TypeParameterType, token).to(parameter))
+        }
+        return Success(node(Kind.ThisExpression, token).add(Role.Type, type))
+    }
+
+    fn typedLambda(token: Token): Result<Node, SourceError> {
+        this.expect("<")?
+        val type = this.type()?
+        this.expect(">")?
+        return Success(node(Kind.FunctionLambdaExpression, token).add(Role.Type, type)
+            .add(Role.Implementation, this.bracedLambda()?))
+    }
+
+    fn bracedLambda(): Result<Node, SourceError> {
+        this.expect("{")?
+        this.parentheses += 1
+        val body = this.lambdaBody()?
+        this.parentheses -= 1
+        this.expect("}")?
+        return Success(body)
+    }
+
+    /** `(値)`、ラムダ `(x: Int) => ...`、パイプラインの引数 `(a, b) |> f` */
+    fn parenthesized(): Result<Node, SourceError> {
+        if this.startsLambda() {
+            return Success(node(Kind.FunctionLambdaExpression, this.peek()).add(Role.Implementation, this.lambdaBody()?))
+        }
+        this.advance()
+        this.parentheses += 1
+        var values: Array<Node> = []
+        do { values = values.append(this.expression()?) } while this.accept(",")
+        this.parentheses -= 1
+        this.expect(")")?
+        if values.length == 1 { return Success(values[0]) }
+        if !this.accept("|>") { return fail(this.peek(), "Expected '|>' after a list of values") }
+        return this.pipeline(values)
+    }
+
+    fn startsLambda(): Bool {
+        val last = this.tokens.length - 1
+        var depth = 0
+        var at = this.position
+        while at < last {
+            val token = this.tokens[at]
+            if token.reads("(") { depth += 1 }
+            if token.reads(")") {
+                depth -= 1
+                if depth == 0 { break }
+            }
+            at += 1
+        }
+        if at >= last { return false }
+        val after = this.tokens[at + 1]
+        if after.reads("=>") { return true }
+        if !after.reads(":") { return false }
+        // `c ? (a) : b` にもコロンがあるので、型の後に本体が続くことを確かめます
+        val start = this.position
+        val nested = this.nesting
+        this.position = at + 2
+        val found = match this.type() { Success(type) => this.at("=>") || this.at("{"), Failure(error) => false }
+        this.position = start
+        this.nesting = nested
+        return found
+    }
+
+    fn lambdaBody(): Result<Node, SourceError> {
+        val body = node(Kind.LambdaBody, this.peek())
+        this.openScope()
+        this.expect("(")?
+        this.parentheses += 1
+        if !this.at(")") {
+            do {
+                val name = this.name()?
+                val parameter = node(Kind.Parameter, name).named(name.text)
+                if this.accept(":") { parameter.add(Role.TypeAnnotation, this.type()?) }
+                this.declare(name, parameter)?
+                body.add(Role.Params, parameter)
+            } while this.accept(",")
+        }
+        this.parentheses -= 1
+        this.expect(")")?
+        if this.accept(":") { body.add(Role.ReturnType, this.type()?) }
+        val outerFunction = this.inFunction
+        val outerLoops = this.loops
+        val outerParentheses = this.parentheses
+        this.inFunction = true
+        this.loops = 0
+        val arrow = this.accept("=>")
+        if this.at("{") {
+            body.add(Role.Body, this.block()?)
+        } else if arrow {
+            body.add(Role.ExpressionBody, this.expression()?)
+        } else {
+            return fail(this.peek(), "Expected '=>' or '{'")
+        }
+        this.inFunction = outerFunction
+        this.loops = outerLoops
+        this.parentheses = outerParentheses
+        this.closeScope()
+        return Success(body)
+    }
+
+    /** `::関数`、`::値.メソッド`、`::型.メソッド` */
+    fn reference(token: Token): Result<Node, SourceError> {
+        val name = this.peek()
+        val free = name.kind == TokenKind.Name && this.variableNamed(name.text) == null
+        if free && this.types.has(name.text) {
+            // `::Type(1).method` は、作った値のメソッドです
+            val start = this.position
+            val depth = this.nesting
+            match this.namedType(this.advance()) {
+                Success(type) => if this.accept(".") {
+                    val member = this.member(nodeAt(Kind.Holder, 0, 0), false)?
+                    return Success(node(Kind.UnboundMethodReference, token).named(member.name).add(Role.Type, type)
+                        .addAll(Role.TypeArguments, member.children(Role.TypeArguments)))
+                }
+                Failure => this.nesting = depth
+            }
+            this.position = start
+        }
+        if free {
+            val function = this.functions.find(name.text)
+            if function != null {
+                this.advance()
+                return Success(node(Kind.FunctionReference, token).to(function))
+            }
+        }
+        var chain = this.primary()?
+        while this.at(".") || this.at("?.") {
+            val safe = this.advance().text == "?."
+            chain = this.member(chain, safe)?
+        }
+        if chain.kind != Kind.Member || chain.called { return fail(token, ":: needs a function or a method") }
+        return Success(node(chain.safe ? Kind.SafeMethodReference : Kind.MethodReference, token).named(chain.name)
+            .addAll(Role.Receiver, chain.children(Role.Receiver))
+            .addAll(Role.TypeArguments, chain.children(Role.TypeArguments)))
+    }
+
+    fn matchExpression(token: Token): Result<Node, SourceError> {
+        val result = node(Kind.EnumMatch, token).add(Role.Subject, this.postfix(false)?)
+        if this.at("as") {
+            this.advance()
+            result.add(Role.Type, this.type()?)
+        }
+        this.expect("{")?
+        this.parentheses += 1
+        while !this.accept("}") {
+            val name = this.advance()
+            if name.kind != TokenKind.Name { return fail(name, "Expected a case name") }
+            if name.text == "else" {
+                this.expect("=>")?
+                result.add(Role.ElseValue, this.expression()?)
+            } else {
+                val matchCase = node(Kind.EnumCase, name).named(name.text)
+                this.openScope()
+                this.bindings(matchCase)?
+                this.expect("=>")?
+                result.add(Role.Cases, matchCase.add(Role.Value, this.expression()?))
+                this.closeScope()
+            }
+            this.accept(",")
+            this.accept(";")
+        }
+        this.parentheses -= 1
+        return Success(result)
+    }
+
+    /** 字句解析は元の文字のまま渡すので、ここで文字と `${…}` に分けます */
+    fn template(token: Token): Result<Node, SourceError> {
+        val result = node(Kind.StringTemplate, token)
+        val raw = codes(token.text)
+        var text: Array<Int> = []
+        var i = 0
+        while i < raw.length {
+            val c = raw[i]
+            if c == '\\' {
+                val code = unescape(raw[i + 1])
+                if code < 0 { return fail(token, "Unknown escape in string") }
+                text = text.append(code)
+                i += 2
+            } else if c == '$' && i + 1 < raw.length && raw[i + 1] == '{' {
+                if text.length > 0 { result.add(Role.Parts, templateText(text)) }
+                text = []
+                val end = expressionEnd(raw, i + 2)
+                if end >= raw.length { return fail(token, "Unterminated ${ in a string") }
+                val value = this.embedded(fromCodes(raw, i + 2, end), token)?
+                result.add(Role.Parts, nodeAt(Kind.TemplateExpression, 0, 0).add(Role.Expression, value))
+                i = end + 1
+            } else {
+                text = text.append(c)
+                i += 1
+            }
+        }
+        if text.length > 0 { result.add(Role.Parts, templateText(text)) }
+        return Success(result)
+    }
+
+    /** テンプレートの中の式。まわりと同じ名前を使え、場所はテンプレートの場所になります */
+    fn embedded(source: String, at: Token): Result<Node, SourceError> {
+        val found = tokenize(source).mapError((error) => SourceError(at.line, at.column, error.message))?
+        val outer = this.tokens
+        val start = this.position
+        val depth = this.parentheses
+        this.tokens = found.map((t) => Token(t.kind, t.text, at.line, at.column, false, t.space))
+        this.position = 0
+        this.parentheses = 1
+        val result = this.expression()
+        val ended = this.peek().kind == TokenKind.End
+        this.tokens = outer
+        this.position = start
+        this.parentheses = depth
+        val value = result?
+        if !ended { return fail(at, "Unexpected text inside ${}") }
+        return Success(value)
+    }
+
+    // ---- トークン ----
+
+    fn enter(): Result<Bool, SourceError> {
+        this.nesting += 1
+        if this.nesting > maxNesting { return fail(this.peek(), "Code is nested too deeply") }
+        return Success(true)
+    }
+
+    fn peek(): Token = this.tokens[this.position]
+
+    fn next(ahead: Int): Token {
+        val last = this.tokens.length - 1
+        return this.tokens[this.position + ahead < last ? this.position + ahead : last]
+    }
+
+    fn at(text: String): Bool = this.peek().reads(text)
+
+    fn advance(): Token {
+        val token = this.peek()
+        if token.kind != TokenKind.End { this.position += 1 }
+        return token
+    }
+
+    fn accept(symbol: String): Bool {
+        if !this.at(symbol) { return false }
+        this.position += 1
+        return true
+    }
+
+    fn expect(symbol: String): Result<Bool, SourceError> {
+        if this.accept(symbol) { return Success(true) }
+        return fail(this.peek(), "Expected '" + symbol + "'")
+    }
+
+    fn expectWord(word: String): Result<Bool, SourceError> = this.expect(word)
+
+    fn name(): Result<Token, SourceError> {
+        val token = this.advance()
+        if token.kind != TokenKind.Name || keywords.contains(token.text) { return fail(token, "Expected a name") }
+        return Success(token)
+    }
+}
+
+fn templateText(text: Array<Int>): Node = nodeAt(Kind.TemplateText, 0, 0).valued(fromCodes(text, 0, text.length))
+
+/** テンプレートの `${` の次から見た、閉じる `}` の位置。なければ raw の長さ以上 */
+fn expressionEnd(raw: Array<Int>, from: Int): Int {
+    var depth = 1
+    var quoted = false
+    var at = from
+    while at < raw.length {
+        val c = raw[at]
+        if c == '\\' {
+            at += 1
+        } else if c == '"' {
+            quoted = !quoted
+        } else if !quoted && c == '{' {
+            depth += 1
+        } else if !quoted && c == '}' {
+            depth -= 1
+            if depth == 0 { return at }
+        } else if !quoted && c == '\'' {
+            val end = characterEnd(raw, at)
+            if end > at { at = end - 1 }
+        }
+        at += 1
+    }
+    return at
+}
+
+// ---- ファイルとimport ----
+
+class Modules(var paths: Array<String>, var parsers: Array<Parser>) {
+
+    /** ファイルと、その import 先を読みます。構文解析は、すべてのファイルの宣言が分かってからです */
+    fn open(path: String): Result<Parser, String> {
+        val existing = this.paths.indexOf(path)
+        if existing >= 0 { return Success(this.parsers[existing]) }
+        if this.paths.length >= maxFiles { return Failure("Too many imported Files") }
+        if !fileExists(path) { return Failure("Cannot read source file: " + path) }
+        val name = fileName(path)
+        val tokens = tokenize(readFile(path)).mapError((error) => errorText(name, error))?
+        val parser = newParser(name, tokens)
+        this.paths = this.paths.append(path)
+        this.parsers = this.parsers.append(parser)
+        parser.scan().mapError((error) => errorText(name, error))?
+        var at = 0
+        while tokens[at].reads("import") && tokens[at + 1].kind == TokenKind.String {
+            val imported = this.open(resolved(path, tokens[at + 1].text))?
+            parser.imports = parser.imports.append(imported)
+            at += 2
+            if tokens[at].reads(";") { at += 1 }
+        }
+        return Success(parser)
+    }
+}
+
+/** path のファイルと、その import 先すべての構文木。先頭が path のファイルです */
+fn parseProgram(path: String): Result<Array<Node>, String> {
+    val modules = Modules([], [])
+    modules.open(resolved("", path))?
+    var errors: Array<String> = []
+    for parser in modules.parsers {
+        for error in parser.parseFile() { errors = errors.append(errorText(parser.file.value ?: "", error)) }
+    }
+    if errors.length > 0 { return Failure(errors.take(maxErrors).join("\n")) }
+    return Success(modules.parsers.map((parser) => parser.file))
+}
+
+fn errorText(name: String, error: SourceError): String =
+    error.line == 0 ? name + ": " + error.message : $"${name}:${error.line}:${error.column}: ${error.message}"
+
+fn fileName(path: String): String {
+    val parts = path.split("/")
+    return parts[parts.length - 1]
+}
+
+/** from のファイルから見た path。`.` と `..` をたどり、同じファイルが同じ文字列になるようにします */
+fn resolved(from: String, path: String): String {
+    val written = path.split("\\").join("/")
+    val absolute = written.startsWith("/") || written.contains(":/")
+    var parts: Array<String> = []
+    if !absolute {
+        parts = from.split("/")
+        parts = parts[0 ..< parts.length - 1]
+    }
+    for part in written.split("/") {
+        val last = parts.length == 0 ? ".." : parts[parts.length - 1]
+        if part == ".." && last != ".." {
+            parts = parts[0 ..< parts.length - 1]
+        } else if part != "." && (part != "" || parts.length == 0) {
+            parts = parts.append(part)
+        }
+    }
+    return parts.join("/")
+}

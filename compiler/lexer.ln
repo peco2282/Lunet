@@ -5,7 +5,10 @@ import "../stdlib/text.ln"
 enum TokenKind { Name, Int, Double, String, Template, Symbol, End }
 
 /** column は UTF-16 で数えます。newline と space は、直前に改行や空白があったか */
-record Token(kind: TokenKind, text: String, line: Int, column: Int, newline: Bool, space: Bool)
+record Token(kind: TokenKind, text: String, line: Int, column: Int, newline: Bool, space: Bool) {
+    /** その記号か単語か。`")"` のような文字列は含みません */
+    fn reads(symbol: String): Bool = (this.kind == TokenKind.Symbol || this.kind == TokenKind.Name) && this.text == symbol
+}
 
 /** line が 0 なら、ファイル全体の誤り */
 record SourceError(line: Int, column: Int, message: String)
@@ -43,6 +46,21 @@ fn digitsEnd(codes: Array<Int>, from: Int, to: Int): Int {
         at += 1
     }
     return at
+}
+
+/** from から始まる `'a'` や `'\n'` の終わり。文字のリテラルでなければ -1 */
+fn characterEnd(codes: Array<Int>, from: Int): Int {
+    val size = codes.length
+    var at = from + 1
+    if at < size && codes[at] == '\\' { at += 1 } else if at < size && codes[at] == '\'' { return -1 }
+    if at + 1 >= size || codes[at] == '\n' || codes[at + 1] != '\'' { return -1 }
+    return at + 2
+}
+
+/** `\` の後の文字が表す文字。知らない文字なら -1 */
+fn unescape(code: Int): Int {
+    val at = escapes.indexOf(code)
+    return at < 0 ? -1 : escaped[at]
 }
 
 class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: Int) {
@@ -129,7 +147,7 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
             return Success(Token(TokenKind.String, text, line, column, newline, space))
         }
         if c == '\'' {
-            val end = this.characterEnd(start)
+            val end = characterEnd(this.codes, start)
             if end < 0 { return Failure(SourceError(line, column, "Expected one character between ' and '")) }
             this.at += 1
             var code = this.advance()
@@ -183,22 +201,11 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
         return at < to && this.codes[at ..< to].all((c) => isDigitCode(c))
     }
 
-    /** from から始まる `'a'` や `'\n'` の終わり。文字のリテラルでなければ -1 */
-    fn characterEnd(from: Int): Int {
-        val size = this.codes.length
-        var at = from + 1
-        if at < size && this.codes[at] == '\\' { at += 1 } else if at < size && this.codes[at] == '\'' { return -1 }
-        if at + 1 >= size || this.codes[at] == '\n' || this.codes[at + 1] != '\'' { return -1 }
-        return at + 2
-    }
-
     /** `\` の次の文字を読み、それが表す文字を返す。also はほかに書ける文字。知らない文字なら -1 */
     fn escape(also: Int): Int {
         val c = this.peek(0)
         this.at += 1
-        if c == also { return c }
-        val at = escapes.indexOf(c)
-        return at < 0 ? -1 : escaped[at]
+        return c == also ? c : unescape(c)
     }
 
     /** 開始の `"` の次から終わりの `"` まで。エスケープは元の文字に直します */
@@ -245,7 +252,7 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
                 braces -= 1
             } else if braces > 0 && c == '\'' {
                 // `'"'` や `'{'` は、文字列やブロックの始まりではありません
-                val end = this.characterEnd(this.at - 1)
+                val end = characterEnd(this.codes, this.at - 1)
                 while this.at < end { this.advance() }
             } else if braces == 0 && c == '"' {
                 break

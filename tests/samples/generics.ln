@@ -1,0 +1,44 @@
+// `<` が比較か型引数か、境界、変性、非同期と collect
+interface Sized { fn size(): Int }
+interface Titled { fn title(): String }
+record Book(pages: Int, name: String) implements [Sized, Titled] {
+    override fn size(): Int = this.pages
+    override fn title(): String = this.name
+}
+fn describe<T: Sized & Titled>(item: T): String = $"${item.title()}:${item.size()}"
+print(describe(Book(10, "b")))              //> b:10
+fn largest<T: Sized, U: T>(a: T, b: U): Int = a.size() < 2 ? 2 : a.size()
+print(largest<Sized, Book>(Book(1, "x"), Book(2, "y"))) //> 2
+interface Source<out T> { fn get(): T }
+class Fixed<T>(val value: T) implements Source<T> { override fn get(): T = this.value }
+val source: Source<Any> = Fixed<Int>(3)
+print(source.get())         //> 3
+
+record Limits(low: Int, high: Int)
+val limits = Limits(1, 5)
+val x = 3
+print(limits.low < x)       //> true
+print(limits.low < x && x < limits.high)    //> true
+print(limits.low<x)         //> true
+print([limits.low < x, x > limits.high])    //> [true, false]
+val out = 1
+val nested: Array<Array<Array<Int>>> = [[[out]]]
+print(nested[0][0][0])      //> 1
+val table: Array<Pair<Int, Array<String>>> = [Pair<Int, Array<String>>(1, ["a"])]
+record Pair<A, B>(a: A, b: B)
+print(table[0].b[0])        //> a
+
+val squares = collect as Array<Int> {
+    for i in 1 ..< 5 { if i != 3 { yield i * i } }
+}
+print(squares)              //> [1, 4, 16]
+print((collect as Array<Int> { yield 1 }
+    ).length + 1)           //> 2
+fn slow(n: Int): Int = n * 2
+val task = async slow(21)
+print(await task as Int)    //> 42
+print(taskScope as Int {
+    val one = async slow(1)
+    val two = async slow(2)
+    yield await one as Int + await two as Int
+})                          //> 6

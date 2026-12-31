@@ -1,0 +1,53 @@
+// リテラルが Int や Double で表せるか。値を作らずに、数字のまま調べます
+import "../stdlib/text.ln"
+
+val largestInt = codes("2147483647")
+/** これ以上の数は、最も大きい Double に丸められずに無限大になります（309桁） */
+val infinite = codes("17976931348623158079372897140530341507993413271003782693617377898044496829276475094664901797758720709633028641669288791094655554785194040263065748867150582068190890200070838367627385484581771153176447573027006985557136695962284291481986083493647529271907416844436551070434271155969950809304288017790417449779" + "2")
+
+/** 先頭の0の数 */
+fn leadingZeros(digits: Array<Int>): Int {
+    var at = 0
+    while at < digits.length && digits[at] == '0' { at += 1 }
+    return at
+}
+
+/** 桁をそろえて並べたときに a が b 以上か。足りない桁は0とみなします */
+fn atLeast(a: Array<Int>, b: Array<Int>): Bool {
+    for i in 0 ..< b.length {
+        val digit = i < a.length ? a[i] : '0'
+        if digit != b[i] { return digit > b[i] }
+    }
+    return true
+}
+
+/** text は数字だけ */
+fn fitsInt(text: String): Bool {
+    val all = codes(text)
+    val digits = all.drop(leadingZeros(all))
+    if digits.length != largestInt.length { return digits.length < largestInt.length }
+    return atLeast(largestInt, digits)
+}
+
+/** text は `1.5` か `1.5e-3` の形 */
+fn fitsDouble(text: String): Bool {
+    val parts = text.lowercase().split("e")
+    val number = parts[0].split(".")
+    val all = codes(number[0] + number[1])
+    val zeros = leadingZeros(all)
+    if zeros == all.length { return true }
+    var exponent = 0
+    if parts.length > 1 {
+        val negative = parts[1].startsWith("-")
+        val written = codes(parts[1].removePrefix("-").removePrefix("+"))
+        val digits = written.drop(leadingZeros(written))
+        // ソースは100万文字までなので、9桁の指数を桁の数で打ち消すことはできません
+        if digits.length > 8 { return negative }
+        for c in digits { exponent = exponent * 10 + c - '0' }
+        if negative { exponent = -exponent }
+    }
+    // 0.ddd × 10^size と見たときの size
+    val size = number[0].length() - zeros + exponent
+    if size != infinite.length { return size < infinite.length }
+    return !atLeast(all.drop(zeros), infinite)
+}

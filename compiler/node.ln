@@ -1,0 +1,133 @@
+// 構文木。構文解析が作り、型検査が書き足します
+
+enum Kind {
+    File, Block, Holder, ImportDeclaration,
+    VariableDeclaration, MutableVariableDeclaration, FunctionDeclaration, NativeFunctionDeclaration,
+    RecordDeclaration, EnumDeclaration, ClassDeclaration, AbstractClassDeclaration, InterfaceDeclaration,
+    FunctionalInterfaceDeclaration, MethodDeclaration, AbstractMethodDeclaration,
+    TypeParameter, OutTypeParameter, InTypeParameter, Parameter, RecordField, MutableField, EnumEntry,
+    AssignmentStatement, NullCoalescingAssignment, FieldAssignment, NullCoalescingFieldAssignment,
+    ExpressionStatement, PrintStatement, AssertStatement, ReturnStatement, YieldStatement, CancelStatement,
+    DeferStatement, BreakStatement, ContinueStatement, IfStatement, WhenStatement, WhenBranch, MatchStatement,
+    EnumCase, WhileStatement, DoWhileStatement, ForStatement,
+    IntType, StringType, BoolType, AnyType, IntRangeType, TaskType, NothingType, DoubleType, UnitType, ArrayType,
+    ResultType, FunctionType, NullableType, IntersectionType, TypeParameterType, RecordType, EnumType, ClassType,
+    InterfaceType,
+    IntLiteral, DoubleLiteral, StringLiteral, BoolLiteral, NullLiteral, UnitLiteral, ArrayLiteral, StringTemplate,
+    TemplateText, TemplateExpression, VariableReference, ThisExpression, Member, ArrayAccess,
+    RecordUpdateExpression, RecordFieldUpdate,
+    NegateExpression, LogicalNotExpression, LogicalBinaryExpression, MaskExpression, ComparisonExpression,
+    StringConcatenation, InExpression, ElvisExpression, RangeExpression, BinaryExpression, TypeTestExpression,
+    CheckedCastExpression, TryExpression, ConditionalExpression, IfExpression, EnumMatch,
+    FunctionCall, GenericFunctionCall, PipelineCall, FunctionValueCall, SafeFunctionValueCall, NamedArgument,
+    RecordConstruction, ClassConstruction, EnumValue, LambdaExpression, FunctionLambdaExpression, LambdaBody,
+    FunctionReference, MethodReference, SafeMethodReference, UnboundMethodReference,
+    SuccessExpression, FailureExpression, AsyncExpression, AwaitExpression, CollectExpression, TaskScopeExpression
+}
+
+/** 子が親の中で果たす役割 */
+enum Role {
+    Arguments, Array, BaseType, Bindings, Body, Branches, Cases, Condition, DefaultValue, ElementType, Elements,
+    ElseBody, ElseValue, End, Entries, Expression, ExpressionBody, FalseValue, Fields, Function, Implementation,
+    Index, Interfaces, Iterable, Left, Methods, Operand, ParameterTypes, Params, Parts, Receiver, ResultType,
+    ReturnType, Right, Start, Statements, Subject, SuperType, Target, TrueValue, Type, TypeAnnotation,
+    TypeArguments, TypeParameters, Updates, UpperBound, Value, Variable
+}
+
+/** 同じ役割の子の並び */
+class Children(val role: Role, var nodes: Array<Node>) {
+}
+
+/**
+ * line と column は書かれた場所。target は、参照が指す宣言です。
+ * value はリテラルの値、native fn の対象、File のファイル名、operator は演算子です。
+ */
+class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, var value: String?, var operator: String?,
+        var target: Node?, var groups: Array<Children>, var broadcast: Bool, var safe: Bool, var called: Bool, var overrides: Bool) {
+
+    /** その役割の子すべて。なければ空 */
+    fn children(role: Role): Array<Node> {
+        for group in this.groups {
+            if group.role == role { return group.nodes }
+        }
+        return []
+    }
+
+    fn child(role: Role): Node? {
+        val nodes = this.children(role)
+        return if nodes.length > 0 then nodes[0] else null
+    }
+
+    fn has(role: Role): Bool = this.children(role).length > 0
+
+    fn add(role: Role, child: Node): Node {
+        for group in this.groups {
+            if group.role == role {
+                group.nodes = group.nodes.append(child)
+                return this
+            }
+        }
+        this.groups = this.groups.append(Children(role, [child]))
+        return this
+    }
+
+    fn addAll(role: Role, children: Array<Node>): Node {
+        for child in children { this.add(role, child) }
+        return this
+    }
+
+    fn named(name: String?): Node {
+        this.name = name
+        return this
+    }
+
+    fn valued(value: String): Node {
+        this.value = value
+        return this
+    }
+
+    fn to(target: Node?): Node {
+        this.target = target
+        return this
+    }
+}
+
+fn nodeAt(kind: Kind, line: Int, column: Int): Node =
+    Node(kind, line, column, null, null, null, null, [], false, false, false, false)
+
+/** 比べたり見たりするための表示。子は1段深く、参照は `-> 種類 名前 行:列` で示します */
+fn treeText(node: Node): String {
+    val lines = TreeLines([])
+    lines.show(node, "", "")
+    return lines.lines.join("\n")
+}
+
+fn kindText(kind: Kind): String = kind.toString().removePrefix("Kind.")
+
+fn quoted(text: String): String =
+    "\"" + text.split("\\").join("\\\\").split("\n").join("\\n").split("\r").join("\\r") + "\""
+
+class TreeLines(var lines: Array<String>) {
+    fn show(node: Node, role: String, indent: String) {
+        var line = indent + role + kindText(node.kind) + $" ${node.line}:${node.column}"
+        val name = node.name
+        if name != null { line = line + " name=" + quoted(name) }
+        val value = node.value
+        if value != null { line = line + " value=" + quoted(value) }
+        val operator = node.operator
+        if operator != null { line = line + " operator=" + operator }
+        if node.broadcast { line = line + " broadcast" }
+        if node.safe { line = line + " safe" }
+        if node.called { line = line + " call" }
+        if node.overrides { line = line + " override" }
+        val target = node.target
+        if target != null {
+            line = line + $" -> ${kindText(target.kind)} ${target.name ?: ""} ${target.line}:${target.column} ${target.value ?: ""}"
+        }
+        this.lines = this.lines.append(line)
+        for group in node.groups {
+            val name = group.role.toString().removePrefix("Role.")
+            for child in group.nodes { this.show(child, name + ": ", indent + "  ") }
+        }
+    }
+}

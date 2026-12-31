@@ -1,0 +1,66 @@
+// 演算子の結びつきと改行
+print(2 + 3 * 4)            //> 14
+print((2 + 3) * 4)          //> 20
+print(20 - 5 - 3)           //> 12
+print(100 / 10 / 5)         //> 2
+print(17 % 5 * 2)           //> 4
+print(-2 * 3)               //> -6
+print(- -5)                 //> 5
+print(-(1 + 2))             //> -3
+print(7 - -2)               //> 9
+print(1 + 2 == 3)           //> true
+print(1 < 2 == true)        //> true
+print(1 < 2 && 3 > 4 || true)      //> true
+print(true || false && false)      //> true
+print((true || false) && false)    //> false
+print(!true || true)        //> true
+print(!(true || true))      //> false
+print(!false && !false)     //> true
+print(4 in 1 .. 2 + 3)      //> true
+print(5 in 1 ..< 2 + 3)     //> false
+print(0 .. 1 + 1)           //> 0..<2
+val none = null as Int?
+print(none ?: 1 + 2)        //> 3
+print((none ?: 1) + 2)      //> 3
+print(none ?: 3 > 2)        //> true
+print("a" + "b" == "ab")    //> true
+print("a" concat "b" + "c") //> abc
+print(3 is Int && "x" is String)   //> true
+print(1 + 1 is Int)         //> true
+print(true ? 1 : false ? 2 : 3)    //> 1
+print(false ? 1 : false ? 2 : 3)   //> 3
+print(true ? false ? 1 : 2 : 3)    //> 2
+print(1 > 2 ? "yes" : "no")        //> no
+print(if 1 > 2 then 10 else 20 + 1)     //> 21
+print((if 1 > 2 then 10 else 20) + 1)   //> 21
+print(-3.abs())             //> -3
+print((-3).abs())           //> 3
+print(1.5 + 2.0 * 2.0)      //> 5.5
+print(1_000 + 0_1)          //> 1001
+print([1, 2, 3] > 1 & [1, 2, 3] < 3)    //> [false, true, false]
+print([1, 2, 3] == 1 | [1, 2, 3] == 3)  //> [true, false, true]
+print([1, 2, 3] * 2 + 1)    //> [3, 5, 7]
+
+// 括弧の中では、改行しても式が続く
+print(1
+    + 2
+    * 3)                    //> 7
+val long = [
+    1,
+    2
+        + 3,
+    4,
+]
+print(long)                 //> [1, 5, 4]
+val sum = 1 +
+    2 +
+    3
+print(sum)                  //> 6
+val picked = (sum > 5
+    ? "big"
+    : "small")
+print(picked)               //> big
+// 改行の後の - と [ は、前の式の続きではない
+val before = 10
+val list = [before]
+if list[0] == 10 { print("ten") }       //> ten

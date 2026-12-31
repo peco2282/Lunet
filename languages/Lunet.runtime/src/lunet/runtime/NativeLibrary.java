@@ -317,7 +317,13 @@ public final class NativeLibrary {
                     return new Value.BoolValue(true);
                 }),
                 file(allowed, "io.fileExists", List.of(STRING), BOOL,
-                        a -> new Value.BoolValue(Files.isRegularFile(Path.of(s(a, 0))))),
+                        a -> {
+                            try {
+                                return new Value.BoolValue(Files.isRegularFile(Path.of(s(a, 0))));
+                            } catch (InvalidPathException noFile) {
+                                return new Value.BoolValue(false);
+                            }
+                        }),
                 file(allowed, "io.listFiles", List.of(STRING), STRINGS, a -> {
                     try (var entries = Files.list(Path.of(s(a, 0)))) {
                         return new Value.ArrayValue(entries.map(p -> p.getFileName().toString()).sorted()

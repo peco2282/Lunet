@@ -1,0 +1,12 @@
+// 引数のファイルを構文解析して、構文木を表示します（--allow-files が必要）。Java版との比較に使います
+import "node.ln"
+import "parser.ln"
+import "../stdlib/io.ln"
+
+for path in args() {
+    print("== " + path)
+    match parseProgram(path) {
+        Success(files) => for file in files { print(treeText(file)) }
+        Failure(errors) => print("error " + errors)
+    }
+}

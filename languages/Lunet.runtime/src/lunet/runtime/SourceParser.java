@@ -3,6 +3,7 @@ package lunet.runtime;
 import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -38,10 +39,15 @@ public final class SourceParser {
 
     enum Kind { NAME, INT, DOUBLE, STRING, TEMPLATE, SYMBOL, END }
 
-    record Token(Kind kind, String text, int line, int column, boolean newlineBefore, boolean spaceBefore) {}
+    record Token(Kind kind, String text, int line, int column, boolean newlineBefore, boolean spaceBefore) {
+        /** Whether this is the symbol or word; a string such as ")" is neither. */
+        boolean is(String symbol) {
+            return (kind == Kind.SYMBOL || kind == Kind.NAME) && text.equals(symbol);
+        }
+    }
 
     private final Path path;
-    private final List<Token> tokens;
+    private List<Token> tokens;
     private final SourceNode file = new SourceNode("File").with("name", "main");
     /** Top-level types and functions declared in this file, created before anything is parsed. */
     private final Map<String, SourceNode> ownTypes = new LinkedHashMap<>();
@@ -101,11 +107,16 @@ public final class SourceParser {
         }
         // imports come first, so they can be read before anything else is parsed
         int at = 0;
-        while (parser.tokens.get(at).text.equals("import") && parser.tokens.get(at + 1).kind == Kind.STRING) {
-            Path imported = path.resolveSibling(parser.tokens.get(at + 1).text).toAbsolutePath().normalize();
+        while (parser.tokens.get(at).is("import") && parser.tokens.get(at + 1).kind == Kind.STRING) {
+            Path imported;
+            try {
+                imported = path.resolveSibling(parser.tokens.get(at + 1).text).toAbsolutePath().normalize();
+            } catch (InvalidPathException error) {
+                throw new RuntimeError("Cannot read source file: " + error.getMessage());
+            }
             parser.imports.add(open(imported, modules));
             at += 2;
-            if (parser.tokens.get(at).text.equals(";")) at++;
+            if (parser.tokens.get(at).is(";")) at++;
         }
         return parser;
     }
@@ -139,8 +150,8 @@ public final class SourceParser {
         int braces = 0;
         for (int i = 0; i + 1 < tokens.size(); i++) {
             Token token = tokens.get(i);
-            if (token.kind == Kind.SYMBOL && token.text.equals("{")) braces++;
-            if (token.kind == Kind.SYMBOL && token.text.equals("}")) braces--;
+            if (token.kind == Kind.SYMBOL && token.is("{")) braces++;
+            if (token.kind == Kind.SYMBOL && token.is("}")) braces = Math.max(0, braces - 1);
             if (braces != 0 || token.kind != Kind.NAME) continue;
             Token name = tokens.get(i + 1);
             if (name.kind != Kind.NAME || KEYWORDS.contains(name.text)) continue;
@@ -157,7 +168,7 @@ public final class SourceParser {
             SourceNode stub = new SourceNode(kind).with("name", name.text);
             stub.line = name.line;
             stub.column = name.column;
-            Map<String, SourceNode> names = token.text.equals("fn") ? ownFunctions : ownTypes;
+            Map<String, SourceNode> names = token.is("fn") ? ownFunctions : ownTypes;
             if (names.put(name.text, stub) != null || (names == ownTypes && BUILT_IN_TYPES.contains(name.text))) {
                 throw error(name, "Duplicate " + (names == ownTypes ? "type" : "function") + " name: " + name.text);
             }
@@ -182,7 +193,7 @@ public final class SourceParser {
         ownFunctions.forEach((name, function) -> importName(functions, name, function));
         scopes.push(new HashMap<>());
         int imported = 0;
-        while (peek().text.equals("import") && peek().kind == Kind.NAME) {
+        while (peek().is("import") && peek().kind == Kind.NAME) {
             Token keyword = advance();
             Token target = advance();
             if (target.kind != Kind.STRING) throw error(target, "import needs a file name in quotes");
@@ -222,7 +233,7 @@ public final class SourceParser {
         for (position = start; peek().kind != Kind.END; position++) {
             Token token = peek();
             if (position > start && open.isEmpty() && token.newlineBefore && token.kind == Kind.NAME
-                    && !token.text.equals("else")) return;
+                    && !token.is("else")) return;
             if (token.kind != Kind.SYMBOL) continue;
             switch (token.text) {
                 case "{", "(", "[" -> open.push(token.text);
@@ -414,11 +425,11 @@ public final class SourceParser {
         Token token = peek();
         String word = token.kind == Kind.NAME ? token.text : "";
         if (Set.of("fn", "record", "class", "abstract", "interface", "fun", "enum", "native").contains(word)
-                && (!word.equals("fun") || next(1).text.equals("interface"))) {
+                && (!word.equals("fun") || next(1).is("interface"))) {
             if (!topLevel) throw error(token, "Functions and types can only be declared at the top level");
             return declaration();
         }
-        if (token.kind == Kind.SYMBOL && token.text.equals("{")) return block();
+        if (token.kind == Kind.SYMBOL && token.is("{")) return block();
         enter();
         SourceNode result = switch (word) {
             case "val" -> variable("VariableDeclaration");
@@ -438,8 +449,8 @@ public final class SourceParser {
                 advance();
                 if (!inFunction) throw error(token, "return is only allowed inside a function");
                 Token after = peek();
-                boolean bare = after.newlineBefore || after.kind == Kind.END || after.text.equals(";") || after.text.equals(",")
-                        || after.text.equals("}");
+                boolean bare = after.newlineBefore || after.kind == Kind.END || after.is(";") || after.is(",")
+                        || after.is("}");
                 yield new SourceNode("ReturnStatement").at(token)
                         .add("value", bare ? new SourceNode("UnitLiteral").at(token) : expression());
             }
@@ -467,7 +478,7 @@ public final class SourceParser {
     private void endStatement() {
         if (accept(";")) return;
         Token next = peek();
-        if (next.kind == Kind.END || next.text.equals("}") || next.newlineBefore) return;
+        if (next.kind == Kind.END || next.is("}") || next.newlineBefore) return;
         throw error(next, "Expected a new line or ';' before '" + next.text + "'");
     }
 
@@ -499,9 +510,9 @@ public final class SourceParser {
         }
         advance();
         if (target.kind.equals("Member") && !target.properties.containsKey("call")) {
-            SourceNode result = new SourceNode(operator.text.equals("??=") ? "NullCoalescingFieldAssignment" : "FieldAssignment")
+            SourceNode result = new SourceNode(operator.is("??=") ? "NullCoalescingFieldAssignment" : "FieldAssignment")
                     .at(start).with("name", target.property("name")).add("receiver", target.child("receiver"));
-            if (!operator.text.equals("=") && !operator.text.equals("??=")) {
+            if (!operator.is("=") && !operator.is("??=")) {
                 result.with("operator", operator.text).with("broadcast", "true");
             }
             return result.add("value", expression());
@@ -510,9 +521,9 @@ public final class SourceParser {
         if (!target.target.kind().equals("MutableVariableDeclaration")) {
             throw error(start, "Cannot assign to '" + start.text + "'; declare it with var");
         }
-        SourceNode statement = new SourceNode(operator.text.equals("??=") ? "NullCoalescingAssignment" : "AssignmentStatement")
+        SourceNode statement = new SourceNode(operator.is("??=") ? "NullCoalescingAssignment" : "AssignmentStatement")
                 .at(start).add("target", target);
-        if (!operator.text.equals("=") && !operator.text.equals("??=")) {
+        if (!operator.is("=") && !operator.is("??=")) {
             statement.with("operator", operator.text).with("broadcast", "true");
         }
         return statement.add("value", expression());
@@ -540,10 +551,10 @@ public final class SourceParser {
         enter();
         Token keyword = advance();
         SourceNode statement = new SourceNode("IfStatement").at(keyword).add("condition", expression()).add("body", block());
-        if (peek().text.equals("else") && peek().kind == Kind.NAME) {
+        if (peek().is("else") && peek().kind == Kind.NAME) {
             advance();
             // `else if` is an else block holding one if.
-            statement.add("elseBody", peek().text.equals("if")
+            statement.add("elseBody", peek().is("if")
                     ? new SourceNode("Block").at(peek()).add("statements", ifStatement())
                     : block());
         }
@@ -556,7 +567,7 @@ public final class SourceParser {
         SourceNode statement = new SourceNode("WhenStatement").at(keyword);
         expect("{");
         while (!accept("}")) {
-            if (peek().text.equals("else")) {
+            if (peek().is("else")) {
                 advance();
                 accept("->");
                 statement.add("elseBody", block());
@@ -582,7 +593,7 @@ public final class SourceParser {
         while (!accept("}")) {
             Token name = advance();
             if (name.kind != Kind.NAME) throw error(name, "Expected a case name");
-            if (name.text.equals("else")) {
+            if (name.is("else")) {
                 if (node.child("elseBody") != null) throw error(name, "Duplicate else");
                 expect("=>");
                 node.add("elseBody", caseBody());
@@ -601,7 +612,7 @@ public final class SourceParser {
     }
 
     private SourceNode caseBody() {
-        if (peek().kind == Kind.SYMBOL && peek().text.equals("{")) return block();
+        if (peek().kind == Kind.SYMBOL && peek().is("{")) return block();
         SourceNode block = new SourceNode("Block").at(peek());
         scopes.push(new HashMap<>());
         block.add("statements", statement(false));
@@ -612,7 +623,7 @@ public final class SourceParser {
     /** The names for the values of a case, as in `Circle(r)`. */
     private void bindings(SourceNode matchCase) {
         if (!accept("(")) return;
-        if (!peek().text.equals(")")) {
+        if (!peek().is(")")) {
             do {
                 Token binding = name();
                 SourceNode parameter = new SourceNode("Parameter").at(binding).with("name", binding.text);
@@ -638,7 +649,7 @@ public final class SourceParser {
         loops++;
         SourceNode body = block();
         loops--;
-        if (!peek().text.equals("while")) throw error(peek(), "Expected 'while' after a do block");
+        if (!peek().is("while")) throw error(peek(), "Expected 'while' after a do block");
         advance();
         return new SourceNode("DoWhileStatement").at(keyword).add("body", body).add("condition", expression());
     }
@@ -648,7 +659,7 @@ public final class SourceParser {
         Token name = name();
         SourceNode variable = new SourceNode("VariableDeclaration").at(name).with("name", name.text);
         if (accept(":")) variable.add("typeAnnotation", type());
-        if (!peek().text.equals("in")) throw error(peek(), "Expected 'in'");
+        if (!peek().is("in")) throw error(peek(), "Expected 'in'");
         advance();
         SourceNode statement = new SourceNode("ForStatement").at(keyword).add("variable", variable).add("iterable", expression());
         scopes.push(new HashMap<>());
@@ -712,10 +723,10 @@ public final class SourceParser {
         int start = position;
         do {
             String variance = "TypeParameter";
-            if (peek().text.equals("out") && next(1).kind == Kind.NAME) {
+            if (peek().is("out") && next(1).kind == Kind.NAME) {
                 variance = "OutTypeParameter";
                 advance();
-            } else if (peek().text.equals("in") && next(1).kind == Kind.NAME) {
+            } else if (peek().is("in") && next(1).kind == Kind.NAME) {
                 variance = "InTypeParameter";
                 advance();
             }
@@ -756,7 +767,7 @@ public final class SourceParser {
     private void parameters(SourceNode function, boolean allowDefaults) {
         expect("(");
         parentheses++;
-        if (!peek().text.equals(")")) {
+        if (!peek().is(")")) {
             do {
                 Token name = name();
                 SourceNode parameter = new SourceNode("Parameter").at(name).with("name", name.text);
@@ -803,7 +814,7 @@ public final class SourceParser {
             return;
         }
         Token next = peek();
-        if (!next.text.equals("{")) throw error(next, "Expected ':' and a result type, or a block");
+        if (!next.is("{")) throw error(next, "Expected ':' and a result type, or a block");
         function.add("returnType", new SourceNode("UnitType").at(next));
     }
 
@@ -834,14 +845,14 @@ public final class SourceParser {
     private void fields(SourceNode declaration, boolean allowMutable) {
         expect("(");
         parentheses++;
-        if (!peek().text.equals(")")) {
+        if (!peek().is(")")) {
             do {
                 String kind = "RecordField";
-                if (peek().text.equals("var")) {
+                if (peek().is("var")) {
                     if (!allowMutable) throw error(peek(), "Record fields cannot be var");
                     advance();
                     kind = "MutableField";
-                } else if (peek().text.equals("val")) advance();
+                } else if (peek().is("val")) advance();
                 Token name = name();
                 expect(":");
                 declaration.add("fields", new SourceNode(kind).at(name).with("name", name.text).add("typeAnnotation", type()));
@@ -852,7 +863,7 @@ public final class SourceParser {
     }
 
     private void interfaces(SourceNode declaration) {
-        if (!peek().text.equals("implements")) return;
+        if (!peek().is("implements")) return;
         advance();
         boolean bracketed = accept("[");
         do declaration.add("interfaces", supertype("InterfaceType"));
@@ -873,8 +884,8 @@ public final class SourceParser {
         if (!accept("{")) return;
         while (!accept("}")) {
             boolean override = false, isAbstract = false;
-            while (peek().text.equals("override") || peek().text.equals("abstract")) {
-                if (advance().text.equals("override")) override = true;
+            while (peek().is("override") || peek().is("abstract")) {
+                if (advance().is("override")) override = true;
                 else isAbstract = true;
             }
             expectWord("fn");
@@ -886,7 +897,7 @@ public final class SourceParser {
             parameters(method, false);
             if (accept(":")) method.add("returnType", type());
             else method.add("returnType", new SourceNode("UnitType").at(name));
-            boolean bodiless = !peek().text.equals("{") && !peek().text.equals("=") && !peek().text.equals("=>");
+            boolean bodiless = !peek().is("{") && !peek().is("=") && !peek().is("=>");
             if (isAbstract || (bodiless && declaration.kind.endsWith("InterfaceDeclaration"))) {
                 if (!bodiless) throw error(name, "An abstract method has no body");
                 method.kind = "AbstractMethodDeclaration";
@@ -917,8 +928,8 @@ public final class SourceParser {
         name();
         typeParameters(declaration);
         owner = declaration;
-        if (peek().text.equals("(")) fields(declaration, true);
-        if (peek().text.equals("extends")) {
+        if (peek().is("(")) fields(declaration, true);
+        if (peek().is("extends")) {
             advance();
             declaration.add("superType", supertype("ClassType"));
         }
@@ -946,7 +957,7 @@ public final class SourceParser {
         while (!accept("}")) {
             Token name = name();
             SourceNode entry = new SourceNode("EnumEntry").at(name).with("name", name.text);
-            if (peek().text.equals("(")) {
+            if (peek().is("(")) {
                 scopes.push(new HashMap<>());
                 parameters(entry, false);
                 scopes.pop();
@@ -969,7 +980,7 @@ public final class SourceParser {
         SourceNode result;
         if (accept("(")) {
             List<SourceNode> parameters = new ArrayList<>();
-            if (!peek().text.equals(")")) {
+            if (!peek().is(")")) {
                 do parameters.add(type());
                 while (accept(","));
             }
@@ -986,7 +997,7 @@ public final class SourceParser {
             result = namedType(advance());
         }
         // only an attached `?` belongs to the type; `x is Int ? a : b` has a conditional
-        while (peek().text.equals("?") && !peek().spaceBefore()) {
+        while (peek().is("?") && !peek().spaceBefore()) {
             advance();
             result = new SourceNode("NullableType").at(token).add("baseType", result);
         }
@@ -1054,7 +1065,7 @@ public final class SourceParser {
     private SourceNode expression() {
         enter();
         SourceNode result = conditional();
-        while (peek().text.equals("|>")) {
+        while (peek().is("|>")) {
             advance();
             result = pipeline(List.of(result));
         }
@@ -1074,7 +1085,7 @@ public final class SourceParser {
     private SourceNode conditional() {
         SourceNode condition = binary(1);
         Token token = peek();
-        if (!token.text.equals("?") || (token.newlineBefore && parentheses == 0)) return condition;
+        if (!token.is("?") || (token.newlineBefore && parentheses == 0)) return condition;
         advance();
         SourceNode result = new SourceNode("ConditionalExpression").at(token).add("condition", condition);
         parentheses++;
@@ -1094,7 +1105,7 @@ public final class SourceParser {
             int rank = token.kind == Kind.STRING || token.kind == Kind.TEMPLATE ? 0 : rank(token.text);
             if (rank < minimum) return left;
             advance();
-            if (token.text.equals("is")) {
+            if (token.is("is")) {
                 left = new SourceNode("TypeTestExpression").at(token).add("operand", left).add("type", type());
                 continue;
             }
@@ -1146,10 +1157,10 @@ public final class SourceParser {
             result = new SourceNode("NegateExpression").at(token).with("broadcast", "true").add("operand", unary());
         }
         else if (accept("!")) result = new SourceNode("LogicalNotExpression").at(token).add("operand", unary());
-        else if (token.kind == Kind.NAME && token.text.equals("async")) {
+        else if (token.kind == Kind.NAME && token.is("async")) {
             advance();
             result = new SourceNode("AsyncExpression").at(token).add("operand", expression());
-        } else if (token.kind == Kind.NAME && token.text.equals("await")) {
+        } else if (token.kind == Kind.NAME && token.is("await")) {
             advance();
             SourceNode operand = postfix(false);
             expectWord("as");
@@ -1165,32 +1176,32 @@ public final class SourceParser {
         while (true) {
             Token token = peek();
             boolean sameLine = !token.newlineBefore || parentheses > 0;
-            if (token.kind == Kind.SYMBOL && (token.text.equals(".") || token.text.equals("?."))) {
+            if (token.kind == Kind.SYMBOL && (token.is(".") || token.is("?."))) {
                 advance();
-                result = member(result, token.text.equals("?."));
-            } else if (token.kind == Kind.SYMBOL && token.text.equals("[") && sameLine) {
+                result = member(result, token.is("?."));
+            } else if (token.kind == Kind.SYMBOL && token.is("[") && sameLine) {
                 advance();
                 parentheses++;
                 SourceNode index = expression();
                 parentheses--;
                 expect("]");
                 result = new SourceNode("ArrayAccess").at(token).add("array", result).add("index", index);
-            } else if (token.kind == Kind.SYMBOL && token.text.equals("(") && sameLine) {
+            } else if (token.kind == Kind.SYMBOL && token.is("(") && sameLine) {
                 SourceNode call = new SourceNode("FunctionValueCall").at(token).add("function", result);
                 arguments(call, null);
                 result = call;
-            } else if (token.text.equals("?") && sameLine && next(1).text.equals("(") && !next(1).spaceBefore) {
+            } else if (token.is("?") && sameLine && next(1).is("(") && !next(1).spaceBefore) {
                 advance();
                 SourceNode call = new SourceNode("SafeFunctionValueCall").at(token).add("function", result);
                 arguments(call, null);
                 result = call;
-            } else if (token.text.equals("?") && sameLine && endsTry(next(1))) {
+            } else if (token.is("?") && sameLine && endsTry(next(1))) {
                 advance();
                 result = new SourceNode("TryExpression").at(token).add("operand", result);
-            } else if (allowCast && token.text.equals("as") && sameLine) {
+            } else if (allowCast && token.is("as") && sameLine) {
                 advance();
                 result = new SourceNode("CheckedCastExpression").at(token).add("operand", result).add("type", type());
-            } else if (token.text.equals("with") && sameLine && next(1).text.equals("{")) {
+            } else if (token.is("with") && sameLine && next(1).is("{")) {
                 advance();
                 result = update(result, token);
             } else {
@@ -1203,8 +1214,8 @@ public final class SourceParser {
     /** Whether `?` here propagates a failure rather than starting a conditional. */
     private static boolean endsTry(Token next) {
         return next.newlineBefore || next.kind == Kind.END
-                || Set.of(")", "]", "}", ",", ";", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
-                "&&", "||", "&", "|", "?:", "|>", "concat").contains(next.text);
+                || next.kind != Kind.STRING && next.kind != Kind.TEMPLATE && Set.of(")", "]", "}", ",", ";", ":", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
+                "&&", "||", "&", "|", "?:", "|>", "concat", "then", "else").contains(next.text);
     }
 
     private SourceNode update(SourceNode receiver, Token at) {
@@ -1227,7 +1238,7 @@ public final class SourceParser {
         if (name.kind != Kind.NAME) throw error(name, "Expected a member name");
         SourceNode member = new SourceNode("Member").at(name).with("name", name.text).add("receiver", receiver);
         if (safe) member.with("safe", "true");
-        if (peek().text.equals("<") && !peek().spaceBefore) {
+        if (peek().is("<") && !peek().spaceBefore) {
             List<SourceNode> arguments = attempt(() -> {
                 SourceNode holder = new SourceNode("Holder");
                 typeArguments(holder);
@@ -1237,7 +1248,7 @@ public final class SourceParser {
             });
             if (arguments != null) arguments.forEach(argument -> member.add("typeArguments", argument));
         }
-        if (peek().text.equals("(") && (!peek().newlineBefore || parentheses > 0)) {
+        if (peek().is("(") && (!peek().newlineBefore || parentheses > 0)) {
             member.with("call", "true");
             arguments(member, null);
         }
@@ -1248,9 +1259,9 @@ public final class SourceParser {
     private void arguments(SourceNode call, SourceNode function) {
         expect("(");
         parentheses++;
-        if (!peek().text.equals(")")) {
+        if (!peek().is(")")) {
             do {
-                if (peek().kind == Kind.NAME && next(1).text.equals("=")) {
+                if (peek().kind == Kind.NAME && next(1).is("=")) {
                     Token name = advance();
                     advance();
                     if (function == null) throw error(name, "Named arguments work only when calling a function by name");
@@ -1289,8 +1300,8 @@ public final class SourceParser {
             advance();
             return template(token);
         }
-        if (token.text.equals("(") && token.kind == Kind.SYMBOL) return parenthesized();
-        if (token.text.equals("[") && token.kind == Kind.SYMBOL) {
+        if (token.is("(") && token.kind == Kind.SYMBOL) return parenthesized();
+        if (token.is("[") && token.kind == Kind.SYMBOL) {
             advance();
             SourceNode array = new SourceNode("ArrayLiteral").at(token);
             parentheses++;
@@ -1304,7 +1315,7 @@ public final class SourceParser {
             parentheses--;
             return array;
         }
-        if (token.text.equals("::")) {
+        if (token.is("::")) {
             advance();
             return reference(token);
         }
@@ -1317,7 +1328,7 @@ public final class SourceParser {
             case "null" -> {
                 advance();
                 SourceNode literal = new SourceNode("NullLiteral").at(token);
-                if (peek().text.equals("as")) {
+                if (peek().is("as")) {
                     advance();
                     literal.add("type", type());
                 }
@@ -1341,7 +1352,7 @@ public final class SourceParser {
             }
             case "collect", "taskScope" -> {
                 advance();
-                SourceNode scope = new SourceNode(token.text.equals("collect") ? "CollectExpression" : "TaskScopeExpression")
+                SourceNode scope = new SourceNode(token.is("collect") ? "CollectExpression" : "TaskScopeExpression")
                         .at(token);
                 expectWord("as");
                 scope.add("resultType", type());
@@ -1362,7 +1373,7 @@ public final class SourceParser {
         if (KEYWORDS.contains(token.text)) throw error(token, "Expected a value");
         advance();
         // `function<(Int) -> Int> { ... }` states the type of a lambda where nothing else does
-        if (token.text.equals("function") && peek().text.equals("<") && !declared(token.text)
+        if (token.is("function") && peek().is("<") && !declared(token.text)
                 && !functions.containsKey(token.text)) return typedLambda(token);
         return named(token);
     }
@@ -1377,15 +1388,15 @@ public final class SourceParser {
         SourceNode function = functions.get(token.text);
         if (function != null) {
             SourceNode call = new SourceNode("FunctionCall").at(token).to(function);
-            if (peek().text.equals("<")) {
+            if (peek().is("<")) {
                 typeArguments(call);
                 call.kind = "GenericFunctionCall";
             }
-            if (!peek().text.equals("(")) throw error(token, "Call '" + token.text + "' with (), or refer to it with ::");
+            if (!peek().is("(")) throw error(token, "Call '" + token.text + "' with (), or refer to it with ::");
             arguments(call, function);
             return call;
         }
-        if (peek().text.equals("(")) throw error(token, "Unknown function: " + token.text);
+        if (peek().is("(")) throw error(token, "Unknown function: " + token.text);
         throw error(token, "Unknown variable: " + token.text);
     }
 
@@ -1397,7 +1408,7 @@ public final class SourceParser {
             expect(".");
             Token entry = name();
             SourceNode value = new SourceNode("EnumValue").at(token).with("name", entry.text).add("type", type);
-            if (peek().text.equals("(")) arguments(value, null);
+            if (peek().is("(")) arguments(value, null);
             return value;
         }
         if (type.kind.equals("InterfaceType")) {
@@ -1448,7 +1459,7 @@ public final class SourceParser {
         parentheses--;
         expect(")");
         if (values.size() == 1) return values.get(0);
-        if (!peek().text.equals("|>")) throw error(peek(), "Expected '|>' after a list of values");
+        if (!peek().is("|>")) throw error(peek(), "Expected '|>' after a list of values");
         advance();
         return pipeline(values);
     }
@@ -1462,14 +1473,14 @@ public final class SourceParser {
         }
         if (at >= tokens.size() - 1) return false;
         Token after = tokens.get(at + 1);
-        if (after.text.equals("=>")) return true;
-        if (!after.text.equals(":")) return false;
+        if (after.is("=>")) return true;
+        if (!after.is(":")) return false;
         // `c ? (a) : b` also has a colon here, so the type must be followed by a body
         int start = position;
         position = at + 2;
         Boolean result = attempt(() -> {
             type();
-            return peek().text.equals("=>") || peek().text.equals("{");
+            return peek().is("=>") || peek().is("{");
         });
         position = start;
         return result != null && result;
@@ -1480,7 +1491,7 @@ public final class SourceParser {
         scopes.push(new HashMap<>());
         expect("(");
         parentheses++;
-        if (!peek().text.equals(")")) {
+        if (!peek().is(")")) {
             do {
                 Token name = name();
                 SourceNode parameter = new SourceNode("Parameter").at(name).with("name", name.text);
@@ -1497,7 +1508,7 @@ public final class SourceParser {
         inFunction = true;
         loops = 0;
         boolean arrow = accept("=>");
-        if (peek().text.equals("{")) body.add("body", block());
+        if (peek().is("{")) body.add("body", block());
         else if (arrow) body.add("expressionBody", expression());
         else throw error(peek(), "Expected '=>' or '{'");
         inFunction = outerFunction;
@@ -1513,7 +1524,7 @@ public final class SourceParser {
         int start = position;
         SourceNode type = name.kind == Kind.NAME && types.containsKey(name.text) && !declared(name.text)
                 ? attempt(() -> namedType(advance())) : null;
-        if (type != null && !peek().text.equals(".")) {
+        if (type != null && !peek().is(".")) {
             position = start;
             type = null;
         }
@@ -1530,8 +1541,8 @@ public final class SourceParser {
             return new SourceNode("FunctionReference").at(token).to(functions.get(name.text));
         }
         SourceNode chain = primary();
-        while (peek().text.equals(".") || peek().text.equals("?.")) {
-            boolean safe = advance().text.equals("?.");
+        while (peek().is(".") || peek().is("?.")) {
+            boolean safe = advance().is("?.");
             chain = member(chain, safe);
         }
         if (!chain.kind.equals("Member") || chain.properties.containsKey("call")) {
@@ -1550,7 +1561,7 @@ public final class SourceParser {
     private SourceNode match(Token token) {
         SourceNode subject = postfix(false);
         SourceNode resultType = null;
-        if (peek().text.equals("as")) {
+        if (peek().is("as")) {
             advance();
             resultType = type();
         }
@@ -1560,7 +1571,7 @@ public final class SourceParser {
         parentheses++;
         while (!accept("}")) {
             Token name = advance();
-            if (name.text.equals("else")) {
+            if (name.is("else")) {
                 expect("=>");
                 node.add("elseValue", expression());
             } else {
@@ -1616,22 +1627,31 @@ public final class SourceParser {
     /** An expression inside a template, read with the same names as the text around it. */
     private SourceNode embedded(String source, Token at) {
         List<Token> inner = new ArrayList<>();
-        for (Token t : tokenize(source)) {
+        List<Token> found;
+        try {
+            found = tokenize(source);
+        } catch (RuntimeError error) {
+            // its position is counted from the start of the expression
+            Matcher position = POSITION.matcher(error.getMessage());
+            throw position.matches() ? error(at, position.group(3)) : error;
+        }
+        for (Token t : found) {
             inner.add(new Token(t.kind, t.text, at.line, at.column, false, t.spaceBefore));
         }
-        List<Token> outer = new ArrayList<>(tokens);
+        List<Token> outer = tokens;
         int start = position, depth = parentheses;
-        tokens.clear();
-        tokens.addAll(inner);
+        tokens = inner;
         position = 0;
         parentheses = 1;
-        SourceNode result = expression();
-        if (peek().kind != Kind.END) throw error(at, "Unexpected text inside ${}");
-        tokens.clear();
-        tokens.addAll(outer);
-        position = start;
-        parentheses = depth;
-        return result;
+        try {
+            SourceNode result = expression();
+            if (peek().kind != Kind.END) throw error(at, "Unexpected text inside ${}");
+            return result;
+        } finally {
+            tokens = outer;
+            position = start;
+            parentheses = depth;
+        }
     }
 
     // ---- tokens ----

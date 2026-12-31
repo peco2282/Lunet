@@ -1,0 +1,66 @@
+// record、class、interface、enum と match
+record Point(x: Int, val y: Int) {
+    fn sum(): Int = this.x + this.y
+    fn plus(other: Point): Point { return Point(this.x + other.x, this.y + other.y) }
+}
+val p = Point(1, 2)
+print(p.sum())              //> 3
+print(p.plus(Point(10, 20)).sum())          //> 33
+print((p with { y = 5 }).y) //> 5
+print(p with { x = 7, y = 8 } == Point(7, 8))           //> true
+val total = ::p.sum
+print(total())              //> 3
+val unbound = ::Point.sum
+print(unbound(Point(4, 5))) //> 9
+print(::Point(6, 7).sum)    //> <function>
+
+interface Named { fn name(): String
+    fn hello(): String = "hello " + this.name() }
+interface Counted { fn count(): Int }
+abstract class Animal(val label: String) implements Named {
+    abstract fn legs(): Int
+    override fn name(): String = this.label
+}
+class Dog(var barks: Int) extends Animal implements Counted {
+    override fn legs(): Int = 4;
+    override fn count(): Int = this.barks
+    fn bark() { this.barks += 1 }
+}
+val dog = Dog("Pochi", 0)
+dog.bark(); dog.bark()
+dog.barks *= 10
+print(dog.barks)            //> 20
+print(dog.hello())          //> hello Pochi
+print($"${dog.legs()} ${dog.count()}")      //> 4 20
+print(dog is Named)         //> true
+
+fun interface Mapper<T> { fn apply(value: T): T }
+val triple = Mapper<Int> { (x) => x * 3 }
+print(triple.apply(5))      //> 15
+
+record Pair<A, B>(first: A, second: B)
+fn swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair<B, A>(p.second, p.first)
+print(swap(Pair<Int, String>(1, "one")).first)          //> one
+class Box<T: Any>(var value: T) { fn replaced<U>(other: U): Box<U> = Box<U>(other) }
+print(Box<Int>(1).replaced<String>("s").value)          //> s
+
+enum Shape { Circle(r: Int), Rect(w: Int, h: Int); Empty }
+fn area(s: Shape): Int = match s { Circle(r) => 3 * r * r, Rect(w, h) => w * h, Empty => 0 }
+print([Shape.Circle(2), Shape.Rect(3, 4), Shape.Empty].map((s) => area(s)))     //> [12, 12, 0]
+match Shape.Rect(1, 2) {
+    Circle => print("circle")
+    Rect(w: Int, h) => {
+        val sum = w + h
+        print(sum)          //> 3
+    }
+    else => print("else")
+}
+enum Tree { Leaf(value: Int), Node(left: Tree, right: Tree) }
+fn weigh(t: Tree): Int = match t {
+    Leaf(v) => v
+    Node(l, r) => weigh(l) + weigh(r)
+}
+print(weigh(Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)))))    //> 6
+enum Option<T> { Some(value: T), None }
+val some = Option<Int>.Some(4)
+print(match some { Some(v) => v + 1, None => 0 })       //> 5

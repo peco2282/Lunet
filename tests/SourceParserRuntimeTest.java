@@ -117,6 +117,8 @@ public final class SourceParserRuntimeTest {
         value("fn f(n: Int): Int { if n > 0 { return 1 } else { return 2 } }\nval r = f(0)", "r", "2");
         value("fn f(): Int { while true { while true { break }\n return 3 } }\nval r = f()", "r", "3");
 
+        textLikeSymbols();
+        mistakes();
         numbersAndUnit();
         arrays();
         shapes();
@@ -528,6 +530,47 @@ public final class SourceParserRuntimeTest {
         new Interpreter(100_000, 128, printed::add).executeFile(SourceParser.parse(source));
         VmRuntimeTest.same(source);
         return printed;
+    }
+
+    /** Mistakes that people make, with the place where they should be told of them. */
+    private static void mistakes() {
+        fails("print(1", "Line 1, column 8: Expected ')'");
+        fails("val a = [1, 2\nprint(a)", "Line 2, column 1: Expected ']'");
+        fails("if true {\n  print(1)\n", "Line 3, column 1: Missing '}'");
+        fails("if (1 == 1) print(1)", "Line 1, column 13: Expected '{'");
+        fails("val a = 1\na = 2", "Line 2, column 1: Cannot assign to 'a'; declare it with var");
+        fails("val a 1", "Line 1, column 7: Expected '='");
+        fails("val a: Integer = 1", "Line 1, column 8: Expected a type, but 'Integer' is not one");
+        fails("val val = 1", "Line 1, column 5: Expected a name");
+        fails("fn f(a) : Int = 1", "Line 1, column 7: Expected ':'");
+        fails("fn f() = 1", "Line 1, column 8: Expected ':' and a result type, or a block");
+        fails("fn f(): Int {\n  fn g(): Int = 1\n}", "Line 2, column 3: Functions and types can only be declared at the top level");
+        fails("fn f(): Int = 1\nval a = f", "Line 2, column 9: Call 'f' with ()");
+        fails("var a = 1\na++", "Line 2, column 1: Expected a statement");
+        fails("print(1) print(2)", "Line 1, column 10: Expected a new line or ';' before 'print'");
+        fails("val a = 1 +", "Line 1, column 12: Expected a value");
+        fails("val a = 1 === 1", "Line 1, column 13: Expected a value");
+        fails("for (i in 0 ..< 3) { }", "Line 1, column 5: Expected a name");
+        fails("val a = true\n    && false", "Line 2, column 5: Expected a statement");
+        fails("print(\"a)\nprint(1)", "Line 1, column 7: Unterminated string");
+        fails("else { }", "Line 1, column 1: Expected a value");
+        fails("val f = (x) = x", "Line 1, column 10: Unknown variable: x");
+        fails("print(1)\nreturn", "Line 2, column 1: return is only allowed inside a function");
+        // every statement with a mistake is told, once each
+        fails("val a = b\nprint(a)\nval c = d", "Line 1, column 9: Unknown variable: b\nLine 3, column 9: Unknown variable: d");
+    }
+
+    /** A string is never a bracket, an operator or a word, whatever it says. */
+    private static void textLikeSymbols() {
+        value("fn f(s: String): String = s\nval r = f(\")\")", "r", ")");
+        value("val c = true\nval r = c ? \"+\" : \"-\"", "r", "+");
+        value("val r = [\"]\", \"(\"]", "r", "[], (]");
+        fails("val a = 1 \"}\"", "Line 1, column 11: Expected a new line");
+        value("fn f(): Result<Int, String> = Success(1)\nfn g(b: Bool): Result<Int, String> { return Success(if b then f()? else 2) }\nval r = g(true)",
+                "r", "Success(1)");
+        fails("val n = 1\nprint($\"a ${1a}\")", "Line 2, column 7: Invalid number: 1a");
+        fails("val n = 1\nprint($\"${nope}\")", "Line 2, column 7: Unknown variable: nope");
+        fails("}\nfn f(): Int = 1", "Line 1, column 1: Expected a statement");
     }
 
     private static void value(String expression, String expected) {

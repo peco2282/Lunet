@@ -198,7 +198,7 @@ while node != null { node = node.next }
 - `if c then a else b`も書けます。
 - nullは、型が決まらない場所では`null as Int?`と書きます。
 - `as`は実行時に検査するキャストです。`??=`と`?.`は[言語仕様](LANGUAGE_SPEC.md)のとおりです。
-- `x?`は`Result`の失敗をそのまま返します。
+- `x?`は`Result`の失敗をそのまま返します。`if c then f()? else 2`や`c ? f()? : 2`とも書けます。
 - `collect as Array<Int> { yield 1 }`、`async 式`、`await t as Int`、`taskScope as Int { … yield v }`。
 
 ### 組み込みのメンバー
