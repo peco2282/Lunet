@@ -413,7 +413,7 @@ class FunctionWriter(val writer: Writer, val number: Int, val function: Code, va
         val handlers = this.function.handlers
         val unknown: Array<Int> = []
         var before = (0 ..< steps.length + 1).map((i) => unknown)
-        before = before.updated(0, (0 .. this.function.doubles).map((i) => 0))
+        before = before.updated(0, (0 ..< this.function.doubles).map((i) => 0))
         var pending = [0]
         while pending.length > 0 {
             val i = pending[pending.length - 1]
