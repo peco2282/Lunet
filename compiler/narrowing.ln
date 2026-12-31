@@ -1,0 +1,266 @@
+// 条件による型の絞り込み。`if a != null` や `a is T` の中で、a の型を狭めます
+import "lexer.ln"
+import "node.ln"
+import "types.ln"
+
+/** 式を包むノードの数の上限 */
+val maxOwners = 128
+val branching = [Kind.IfStatement, Kind.WhenStatement, Kind.WhenBranch, Kind.MatchStatement, Kind.EnumCase,
+    Kind.ConditionalExpression, Kind.IfExpression]
+val loops = [Kind.WhileStatement, Kind.DoWhileStatement, Kind.ForStatement]
+val literals = [Kind.IntLiteral, Kind.StringLiteral, Kind.BoolLiteral, Kind.DoubleLiteral]
+
+/** As は `is` で分かった型、Present は宣言した型から null を除いたもの */
+enum Narrowed { Unchanged, Present, As(type: Node) }
+
+/** 真と分かっている条件と、偽と分かっている条件 */
+class Facts(var truths: Array<Node>, var falsehoods: Array<Node>) {
+    fn know(condition: Node?, truth: Bool) {
+        if condition == null { return }
+        if truth { this.truths = this.truths.append(condition) } else { this.falsehoods = this.falsehoods.append(condition) }
+    }
+}
+
+/** 使っている場所を包むノードを順にたどり、そこまで来たときに成り立つ条件を集めます */
+fn narrowed(reference: Node): Result<Narrowed, SourceError> {
+    val root = pathRoot(reference)
+    if root == null { return Success(Narrowed.Unchanged) }
+    if root.kind != Kind.VariableDeclaration && root.kind != Kind.MutableVariableDeclaration &&
+            root.kind != Kind.Parameter && root.kind != Kind.ThisExpression { return Success(Narrowed.Unchanged) }
+    val assignments = root.assignments
+    var inLambda = false
+    var inDefer = false
+    var child = reference
+    for _ in 0 ..< maxOwners {
+        val owner = child.parent
+        if owner == null { return Success(Narrowed.Unchanged) }
+        if owner.kind == Kind.LambdaBody { inLambda = true }
+        if child.kind == Kind.DeferStatement { inDefer = true }
+        val facts = Facts([], [])
+        addFacts(owner, child, assignments, facts)
+        if facts.truths.length > 0 || facts.falsehoods.length > 0 {
+            // var は、調べてから使うまでに代入がなければ絞り込みます。関数やラムダが代入するものは、
+            // どの呼び出しで変わるか分からないので、絞り込みません
+            if assignments.any((each) => assignedByCall(each, root)) { return Success(Narrowed.Unchanged) }
+            // defer の中は、そのブロックのほかの文がすべて終わってから動きます
+            val stable = assignments.length == 0 || (!inLambda && (if inDefer then !assignedWithin(owner, assignments)
+                else undisturbed(child, reference, assignments)))
+            val found = if stable then prove(facts, reference) else Narrowed.Unchanged
+            match found {
+                Unchanged => {}
+                else => return Success(found)
+            }
+        }
+        child = owner
+    }
+    return problem("Flow type inference nesting limit exceeded")
+}
+
+/** owner の中の child に来たときに成り立っている条件 */
+fn addFacts(owner: Node, child: Node, assignments: Array<Node>, facts: Facts) {
+    val kind = owner.kind
+    if kind == Kind.Block || kind == Kind.File {
+        val statements = owner.children(Role.Statements)
+        // clear から child までには、代入がありません
+        var clear = statements.indexOf(child)
+        var at = clear
+        while at > 0 {
+            at -= 1
+            val previous = statements[at]
+            if previous.kind != Kind.WhenStatement && previous.kind != Kind.IfStatement { continue }
+            while assignments.length > 0 && clear > at {
+                clear -= 1
+                if assignedWithin(statements[clear], assignments) { return }
+            }
+            if previous.kind == Kind.WhenStatement {
+                // 必ず抜ける枝が続くあいだは、その条件が成り立たなかったと分かります
+                for branch in previous.children(Role.Branches) {
+                    if !leaves(branch.child(Role.Body)) { break }
+                    facts.know(branch.child(Role.Condition), false)
+                }
+            } else {
+                val condition = previous.child(Role.Condition)
+                if leaves(previous.child(Role.Body)) { facts.know(condition, false) }
+                if leaves(previous.child(Role.ElseBody)) { facts.know(condition, true) }
+            }
+        }
+    } else if kind == Kind.WhenBranch || kind == Kind.WhileStatement {
+        if owner.child(Role.Body) == child { facts.know(owner.child(Role.Condition), true) }
+    } else if kind == Kind.WhenStatement {
+        val branches = owner.children(Role.Branches)
+        val at = branches.indexOf(child)
+        for branch in branches[0 ..< (at >= 0 ? at : branches.length)] { facts.know(branch.child(Role.Condition), false) }
+    } else if kind == Kind.IfStatement {
+        if owner.child(Role.Body) == child { facts.know(owner.child(Role.Condition), true) }
+        if owner.child(Role.ElseBody) == child { facts.know(owner.child(Role.Condition), false) }
+    } else if kind == Kind.ConditionalExpression || kind == Kind.IfExpression {
+        if owner.child(Role.TrueValue) == child { facts.know(owner.child(Role.Condition), true) }
+        if owner.child(Role.FalseValue) == child { facts.know(owner.child(Role.Condition), false) }
+    } else if kind == Kind.LogicalBinaryExpression && owner.child(Role.Right) == child {
+        facts.know(owner.child(Role.Left), owner.operator == "&&")
+    }
+}
+
+/** 条件を分解しながら、reference について分かることを探します。真の条件を先に見て、`is` で分かる型を優先します */
+fn prove(facts: Facts, reference: Node): Narrowed {
+    var present = false
+    var nextTruth = 0
+    var nextFalsehood = 0
+    while nextTruth < facts.truths.length || nextFalsehood < facts.falsehoods.length {
+        val truth = nextTruth < facts.truths.length
+        val condition = if truth then facts.truths[nextTruth] else facts.falsehoods[nextFalsehood]
+        if truth { nextTruth += 1 } else { nextFalsehood += 1 }
+        if proves(presentOperand(condition, truth), reference) { present = true }
+        val inner = condition.child(Role.Operand)
+        if condition.kind == Kind.TypeTestExpression {
+            val type = condition.child(Role.Type)
+            if truth && inner != null && type != null && samePath(reference, inner) { return Narrowed.As(type) }
+        } else if condition.kind == Kind.LogicalNotExpression {
+            facts.know(inner, !truth)
+        } else if condition.kind == Kind.LogicalBinaryExpression && condition.operator == (truth ? "&&" : "||") {
+            facts.know(condition.child(Role.Left), truth)
+            facts.know(condition.child(Role.Right), truth)
+        }
+    }
+    return present ? Narrowed.Present : Narrowed.Unchanged
+}
+
+/** 条件の真偽から、null でないと分かる式 */
+fn presentOperand(condition: Node, truth: Bool): Node? {
+    val equal = condition.operator == "=="
+    if condition.kind == Kind.NullCheckExpression {
+        return if equal != truth then condition.child(Role.Operand) else null
+    }
+    if condition.kind == Kind.TypeTestExpression {
+        val type = condition.child(Role.Type)
+        return if truth && type != null && type.kind != Kind.NullableType then condition.child(Role.Operand) else null
+    }
+    if condition.kind == Kind.ComparisonExpression {
+        if !(truth && equal || !truth && condition.operator == "!=") { return null }
+        if literal(condition.child(Role.Right)) { return condition.child(Role.Left) }
+        if literal(condition.child(Role.Left)) { return condition.child(Role.Right) }
+    }
+    return null
+}
+
+fn literal(node: Node?): Bool = node != null && literals.contains(node.kind)
+
+/** 変わらないフィールドだけをたどる `a.b.c` の、もとの変数か this。ほかの式は null */
+fn pathRoot(access: Node): Node? {
+    var at: Node? = access
+    while at != null {
+        if at.kind == Kind.VariableReference { return at.target }
+        if at.kind == Kind.ThisExpression { return at }
+        val field = at.target
+        if at.kind != Kind.RecordFieldAccess || field == null { return null }
+        if field.kind == Kind.MutableField { return null }
+        at = at.child(Role.Receiver)
+    }
+    return null
+}
+
+/** 2つの式が、同じ変数か同じフィールドの並びを読むか */
+fn samePath(first: Node, second: Node): Bool {
+    var subject: Node? = first
+    var candidate: Node? = second
+    while subject != null && candidate != null {
+        if subject.kind == Kind.VariableReference {
+            return candidate.kind == Kind.VariableReference && candidate.target == subject.target
+        }
+        if subject.kind == Kind.ThisExpression { return candidate.kind == Kind.ThisExpression }
+        if candidate.kind != Kind.RecordFieldAccess && candidate.kind != Kind.SafeFieldAccess { return false }
+        if candidate.target != subject.target { return false }
+        subject = subject.child(Role.Receiver)
+        candidate = candidate.child(Role.Receiver)
+    }
+    return false
+}
+
+/** `a?.b?.c` が null でなければ、途中の a も a?.b も null ではありません */
+fn proves(present: Node?, subject: Node): Bool {
+    var at = present
+    while at != null {
+        if samePath(subject, at) { return true }
+        if at.kind == Kind.SafeFieldAccess || at.kind == Kind.SafeMethodCall || at.kind == Kind.SafeMethodReference {
+            at = at.child(Role.Receiver)
+        } else if at.kind == Kind.SafeFunctionValueCall {
+            at = at.child(Role.Function)
+        } else { return false }
+    }
+    return false
+}
+
+/** ブロックの最後まで進むことがなく、必ず return か break か continue で抜けるか */
+fn leaves(block: Node?): Bool {
+    if block == null { return false }
+    val statements = block.children(Role.Statements)
+    if statements.length == 0 { return false }
+    val last = statements[statements.length - 1]
+    if last.kind == Kind.ReturnStatement || last.kind == Kind.BreakStatement || last.kind == Kind.ContinueStatement {
+        return true
+    }
+    if last.kind == Kind.IfStatement { return leaves(last.child(Role.Body)) && leaves(last.child(Role.ElseBody)) }
+    if last.kind == Kind.WhenStatement {
+        return leaves(last.child(Role.ElseBody)) &&
+            last.children(Role.Branches).all((branch) => leaves(branch.child(Role.Body)))
+    }
+    if last.kind == Kind.MatchStatement {
+        val otherwise = last.child(Role.ElseBody)
+        return (otherwise == null || leaves(otherwise)) &&
+            last.children(Role.Cases).all((each) => leaves(each.child(Role.Body)))
+    }
+    return false
+}
+
+fn within(node: Node, region: Node): Bool {
+    var at: Node? = node
+    while at != null {
+        if at == region { return true }
+        at = at.parent
+    }
+    return false
+}
+
+fn assignedWithin(region: Node, assignments: Array<Node>): Bool =
+    assignments.length > 0 && assignments.any((each) => within(each, region))
+
+/** region の始まりから、その中の use までのあいだに、代入が起こらないか */
+fn undisturbed(region: Node, use: Node, assignments: Array<Node>): Bool =
+    assignments.all((each) => !within(each, region) || comesAfter(each, region, use))
+
+fn comesAfter(assignment: Node, region: Node, use: Node): Bool {
+    // 両方を含むいちばん内側のノードと、その中で use のある部分
+    var below = use
+    var common = use
+    while !within(assignment, common) {
+        below = common
+        common = common.parent ?: region
+    }
+    // 外側のループは、代入の後で use に戻ってきます。for がたどる値だけは、はじめに1度しか読みません
+    val once = common.kind == Kind.ForStatement && common.child(Role.Iterable) == below
+    var at = common
+    while true {
+        if loops.contains(at.kind) && !(once && at == common) { return false }
+        if at == region { break }
+        at = at.parent ?: region
+    }
+    // 代入する値は代入より先に、条件は枝より先に計算します。枝は1つしか選ばれません
+    if common == assignment || once || branching.contains(common.kind) { return true }
+    if common.kind != Kind.Block { return false }
+    for statement in common.children(Role.Statements) {
+        if statement == below { return true }
+        if within(assignment, statement) { return false }
+    }
+    return true
+}
+
+fn assignedByCall(assignment: Node, declaration: Node): Bool {
+    val home = declaration.parent
+    var at: Node? = assignment
+    while at != null {
+        if at == home { return false }
+        if isCallable(at) { return true }
+        at = at.parent
+    }
+    return false
+}

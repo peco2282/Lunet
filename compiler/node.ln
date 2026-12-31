@@ -22,16 +22,25 @@ enum Kind {
     FunctionCall, GenericFunctionCall, PipelineCall, FunctionValueCall, SafeFunctionValueCall, NamedArgument,
     RecordConstruction, ClassConstruction, EnumValue, LambdaExpression, FunctionLambdaExpression, LambdaBody,
     FunctionReference, MethodReference, SafeMethodReference, UnboundMethodReference,
-    SuccessExpression, FailureExpression, AsyncExpression, AwaitExpression, CollectExpression, TaskScopeExpression
+    SuccessExpression, FailureExpression, AsyncExpression, AwaitExpression, CollectExpression, TaskScopeExpression,
+    // ここから下は、型が分かってから決まる種類で、型検査が作ります
+    RecordFieldAccess, SafeFieldAccess, MethodCall, SafeMethodCall, NullCheckExpression, ResultMatchExpression, MaskNot,
+    ToStringExpression, StringTrim, StringLowercase, StringUppercase, StringLength, StringIsBlank, StringChars,
+    StringStartsWith, StringEndsWith, StringContains, StringRemovePrefix, StringRemoveSuffix, StringRepeat, StringSplit,
+    IntAbsolute, IntSign, NumberOperation,
+    ArrayLength, ArrayReduction, ArrayReverse, ArrayDistinct, ArraySorted, ArrayMap, ArrayFilter, ArrayAny, ArrayAll,
+    ArrayFind, ArrayFold, ArrayJoin, ArrayAppend, ArrayConcat, ArrayUpdated, ArraySlice, ArrayIndexOf, ArrayTranspose,
+    ArrayNumeric, ArrayAggregate, ArrayColumn, ArrayFlatten, ArrayReshape, ArraySelect, ArrayExtra,
+    ResultMap, ResultMapError, ResultFlatMap, ResultUnwrapOr
 }
 
 /** 子が親の中で果たす役割 */
 enum Role {
     Arguments, Array, BaseType, Bindings, Body, Branches, Cases, Condition, DefaultValue, ElementType, Elements,
-    ElseBody, ElseValue, End, Entries, Expression, ExpressionBody, FalseValue, Fields, Function, Implementation,
-    Index, Interfaces, Iterable, Left, Methods, Operand, ParameterTypes, Params, Parts, Receiver, ResultType,
-    ReturnType, Right, Start, Statements, Subject, SuperType, Target, TrueValue, Type, TypeAnnotation,
-    TypeArguments, TypeParameters, Updates, UpperBound, Value, Variable
+    ElseBody, ElseValue, End, Entries, Expression, ExpressionBody, FailureHandler, FalseValue, Fields, Function,
+    Implementation, Index, Initial, Interfaces, Iterable, Left, Methods, Operand, Other, ParameterTypes, Params, Parts,
+    Receiver, ResultType, ReturnType, Right, Start, Statements, Subject, SuccessHandler, SuperType, Target, TrueValue,
+    Type, TypeAnnotation, TypeArguments, TypeParameters, Updates, UpperBound, Value, Variable
 }
 
 /** 同じ役割の子の並び */
@@ -40,10 +49,14 @@ class Children(val role: Role, var nodes: Array<Node>) {
 
 /**
  * line と column は書かれた場所。target は、参照が指す宣言です。
- * value はリテラルの値、native fn の対象、File のファイル名、operator は演算子です。
+ * value はリテラルの値、native fn の対象、File のファイル名、operator は演算子か、組み込みの操作の名前です。
+ * parent から下は、型検査が書きます。type は式の型で、実行するまで分からなければ null、assignments は変数への代入です。
+ * rank は配列の次元、element は配列の要素、textOrder は文字列の大小の比較、ofResult は Result の match を示します。
  */
 class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, var value: String?, var operator: String?,
-        var target: Node?, var groups: Array<Children>, var broadcast: Bool, var safe: Bool, var called: Bool, var overrides: Bool) {
+        var target: Node?, var groups: Array<Children>, var broadcast: Bool, var safe: Bool, var called: Bool, var overrides: Bool,
+        var parent: Node?, var type: Node?, var assignments: Array<Node>, var rank: Int, var element: Kind?,
+        var textOrder: Bool, var ofResult: Bool) {
 
     /** その役割の子すべて。なければ空 */
     fn children(role: Role): Array<Node> {
@@ -71,6 +84,12 @@ class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, va
         return this
     }
 
+    /** その役割の子を、これだけにします */
+    fn replace(role: Role, child: Node): Node {
+        this.groups = this.groups.filter((group) => group.role != role)
+        return this.add(role, child)
+    }
+
     fn addAll(role: Role, children: Array<Node>): Node {
         for child in children { this.add(role, child) }
         return this
@@ -93,16 +112,32 @@ class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, va
 }
 
 fn nodeAt(kind: Kind, line: Int, column: Int): Node =
-    Node(kind, line, column, null, null, null, null, [], false, false, false, false)
+    Node(kind, line, column, null, null, null, null, [], false, false, false, false,
+        null, null, [], 0, null, false, false)
 
 /** 比べたり見たりするための表示。子は1段深く、参照は `-> 種類 名前 行:列` で示します */
-fn treeText(node: Node): String {
+fn printTree(node: Node) {
     val lines = TreeLines([])
     lines.show(node, "", "")
-    return lines.lines.join("\n")
+    for line in lines.lines { print(line) }
 }
 
 fn kindText(kind: Kind): String = kind.toString().removePrefix("Kind.")
+
+/** 誤りの説明に書く型の名前 */
+fn typeText(type: Node?): String {
+    if type == null { return "unknown" }
+    if type.kind == Kind.NullableType { return typeText(type.child(Role.BaseType)) + "?" }
+    if type.kind == Kind.ArrayType { return "Array<" + typeText(type.child(Role.ElementType)) + ">" }
+    if type.kind == Kind.FunctionType {
+        return "(" + type.children(Role.ParameterTypes).map((each) => typeText(each)).join(", ") + ") -> " +
+            typeText(type.child(Role.ReturnType))
+    }
+    val target = type.target
+    val base = if target != null then target.name ?: "null" else kindText(type.kind).split("Type").join("")
+    val arguments = type.children(Role.TypeArguments)
+    return if arguments.length == 0 then base else base + "<" + arguments.map((each) => typeText(each)).join(", ") + ">"
+}
 
 fn quoted(text: String): String =
     "\"" + text.split("\\").join("\\\\").split("\n").join("\\n").split("\r").join("\\r") + "\""
@@ -120,6 +155,13 @@ class TreeLines(var lines: Array<String>) {
         if node.safe { line = line + " safe" }
         if node.called { line = line + " call" }
         if node.overrides { line = line + " override" }
+        if node.rank > 0 { line = line + $" rank=${node.rank}" }
+        val element = node.element
+        if element != null { line = line + " element=" + kindText(element) }
+        if node.textOrder { line = line + " textOrder" }
+        if node.ofResult { line = line + " result" }
+        val type = node.type
+        if type != null { line = line + " : " + typeText(type) }
         val target = node.target
         if target != null {
             line = line + $" -> ${kindText(target.kind)} ${target.name ?: ""} ${target.line}:${target.column} ${target.value ?: ""}"

@@ -6,7 +6,7 @@ import "../stdlib/io.ln"
 for path in args() {
     print("== " + path)
     match parseProgram(path) {
-        Success(files) => for file in files { print(treeText(file)) }
+        Success(files) => for file in files { printTree(file) }
         Failure(errors) => print("error " + errors)
     }
 }

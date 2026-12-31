@@ -122,7 +122,7 @@ final class FunctionTypes {
             Node element = array == null ? null : array.child("elementType");
             if (element != null) {
                 if ("ArrayFold".equals(parent.kind())) {
-                    Node accumulator = env.resolveType(TypeInference.typeOf(parent.child("initial"), env, parents, depth + 1));
+                    Node accumulator = TypeInference.known(env.resolveType(TypeInference.typeOf(parent.child("initial"), env, parents, depth + 1)));
                     return of(List.of(accumulator, env.resolveType(element)), accumulator);
                 }
                 String operation = "ArrayExtra".equals(parent.kind()) ? parent.property("operation") : null;
@@ -165,6 +165,6 @@ final class FunctionTypes {
     }
 
     private static void limit(int depth) {
-        if (depth >= 128) throw new RuntimeError("Function type inference nesting limit exceeded");
+        if (depth >= 128) throw new RuntimeError("Type inference nesting limit exceeded");
     }
 }

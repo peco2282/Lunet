@@ -1,0 +1,1157 @@
+// 型検査。Java版（SourceBinder）と同じ誤りを返し、型で決まるメンバーなどを解決して、構文木を書き換えます。
+// 型が分からないところは通し、実行時の検査に任せます
+import "lexer.ln"
+import "node.ln"
+import "types.ln"
+import "inference.ln"
+import "members.ln"
+import "parser.ln"
+
+val maxTreeDepth = 128
+val maxMistakes = 20
+val typeDeclarations = [Kind.RecordDeclaration, Kind.ClassDeclaration, Kind.AbstractClassDeclaration,
+    Kind.InterfaceDeclaration, Kind.FunctionalInterfaceDeclaration]
+val scalarKinds = [Kind.IntType, Kind.StringType, Kind.BoolType, Kind.DoubleType]
+/** 結果を使わなくてもよい式 */
+val callKinds = [Kind.FunctionCall, Kind.GenericFunctionCall, Kind.PipelineCall, Kind.FunctionValueCall,
+    Kind.SafeFunctionValueCall, Kind.MethodCall, Kind.SafeMethodCall, Kind.TryExpression]
+
+/** ノードの場所での誤り */
+fn wrong(node: Node, message: String): Result<Nothing, SourceError> =
+    Failure(SourceError(node.line, node.column, message))
+
+fn argumentCount(name: String, expected: Int, actual: Int): String =
+    $"Wrong argument count for '${name}': expected ${expected}, got ${actual}"
+
+fn nameOf(node: Node): String = node.name ?: ""
+
+/** 構文解析と型検査。先頭が path のファイルです */
+fn checkedProgram(path: String): Result<Array<Node>, String> {
+    val files = parseProgram(path)?
+    checkFiles(files)?
+    return Success(files)
+}
+
+/** import 先を先に調べ、使う側では宣言が完成しているようにします */
+fn checkFiles(files: Array<Node>): Result<Bool, String> {
+    val root = Scope(null, noBindings(), noBindings(), true)
+    val checker = Checker(null, null, false, [], "", root, [], [])
+    var declarations: Array<Node> = []
+    for file in files.reversed() {
+        link(file, null, 0).mapError((error) => errorText(file.value ?: "", error))?
+        for statement in file.children(Role.Statements) {
+            if typeDeclarations.contains(statement.kind) { declarations = declarations.append(statement) }
+        }
+    }
+    checker.declarations(declarations)
+    if checker.errors.length == 0 {
+        for file in files.reversed() {
+            checker.file = file.value ?: ""
+            for statement in file.children(Role.Statements) { checker.check(statement, root) }
+        }
+    }
+    return if checker.errors.length == 0 then Success(true) else Failure(checker.errors.join("\n"))
+}
+
+/** 親と、変数への代入を記録します */
+fn link(node: Node, parent: Node?, depth: Int): Result<Bool, SourceError> {
+    if depth > maxTreeDepth { return wrong(node, "Code is nested too deeply") }
+    node.parent = parent
+    if node.kind == Kind.AssignmentStatement || node.kind == Kind.NullCoalescingAssignment {
+        val written = node.child(Role.Target)
+        val variable = if written == null then null as Node? else written.target
+        if variable != null { variable.assignments = variable.assignments.append(node) }
+    }
+    for group in node.groups {
+        for child in group.nodes { link(child, node, depth + 1)? }
+    }
+    return Success(true)
+}
+
+/** 決して文の後ろに進まないか */
+fn returns(node: Node?): Bool {
+    if node == null { return false }
+    val kind = node.kind
+    if kind == Kind.ReturnStatement { return true }
+    if kind == Kind.Block { return node.children(Role.Statements).any((each) => returns(each)) }
+    if kind == Kind.IfStatement { return returns(node.child(Role.Body)) && returns(node.child(Role.ElseBody)) }
+    if kind == Kind.WhenStatement {
+        return returns(node.child(Role.ElseBody)) &&
+            node.children(Role.Branches).all((branch) => returns(branch.child(Role.Body)))
+    }
+    if kind == Kind.MatchStatement {
+        // else がなければ、すべての場合が書いてあります
+        val otherwise = node.child(Role.ElseBody)
+        return node.children(Role.Cases).all((each) => returns(each.child(Role.Body))) &&
+            (otherwise == null || returns(otherwise))
+    }
+    if kind == Kind.DoWhileStatement { return returns(node.child(Role.Body)) }
+    if kind == Kind.WhileStatement {
+        val condition = node.child(Role.Condition)
+        return condition != null && condition.kind == Kind.BoolLiteral && condition.value == "true" &&
+            !breaks(node.child(Role.Body))
+    }
+    return false
+}
+
+/** この本体を持つループを抜ける break があるか。内側のループの break は、内側だけを抜けます */
+fn breaks(node: Node?): Bool {
+    if node == null { return false }
+    val kind = node.kind
+    if kind == Kind.BreakStatement { return true }
+    if kind == Kind.Block { return node.children(Role.Statements).any((each) => breaks(each)) }
+    if kind == Kind.IfStatement || kind == Kind.WhenStatement || kind == Kind.MatchStatement {
+        return breaks(node.child(Role.Body)) || breaks(node.child(Role.ElseBody)) ||
+            node.children(Role.Branches).any((branch) => breaks(branch.child(Role.Body))) ||
+            node.children(Role.Cases).any((each) => breaks(each.child(Role.Body)))
+    }
+    return false
+}
+
+fn bareNull(node: Node): Bool = node.kind == Kind.NullLiteral && !node.has(Role.Type)
+
+/** 分からない型は、どの型とも合うものとして通します */
+fn assignable(expected: Node?, actual: Node?): Bool {
+    if expected == null || actual == null { return true }
+    if mentionsTypeParameter(expected) || mentionsTypeParameter(actual) { return true }
+    return subtype(actual, expected).unwrapOr(true)
+}
+
+fn require(node: Node, expected: Node?, actual: Node?, subject: String): Result<Bool, SourceError> {
+    if assignable(expected, actual) { return Success(true) }
+    return wrong(node, subject + " must be " + typeText(expected) + ", not " + typeText(actual))
+}
+
+/** 型引数を置き換えた型。決められなければ null */
+fn substitute(bindings: Bindings?, type: Node?, scope: Scope): Node? {
+    if type == null { return null }
+    if bindings == null { return mentionsTypeParameter(type) ? null : type }
+    return resolveAny(type, binding(scope, bindings)).unwrapOr(null)
+}
+
+/** 型がすべて分かっているか */
+fn settled(type: Node?, depth: Int): Bool {
+    if type == null || depth > 64 { return false }
+    if type.kind == Kind.ArrayType { return settled(type.child(Role.ElementType), depth + 1) }
+    if type.kind == Kind.NullableType { return settled(type.child(Role.BaseType), depth + 1) }
+    return true
+}
+
+/** 計算した型を、後の推論のためにノードに残します */
+fn keepResult(node: Node, type: Node): Node {
+    val copy = copyType(type)
+    attach(node, Role.ResultType, copy)
+    return copy
+}
+
+fn attach(node: Node, role: Role, child: Node) {
+    node.add(role, child)
+    child.parent = node
+}
+
+fn numericElement(node: Node, array: Node?, operator: String): Result<Node, SourceError> {
+    val element = innermost(array)
+    if element != null && (element.kind == Kind.IntType || element.kind == Kind.DoubleType) { return Success(element) }
+    return wrong(node, operator + " needs an array of Int or Double, not " + typeText(array))
+}
+
+/** 名前で指した enum の場合 */
+fn entryOf(declaration: Node, use: Node): Result<Node, SourceError> {
+    for entry in declaration.children(Role.Entries) { if entry.name == use.name { return Success(entry) } }
+    return wrong(use, nameOf(declaration) + " has no case " + nameOf(use))
+}
+
+/** Result の match の場合の名前。Success と Failure が1つずつまでです */
+fn resultCase(matchCase: Node, before: Array<String>): Result<String, SourceError> {
+    val name = nameOf(matchCase)
+    if (name == "Success" || name == "Failure") && !before.contains(name) { return Success(name) }
+    return wrong(matchCase, "A Result match has one Success and one Failure case")
+}
+
+/** Result の成功か失敗の型 */
+fn sideOf(type: Node, name: String): Node? {
+    val sides = type.children(Role.TypeArguments)
+    return if sides.length == 2 then sides[name == "Success" ? 0 : 1] else null
+}
+
+/**
+ * returnType は囲む関数の戻り値の型で、分からなければ null。yieldType は collect などの中だけにあります。
+ * generic な宣言の中では型引数が決まらないので、推論の失敗を誤りにしません。
+ * owners と known は、宣言ごとの使えるメソッドの控えです。
+ */
+class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, var errors: Array<String>, var file: String,
+        val root: Scope, var owners: Array<Node>, var known: Array<Array<Node>>) {
+
+    // ---- 誤り ----
+
+    fn report(source: String, error: SourceError) {
+        val message = errorText(source, error)
+        if this.errors.length < maxMistakes && !this.errors.contains(message) { this.errors = this.errors.append(message) }
+    }
+
+    /** 1つの文を調べます。誤りがあっても、残りの文を続けて調べます */
+    fn check(node: Node, scope: Scope) {
+        val outerReturn = this.returnType
+        val outerYield = this.yieldType
+        val outerGeneric = this.generic
+        match this.statement(node, scope) {
+            Success => {}
+            Failure(error) => {
+                this.returnType = outerReturn
+                this.yieldType = outerYield
+                this.generic = outerGeneric
+                // 型が分からないのは、たいてい前の誤りのせいです
+                if this.errors.length > 0 && error.message.contains("Cannot tell") { return }
+                this.report(this.file, error)
+            }
+        }
+    }
+
+    /** 推論の決まりに反したら誤りにします。generic な宣言の中なら、分からないことにします */
+    fn strict<T>(node: Node, outcome: Result<T, SourceError>): Result<T?, SourceError> {
+        match outcome {
+            Success(value) => return Success(value)
+            Failure(error) => {
+                if this.generic { return Success(null) }
+                return wrong(node, error.message)
+            }
+        }
+    }
+
+    // ---- 宣言 ----
+
+    fn declarations(declarations: Array<Node>) {
+        for declaration in declarations {
+            match this.overrides(declaration) {
+                Success => {}
+                Failure(error) => this.report(fileOf(declaration), error)
+            }
+        }
+        for declaration in declarations {
+            match validateAll(declaration) {
+                Success => {}
+                Failure(error) => {
+                    this.report(fileOf(declaration), SourceError(declaration.line, declaration.column, error.message))
+                }
+            }
+        }
+    }
+
+    fn overrides(declaration: Node): Result<Bool, SourceError> {
+        for method in declaration.children(Role.Methods) {
+            if !method.overrides { continue }
+            method.target = inheritedMethod(declaration, nameOf(method))?
+            if method.target == null { return wrong(method, "Nothing to override: " + nameOf(method)) }
+        }
+        return Success(true)
+    }
+
+    /** 宣言で使えるメソッド。何度も探すので控えておきます */
+    fn method(declaration: Node, name: String): Result<Node?, SourceError> {
+        var all = declaration.children(Role.Methods)
+        if !isInterface(declaration) {
+            val at = this.owners.indexOf(declaration)
+            if at >= 0 { all = this.known[at] }
+            else {
+                all = methods(declaration)?
+                this.owners = this.owners.append(declaration)
+                this.known = this.known.append(all)
+            }
+        }
+        for method in all { if method.name == name { return Success(method) } }
+        return Success(null)
+    }
+
+    // ---- 文 ----
+
+    fn statement(node: Node, scope: Scope): Result<Bool, SourceError> {
+        val kind = node.kind
+        if kind == Kind.VariableDeclaration || kind == Kind.MutableVariableDeclaration {
+            val annotation = node.child(Role.TypeAnnotation)
+            val value = need(node, Role.Value)?
+            val actual = this.expression(value, annotation, scope)?
+            return require(value, annotation, actual, "Value of '" + nameOf(node) + "'")
+        }
+        if kind == Kind.ExpressionStatement {
+            val value = need(node, Role.Value)?
+            this.expression(value, null, scope)?
+            // 組み込みのメンバーは値を計算するだけなので、結果を捨てるのは誤りです
+            if !callKinds.contains(value.kind) { return wrong(value, "The result is not used; assign or print it") }
+            return Success(true)
+        }
+        if kind == Kind.AssignmentStatement {
+            val declaration = need(need(node, Role.Target)?, null)?
+            return this.assign(node, this.declaredType(declaration, scope), "Value of '" + nameOf(declaration) + "'", scope)
+        }
+        if kind == Kind.NullCoalescingAssignment {
+            val declared = this.declaredType(need(need(node, Role.Target)?, null)?, scope)
+            if declared != null && declared.kind != Kind.NullableType { return wrong(node, "??= needs a nullable variable") }
+            return this.assign(node, strip(declared), "Right side of ??=", scope)
+        }
+        if kind == Kind.FieldAssignment || kind == Kind.NullCoalescingFieldAssignment { return this.fieldAssignment(node, scope) }
+        if kind == Kind.PrintStatement {
+            this.expression(need(node, Role.Value)?, null, scope)?
+            return Success(true)
+        }
+        if kind == Kind.AssertStatement { return this.condition(node, "assert", scope) }
+        if kind == Kind.ReturnStatement {
+            return this.fitting(need(node, Role.Value)?, this.returnType, "Return value", scope)
+        }
+        if kind == Kind.YieldStatement {
+            if this.yieldType == null { return wrong(node, "yield is only allowed inside collect or taskScope") }
+            return this.fitting(need(node, Role.Value)?, this.yieldType, "Yielded value", scope)
+        }
+        if kind == Kind.CancelStatement {
+            return this.requireKind(need(node, Role.Operand)?, Kind.TaskType, "Task", "cancel", scope)
+        }
+        if kind == Kind.DeferStatement { return this.body(node, scope) }
+        if kind == Kind.Block { return this.block(node, scope) }
+        if kind == Kind.IfStatement {
+            this.condition(node, "if", scope)?
+            this.body(node, scope)?
+            return this.elseBody(node, scope)
+        }
+        if kind == Kind.WhenStatement {
+            for branch in node.children(Role.Branches) {
+                this.condition(branch, "when", scope)?
+                this.body(branch, scope)?
+            }
+            return this.elseBody(node, scope)
+        }
+        if kind == Kind.MatchStatement { return this.matchStatement(node, scope) }
+        if kind == Kind.WhileStatement || kind == Kind.DoWhileStatement {
+            this.condition(node, "while", scope)?
+            return this.body(node, scope)
+        }
+        if kind == Kind.ForStatement { return this.forStatement(node, scope) }
+        if kind == Kind.FunctionDeclaration { return this.function(node, scope) }
+        if typeDeclarations.contains(kind) {
+            val outer = this.generic
+            this.generic = node.has(Role.TypeParameters)
+            for method in node.children(Role.Methods) { if concrete(method) { this.function(method, scope)? } }
+            this.generic = outer
+        }
+        return Success(true)
+    }
+
+    fn block(block: Node, scope: Scope): Result<Bool, SourceError> {
+        for statement in block.children(Role.Statements) { this.check(statement, scope) }
+        return Success(true)
+    }
+
+    fn body(owner: Node, scope: Scope): Result<Bool, SourceError> = this.block(need(owner, Role.Body)?, scope)
+
+    fn elseBody(owner: Node, scope: Scope): Result<Bool, SourceError> {
+        val body = owner.child(Role.ElseBody)
+        return if body == null then Success(true) else this.block(body, scope)
+    }
+
+    fn condition(owner: Node, word: String, scope: Scope): Result<Bool, SourceError> =
+        this.fitting(need(owner, Role.Condition)?, simple(Kind.BoolType), "Condition of " + word, scope)
+
+    /** expected として使う式 */
+    fn fitting(value: Node, expected: Node?, subject: String, scope: Scope): Result<Bool, SourceError> =
+        require(value, expected, this.expression(value, expected, scope)?, subject)
+
+    /** 変数かフィールドへの代入。`+=` などの演算子があれば、もとの値と計算します */
+    fn assign(node: Node, declared: Node?, subject: String, scope: Scope): Result<Bool, SourceError> {
+        val value = need(node, Role.Value)?
+        val operator = node.operator
+        if operator == null { return this.fitting(value, declared, subject, scope) }
+        if isArray(declared) {
+            val right = this.expression(value, null, scope)?
+            if rank(right) > rank(declared) {
+                return wrong(value, "Right side of " + operator + " has more dimensions than " + typeText(declared))
+            }
+            elementwise(node, declared, value, right, operator.removeSuffix("="))?
+            return Success(true)
+        }
+        val number = simple(isDouble(declared) ? Kind.DoubleType : Kind.IntType)
+        require(node, number, declared, "Left side of " + operator)?
+        return this.fitting(value, number, "Right side of " + operator, scope)
+    }
+
+    fn fieldAssignment(node: Node, scope: Scope): Result<Bool, SourceError> {
+        val receiver = this.expression(need(node, Role.Receiver)?, null, scope)?
+        val name = nameOf(node)
+        val base = strip(receiver)
+        val declaration = if base != null && base.kind == Kind.ClassType then base.target else null
+        if receiver == null || base == null || declaration == null {
+            return wrong(node, "Only a var field of a class can be assigned")
+        }
+        if receiver.kind == Kind.NullableType { return wrong(node, "The object may be null") }
+        val field = fieldOf(declaration, name)?
+        if field == null { return wrong(node, nameOf(declaration) + " has no field '" + name + "'") }
+        if field.kind != Kind.MutableField { return wrong(node, "Cannot assign the immutable field '" + name + "'") }
+        node.target = field
+        var type = this.memberType(base, field.child(Role.TypeAnnotation))
+        if node.kind == Kind.NullCoalescingFieldAssignment {
+            if type != null && type.kind != Kind.NullableType { return wrong(node, "??= needs a nullable field") }
+            type = strip(type)
+        }
+        return this.assign(node, type, "Value of field '" + name + "'", scope)
+    }
+
+    fn forStatement(node: Node, scope: Scope): Result<Bool, SourceError> {
+        val iterable = need(node, Role.Iterable)?
+        val type = widen(this.expression(iterable, null, scope)?)
+        var element: Node? = null
+        if type != null {
+            if type.kind == Kind.ArrayType { element = type.child(Role.ElementType) }
+            else if type.kind == Kind.IntRangeType { element = simple(Kind.IntType) }
+            else if type.kind == Kind.StringType {
+                // 文字列は1文字ずつたどります
+                val characters = nodeAt(Kind.StringChars, iterable.line, iterable.column)
+                attach(characters, Role.Operand, iterable)
+                node.replace(Role.Iterable, characters)
+                characters.parent = node
+                element = simple(Kind.StringType)
+            } else { return wrong(iterable, "for needs an array or a range, not " + typeText(type)) }
+        }
+        val variable = need(node, Role.Variable)?
+        val annotation = variable.child(Role.TypeAnnotation)
+        if annotation != null { require(variable, annotation, element, "Loop variable")? }
+        else if element != null { attach(variable, Role.TypeAnnotation, copyType(element)) }
+        return this.body(node, scope)
+    }
+
+    fn function(node: Node, scope: Scope): Result<Bool, SourceError> {
+        val outerReturn = this.returnType
+        val outerYield = this.yieldType
+        val outerGeneric = this.generic
+        this.generic = this.generic || node.has(Role.TypeParameters)
+        this.returnType = node.child(Role.ReturnType)
+        this.yieldType = null
+        for parameter in node.children(Role.Params) {
+            val value = parameter.child(Role.DefaultValue)
+            if value != null {
+                this.fitting(value, parameter.child(Role.TypeAnnotation), "Default of '" + nameOf(parameter) + "'", scope)?
+            }
+        }
+        val value = node.child(Role.ExpressionBody)
+        if value != null { this.fitting(value, this.returnType, "Body of '" + nameOf(node) + "'", scope)? }
+        else {
+            this.body(node, scope)?
+            if !returns(node.child(Role.Body)) {
+                return wrong(node, "Function '" + nameOf(node) + "' may finish without return")
+            }
+        }
+        this.returnType = outerReturn
+        this.yieldType = outerYield
+        this.generic = outerGeneric
+        return Success(true)
+    }
+
+    // ---- match ----
+
+    fn matchStatement(node: Node, scope: Scope): Result<Bool, SourceError> {
+        val type = this.expression(need(node, Role.Subject)?, null, scope)?
+        if type == null { return wrong(node, "Cannot tell what is matched; add a type annotation") }
+        if type.kind == Kind.EnumType { this.enumCases(node, type)? }
+        else if type.kind == Kind.ResultType {
+            node.ofResult = true
+            var names: Array<String> = []
+            for each in node.children(Role.Cases) {
+                names = names.append(resultCase(each, names)?)
+                val bindings = each.children(Role.Bindings)
+                if bindings.length > 1 { return wrong(each, nameOf(each) + " binds one value") }
+                if bindings.length == 1 { this.resultBinding(each, bindings[0], type)? }
+            }
+            if names.length != 2 && !node.has(Role.ElseBody) { return wrong(node, "A Result match needs Success and Failure") }
+        } else { return wrong(node, "match needs an enum or a Result, not " + typeText(type)) }
+        for each in node.children(Role.Cases) { this.body(each, scope)? }
+        return this.elseBody(node, scope)
+    }
+
+    fn resultBinding(matchCase: Node, parameter: Node, type: Node): Result<Bool, SourceError> {
+        val side = sideOf(type, nameOf(matchCase))
+        val written = parameter.child(Role.TypeAnnotation)
+        if written != null { return require(parameter, written, side, "Value of " + nameOf(matchCase)) }
+        if side == null { return wrong(parameter, "Write the type of " + nameOf(parameter)) }
+        if side.kind == Kind.NothingType { return wrong(parameter, "Write the type of " + nameOf(parameter)) }
+        attach(parameter, Role.TypeAnnotation, copyType(side))
+        return Success(true)
+    }
+
+    fn matchExpression(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        val type = this.expression(need(node, Role.Subject)?, null, scope)?
+        if type == null { return wrong(node, "Cannot tell what is matched; add a type annotation") }
+        if type.kind == Kind.ResultType { return this.resultMatch(node, type, expected, scope) }
+        if type.kind != Kind.EnumType { return wrong(node, "match needs an enum or a Result, not " + typeText(type)) }
+        val written = node.child(Role.Type)
+        var result = if written != null then written else expected
+        this.enumCases(node, type)?
+        for each in node.children(Role.Cases) {
+            val value = need(each, Role.Value)?
+            val actual = this.expression(value, result, scope)?
+            require(value, result, actual, "Case " + nameOf(each))?
+            if result == null { result = actual }
+        }
+        val otherwise = node.child(Role.ElseValue)
+        if otherwise != null { this.fitting(otherwise, result, "else of match", scope)? }
+        if result == null { return wrong(node, "Write the result type: match value as T { ... }") }
+        if written == null { attach(node, Role.Type, copyType(result)) }
+        return Success(result)
+    }
+
+    /** 場合の名前から enum の宣言を探し、取り出す値に型を付けます */
+    fn enumCases(node: Node, type: Node): Result<Bool, SourceError> {
+        val declaration = need(type, null)?
+        var covered: Array<Node> = []
+        for each in node.children(Role.Cases) {
+            val entry = entryOf(declaration, each)?
+            each.target = entry
+            if covered.contains(entry) { return wrong(each, "Duplicate case: " + nameOf(each)) }
+            covered = covered.append(entry)
+            val bindings = each.children(Role.Bindings)
+            val fields = entry.children(Role.Fields)
+            if bindings.length != 0 && bindings.length != fields.length {
+                return wrong(each, argumentCount(nameOf(each), fields.length, bindings.length))
+            }
+            for i in 0 ..< bindings.length {
+                val field = this.memberType(type, fields[i].child(Role.TypeAnnotation))
+                val written = bindings[i].child(Role.TypeAnnotation)
+                if field == null { continue }
+                if written == null { attach(bindings[i], Role.TypeAnnotation, copyType(field)) }
+                else if !sameType(written, field) {
+                    return wrong(bindings[i], "'" + nameOf(bindings[i]) + "' is " + typeText(field) + ", not " + typeText(written))
+                }
+            }
+        }
+        if node.has(Role.ElseValue) || node.has(Role.ElseBody) { return Success(true) }
+        for entry in declaration.children(Role.Entries) {
+            if !covered.contains(entry) { return wrong(node, "match is not exhaustive: missing " + nameOf(entry)) }
+        }
+        return Success(true)
+    }
+
+    /** Result の match の式は、成功と失敗の関数を1つずつ持つノードにします */
+    fn resultMatch(node: Node, type: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        val written = node.child(Role.Type)
+        var result = if written != null then written else expected
+        val cases = node.children(Role.Cases)
+        var names: Array<String> = []
+        for each in cases { names = names.append(resultCase(each, names)?) }
+        if cases.length != 2 || node.has(Role.ElseValue) { return wrong(node, "A Result match needs Success and Failure") }
+        val subject = need(node, Role.Subject)?
+        var handlers: Array<Node> = []
+        for each in (if nameOf(cases[0]) == "Success" then cases else cases.reversed()) {
+            val bindings = each.children(Role.Bindings)
+            if bindings.length != 1 { return wrong(each, nameOf(each) + " binds one value") }
+            this.resultBinding(each, bindings[0], type)?
+            val value = need(each, Role.Value)?
+            val handler = nodeAt(Kind.FunctionDeclaration, each.line, each.column).named(each.name)
+            handler.parent = node
+            attach(handler, Role.Params, bindings[0])
+            attach(handler, Role.ExpressionBody, value)
+            val actual = this.expression(value, result, scope)?
+            require(value, result, actual, "Case " + nameOf(each))?
+            if result == null { result = actual }
+            handlers = handlers.append(handler)
+        }
+        if result == null { return wrong(node, "Write the result type: match value as T { ... }") }
+        node.kind = Kind.ResultMatchExpression
+        node.groups = []
+        node.add(Role.Value, subject).add(Role.SuccessHandler, handlers[0]).add(Role.FailureHandler, handlers[1])
+        attach(node, Role.ResultType, copyType(result))
+        for handler in handlers { attach(handler, Role.ReturnType, copyType(result)) }
+        return Success(result)
+    }
+
+    // ---- 式 ----
+
+    /** 式を完成させて、型を返します。実行するまで分からなければ null です */
+    fn expression(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        val type = this.completed(node, expected, scope)?
+        node.type = type
+        return Success(type)
+    }
+
+    fn completed(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        val kind = node.kind
+        if kind == Kind.Member { return member(this, node, scope) }
+        if kind == Kind.NullLiteral { return this.nullLiteral(node, expected) }
+        if kind == Kind.ArrayLiteral { return this.arrayLiteral(node, expected, scope) }
+        if kind == Kind.BinaryExpression || kind == Kind.StringConcatenation { return this.arithmetic(node, scope) }
+        if kind == Kind.ComparisonExpression { return this.comparison(node, scope) }
+        if kind == Kind.LogicalBinaryExpression {
+            val operator = node.operator ?: ""
+            this.requireKind(need(node, Role.Left)?, Kind.BoolType, "Bool", "Left side of " + operator, scope)?
+            this.requireKind(need(node, Role.Right)?, Kind.BoolType, "Bool", "Right side of " + operator, scope)?
+            return Success(simple(Kind.BoolType))
+        }
+        if kind == Kind.LogicalNotExpression {
+            val operand = need(node, Role.Operand)?
+            val bool = simple(Kind.BoolType)
+            val type = widen(this.expression(operand, bool, scope)?)
+            require(operand, nested(bool, rank(type)), type, "Operand of !")?
+            if type == null || !isArray(type) { return Success(bool) }
+            node.kind = Kind.MaskNot
+            return Success(keepResult(node, type))
+        }
+        if kind == Kind.NegateExpression {
+            val operand = need(node, Role.Operand)?
+            val type = widen(this.expression(operand, null, scope)?)
+            if isDouble(type) { return Success(simple(Kind.DoubleType)) }
+            if isArray(type) {
+                numericElement(node, type, "-")?
+                return Success(type)
+            }
+            require(operand, simple(Kind.IntType), type, "Operand of -")?
+            return Success(simple(Kind.IntType))
+        }
+        if kind == Kind.RangeExpression {
+            this.requireKind(need(node, Role.Start)?, Kind.IntType, "Int", "Start of a range", scope)?
+            this.requireKind(need(node, Role.End)?, Kind.IntType, "Int", "End of a range", scope)?
+            return Success(simple(Kind.IntRangeType))
+        }
+        if kind == Kind.InExpression {
+            val left = need(node, Role.Left)?
+            val item = this.expression(left, null, scope)?
+            val container = widen(this.expression(need(node, Role.Right)?, null, scope)?)
+            if container != null {
+                if container.kind == Kind.IntRangeType { require(left, simple(Kind.IntType), item, "Left side of in")? }
+                else if container.kind != Kind.ArrayType {
+                    return wrong(node, "in needs an array or a range, not " + typeText(container))
+                }
+            }
+            return Success(simple(Kind.BoolType))
+        }
+        if kind == Kind.ConditionalExpression || kind == Kind.IfExpression { return this.conditional(node, expected, scope) }
+        if kind == Kind.ElvisExpression {
+            val left = this.expression(need(node, Role.Left)?, null, scope)?
+            val base = if left == null then expected else strip(left)
+            val second = need(node, Role.Right)?
+            val right = this.expression(second, base, scope)?
+            require(second, base, right, "Right side of ?:")?
+            return Success(if base != null then base else right)
+        }
+        if kind == Kind.TypeTestExpression || kind == Kind.CheckedCastExpression {
+            this.expression(need(node, Role.Operand)?, null, scope)?
+            return Success(if kind == Kind.TypeTestExpression then simple(Kind.BoolType) else node.child(Role.Type))
+        }
+        if kind == Kind.StringTemplate {
+            for part in node.children(Role.Parts) {
+                val value = part.child(Role.Expression)
+                if value != null { this.expression(value, null, scope)? }
+            }
+            return Success(simple(Kind.StringType))
+        }
+        if kind == Kind.FunctionCall || kind == Kind.PipelineCall || kind == Kind.GenericFunctionCall {
+            return this.call(node, scope)
+        }
+        if kind == Kind.RecordConstruction || kind == Kind.ClassConstruction { return this.construction(node, scope) }
+        if kind == Kind.EnumValue { return this.enumValue(node, expected, scope) }
+        if kind == Kind.EnumMatch { return this.matchExpression(node, expected, scope) }
+        if kind == Kind.LambdaExpression { return this.interfaceLambda(node, scope) }
+        if kind == Kind.FunctionLambdaExpression { return this.functionLambda(node, expected, scope) }
+        if kind == Kind.FunctionValueCall || kind == Kind.SafeFunctionValueCall { return this.valueCall(node, scope) }
+        if kind == Kind.MethodReference || kind == Kind.SafeMethodReference || kind == Kind.UnboundMethodReference {
+            return this.methodReference(node, expected, scope)
+        }
+        if kind == Kind.SuccessExpression || kind == Kind.FailureExpression {
+            val wanted = strip(expected)
+            val name = kind == Kind.SuccessExpression ? "Success" : "Failure"
+            val side = if wanted != null && wanted.kind == Kind.ResultType then sideOf(wanted, name) else null
+            this.fitting(need(node, Role.Value)?, side, "Value of " + name, scope)?
+            return Success(this.typeAt(node, scope))
+        }
+        if kind == Kind.AsyncExpression {
+            this.expression(need(node, Role.Operand)?, null, scope)?
+            return Success(simple(Kind.TaskType))
+        }
+        if kind == Kind.AwaitExpression {
+            this.requireKind(need(node, Role.Operand)?, Kind.TaskType, "Task", "await", scope)?
+            return Success(node.child(Role.ResultType))
+        }
+        if kind == Kind.CollectExpression || kind == Kind.TaskScopeExpression {
+            val result = need(node, Role.ResultType)?
+            val collects = kind == Kind.CollectExpression
+            if collects && result.kind != Kind.ArrayType { return wrong(node, "collect needs an Array type") }
+            val outer = this.yieldType
+            this.yieldType = if collects then result.child(Role.ElementType) else result
+            this.body(node, scope)?
+            this.yieldType = outer
+            return Success(result)
+        }
+        if kind == Kind.TryExpression {
+            val operand = this.expression(need(node, Role.Operand)?, null, scope)?
+            if operand != null && operand.kind != Kind.ResultType {
+                return wrong(node, "? needs a Result, not " + typeText(operand))
+            }
+            val result = this.returnType
+            if result != null && result.kind != Kind.ResultType { return wrong(node, "? needs a function returning Result") }
+            return Success(this.typeAt(node, scope))
+        }
+        if kind == Kind.RecordUpdateExpression { return this.recordUpdate(node, scope) }
+        if kind == Kind.ArrayAccess { return this.access(node, scope) }
+        if kind == Kind.MaskExpression { return this.mask(node, scope) }
+        for group in node.groups {
+            for child in group.nodes { if !kindText(child.kind).endsWith("Type") { this.expression(child, null, scope)? } }
+        }
+        return Success(this.typeAt(node, scope))
+    }
+
+    fn nullLiteral(node: Node, expected: Node?): Result<Node?, SourceError> {
+        val written = node.child(Role.Type)
+        if written != null {
+            return if written.kind == Kind.NullableType then Success(written) else wrong(node, "null needs a nullable type")
+        }
+        if expected == null { return wrong(node, "Write the type of this null: null as T?") }
+        if expected.kind != Kind.NullableType { return wrong(node, "Expected " + typeText(expected) + ", not null") }
+        val copy = copyType(expected)
+        attach(node, Role.Type, copy)
+        return Success(copy)
+    }
+
+    fn arrayLiteral(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        val array = strip(expected)
+        val element = if array != null && array.kind == Kind.ArrayType then array.child(Role.ElementType) else null
+        var found: Array<Kind> = []
+        for value in node.children(Role.Elements) {
+            val type = this.expression(value, element, scope)?
+            require(value, element, type, "Array element")?
+            if type != null && scalarKinds.contains(type.kind) { found = found.append(type.kind) }
+        }
+        if element != null { return Success(array) }
+        if found.distinct().length > 1 { return wrong(node, "Array elements have different types") }
+        return Success(this.typeAt(node, scope))
+    }
+
+    fn arithmetic(node: Node, scope: Scope): Result<Node?, SourceError> {
+        val first = need(node, Role.Left)?
+        val second = need(node, Role.Right)?
+        val left = this.expression(first, null, scope)?
+        val right = this.expression(second, null, scope)?
+        val operator = node.operator ?: "+"
+        if node.kind == Kind.StringConcatenation || (operator == "+" && (isString(left) || isString(right))) {
+            val text = simple(Kind.StringType)
+            node.kind = Kind.StringConcatenation
+            node.operator = null
+            require(first, text, left, "Left side of +")?
+            require(second, text, right, "Right side of +")?
+            return Success(text)
+        }
+        if isArray(left) { return elementwise(node, left, second, right, operator) }
+        if isArray(right) {
+            // 左は1つの値です。型が分からなければ、別の形の配列かもしれません
+            if left != null { require(first, numericElement(node, right, operator)?, left, "Left side of " + operator)? }
+            return Success(right)
+        }
+        // 左が分からなければ配列かもしれないので、何も決めません
+        if left == null { return Success(null) }
+        val number = simple(isDouble(left) ? Kind.DoubleType : Kind.IntType)
+        require(first, number, left, "Left side of " + operator)?
+        require(second, number, right, "Right side of " + operator)?
+        return Success(number)
+    }
+
+    /** `&` と `|`。配列なら要素ごとです */
+    fn mask(node: Node, scope: Scope): Result<Node?, SourceError> {
+        var depth = 0
+        for role in [Role.Left, Role.Right] {
+            val side = need(node, role)?
+            val type = widen(this.expression(side, null, scope)?)
+            require(side, nested(simple(Kind.BoolType), rank(type)), type,
+                (role == Role.Left ? "Left" : "Right") + " side of " + (node.operator ?: ""))?
+            if rank(type) > depth { depth = rank(type) }
+        }
+        return Success(keepResult(node, nested(simple(Kind.BoolType), depth)))
+    }
+
+    fn comparison(node: Node, scope: Scope): Result<Node?, SourceError> {
+        val first = need(node, Role.Left)?
+        val second = need(node, Role.Right)?
+        val operator = node.operator ?: ""
+        val equality = operator == "==" || operator == "!="
+        val bool = simple(Kind.BoolType)
+        if equality && bareNull(first) != bareNull(second) {
+            val operand = if bareNull(first) then second else first
+            node.kind = Kind.NullCheckExpression
+            node.groups = []
+            node.add(Role.Operand, operand)
+            this.expression(operand, null, scope)?
+            return Success(bool)
+        }
+        val left = this.expression(first, null, scope)?
+        val right = this.expression(second, if equality && !isArray(left) then left else null, scope)?
+        if isArray(left) || isArray(right) {
+            // 要素ごとに比べて、Bool の配列を返します。等しいかはどの要素でも、大小は数だけです
+            val inLeft = isArray(left)
+            val side = if inLeft then first else second
+            val array = if inLeft then left else right
+            val other = if inLeft then right else left
+            val element = innermost(array)
+            if !equality { numericElement(side, array, operator)? }
+            if element == null { return wrong(side, "Cannot tell the element type; add a type annotation") }
+            if other != null {
+                require(if inLeft then second else first, nested(element, rank(other)), other,
+                    (inLeft ? "Right" : "Left") + " side of " + operator)?
+            }
+            return Success(keepResult(node, nested(bool, rank(array) > rank(other) ? rank(array) : rank(other))))
+        }
+        if !equality {
+            node.textOrder = isString(left)
+            val ordered = simple(isDouble(left) ? Kind.DoubleType : isString(left) ? Kind.StringType : Kind.IntType)
+            require(first, ordered, left, "Left side of " + operator)?
+            require(second, ordered, right, "Right side of " + operator)?
+            return Success(bool)
+        }
+        if !assignable(strip(left), strip(right)) && !assignable(strip(right), strip(left)) {
+            return wrong(node, "Cannot compare " + typeText(left) + " with " + typeText(right))
+        }
+        return Success(bool)
+    }
+
+    fn conditional(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        this.condition(node, node.kind == Kind.IfExpression ? "if" : "?", scope)?
+        val first = need(node, Role.TrueValue)?
+        val second = need(node, Role.FalseValue)?
+        val left = this.expression(first, expected, scope)?
+        val right = this.expression(second, if expected != null then expected else left, scope)?
+        if expected != null {
+            require(first, expected, left, "First branch")?
+            require(second, expected, right, "Second branch")?
+            return Success(expected)
+        }
+        if left == null { return Success(right) }
+        // T と T? なら T? のように、もう一方も受け取れるほうの型です
+        if assignable(left, right) { return Success(left) }
+        if assignable(right, left) { return Success(right) }
+        return wrong(node, "Branches have different types: " + typeText(left) + " and " + typeText(right))
+    }
+
+    fn access(node: Node, scope: Scope): Result<Node?, SourceError> {
+        val array = widen(this.expression(need(node, Role.Array)?, null, scope)?)
+        val index = need(node, Role.Index)?
+        val position = widen(this.expression(index, null, scope)?)
+        val ranged = position != null && position.kind == Kind.IntRangeType
+        if !ranged { require(index, simple(Kind.IntType), position, "Index")? }
+        if array == null { return Success(null) }
+        if array.kind == Kind.StringType { return Success(simple(Kind.StringType)) }
+        if array.kind != Kind.ArrayType { return wrong(node, "[] needs an array or a String, not " + typeText(array)) }
+        return Success(if ranged then array else array.child(Role.ElementType))
+    }
+
+    fn recordUpdate(node: Node, scope: Scope): Result<Node?, SourceError> {
+        val type = this.expression(need(node, Role.Receiver)?, null, scope)?
+        val declaration = if type != null && type.kind == Kind.RecordType then type.target else null
+        if type == null || declaration == null { return wrong(node, "with needs a record value") }
+        for update in node.children(Role.Updates) {
+            val field = fieldOf(declaration, nameOf(update))?
+            if field == null { return wrong(update, "No field '" + nameOf(update) + "'") }
+            update.target = field
+            val declared = this.memberType(type, field.child(Role.TypeAnnotation))
+            this.fitting(need(update, Role.Value)?, declared, "Field '" + nameOf(update) + "'", scope)?
+        }
+        return Success(type)
+    }
+
+    // ---- 呼び出し ----
+
+    fn call(node: Node, scope: Scope): Result<Node?, SourceError> {
+        val function = need(node, null)?
+        val name = nameOf(function)
+        val parameters = function.children(Role.Params)
+        val arguments = node.children(Role.Arguments)
+        val matched = this.matchedArguments(node, name, parameters, arguments)?
+        val isGeneric = function.has(Role.TypeParameters)
+        val explicit = node.has(Role.TypeArguments)
+        if !isGeneric && explicit { return wrong(node, "'" + name + "' is not generic") }
+        var bindings: Bindings? = null
+        if isGeneric {
+            // 推論が読めるよう、型引数によらない引数を先に完成させます
+            if !explicit {
+                for value in matched { if value != null && !openLambda(value) { this.expression(value, null, scope)? } }
+            }
+            bindings = this.strict(node, callArguments(node, noBindings(), scope, 0))?
+        }
+        for i in 0 ..< matched.length {
+            val value = matched[i]
+            if value == null { continue }
+            val declared = parameters[i].child(Role.TypeAnnotation)
+            val type = if isGeneric then substitute(bindings, declared, scope) else declared
+            this.argument(value, type, isGeneric && !explicit, $"Argument ${i + 1} of '${name}'", scope)?
+        }
+        val result = function.child(Role.ReturnType)
+        return Success(if isGeneric then substitute(bindings, result, scope) else result)
+    }
+
+    /** inferred なら、推論のためにもう完成しています */
+    fn argument(value: Node, type: Node?, inferred: Bool, subject: String, scope: Scope): Result<Bool, SourceError> {
+        if inferred && !openLambda(value) { return require(value, type, this.typeAt(value, scope), subject) }
+        return this.fitting(value, type, subject, scope)
+    }
+
+    /** 引数を、宣言した順に並べます。省いた引数は null です */
+    fn matchedArguments(node: Node, name: String, parameters: Array<Node>, arguments: Array<Node>): Result<Array<Node?>, SourceError> {
+        var matched: Array<Node?> = parameters.map((parameter) => null as Node?)
+        var named = false
+        for i in 0 ..< arguments.length {
+            var at = i
+            var value = arguments[i]
+            if value.kind == Kind.NamedArgument {
+                named = true
+                at = parameters.map((parameter) => nameOf(parameter)).indexOf(nameOf(value))
+                if at < 0 { return wrong(value, "'" + name + "' has no parameter " + nameOf(value)) }
+                value.target = parameters[at]
+                value = need(value, Role.Value)?
+            } else if named { return wrong(value, "A positional argument cannot follow a named one") }
+            if at >= parameters.length { return wrong(node, argumentCount(name, parameters.length, arguments.length)) }
+            if matched[at] != null { return wrong(arguments[i], "Argument given twice: " + nameOf(parameters[at])) }
+            matched = matched.updated(at, value)
+        }
+        for i in 0 ..< matched.length {
+            if matched[i] == null && !parameters[i].has(Role.DefaultValue) {
+                return wrong(node, argumentCount(name, parameters.length, arguments.length))
+            }
+        }
+        return Success(matched)
+    }
+
+    fn construction(node: Node, scope: Scope): Result<Node?, SourceError> {
+        val type = need(node, Role.Type)?
+        val declaration = need(type, null)?
+        if declaration.kind == Kind.AbstractClassDeclaration { return wrong(node, "Cannot create an abstract class") }
+        val all = fields(declaration)?
+        val arguments = node.children(Role.Arguments)
+        if all.length != arguments.length {
+            return wrong(node, argumentCount(nameOf(declaration), all.length, arguments.length))
+        }
+        val infer = declaration.has(Role.TypeParameters) && !type.has(Role.TypeArguments)
+        var result: Node? = type
+        if infer {
+            for value in arguments { this.expression(value, null, scope)? }
+            result = this.strict(node, constructionType(node, type, scope))?
+        }
+        for i in 0 ..< arguments.length {
+            val expected = if result == null then null as Node? else this.memberType(result, all[i].child(Role.TypeAnnotation))
+            val value = arguments[i]
+            val actual = if infer then this.typeAt(value, scope) else this.expression(value, expected, scope)?
+            require(value, expected, actual, "Field '" + nameOf(all[i]) + "'")?
+        }
+        return Success(result)
+    }
+
+    fn enumValue(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        val type = need(node, Role.Type)?
+        val declaration = need(type, null)?
+        val entry = entryOf(declaration, node)?
+        node.target = entry
+        if declaration.has(Role.TypeParameters) && !type.has(Role.TypeArguments) {
+            val wanted = strip(expected)
+            if wanted == null || wanted.target != declaration {
+                return wrong(node, "Write the type arguments: " + nameOf(declaration) + "<...>." + nameOf(node))
+            }
+            for argument in wanted.children(Role.TypeArguments) { attach(type, Role.TypeArguments, copyType(argument)) }
+        }
+        val all = entry.children(Role.Fields)
+        val arguments = node.children(Role.Arguments)
+        if all.length != arguments.length { return wrong(node, argumentCount(nameOf(node), all.length, arguments.length)) }
+        for i in 0 ..< arguments.length {
+            val declared = this.memberType(type, all[i].child(Role.TypeAnnotation))
+            this.fitting(arguments[i], declared, $"Value ${i + 1} of ${nameOf(node)}", scope)?
+        }
+        return Success(type)
+    }
+
+    fn valueCall(node: Node, scope: Scope): Result<Node?, SourceError> {
+        val safe = node.kind == Kind.SafeFunctionValueCall
+        var type = widen(this.expression(need(node, Role.Function)?, null, scope)?)
+        if type != null && type.kind == Kind.NullableType {
+            if !safe { return wrong(node, "The function may be null; call it with ?()") }
+            type = type.child(Role.BaseType)
+        }
+        val arguments = node.children(Role.Arguments)
+        if type == null {
+            for i in 0 ..< arguments.length { this.fitting(arguments[i], null, $"Argument ${i + 1}", scope)? }
+            return Success(null)
+        }
+        if type.kind != Kind.FunctionType { return wrong(node, typeText(type) + " cannot be called") }
+        val inputs = type.children(Role.ParameterTypes)
+        if inputs.length != arguments.length {
+            return wrong(node, argumentCount("this function", inputs.length, arguments.length))
+        }
+        for i in 0 ..< arguments.length { this.fitting(arguments[i], inputs[i], $"Argument ${i + 1}", scope)? }
+        val result = type.child(Role.ReturnType)
+        return Success(safe ? nullable(result) : result)
+    }
+
+    // ---- ラムダとメソッド参照 ----
+
+    fn interfaceLambda(node: Node, scope: Scope): Result<Node?, SourceError> {
+        val type = need(node, Role.Type)?
+        val declaration = need(type, null)?
+        val contract = this.strict(node, onlyMethod(declaration))?
+        val implementation = need(node, Role.Implementation)?
+        if contract == null { return Success(type) }
+        val parameters = implementation.children(Role.Params)
+        val formals = contract.children(Role.Params)
+        if parameters.length != formals.length {
+            return wrong(node, argumentCount(nameOf(declaration), formals.length, parameters.length))
+        }
+        val context = noBindings()
+        for i in 0 ..< parameters.length {
+            val wanted = this.memberType(type, formals[i].child(Role.TypeAnnotation))
+            val written = parameters[i].child(Role.TypeAnnotation)
+            if written != null { require(parameters[i], written, wanted, "Lambda parameter")? }
+            else if wanted != null { context.put(parameters[i], wanted) }
+            parameters[i].type = if written != null then written else wanted
+        }
+        this.lambdaBody(implementation, this.memberType(type, contract.child(Role.ReturnType)), expecting(scope, context))?
+        return Success(type)
+    }
+
+    fn lambdaBody(implementation: Node, result: Node?, scope: Scope): Result<Bool, SourceError> {
+        val outerReturn = this.returnType
+        val outerYield = this.yieldType
+        val declared = implementation.child(Role.ReturnType)
+        val wanted = if declared != null then declared else result
+        this.returnType = wanted
+        this.yieldType = null
+        val value = implementation.child(Role.ExpressionBody)
+        if value != null { this.fitting(value, wanted, "Lambda body", scope)? }
+        else {
+            val block = need(implementation, Role.Body)?
+            this.block(block, scope)?
+            if !returns(block) {
+                if wanted == null { return wrong(implementation, "Lambda may finish without return") }
+                if wanted.kind != Kind.UnitType { return wrong(implementation, "Lambda may finish without return") }
+                val end = simple(Kind.ReturnStatement)
+                attach(end, Role.Value, simple(Kind.UnitLiteral))
+                attach(block, Role.Statements, end)
+            }
+        }
+        this.returnType = outerReturn
+        this.yieldType = outerYield
+        return Success(true)
+    }
+
+    fn functionLambda(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        val implementation = need(node, Role.Implementation)?
+        val base = strip(expected)
+        val outer = noBindings()
+        if expected != null && base != null && base.kind == Kind.FunctionType { outer.put(node, expected) }
+        val context = expecting(scope, outer)
+        val wanted = this.strict(node, expectedFunction(node, context, 0))?
+        val parameters = implementation.children(Role.Params)
+        val inputs = if wanted == null then [] as Array<Node> else wanted.children(Role.ParameterTypes)
+        if wanted != null && inputs.length != parameters.length {
+            return wrong(node, "Wrong parameter count for this function type")
+        }
+        val types = noBindings()
+        types.put(node, if wanted == null then simple(Kind.AnyType) else wanted)
+        for i in 0 ..< parameters.length {
+            val written = parameters[i].child(Role.TypeAnnotation)
+            parameters[i].type = if written != null || wanted == null then written else inputs[i]
+            if written != null { continue }
+            if wanted == null { return wrong(parameters[i], "Write the type of " + nameOf(parameters[i])) }
+            types.put(parameters[i], inputs[i])
+        }
+        var result = if wanted == null then null as Node? else wanted.child(Role.ReturnType)
+        // map などは、結果の型を本体に任せます
+        if result != null && result.kind == Kind.NullableType {
+            val inner = result.child(Role.BaseType)
+            if inner != null && inner.kind == Kind.AnyType { result = null }
+        }
+        this.lambdaBody(implementation, result, expecting(scope, types))?
+        return this.strict(node, lambdaType(node, context, 0))
+    }
+
+    fn methodReference(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        var receiver = node.child(Role.Type)
+        if node.kind != Kind.UnboundMethodReference {
+            receiver = this.expression(need(node, Role.Receiver)?, null, scope)?
+            if receiver != null && receiver.kind == Kind.NullableType && node.kind != Kind.SafeMethodReference {
+                return wrong(node, "The receiver may be null; use ::value?.method")
+            }
+            receiver = strip(receiver)
+        }
+        val declaration = if receiver == null then null as Node? else receiver.target
+        if declaration == null { return wrong(node, "Cannot tell which method this refers to") }
+        val method = this.method(declaration, nameOf(node))?
+        if method == null { return wrong(node, nameOf(declaration) + " has no method '" + nameOf(node) + "'") }
+        node.target = method
+        val context = noBindings()
+        if expected != null { context.put(node, expected) }
+        return this.strict(node, typeOf(node, expecting(scope, context), 0))
+    }
+
+    // ---- 型 ----
+
+    /** 変数を宣言した型か、はじめの値の型 */
+    fn declaredType(declaration: Node, scope: Scope): Node? {
+        val annotation = declaration.child(Role.TypeAnnotation)
+        val value = declaration.child(Role.Value)
+        if annotation != null || value == null { return annotation }
+        return this.typeAt(value, scope)
+    }
+
+    /** 完成した式の型。分からなければ null */
+    fn typeAt(node: Node, scope: Scope): Node? {
+        val type = typeOf(node, scope, 0).flatMap((found) => resolveAny(found, scope)).unwrapOr(null)
+        return if settled(type, 0) then type else null
+    }
+
+    /** 値の型引数で置き換えた、メンバーの宣言の型 */
+    fn memberType(owner: Node, declared: Node?): Node? {
+        val declaration = owner.target
+        val parameters = if declaration == null then [] as Array<Node> else declaration.children(Role.TypeParameters)
+        if parameters.length == 0 { return declared }
+        val arguments = owner.children(Role.TypeArguments)
+        if parameters.length != arguments.length { return null }
+        return substitute(Bindings(parameters, arguments), declared, this.root)
+    }
+
+    fn requireKind(node: Node, kind: Kind, label: String, subject: String, scope: Scope): Result<Bool, SourceError> {
+        val actual = widen(this.expression(node, simple(kind), scope)?)
+        if actual == null { return Success(true) }
+        if actual.kind == kind { return Success(true) }
+        return wrong(node, subject + " must be " + label + ", not " + typeText(actual))
+    }
+}
+
+/** 構文木に必ずある子。role が null なら、参照先の宣言です */
+fn need(node: Node, role: Role?): Result<Node, SourceError> {
+    val found = if role == null then node.target else node.child(role)
+    if found == null { return wrong(node, "Incomplete syntax tree: " + kindText(node.kind)) }
+    return Success(found)
+}
+
+fn isString(type: Node?): Bool = type != null && type.kind == Kind.StringType
+
+fn fileOf(declaration: Node): String {
+    val file = declaration.parent
+    return if file == null then "" else file.value ?: ""
+}
+
+fn fieldOf(declaration: Node, name: String): Result<Node?, SourceError> {
+    if isInterface(declaration) { return Success(null) }
+    for field in fields(declaration)? { if field.name == name { return Success(field) } }
+    return Success(null)
+}
+
+/** 上書きする、親か interface のメソッド */
+fn inheritedMethod(declaration: Node, name: String): Result<Node?, SourceError> {
+    val ancestors = lineage(declaration)?
+    for owner in ancestors[0 ..< ancestors.length - 1].reversed().concat(interfaces(declaration)?) {
+        for method in owner.children(Role.Methods) { if method.name == name { return Success(method) } }
+    }
+    return Success(null)
+}
+
+/** 宣言と、受け継ぐ宣言すべてを調べます */
+fn validateAll(declaration: Node): Result<Bool, SourceError> {
+    var all = [declaration]
+    for each in (lineage(declaration)?).concat(interfaces(declaration)?) { if !all.contains(each) { all = all.append(each) } }
+    for each in all { validate(each)? }
+    return Success(true)
+}
+
+/** `配列 演算子 値`。値は1つの要素か、何次元かの配列で、次元の多いほうが結果の形です */
+fn elementwise(node: Node, left: Node?, second: Node, right: Node?, operator: String): Result<Node?, SourceError> {
+    val element = numericElement(node, left, operator)?
+    if right == null { return Success(left) }
+    require(second, nested(element, rank(right)), right, "Right side of " + operator)?
+    return Success(if rank(right) > rank(left) then right else left)
+}

@@ -1,0 +1,1015 @@
+val a: Int = true
+---
+var a = 1
+a ??= 2
+---
+var a: Int? = null
+a ??= "x"
+---
+1 + 1
+---
+fn f(): Int { return "x" }
+---
+yield 1
+---
+val a = collect as Array<Int> { yield "x" }
+val b = taskScope as Int { yield true }
+val c = collect as Int { yield 1 }
+---
+if 1 { }
+while "x" { }
+do { } while 2
+when { 3 -> { } else -> { } }
+---
+var a = [1, 2]
+a += [[1]]
+a -= "x"
+var b = true
+b += 1
+var c = 1
+c *= 2.0
+var d = "x"
+d += 1
+d -= "x"
+var e = 1.5
+e /= 2
+var f = [1.0]
+f *= [2.0]
+f += 1.0
+---
+record R(a: Int)
+class C(a: Int, var b: Int, var c: Int?)
+val r = R(1)
+r.a = 2
+val c = C(1, 2, null)
+c.a = 2
+c.b = "x"
+c.b += "x"
+c.zz = 1
+c.b ??= 1
+c.c ??= "x"
+c.c ??= 1
+c.c = null
+c.c += 1
+val d: C? = C(1, 2, 3)
+if true { d.b = 1 }
+fn g(x: C?) { x.b = 1 }
+fn h(x: C?) { if x != null { x.b = 1 } }
+1.b = 2
+---
+for i in 1 { }
+for i: String in [1] { }
+for i in 0 ..< "x" { }
+for i in true ..< 2 { }
+for i in "abc" { print(i) }
+for (i) in [1] { }
+---
+fn f(a: Int = "x"): Int = a
+fn g(a: Int = 1): Int = "x"
+fn h(a: Bool): Int { if a { return 1 } }
+fn i(a: Bool): Int { while true { if a { break } } }
+fn j(a: Bool): Int { while true { } }
+fn k(a: Bool): Int { if a { return 1 } else { return 2 } }
+fn l(): Unit = print(1)
+fn m(): Int { when { true -> { return 1 } else -> { return 2 } } }
+fn n(): Int { do { return 1 } while true }
+fn o(): Int { for i in [1] { return i } }
+---
+print(!1)
+print(!([1] > 0))
+print(![1])
+print(-"x")
+print(-[1])
+print(-[1.5])
+print(-true)
+print("x" in [1])
+print(1 in 2)
+print("x" in 0 .. 2)
+print([1] in [[1]])
+print(1.5 in [1.5])
+---
+val a: Int? = 1
+print(a ?: "x")
+print(1 ?: 2)
+val b: String? = null
+print(b ?: null)
+val c = null ?: 1
+---
+val a: Result<Int, String> = Success("x")
+val b: Result<Int, String> = Failure(1)
+val c: Int = Success(1)
+val d: Result<Int, String> = Success(1)
+fn f(): Int = d?
+fn g(): Result<Int, Int> = Success(d?)
+fn h(): Result<String, String> = Success(d?)
+fn i(): Result<Int, String> = Success(1?)
+fn j(): Result<Int, String> { val x = d? + 1; return Success(x) }
+val e = d?
+---
+val a = [1]
+print(a["x"])
+print(a[0 ..< "x"])
+print(a[0 ..< 1])
+print(1[0])
+print("abc"[0])
+print("abc"[0 .. 1])
+print("abc"["x"])
+print([[1]][0][0])
+val n: Array<Int>? = null
+print(n[0])
+---
+val a: Int = null
+val b = null
+val c: Int = null as Int
+val d = null as Int?
+val e: Any? = null
+val f = [null]
+val g: Array<Int?> = [null, 1]
+print(null)
+---
+val a: Array<Int> = ["x"]
+val b = [1, "x"]
+val c = [1, 2.5]
+val d = [[1], ["x"]]
+val e = []
+val f: Array<Array<Int>> = [[]]
+val g = [[], [1]]
+val h = [Success(1), Failure("x")]
+val i: Array<Any> = [1, "x", null]
+---
+print("a" + 1)
+print(1 + "a")
+print("a" concat 1)
+print(1 concat "a")
+print("a" - "b")
+print(1 + 2.0)
+print(1.0 + 2)
+print(true + 1)
+print([1] + "x")
+print([1] + [1.0])
+print("x" + [1])
+print([1] + [[1]])
+print([1.5] % 2.0)
+print(5 % 2.0)
+print([1] % 2)
+print([true] + 1)
+print(1 - [1])
+print(2.0 * [1.0])
+print(2 * [1.0])
+print([[1]] * [1.0])
+print([] + 1)
+print(1 + [])
+print([] + [])
+print(1.5 % 1.0)
+print([5] % [2])
+---
+val a = 1
+print(a.abs)
+print(a.abs(1))
+print(a.sqrt())
+print((1.5).sqrt)
+print((1.5).toInt(2))
+print([1].sqrt())
+print([1.0].sqrt)
+print([1.0].sqrt())
+print([1].abs())
+print([1.0].round(1))
+print("x".sqrt())
+print([[1.0]].exp())
+print([1.0].floor())
+print((2.0).pow(2))
+print((2.0).pow(2.0))
+print((2).pow(2))
+print((2).pow("x"))
+print((2.5).min(1))
+print((2).min(3).max(4))
+print((2).toDouble())
+print((2.0).isNaN())
+---
+val m = [[1, 2], [3, 4]]
+print(m.sum("x"))
+print(m.sum(0))
+print([1].sum(0))
+print(m.column("x"))
+print(m.column(0))
+print([1].column(0))
+print(m.column)
+print(m.reshape(1))
+print(m.reshape("x", 2))
+print(m.reshape(1, 4))
+print(m.flatten(1))
+print(m.flatten())
+print(m.reshape)
+print([].reshape(1, 1))
+print([].flatten())
+print([1].select([1], [2]))
+print(([1] > 0).select([1], [2]))
+print(([1] > 0).select([1.5], [2]))
+print(([1] > 0).select("x", 2))
+print(m.max(1))
+print(m.mean(0))
+print([1.5].mean(0))
+print(m.argMax(0))
+print([true].sum(0))
+print(["x"].reshape(1, 1))
+print([1, 2].reshape(2, 1).transpose())
+print([1].transpose())
+print(m.transpose(1))
+---
+print([1] > "x")
+print(["x"] > 1)
+print([1] > [1.5])
+print([1] == [1])
+print([1] < [2])
+print(1 < [2])
+print("a" < 1)
+print(1 < "a")
+print(true < false)
+print(1 == "a")
+print(1 == 1.0)
+print(null == null)
+print(1 == null)
+print([] < 1)
+print([] < [])
+print([1] < [[1]])
+print("a" == null)
+fn f(a: Int?, b: String?): Bool = a == b
+fn g(a: Int?, b: Int): Bool = a == b
+fn h(a: Array<Int>?): Bool = a == null
+fn i(a: (Int) -> Int, b: (Int) -> Int): Bool = a == b
+record R(a: Int)
+class C(a: Int)
+print(R(1) == R(1))
+print(C(1) == C(1))
+print(C(1) == R(1))
+print(1.5 < 2)
+print([1] & [true])
+print([true] & 1)
+print([true] & [false])
+print([true] | true)
+print(1 & 2)
+print(true && 1)
+print(1 || true)
+---
+val a: Int = true ? "x" : 1
+val b: Int = true ? 1 : "x"
+val c = true ? 1 : "x"
+val d = if 1 then 2 else 3
+val e = if true then 1 else null
+val f: Int? = if true then 1 else null
+val g = if true then null else 1
+val h = true ? null as Int? : 1
+val i = true ? 1 : null as Int?
+val j: Bool = 1 == 1 ? true : false
+---
+fn f(a: Int, b: Int = 2): Int = a
+print(f())
+print(f(1, 2, 3))
+print(f(z = 1))
+print(f(a = 1, 2))
+print(f(1, a = 2))
+print(f(a = 1, a = 2))
+print(f("x"))
+print(f(b = 1))
+print(f<Int>(1))
+print(f(b = "x", a = 1))
+fn g<T>(a: T): T = a
+print(g<Int, Int>(1))
+print(g<Int>("x"))
+print(g<Int>(1))
+print(g())
+print(g(1, 2))
+print(g(z = 1))
+print(g(a = 1, 2))
+print(g(a = 1, a = 1))
+print(g(null))
+print(g([]))
+fn h<T>(): Int = 1
+print(h())
+print(h<Int>())
+fn i<T>(a: T, b: T): T = a
+print(i(1, "x"))
+print(i(1, 2))
+fn j<T: Any>(a: T): T = a
+print(j<Int?>(1))
+print(j(null as Int?))
+fn k<T: Int & Any>(a: T): Int = 1
+print(k("x"))
+fn l<T>(a: T?): Int = 1
+print(l(1))
+print(l(null as Int?))
+print(l<Int?>(1))
+---
+abstract class A(a: Int) { fn f(): Int = 1 }
+val a = A(1)
+class C(a: Int)
+val b = C()
+val c = C("x")
+val d = C<Int>(1)
+val e = C(1, 2)
+record R(a: Int, b: String)
+val f = R(1, 2)
+val g = R(1)
+record G<T>(a: T)
+val h = G<Int, Int>(1)
+val i = G<Int>("x")
+val j = G(1)
+val k: G<String> = G(1)
+val l = G(null)
+class H<T>(a: T) extends C(1) {}
+---
+enum E<T> { A(a: T); B }
+val a = E.A(1)
+val b = E<Int>.A("x")
+val c = E<Int>.A(1)
+val d = E<Int>.A()
+val e = E<Int>.Z
+val f: E<Int> = E.B
+val g = E.B
+enum F { A, B(x: Int, y: Int) }
+val h = F.Z
+val i = F.B(1)
+val j = F.A
+val k = F.B
+val l = F.A()
+val m = F.B(1, "x")
+---
+enum F { A, B(x: Int, y: Int) }
+val a = F.A
+match 1 { A => {} }
+match a { A => {} }
+match a { A => {}; A => {}; else => {} }
+match a { Z => {}; else => {} }
+match a { B(x) => {}; else => {} }
+match a { B(x: String, y) => {}; else => {} }
+match a { B(x: Int, y) => {}; A => {} }
+match a { B => {}; else => {} }
+val b = match a { A => 1, else => "x" }
+val c: Int = match a { A => "x", else => 1 }
+val d = match a { A => 1 }
+val e = match a { A => null, else => null }
+val f = match a as String { A => "x", else => "y" }
+val g = match a as Int { A => "x", else => 1 }
+val h = match 1 { A => 1 }
+val i = match a { A => 1, B(p, q) => p + q }
+val j = match a { A => 1, A => 2, else => 3 }
+val k = match a { B(p) => 1, else => 3 }
+val l = match a { Z => 1, else => 3 }
+match null { A => {} }
+val m = match null { A => 1 }
+---
+val r: Result<Int, String> = Success(1)
+match r { Success(v) => {} }
+match r { Success(v) => {}; Success(v) => {} }
+match r { Success(v) => {}; Zz => {} }
+match r { Success(v, w) => {}; else => {} }
+match r { Success(v: String) => {}; else => {} }
+match r { Success(v) => {}; Failure(e) => {} }
+match r { Success => {}; else => {} }
+match Success(1) { Success(v) => {}; Failure(e) => {} }
+match Success(1) { Success(v) => {}; Failure(e: String) => {} }
+match Success(1) { Success(v) => {}; Failure => {} }
+val a = match r { Success(v) => v }
+val b = match r { Success(v) => v, Failure(e) => e }
+val c = match r { Success(v) => v, Success(e) => e }
+val d = match r { Success(v) => v, else => 1 }
+val e = match r { Success(v, w) => v, Failure(e) => 1 }
+val f = match r { Success => 1, Failure(e) => 1 }
+val g = match r { Success(v) => v, Failure(e) => e.length }
+val h = match r { Success(v: String) => 1, Failure(e) => 1 }
+val i = match r as Int { Success(v) => "x", Failure(e) => 1 }
+val j = match Success(1) { Success(v) => v, Failure(e) => 1 }
+val k = match r { Success(v) => null, Failure(e) => null }
+val l = match r { Success(v) => v, Zz(e) => 1 }
+val m = match [] { A => 1 }
+---
+val a: (Int) -> Int = (x) => "x"
+val b: (Int) -> Int = (x: String) => 1
+val c: (Int) -> Int = (x, y) => 1
+val d: (Int) -> Int = (x) => { return "x" }
+val e: (Int) -> Int = (x) => { print(x) }
+val f = (x) => x
+val g = (x: Int) => x
+val h = (x: Int) => { return 1 }
+val i = (x: Int): Int => { return 1 }
+val j: (Int) -> Unit = (x) => { print(x) }
+val k = function<(Int) -> Int> { (x) => x }
+val l = function<(Int) -> Int> { (x, y) => x }
+val m: Int = (x: Int) => x
+val n: (Int) -> Int = (x: Int) => { if true { return 1 } }
+val o = function<(Int) -> Int> { (x) => "x" }
+val p = function<(Int) -> Int> { (x: String) => 1 }
+---
+fun interface F { fn run(a: Int): Int }
+val a = F { (a) => "x" }
+val b = F { (a, b) => 1 }
+val c = F { (a: String) => 1 }
+val d = F { (a) => a }
+val e = F { (a: Int): Int { return 1 } }
+val f = F { (a: Int): String { return "x" } }
+val g = F { (a) => { print(a) } }
+interface I { fn f(): Int; fn g(): Int }
+val h = I { () => 1 }
+class C(a: Int)
+val i = C { () => 1 }
+---
+val f = (x: Int) => x
+print(f("x"))
+print(f(1, 2))
+print(f())
+val g: ((Int) -> Int)? = f
+print(g(1))
+print(g?(1))
+print(g?("x"))
+val a = 1
+print(a(1))
+print(a?(1))
+print([f][0](1))
+print(((x: Int) => x)("a"))
+---
+class C(var a: Int) { fn f(a: Int): Int = a
+fn g<T>(a: T): T = a
+fn h(): Int = 1 }
+val c = C(1)
+val n: C? = c
+val a = ::n.f
+val b = ::n?.f
+val d = ::c.zz
+val e = ::c.f
+val f = ::C.f
+val g = ::c.g
+val h = c.g<Int>
+val i = ::c.f<Int>
+val j = ::c.g<Int, Int>
+val k: (Int) -> Int = ::c.g
+val l: (Int, Int) -> Int = ::c.g
+val m = ::1.f
+val o = ::Zz.f
+val p: (C) -> Int = ::C.h
+val q: (String) -> Int = ::c.f
+val r = ::null.f
+val s = ::C.g
+val t = ::C.g<Int>
+val u: (C, Int) -> Int = ::C.g
+---
+fn f(a: Int = 1): Int = a
+fn g<T>(a: T): T = a
+fn h(a: Int): Int = a
+val a = ::f
+val b = ::g
+val c = ::h
+val d: (String) -> Int = ::h
+val e = [1].map(::g)
+val i = [1].map(::h)
+val j = ["x"].map(::h)
+val k: (Int) -> Int = ::g
+---
+record R(a: Int, b: String)
+val r = R(1, "x")
+print(1 with { a = 2 })
+print(r with { a = "x" })
+print(r with { zz = 1 })
+print(r with { a = 2, b = "y" })
+print(r with { a = 2, a = 3 })
+val n: R? = r
+print(n with { a = 2 })
+---
+val a = [].x
+---
+val f = (null).x
+---
+val a: String? = "x"
+print(a.length)
+print(a?.length)
+print(1?.abs())
+class C(a: Int, f: (Int) -> Int) { fn m(): Int = 1
+fn g<T>(a: T): Int = 1 }
+val c = C(1, (x) => x)
+print(c.a)
+print(c.m)
+print(c.m())
+print(c.m(1))
+print(c.a())
+print(c.zz)
+print(c.zz())
+print(c?.a)
+print(c?.m())
+print(c.f(1))
+print(c.f("x"))
+print(c.f())
+print(c.m<Int>())
+print(c.g("x"))
+print(c.g<Int>("x"))
+print(c.g<Int, Int>(1))
+print(c.g<Int>(1))
+val n: C? = c
+print(n?.a)
+print(n?.m())
+print(n?.f(1))
+print(n?.zz)
+print(n?.g(1))
+print(n?.g<Int>("x"))
+print(n.m())
+---
+val a = [3, 1]
+print(a.zz)
+print(a.zz())
+print(a.length(1))
+print(a.length)
+print(a.map)
+print(a.map())
+print(a.map(1))
+print(a.map((x, y) => 1))
+print(a.map((x) => x.zz))
+print(a.filter((x) => x))
+print(a.filter((x) => x > 1))
+print(a.fold(0))
+print(a.fold(0, (s, x) => s + x))
+print(a.fold(0, (s, x) => "x"))
+print(a.reduce((x) => 1))
+print(a.reduce((x, y) => x))
+print(a.contains("x"))
+print(a.indexOf("x"))
+print(a.append("x"))
+print(a.append(1))
+print(a.join(1))
+print(a.join(","))
+print(["x"].join(1))
+print(["x"].join(","))
+print(a.sum)
+print(["x"].sum())
+print([true].count())
+print(a.count())
+print(a.count((x) => x > 0))
+print(a.count((x) => x))
+print(a.any((x) => x > 0))
+print(a.sortedBy((x) => -x))
+print(a.sortedBy((x) => "x"))
+print(a.sortedBy((x) => [x]))
+print(a.sorted())
+print(["x"].sorted())
+print([true].sorted())
+print(a.reversed(1))
+print(a.toDouble())
+print([1.0].toDouble())
+print([[1]].toDouble())
+print([1.0].toInt())
+print(a.mean())
+print([[1.0]].mean())
+print(a.dot([1, 2]))
+print(a.dot([1.0]))
+print([[1.0]].dot([[1.0]]))
+print([[[1.0]]].dot([1.0]))
+print(a.columns(0 ..< 1))
+print([[1]].columns(0 ..< 1))
+print([[1]].columns(1))
+print([[1]].columns)
+print([[1]].columns())
+print([[1]].columns([0]))
+print(a.first())
+print(a.take("x"))
+print(a.take(1))
+print(a.drop(1))
+print(a.slice(0, "x"))
+print(a.slice(0, 1))
+print(a.set("x", 1))
+print(a.set(0, "x"))
+print(a.set(0, 1))
+print(a.insert(0, 1))
+print(a.removeAt("x"))
+print(a.clip("x", 2))
+print(a.clip(1, 2))
+print(["x"].clip(1, 2))
+print(a.cumsum())
+print([[1]].cumsum())
+print([true].cumsum())
+print(a.std())
+print([1.0].std())
+print(a.variance())
+print(a.min())
+print([true].min())
+print(a.find((x) => x > 1))
+print(a.find((x) => 1))
+print(a.all((x) => 1))
+print(a.forEach((x) => print(x)))
+print(a.flatMap((x) => [x]))
+print(a.flatMap((x) => x))
+print(a.zip(["x"]))
+print(a.push(1))
+a.push("x")
+a.push(1)
+print(a.pop())
+---
+print([].map((x) => x))
+print([].filter((x) => true))
+print([].sum())
+print([].first())
+print([].contains(1))
+print([].sorted())
+print([].append(1))
+print([].length)
+print([].toDouble())
+print([].cumsum())
+print([].mean())
+---
+val s = "abc"
+print(s.length)
+print(s.length())
+print(s.length(1))
+print(s.zz)
+print(s.zz())
+print(s.contains(1))
+print(s.contains("a"))
+print(s.contains)
+print(s.substring(1))
+print(s.substring(0, "x"))
+print(s.substring(0, 1))
+print(s.split(1))
+print(s.split(","))
+print(s.trim(1))
+print(s.trim())
+print(s.toUpperCase())
+print(s.upper())
+print(s.indexOf("a"))
+print(s.indexOf(1))
+print(s.replace("a", 1))
+print(s.replace("a", "b"))
+print(s.startsWith(1))
+print(s.toInt())
+print(s.toDouble())
+print(s.toInt(1))
+print(s.repeat("x"))
+print(s.repeat(2))
+print(s.codeAt("x"))
+print(s.codeAt(0))
+print(s.charAt(0))
+print(s.join("x"))
+---
+val r: Result<Int, String> = Success(1)
+print(r.map((x) => x + 1))
+print(r.map(1))
+print(r.map((x) => "x"))
+print(r.mapError((x) => 1))
+print(r.andThen((x) => 1))
+print(r.andThen((x) => Success(x)))
+print(r.andThen((x) => Failure("x")))
+print(r.andThen((x) => Failure(1)))
+print(r.unwrapOr("x"))
+print(r.unwrapOr(1))
+print(r.unwrapOr())
+print(r.unwrapOr)
+print(r.zz())
+print(r.zz)
+print(r.map((x, y) => 1))
+print(r.recover((x) => 1))
+print(r.isSuccess)
+print(r.isSuccess())
+print(r.fold((x) => 1, (e) => 2))
+print(r.fold((x) => 1, (e) => "x"))
+print(Success(1).map((x) => x))
+print(Success(1).unwrapOr(2))
+print(Failure("x").unwrapOr(2))
+print(Success(1).mapError((x) => 1))
+---
+record P<T>(a: T) { fn m<U>(b: U): T = this.a
+fn n(b: T): T = b }
+fn f<T>(a: T): T = a
+fn g<T>(a: P<T>): T = a.a
+fn h<T, U>(a: T, b: (T) -> U): U = b(a)
+fn i<T>(a: Array<T>): T = a[0]
+fn j<T>(a: (T) -> T): Int = 1
+fn k<T>(a: Result<T, T>): Int = 1
+print(f(P(1)))
+print(f(P(1).a))
+print(f(P(1).m("x")))
+print(f(P(1).n(1)))
+print(g(P("x")))
+print(h(1, (x) => x + 1))
+print(h(1, (x) => "x"))
+print(h(1, (x, y) => 1))
+print(h("x", (x: Int) => 1))
+print(i([1]))
+print(i([1, "x"]))
+print(i(1))
+print(i([]))
+print(j((x) => x))
+print(j((x: Int) => x))
+print(j((x: Int) => "x"))
+print(k(Success(1)))
+print(f(true ? 1 : "x"))
+print(f(true ? 1 : 2))
+print(f(1 ?: 2))
+print(f((null as Int?) ?: 2))
+print(f(1[0]))
+print(f([1][0]))
+print(f([1, "x"]))
+print(f([1, 2]))
+print(f(1(2)))
+print(f(((x: Int) => x)(2)))
+print(f(1.map((x) => x)))
+print(f([1].map((x) => x)))
+print(f((x) => x))
+print(f((x: Int) => { return x }))
+print(f((x: Int): Int => { return x }))
+print(f("x" + 1))
+print(f("x"[0]))
+print(f($"a${1}"))
+print(f(-1))
+print(f(-[1]))
+print(f(!true))
+print(f(1 in [1]))
+print(f(0 ..< 2))
+print(f(Success(1)))
+print(f([1].find((x) => x > 0)))
+print(f([1].sum()))
+print(f([1] + 1))
+print(f([1] > 1))
+print(f([1].fold(0, (a, b) => a + b)))
+print(f([1] is Int))
+print(f("a" as Any))
+print(f(P(1) with { a = 2 }))
+print(f(async 1))
+print(f(await (async 1)))
+print(f(collect as Array<Int> { yield 1 }))
+print(f(match Success(1) { Success(v) => v, Failure(e) => 1 }))
+print(f(::f))
+print(f(if true then 1 else 2))
+val n: P<Int>? = P(1)
+print(f(n?.a))
+print(f(n?.n(1)))
+print(f(n.a))
+print(f(n?.m(1)))
+print(f(n ?: P(2)))
+print(f([1].map(::f)))
+fn q(): Result<Int, String> = Success(f(k(Success(1))))
+fn r(a: Result<Int, String>): Result<Int, String> = Success(f(a?))
+fn s(a: Int): Result<Int, String> = Success(f(a?))
+print(f(n == null))
+print(f(Success(1).map((x) => x)))
+print(f(1.map))
+print(f(([1] > 0).select([1], [2])))
+---
+interface I { fn a(): Int; fn b(x: Int): Int }
+class C implements I { override fn a(): Int = 1 }
+class D implements I { override fn a(): String = "x"; override fn b(x: Int): Int = 1 }
+class E implements I { override fn a(): Int = 1; override fn b(x: String): Int = 1 }
+class F { override fn a(): Int = 1 }
+class G extends H { }
+class H extends G { }
+class J implements C { }
+class K extends I { }
+class L { fn a(): Int = 1; fn a(): Int = 2 }
+class M(a: Int, a: Int) { }
+record N(var a: Int)
+abstract class O { abstract fn a(): Int = 1 }
+abstract class P { abstract fn a(): Int }
+class Q extends P { }
+class R { fn a(x: Int = 1): Int = x }
+abstract class S { abstract fn a<T>(): Int }
+class T extends L { fn a(): Int = 3 }
+interface U { fn a(): Int = 1 }
+interface V { fn a(): Int = 2 }
+class W implements U, V { }
+class X implements U, V { override fn a(): Int = 1 }
+interface Y extends I { }
+fun interface Z { fn a(): Int; fn b(): Int }
+---
+interface I<T> { fn a(): T }
+class A implements I<Int>, I<String> { override fn a(): Int = 1 }
+interface J extends I<Int> { }
+interface K extends I<String> { }
+class B implements J, K { override fn a(): Int = 1 }
+class C implements I { override fn a(): Int = 1 }
+class D implements I<Int, Int> { override fn a(): Int = 1 }
+class E<T> extends F<T> { }
+class F<T>(a: T) { }
+class G extends F<Int>(1) { }
+class H extends F<Int>("x") { }
+class L extends F<Int> { }
+class M implements J { override fn a(): Int = 1 }
+fn f<T>(a: I<T>): T = a.a()
+print(f(M()))
+val x: I<Int> = M()
+val y: I<String> = M()
+val z = M() is J
+---
+interface Out<out T> { fn a(): T }
+interface Bad<out T> { fn a(x: T): Int }
+interface In<in T> { fn a(x: T): Int }
+interface Worse<in T> { fn a(): T }
+interface Deep<out T> { fn a(x: (T) -> Int): Int; fn b(x: Array<T>): Int }
+fn f(a: Out<Int>): Out<Any> = a
+fn g(a: Out<Any>): Out<Int> = a
+fn h(a: In<Any>): In<Int> = a
+class C<out T>(var a: T) { }
+record R<out T>(a: T)
+fn i(a: R<Int>): R<Any> = a
+---
+fn f<T: Any>(a: T): Int = 1
+fn g<T>(a: T): Int = f<T>(a)
+fn h<T: Any>(a: T): Int = f<T>(a)
+fn i<T, U: T>(a: T, b: U): Int = 1
+fn j<T: U, U: T>(a: T, b: U): Int = 1
+fn k<T: Array<Int> & Array<String>>(a: T): Int = 1
+record B<T: Any>(a: T)
+val a: B<Int?>? = null
+val b: B<Int, Int>? = null
+val c: B? = null
+val d: B<B<Int?>>? = null
+val e: Int?? = null
+fn l<T>(a: T?): T? = a
+print(l<Int?>(null))
+enum E<T: Any> { A(a: T) }
+val m: E<Int?>? = null
+val n: E<Int, Int>? = null
+val o: E? = null
+fn p<T: Result<Int, Int>>(a: T): Int = 1
+print(i<Any, Int>(1, 2))
+print(i<Int, String>(1, "x"))
+---
+fn f(a: Any): Int = a is Int ? a : 0
+fn g(a: Any): Int { if a is Int { return a }; return 0 }
+fn h(a: Any): String { if !(a is String) { return "" }; return a }
+fn i(a: Int?): Int = if a == null then 0 else a
+fn j(a: Int?): Int = a != null && a > 0 ? a : 0
+fn k(a: Int?): Int { while a != null { return a }; return a }
+class C(var a: Int?, b: Int?) { fn f(): Int { if this.a != null { return this.a }; return 0 }
+fn g(): Int { if this.b != null { return this.b }; return 0 } }
+fn l(a: Any): Int = a as Int
+fn m(a: Any): Int = (a as? Int) ?: 0
+fn n(a: Int): Bool = a is String
+fn o(a: Any?): Bool = a is Int?
+fn p(a: Any): Int { var b = a; if b is Int { b = "x"; return b }; return 0 }
+fn q(a: Any): Int { var b: Any = a; val c = () => { b = 1 }; if b is Int { return b }; return 0 }
+---
+val t = async 1
+print(await t)
+print(await 1)
+cancel t
+cancel 1
+val u: Task<Int> = async 1
+val v: Task<String> = async 1
+defer { print(1) }
+assert(1)
+assert(true, 1)
+assert(true, "x")
+---
+import "wrong.ln"
+val a: Int = "x"
+---
+import "abstract.ln"
+val a = Bad()
+---
+import "box.ln"
+val a = boxed(1)
+val b: Int = a.get()
+val c: String = a.get()
+a.value = "x"
+class D extends Box<Int>(1) { }
+print(D().get())
+---
+val f = 1
+val g = f.zz.yy
+val h = g + 1
+val i: Int = "x"
+---
+val a = [1].dot(2.5)
+val b = [[1.0]].dot(1)
+val c = [](1).z
+val d = [][0].z
+val e = [[[1.0]]].mean()
+val f = [[1]].mean()
+print([1](2))
+class A(b: Int) { }
+class B<T>(a: T) extends A { }
+class C<T>(a: T) { }
+class D<T>(a: T) extends C<Int> { }
+print(D(1, 2))
+print(D<Int>(1, 2))
+---
+val a = [1, "x"]
+val f = () => a
+---
+val a = null
+val f = () => a + 1
+val g = () => a
+---
+var m = [[1, 2], [3, "x"]]
+val f = () => m[0]
+val g = () => m[0][0]
+---
+var m = [][0]
+val f = () => m[0]
+val g = () => -m
+val h = () => m + 1
+val i = () => Success(m)
+val j = () => m.map((x: Int) => 1)
+val k = () => m.find((x: Int) => true)
+---
+val a = 1 ? 1 : "x"
+val f = () => a
+val b = 1(2)
+val g = () => b
+val c = 1?
+val h = () => c
+val d = [].y
+val i = () => d
+val e = 1 ?: 2
+val j = () => e
+---
+val a: Int?? = null
+val f = () => a
+fn g(a: Int??): Int = 1
+val h = ::g
+print(g(null))
+record R(a: Int??)
+print(R(null).a)
+---
+enum E { A(x: Int), B }
+val e = E.A(1)
+val a = match e { A(x) => [][0], else => [][0] }
+val r: Result<Int, Int> = Success(1)
+val b = match r { Success(v) => [][0], Failure(e) => [][0] }
+---
+fn g<T, U>(a: T, b: (T) -> U): U = b(a)
+fn two(a: Int, b: Int): Int = a
+fn one(a: Int = 1): Int = a
+fn same<T>(a: T): T = a
+print(g(1, ::two))
+print(g(1, ::one))
+print(g(1, ::same))
+print(g(1, 2))
+print(g(1, (x: Int, y: Int) => 1))
+print(g(b = (x) => 1, a = 1))
+record Pair<A, B>(a: A, b: B)
+fn h<T>(a: Pair<T, T>): T = a.a
+print(h(Pair(1, 1)))
+print(h(Pair(1, "x")))
+print(h(Pair(1)))
+print(same(Pair(1)))
+print(same(g(1)))
+print(same(Pair(1, 2, 3)))
+fn p<T>(a: (T) -> Int): Int = 1
+print(p((x) => 1))
+fn q<T>(a: T): Array<T> = [a]
+val v: Array<String> = q(1)
+print(q(q(1))[0][0])
+val w = Pair<Int>(1, 2)
+val x: Any = Pair(1, 2)
+print(x is Pair<Int>)
+print(x is Pair)
+print(x is Pair<Int, Int>)
+print(x is Array<Int>)
+print(x is Array<Int?>)
+print(x is (Int) -> Int)
+print(x is Result<Int, Int>)
+print(x as Pair<Int, Int, Int>)
+---
+record S<T>(a: T) { fn takes(b: T): Pair<T> = Pair(b, b)
+fn gives(b: S): Int = 1 }
+record Pair<A, B>(a: A, b: B)
+val s = S(1)
+val f: Any = ::s.takes
+val g = ::s.gives
+print(s.takes(1))
+print(s.gives(s))
+val h = [s].map(::S.takes)
+---
+fn inner<T>(a: T, b: Box<T>? = null): Box<T, T> = Box(a)
+record Box<T>(a: T)
+print(inner(1) is Box<Int>)
+print(inner(1).a)
+val f = () => inner(1)
+---
+interface A { fn a(): Int }
+interface B { fn a(): Int }
+class C implements A, B { override fn a(): Int = 1 }
+class D implements A, A { override fn a(): Int = 1 }
+abstract class E { abstract fn a(): Int; fn b(): Int = 1 }
+class F extends E implements A { override fn a(): Int = 1 }
+class G extends E { override fn a(): Int = 1; override fn b(): Int = 2 }
+class H extends G { }
+print(H().b())
+val e: E = H()
+val a: A = H()
+val b: A = F()
+fun interface I { fn run(a: Int = 1): Int }
+fun interface J<T> { fn run(a: T): T }
+val c = J { (a) => a }
+val d = J<Int> { (a) => a }
+val f: J<Int> = J<Int> { (a) => "x" }
+---
+var a = [0 [[1.0]]]
+val f = () => a
+val g = f()
+---
+val f = (x) => x
+val m: Int = (x: Int) => f
+---
+fn put<T>(a: Array<T>, x: T, less: (T, T) -> Bool): Array<T> = a
+for x in [3, [], 2] { print(put([1], x, (a, b) => a < b)) }
+---
+class A(b: Int) { }
+class B<T>(a: T) extends A { }
+print(B(1, 2))
+print(B<Int>(1, 2))

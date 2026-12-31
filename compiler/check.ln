@@ -1,0 +1,12 @@
+// 引数のファイルを型検査して、完成した構文木を表示します（--allow-files が必要）。Java版との比較に使います
+import "node.ln"
+import "checker.ln"
+import "../stdlib/io.ln"
+
+for path in args() {
+    print("== " + path)
+    match checkedProgram(path) {
+        Success(files) => for file in files { printTree(file) }
+        Failure(errors) => print("error " + errors)
+    }
+}

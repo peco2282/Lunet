@@ -1,0 +1,630 @@
+// 型どうしの関係と、record・class・interface の決まり。値は見ません
+import "lexer.ln"
+import "node.ln"
+
+val maxTypeDepth = 128
+val nominalTypes = [Kind.RecordType, Kind.ClassType, Kind.InterfaceType]
+val argumentTypes = [Kind.RecordType, Kind.ClassType, Kind.InterfaceType, Kind.EnumType, Kind.ResultType]
+val simpleTypes = [Kind.AnyType, Kind.IntType, Kind.IntRangeType, Kind.StringType, Kind.BoolType, Kind.TaskType,
+    Kind.NothingType, Kind.DoubleType, Kind.UnitType]
+val callables = [Kind.FunctionDeclaration, Kind.NativeFunctionDeclaration, Kind.LambdaBody, Kind.MethodDeclaration,
+    Kind.AbstractMethodDeclaration]
+
+/** 場所のない誤り。場所は、呼び出した側が付けます */
+fn problem(message: String): Result<Nothing, SourceError> = Failure(SourceError(0, 0, message))
+
+fn isClass(node: Node?): Bool =
+    node != null && (node.kind == Kind.ClassDeclaration || node.kind == Kind.AbstractClassDeclaration)
+
+fn isInterface(node: Node?): Bool =
+    node != null && (node.kind == Kind.InterfaceDeclaration || node.kind == Kind.FunctionalInterfaceDeclaration)
+
+/** 引数と戻り値を持つ宣言。return が抜ける先です */
+fn isCallable(node: Node): Bool = callables.contains(node.kind)
+
+fn isTypeParameter(node: Node): Bool =
+    node.kind == Kind.TypeParameter || node.kind == Kind.OutTypeParameter || node.kind == Kind.InTypeParameter
+
+fn isNominal(type: Node): Bool = nominalTypes.contains(type.kind)
+
+fn isArray(type: Node?): Bool = type != null && type.kind == Kind.ArrayType
+
+fn isDouble(type: Node?): Bool = type != null && type.kind == Kind.DoubleType
+
+/** 本体のあるメソッドか */
+fn concrete(method: Node): Bool =
+    method.kind != Kind.AbstractMethodDeclaration && (method.has(Role.Body) || method.has(Role.ExpressionBody))
+
+/** 宣言で書いた変性。out は1、in は-1、なければ0 */
+fn variance(parameter: Node): Int =
+    parameter.kind == Kind.OutTypeParameter ? 1 : parameter.kind == Kind.InTypeParameter ? -1 : 0
+
+// ---- 型を作る ----
+
+fn simple(kind: Kind): Node = nodeAt(kind, 0, 0)
+
+fn arrayOf(element: Node?): Node {
+    val type = simple(Kind.ArrayType)
+    if element != null { type.add(Role.ElementType, element) }
+    return type
+}
+
+/** depth 次元の配列。0なら要素そのもの */
+fn nested(element: Node, depth: Int): Node {
+    var type = element
+    for _ in 0 ..< depth { type = arrayOf(type) }
+    return type
+}
+
+fn nullable(type: Node?): Node? {
+    if type == null || type.kind == Kind.NullableType { return type }
+    return simple(Kind.NullableType).add(Role.BaseType, type)
+}
+
+fn nullableAny(): Node = simple(Kind.NullableType).add(Role.BaseType, simple(Kind.AnyType))
+
+fn resultOf(value: Node, error: Node): Node =
+    simple(Kind.ResultType).add(Role.TypeArguments, value).add(Role.TypeArguments, error)
+
+fn functionType(parameters: Array<Node>, result: Node?): Node {
+    val type = simple(Kind.FunctionType).addAll(Role.ParameterTypes, parameters)
+    if result != null { type.add(Role.ReturnType, result) }
+    return type
+}
+
+fn instantiated(kind: Kind, target: Node?, arguments: Array<Node>): Node =
+    simple(kind).to(target).addAll(Role.TypeArguments, arguments)
+
+/** 型の写し。木のノードの親は1つなので、木に入れる型は写します */
+fn copyType(type: Node): Node {
+    val result = simple(type.kind).to(type.target)
+    for role in [Role.ElementType, Role.BaseType, Role.TypeArguments, Role.ParameterTypes, Role.ReturnType, Role.Left, Role.Right] {
+        for child in type.children(role) { result.add(role, copyType(child)) }
+    }
+    return result
+}
+
+// ---- 型を読む ----
+
+fn strip(type: Node?): Node? = if type != null && type.kind == Kind.NullableType then type.child(Role.BaseType) else type
+
+fn rank(type: Node?): Int {
+    var count = 0
+    var at = type
+    while at != null && at.kind == Kind.ArrayType {
+        count += 1
+        at = at.child(Role.ElementType)
+    }
+    return count
+}
+
+/** 何次元の配列でも、いちばん内側の要素の型 */
+fn innermost(type: Node?): Node? {
+    var at = type
+    while at != null && at.kind == Kind.ArrayType { at = at.child(Role.ElementType) }
+    return at
+}
+
+/** `A & B & C` の境界を1つずつに分けます */
+fn boundParts(bound: Node?): Array<Node> {
+    if bound == null { return [] }
+    if bound.kind != Kind.IntersectionType { return [bound] }
+    return boundParts(bound.child(Role.Left)).concat(boundParts(bound.child(Role.Right)))
+}
+
+fn mentionsTypeParameter(type: Node?): Bool {
+    if type == null { return false }
+    if type.kind == Kind.TypeParameterType { return true }
+    for group in type.groups {
+        for child in group.nodes { if mentionsTypeParameter(child) { return true } }
+    }
+    return false
+}
+
+/** 型引数は境界として使います。境界がなければ、何も分かりません */
+fn widen(type: Node?): Node? {
+    if type == null || type.kind != Kind.TypeParameterType { return type }
+    val parameter = type.target
+    if parameter == null { return null }
+    val parts = boundParts(parameter.child(Role.UpperBound))
+    return if parts.length == 0 then null else strip(parts[0])
+}
+
+// ---- 型引数の対応 ----
+
+/** 宣言と型の対応。宣言は同じノードかどうかで比べます */
+class Bindings(var keys: Array<Node>, var values: Array<Node>) {
+    fn find(key: Node?): Node? {
+        if key == null { return null }
+        for i in 0 ..< this.keys.length { if this.keys[i] == key { return this.values[i] } }
+        return null
+    }
+
+    /** 前の型を返します */
+    fn put(key: Node, value: Node): Node? {
+        for i in 0 ..< this.keys.length {
+            if this.keys[i] == key {
+                val previous = this.values[i]
+                this.values = this.values.updated(i, value)
+                return previous
+            }
+        }
+        this.keys = this.keys.append(key)
+        this.values = this.values.append(value)
+        return null
+    }
+
+    fn putAll(other: Bindings) {
+        for i in 0 ..< other.keys.length { this.put(other.keys[i], other.values[i]) }
+    }
+}
+
+fn noBindings(): Bindings = Bindings([], [])
+
+/** すでに別の型が対応していれば誤りです */
+fn bindOnce(bindings: Bindings, parameter: Node, argument: Node): Result<Bool, SourceError> {
+    val previous = bindings.put(parameter, argument)
+    if previous != null && !sameType(previous, argument) { return problem("Conflicting interface type arguments") }
+    return Success(true)
+}
+
+/**
+ * 型引数の対応の見える範囲。expected は、式やラムダの引数に期待する型です。
+ * open なら、ほかで決まらない型引数はそのまま残します。generic な宣言の中では、型引数はそれ自身を表します。
+ */
+class Scope(val parent: Scope?, val bindings: Bindings, val expected: Bindings, val open: Bool) {
+    fn expectedType(node: Node): Node? {
+        var scope: Scope? = this
+        while scope != null {
+            val type = scope.expected.find(node)
+            if type != null { return type }
+            scope = scope.parent
+        }
+        return null
+    }
+
+    fn typeArgument(type: Node): Result<Node, SourceError> {
+        var scope: Scope? = this
+        while scope != null {
+            val actual = scope.bindings.find(type.target)
+            if actual != null { return Success(actual) }
+            if scope.open { return Success(type) }
+            scope = scope.parent
+        }
+        return problem("Type parameter is outside its instantiation scope")
+    }
+}
+
+fn binding(parent: Scope?, bindings: Bindings): Scope = Scope(parent, bindings, noBindings(), false)
+
+fn expecting(parent: Scope?, expected: Bindings): Scope = Scope(parent, noBindings(), expected, false)
+
+/** 型引数を、範囲の中で対応する型に置き換えます */
+fn resolve(type: Node, scope: Scope, depth: Int): Result<Node, SourceError> {
+    if depth >= maxTypeDepth { return problem("Type substitution nesting limit exceeded") }
+    val kind = type.kind
+    if kind == Kind.TypeParameterType { return scope.typeArgument(type) }
+    if kind == Kind.FunctionType {
+        val parameters = resolveAll(type.children(Role.ParameterTypes), scope, depth + 1)?
+        val written = type.child(Role.ReturnType)
+        val result = if written == null then null as Node? else resolve(written, scope, depth + 1)?
+        return Success(functionType(parameters, result))
+    }
+    if kind == Kind.ArrayType || kind == Kind.NullableType {
+        val role = kind == Kind.ArrayType ? Role.ElementType : Role.BaseType
+        val child = type.child(role)
+        if child == null { return problem("Missing type argument") }
+        if kind == Kind.NullableType && child.kind == Kind.NullableType {
+            return problem("Repeated nullable wrapper is not supported")
+        }
+        val inner = resolve(child, scope, depth + 1)?
+        // U? を入れた T? は U? です
+        if kind == Kind.NullableType && inner.kind == Kind.NullableType { return Success(inner) }
+        return Success(if inner == child then type else simple(kind).add(role, inner))
+    }
+    val arguments = type.children(Role.TypeArguments)
+    if arguments.length == 0 || !argumentTypes.contains(kind) { return Success(type) }
+    return Success(instantiated(kind, type.target, resolveAll(arguments, scope, depth + 1)?))
+}
+
+fn resolveAll(types: Array<Node>, scope: Scope, depth: Int): Result<Array<Node>, SourceError> {
+    var result: Array<Node> = []
+    for type in types { result = result.append(resolve(type, scope, depth)?) }
+    return Success(result)
+}
+
+fn resolveAny(type: Node?, scope: Scope): Result<Node?, SourceError> {
+    if type == null { return Success(null) }
+    return resolve(type, scope, 0)
+}
+
+/** 型引数に、書かれた型を対応させ、境界を守っているかを調べます */
+fn bind(parameters: Array<Node>, arguments: Array<Node>, caller: Scope): Result<Bindings, SourceError> {
+    if parameters.length == 0 || parameters.length != arguments.length {
+        return problem("Generic type argument count mismatch")
+    }
+    val result = noBindings()
+    for i in 0 ..< parameters.length {
+        val actual = resolve(arguments[i], caller, 0)?
+        requireClosed(actual, 0)?
+        result.put(parameters[i], actual)
+    }
+    // 境界は同じ宣言のどの型引数も使えるので、すべて決まってから調べます
+    val inner = binding(null, result)
+    for i in 0 ..< parameters.length {
+        val bound = parameters[i].child(Role.UpperBound)
+        val actual = result.values[i]
+        for part in boundParts(bound) { checkBound(resolve(part, inner, 0)?, actual)? }
+    }
+    return Success(result)
+}
+
+fn checkBound(bound: Node, actual: Node): Result<Bool, SourceError> {
+    if subtype(actual, bound)? { return Success(true) }
+    return problem(bound.kind == Kind.AnyType ? "Type argument violates non-null Any bound" : "Type argument violates upper bound")
+}
+
+/** 決まっていない型引数が残っていないこと */
+fn requireClosed(type: Node?, depth: Int): Result<Bool, SourceError> {
+    if type == null { return problem("Missing type argument") }
+    if depth >= maxTypeDepth { return problem("Type argument nesting limit exceeded") }
+    val kind = type.kind
+    if kind == Kind.TypeParameterType { return problem("Unresolved type parameter after substitution") }
+    if kind == Kind.IntersectionType { return problem("Unsupported type argument: IntersectionType") }
+    if kind == Kind.ArrayType { return requireClosed(type.child(Role.ElementType), depth + 1) }
+    if kind == Kind.NullableType {
+        val base = type.child(Role.BaseType)
+        if base != null && base.kind == Kind.NullableType { return problem("Repeated nullable wrapper is not supported") }
+        return requireClosed(base, depth + 1)
+    }
+    if kind == Kind.FunctionType {
+        for parameter in type.children(Role.ParameterTypes) { requireClosed(parameter, depth + 1)? }
+        return requireClosed(type.child(Role.ReturnType), depth + 1)
+    }
+    val arguments = type.children(Role.TypeArguments)
+    val target = type.target
+    if target != null && target.children(Role.TypeParameters).length != arguments.length {
+        return problem("Type argument count mismatch")
+    }
+    for argument in arguments { requireClosed(argument, depth + 1)? }
+    return Success(true)
+}
+
+// ---- 型の比較 ----
+
+fn sameTypes(first: Array<Node>, second: Array<Node>): Bool {
+    if first.length != second.length { return false }
+    for i in 0 ..< first.length { if !sameType(first[i], second[i]) { return false } }
+    return true
+}
+
+fn sameType(first: Node?, second: Node?): Bool {
+    if first == null || second == null { return false }
+    if first.kind != second.kind { return false }
+    val kind = first.kind
+    if kind == Kind.ArrayType { return sameType(first.child(Role.ElementType), second.child(Role.ElementType)) }
+    if kind == Kind.NullableType { return sameType(first.child(Role.BaseType), second.child(Role.BaseType)) }
+    if kind == Kind.FunctionType {
+        return sameTypes(first.children(Role.ParameterTypes), second.children(Role.ParameterTypes)) &&
+            sameType(first.child(Role.ReturnType), second.child(Role.ReturnType))
+    }
+    return first.target == second.target && kind != Kind.IntersectionType &&
+        sameTypes(first.children(Role.TypeArguments), second.children(Role.TypeArguments))
+}
+
+/** actual の値を expected として使えるか */
+fn subtype(actual: Node, expected: Node): Result<Bool, SourceError> {
+    requireClosed(actual, 0)?
+    requireClosed(expected, 0)?
+    return fits(actual, expected, 0)
+}
+
+fn fits(actual: Node?, expected: Node?, depth: Int): Result<Bool, SourceError> {
+    if actual == null || expected == null { return Success(false) }
+    if depth >= maxTypeDepth { return problem("Type relation nesting limit exceeded") }
+    if expected.kind == Kind.NullableType { return fits(strip(actual), expected.child(Role.BaseType), depth + 1) }
+    if actual.kind == Kind.NullableType { return Success(false) }
+    if expected.kind == Kind.AnyType || sameType(actual, expected) || actual.kind == Kind.NothingType { return Success(true) }
+    if actual.kind == Kind.ResultType && expected.kind == Kind.ResultType {
+        val written = expected.children(Role.TypeArguments)
+        val found = actual.children(Role.TypeArguments)
+        // 型引数のない Result はどの Result も受け取れますが、型引数のある Result の代わりにはなりません
+        if written.length == 0 { return Success(true) }
+        if found.length != written.length { return Success(false) }
+        for i in 0 ..< found.length { if !fits(found[i], written[i], depth + 1)? { return Success(false) } }
+        return Success(true)
+    }
+    if actual.kind == Kind.FunctionType && expected.kind == Kind.FunctionType {
+        val inputs = actual.children(Role.ParameterTypes)
+        val accepted = expected.children(Role.ParameterTypes)
+        if inputs.length != accepted.length { return Success(false) }
+        for i in 0 ..< inputs.length { if !fits(accepted[i], inputs[i], depth + 1)? { return Success(false) } }
+        return fits(actual.child(Role.ReturnType), expected.child(Role.ReturnType), depth + 1)
+    }
+    return declaredSubtype(actual, expected)
+}
+
+/** 宣言した型どうし。配列の要素は変性を持たないので、ここには来ません */
+fn declaredSubtype(actual: Node, expected: Node): Result<Bool, SourceError> {
+    val target = actual.target
+    val wanted = expected.target
+    if target == null || wanted == null { return Success(false) }
+    if !nominalTypes.contains(actual.kind) || !nominalTypes.contains(expected.kind) { return Success(false) }
+    val given = actual.children(Role.TypeArguments)
+    val written = expected.children(Role.TypeArguments)
+    if target == wanted && actual.kind != Kind.ClassType { return conforms(wanted, given, written) }
+    if expected.kind == Kind.ClassType && actual.kind == Kind.ClassType {
+        if !(lineage(target)?).contains(wanted) { return Success(false) }
+    } else if expected.kind == Kind.InterfaceType && actual.kind != Kind.InterfaceType {
+        if !(interfaces(target)?).contains(wanted) { return Success(false) }
+    } else { return Success(false) }
+    if !wanted.has(Role.TypeParameters) { return Success(true) }
+    return conforms(wanted, argumentsFor(target, given, wanted)?, written)
+}
+
+/** 型引数が、宣言の変性に合っているか */
+fn conforms(declaration: Node, actual: Array<Node>, expected: Array<Node>): Result<Bool, SourceError> {
+    val parameters = declaration.children(Role.TypeParameters)
+    for i in 0 ..< parameters.length {
+        val direction = variance(parameters[i])
+        val ok = if direction == 0 then sameType(actual[i], expected[i])
+            else if direction > 0 then subtype(actual[i], expected[i])? else subtype(expected[i], actual[i])?
+        if !ok { return Success(false) }
+    }
+    return Success(true)
+}
+
+// ---- record・class・interface ----
+
+/** いちばん上の親から、自分まで */
+fn lineage(owner: Node): Result<Array<Node>, SourceError> {
+    var result = [owner]
+    var at = owner
+    while true {
+        val parent = at.child(Role.SuperType)
+        if parent == null { return Success(result.reversed()) }
+        val target = parent.target
+        if target == null || !isClass(at) || !isClass(target) { return problem("Invalid superclass") }
+        if result.contains(target) || result.length >= maxTypeDepth { return problem("Cyclic or too deep class inheritance") }
+        result = result.append(target)
+        at = target
+    }
+}
+
+fn fields(owner: Node): Result<Array<Node>, SourceError> {
+    var result: Array<Node> = []
+    for declaration in lineage(owner)? { result = result.concat(declaration.children(Role.Fields)) }
+    return Success(result)
+}
+
+fn interfaces(owner: Node): Result<Array<Node>, SourceError> {
+    var result: Array<Node> = []
+    for declaration in lineage(owner)? {
+        for type in declaration.children(Role.Interfaces) {
+            val target = type.target
+            if target == null || !isInterface(target) { return problem("Invalid interface type") }
+            if !result.contains(target) { result = result.append(target) }
+        }
+    }
+    return Success(result)
+}
+
+/** 宣言した型と、その親と interface の型引数すべて */
+fn typeBindings(owner: Node, given: Array<Node>): Result<Bindings, SourceError> {
+    val result = noBindings()
+    val scope = binding(null, result)
+    var arguments = given
+    for declaration in (lineage(owner)?).reversed() {
+        result.putAll(declaredBindings(declaration, arguments, scope)?)
+        for type in declaration.children(Role.Interfaces) {
+            val target = type.target
+            if target == null || !isInterface(target) { return problem("Invalid interface type") }
+            val bound = declaredBindings(target, type.children(Role.TypeArguments), scope)?
+            for i in 0 ..< bound.keys.length { bindOnce(result, bound.keys[i], bound.values[i])? }
+        }
+        val parent = declaration.child(Role.SuperType)
+        if parent != null { arguments = parent.children(Role.TypeArguments) }
+    }
+    return Success(result)
+}
+
+fn declaredBindings(declaration: Node, arguments: Array<Node>, scope: Scope): Result<Bindings, SourceError> {
+    val parameters = declaration.children(Role.TypeParameters)
+    if parameters.length != arguments.length { return problem("Record type argument count mismatch") }
+    return if parameters.length == 0 then Success(noBindings()) else bind(parameters, arguments, scope)
+}
+
+/** 型引数を付けた declaration が、親や interface の ancestor に渡す型引数 */
+fn argumentsFor(declaration: Node, arguments: Array<Node>, ancestor: Node): Result<Array<Node>, SourceError> {
+    val bound = typeBindings(declaration, arguments)?
+    var result: Array<Node> = []
+    for parameter in ancestor.children(Role.TypeParameters) {
+        val type = bound.find(parameter)
+        if type != null { result = result.append(type) }
+    }
+    return Success(result)
+}
+
+/** 宣言の中で見た、親と interface の型引数。自分の型引数はそのまま残します */
+fn openScope(declaration: Node): Result<Scope, SourceError> {
+    val result = noBindings()
+    val scope = binding(null, result)
+    for parameter in declaration.children(Role.TypeParameters) {
+        result.put(parameter, simple(Kind.TypeParameterType).to(parameter))
+    }
+    for owner in (lineage(declaration)?).reversed() {
+        for type in owner.children(Role.Interfaces) { openParent(type, scope, result)? }
+        val parent = owner.child(Role.SuperType)
+        if parent != null { openParent(parent, scope, result)? }
+    }
+    return Success(scope)
+}
+
+fn openParent(parent: Node, scope: Scope, result: Bindings): Result<Bool, SourceError> {
+    val target = parent.target
+    val parameters = if target == null then [] as Array<Node> else target.children(Role.TypeParameters)
+    val arguments = parent.children(Role.TypeArguments)
+    if parameters.length != arguments.length { return problem("Supertype argument count mismatch") }
+    val found = resolveAll(arguments, scope, 0)?
+    for i in 0 ..< parameters.length { bindOnce(result, parameters[i], found[i])? }
+    return Success(true)
+}
+
+/** 上書きの元の、いちばん上のメソッド */
+fn slot(method: Node): Result<Node, SourceError> {
+    var seen: Array<Node> = []
+    var at = method
+    while true {
+        val overridden = at.target
+        if overridden == null { return Success(at) }
+        if seen.contains(at) { return problem("Cyclic override link") }
+        seen = seen.append(at)
+        at = overridden
+    }
+}
+
+/** 親と interface から受け継いだものも含む、使えるメソッド。上書きされたものは除きます */
+fn methods(owner: Node): Result<Array<Node>, SourceError> {
+    val slots = noBindings()
+    var accessible: Array<Node> = []
+    val scope = openScope(owner)?
+    for declaration in lineage(owner)? {
+        for type in declaration.children(Role.Interfaces) {
+            val target = type.target
+            if target == null || !isInterface(target) { return problem("Invalid interface type") }
+            for method in target.children(Role.Methods) {
+                if slots.find(method) == null { slots.put(method, method) }
+                accessible = accessible.append(method)
+            }
+        }
+        for method in declaration.children(Role.Methods) {
+            val overridden = method.target
+            if overridden != null {
+                if !accessible.contains(overridden) { return problem("Override target is not inherited") }
+                if method.name != overridden.name || !sameSignature(method, overridden, scope)? {
+                    return problem("Override signature mismatch")
+                }
+            }
+            slots.put(slot(method)?, method)
+            accessible = accessible.append(method)
+        }
+    }
+    var names: Array<String> = []
+    for method in slots.values {
+        val name = method.name ?: ""
+        if names.contains(name) { return problem("Ambiguous method name; explicit override required") }
+        names = names.append(name)
+    }
+    return Success(slots.values)
+}
+
+fn sameSignature(first: Node, second: Node, scope: Scope): Result<Bool, SourceError> {
+    if !sameType(resolveAny(first.child(Role.ReturnType), scope)?, resolveAny(second.child(Role.ReturnType), scope)?) {
+        return Success(false)
+    }
+    val left = first.children(Role.Params)
+    val right = second.children(Role.Params)
+    if left.length != right.length { return Success(false) }
+    for i in 0 ..< left.length {
+        val given = resolveAny(left[i].child(Role.TypeAnnotation), scope)?
+        if !sameType(given, resolveAny(right[i].child(Role.TypeAnnotation), scope)?) { return Success(false) }
+    }
+    return Success(true)
+}
+
+/** ラムダで作れる interface の、ただ1つの抽象メソッド */
+fn onlyMethod(declaration: Node?): Result<Node, SourceError> {
+    if declaration == null { return problem("Lambda requires functional interface") }
+    if declaration.kind != Kind.FunctionalInterfaceDeclaration { return problem("Lambda requires functional interface") }
+    val open = declaration.children(Role.Methods).filter((method) => !concrete(method))
+    if open.length != 1 { return problem("Functional interface requires one abstract method") }
+    return Success(open[0])
+}
+
+// ---- 宣言の検査 ----
+
+fn validate(owner: Node): Result<Bool, SourceError> {
+    lineage(owner)?
+    interfaces(owner)?
+    if isInterface(owner) && owner.has(Role.Fields) {
+        return problem("Interface cannot have constructor fields or superclass")
+    }
+    var names: Array<String> = []
+    for field in fields(owner)? {
+        val name = field.name ?: ""
+        if names.contains(name) { return problem("Invalid or duplicate field") }
+        names = names.append(name)
+        if owner.kind == Kind.RecordDeclaration && field.kind == Kind.MutableField {
+            return problem("Record fields must be immutable")
+        }
+    }
+    names = []
+    for method in owner.children(Role.Methods) {
+        val name = method.name ?: ""
+        if names.contains(name) { return problem("Invalid or duplicate method") }
+        names = names.append(name)
+        val overridden = method.target
+        if method.has(Role.TypeParameters) && (overridden != null || method.kind == Kind.AbstractMethodDeclaration) {
+            return problem("Generic methods cannot be abstract or override")
+        }
+        if overridden != null && overridden.has(Role.TypeParameters) {
+            return problem("Generic methods cannot be abstract or override")
+        }
+        if method.kind == Kind.AbstractMethodDeclaration && (method.has(Role.Body) || method.has(Role.ExpressionBody)) {
+            return problem("Abstract method cannot have a body")
+        }
+        for parameter in method.children(Role.Params) {
+            if parameter.has(Role.DefaultValue) {
+                return problem("Method parameters require types and do not support defaults")
+            }
+        }
+    }
+    checkVariance(owner)?
+    val all = methods(owner)?
+    if !isInterface(owner) && owner.kind != Kind.AbstractClassDeclaration && all.any((method) => !concrete(method)) {
+        return problem("Unimplemented abstract method")
+    }
+    if owner.kind == Kind.FunctionalInterfaceDeclaration { onlyMethod(owner)? }
+    return Success(true)
+}
+
+/** out の型引数は返す側だけ、in の型引数は受け取る側だけに使えます */
+fn checkVariance(owner: Node): Result<Bool, SourceError> {
+    if owner.children(Role.TypeParameters).all((parameter) => variance(parameter) == 0) { return Success(true) }
+    for field in owner.children(Role.Fields) {
+        checkPosition(owner, field.child(Role.TypeAnnotation), field.kind == Kind.MutableField ? 0 : 1)?
+    }
+    for method in owner.children(Role.Methods) {
+        checkPosition(owner, method.child(Role.ReturnType), 1)?
+        for parameter in method.children(Role.Params) { checkPosition(owner, parameter.child(Role.TypeAnnotation), -1)? }
+    }
+    checkPosition(owner, owner.child(Role.SuperType), 1)?
+    for type in owner.children(Role.Interfaces) { checkPosition(owner, type, 1)? }
+    return Success(true)
+}
+
+fn checkPosition(owner: Node, type: Node?, polarity: Int): Result<Bool, SourceError> {
+    if type == null { return Success(true) }
+    val target = type.target
+    if type.kind == Kind.TypeParameterType && target != null {
+        val direction = variance(target)
+        if owner.children(Role.TypeParameters).contains(target) && direction != 0 && direction != polarity {
+            return problem("Variance violation: " + (direction > 0 ? "out" : "in") + " type parameter " +
+                (target.name ?: "") + " used in an incompatible position")
+        }
+    } else if type.kind == Kind.NullableType {
+        checkPosition(owner, type.child(Role.BaseType), polarity)?
+    } else if type.kind == Kind.ArrayType {
+        checkPosition(owner, type.child(Role.ElementType), 0)?
+    } else if type.kind == Kind.FunctionType {
+        for parameter in type.children(Role.ParameterTypes) { checkPosition(owner, parameter, -polarity)? }
+        checkPosition(owner, type.child(Role.ReturnType), polarity)?
+    } else if nominalTypes.contains(type.kind) && target != null {
+        val parameters = target.children(Role.TypeParameters)
+        val arguments = type.children(Role.TypeArguments)
+        for i in 0 ..< (arguments.length < parameters.length ? arguments.length : parameters.length) {
+            checkPosition(owner, arguments[i], polarity * variance(parameters[i]))?
+        }
+    }
+    return Success(true)
+}

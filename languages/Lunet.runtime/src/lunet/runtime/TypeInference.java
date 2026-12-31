@@ -299,6 +299,12 @@ final class TypeInference {
         // Closed portions of the signature are checked by the normal call evaluator.
     }
 
+    /** An element of an empty array, for example, has no type to go on with. */
+    static Node known(Node type) {
+        if (type == null) throw new RuntimeError("Cannot infer expression type; provide explicit type arguments");
+        return type;
+    }
+
     private static int dimensions(Node type) {
         int count = 0;
         for (; type != null && "ArrayType".equals(type.kind()) && count < 64; type = type.child("elementType")) count++;
@@ -397,7 +403,7 @@ final class TypeInference {
             }
             case "BinaryExpression" -> {
                 Node left = expression(expression.child("left"), caller, depth + 1);
-                String kind = caller.resolveType(left).kind();
+                String kind = known(caller.resolveType(left)).kind();
                 if (expression.property("broadcast") != null) {
                     // the operand with more dimensions gives the shape
                     Node right = expression(expression.child("right"), caller, depth + 1);
@@ -409,7 +415,7 @@ final class TypeInference {
             case "RemainderExpression", "NegateExpression" -> {
                 Node first = expression(expression.child("NegateExpression".equals(expression.kind()) ? "operand" : "left"),
                         caller, depth + 1);
-                String kind = caller.resolveType(first).kind();
+                String kind = known(caller.resolveType(first)).kind();
                 if ("ArrayType".equals(kind)) yield first;
                 yield scalar("DoubleType".equals(kind) ? "DoubleType" : "IntType");
             }
@@ -421,34 +427,37 @@ final class TypeInference {
             case "StringSplit" -> wrapper("ArrayType", "elementType", scalar("StringType"));
             case "StringIsBlank", "StringStartsWith", "StringEndsWith", "StringContains" -> scalar("BoolType");
             case "ArrayMap" -> {
-                Node function = FunctionTypes.signature(expression.child("function"), caller, parents, depth + 1);
+                Node function = known(expression(expression.child("function"), caller, depth + 1));
                 yield wrapper("ArrayType", "elementType", function.child("returnType"));
             }
             case "ArrayAny", "ArrayAll" -> scalar("BoolType");
             case "ArrayFold" -> expression(expression.child("initial"), caller, depth + 1);
             case "ArrayFind" -> {
-                Node array = caller.resolveType(expression(expression.child("array"), caller, depth + 1));
+                Node array = known(caller.resolveType(expression(expression.child("array"), caller, depth + 1)));
                 Node element = array.child("elementType");
                 yield element != null && "NullableType".equals(element.kind()) ? element : wrapper("NullableType", "baseType", element);
             }
             case "ArrayReverse", "ArrayDistinct", "ArraySorted", "ArrayFilter", "ArrayAppend", "ArrayConcat", "ArrayUpdated", "ArraySlice", "ArrayTranspose" -> expression(operand(expression), caller, depth + 1);
             case "ArrayAccess" -> {
-                Node array = caller.resolveType(expression(operand(expression), caller, depth + 1));
+                Node array = known(caller.resolveType(expression(operand(expression), caller, depth + 1)));
                 if ("StringType".equals(array.kind())) yield scalar("StringType");
                 if (!"ArrayType".equals(array.kind())) throw new RuntimeError("Expected array during type inference");
                 Node index = expression.child("index");
                 // a range index keeps the array
                 if ("RangeExpression".equals(index.kind()) || "IntRangeType".equals(
-                        caller.resolveType(expression(index, caller, depth + 1)).kind())) yield array;
+                        known(caller.resolveType(expression(index, caller, depth + 1))).kind())) yield array;
                 yield array.child("elementType");
             }
             case "ConditionalExpression", "IfExpression" -> {
                 Node left = expression(expression.child("trueValue"), caller, depth + 1);
                 Node right = expression(expression.child("falseValue"), caller, depth + 1);
-                if (!ObjectSupport.sameType(caller.resolveType(left), caller.resolveType(right))) {
-                    throw new RuntimeError("Conflicting conditional result types during inference");
+                Node first = caller.resolveType(left), second = caller.resolveType(right);
+                if (ObjectSupport.sameType(first, second)) yield left;
+                if (first != null && second != null) {
+                    if (TypeRelations.subtype(second, first)) yield left;
+                    if (TypeRelations.subtype(first, second)) yield right;
                 }
-                yield left;
+                throw new RuntimeError("Conflicting conditional result types during inference");
             }
             case "AwaitExpression", "ResultMatchExpression", "CollectExpression", "TaskScopeExpression" -> expression.child("resultType");
             case "RecordUpdateExpression" -> expression(expression.child("receiver"), caller, depth + 1);
@@ -460,7 +469,7 @@ final class TypeInference {
             }
             case "SuccessExpression", "FailureExpression" -> {
                 // the side a constructor does not determine is Nothing, which fits every type
-                Node payload = expression(expression.child("value"), caller, depth + 1);
+                Node payload = known(expression(expression.child("value"), caller, depth + 1));
                 Node nothing = scalar("NothingType");
                 boolean success = "SuccessExpression".equals(expression.kind());
                 yield result(success ? payload : nothing, success ? nothing : payload);
@@ -477,7 +486,8 @@ final class TypeInference {
                 Node function = expression.child("function");
                 Node answer = caller.resolveType("FunctionLambdaExpression".equals(function.kind())
                         ? FunctionTypes.signature(function, caller, parents, depth + 1).child("returnType")
-                        : expression(function, caller, depth + 1).child("returnType"));
+                        : known(expression(function, caller, depth + 1)).child("returnType"));
+                if (!"ResultFlatMap".equals(expression.kind())) known(answer);
                 yield switch (expression.kind()) {
                     case "ResultMap" -> result(answer, error);
                     case "ResultMapError" -> result(value, answer);
@@ -621,8 +631,8 @@ final class TypeInference {
     private Node memberType(Node access, Node declared, Environment caller, int depth) {
         if (access.child("receiver") == null) return declared;
         Node record = parents.get(access.target());
-        if (record == null || !("RecordDeclaration".equals(record.kind()) || "ClassDeclaration".equals(record.kind())
-                || "InterfaceDeclaration".equals(record.kind()))
+        if (record == null || !("RecordDeclaration".equals(record.kind()) || ObjectSupport.isClass(record)
+                || ObjectSupport.isInterface(record))
                 || record.children("typeParameters").isEmpty()) return declared;
         Node receiver = caller.resolveType(expression(access.child("receiver"), caller, depth + 1));
         if (receiver != null && "NullableType".equals(receiver.kind())) receiver = receiver.child("baseType");
@@ -655,7 +665,7 @@ final class TypeInference {
         // lambda assigns is not narrowed at all, because any call may do that.
         List<Node> assignments = "MutableVariableDeclaration".equals(target.kind()) ? parents.assignments(target) : List.of();
         boolean flowVar = !assignments.isEmpty();
-        for (Node assignment : assignments) if (assignedByCall(assignment, target)) return null;
+        Boolean called = null;
         boolean lambdaCrossed = false, deferCrossed = false;
         boolean nonNull;
         Node child = reference;
@@ -666,15 +676,15 @@ final class TypeInference {
             if ("DeferStatement".equals(child.kind())) deferCrossed = true;
             nonNull = false;
             Deque<Node> positive = new ArrayDeque<>(), negative = new ArrayDeque<>();
-            // a deferred block runs after everything else in the block it belongs to
-            boolean stable = !flowVar || !lambdaCrossed && (deferCrossed ? !assignedWithin(owner, assignments)
-                    : undisturbed(child, reference, assignments));
-            if (stable && Set.of("Block", "File").contains(owner.kind())) {
+            if ("Block".equals(owner.kind()) || "File".equals(owner.kind())) {
                 List<Node> statements = owner.children("statements");
-                int position = statements.indexOf(child);
-                for (int i = position - 1; i >= 0; i--) {
+                int clear = statements.indexOf(child);
+                previous:
+                for (int i = clear - 1; i >= 0; i--) {
                     Node previous = statements.get(i);
-                    if (assignedWithin(previous, assignments)) break;
+                    if (!"WhenStatement".equals(previous.kind()) && !"IfStatement".equals(previous.kind())) continue;
+                    // what it told holds only when nothing between it and here assigns the variable
+                    if (flowVar) while (clear > i) if (assignedWithin(statements.get(--clear), assignments)) break previous;
                     if ("WhenStatement".equals(previous.kind())) {
                         // The leading branches that exit tell what held when the statement completed.
                         for (Node branch : previous.children("branches")) {
@@ -683,7 +693,6 @@ final class TypeInference {
                         }
                         continue;
                     }
-                    if (!"IfStatement".equals(previous.kind())) continue;
                     if (endsWithReturn(previous.child("body"))) enqueue(negative, previous.child("condition"));
                     if (endsWithReturn(previous.child("elseBody"))) enqueue(positive, previous.child("condition"));
                 }
@@ -699,11 +708,20 @@ final class TypeInference {
             if ("IfStatement".equals(owner.kind())) {
                 if (child == owner.child("body")) enqueue(positive, owner.child("condition"));
                 if (child == owner.child("elseBody")) enqueue(negative, owner.child("condition"));
+            } else if (Set.of("ConditionalExpression", "IfExpression").contains(owner.kind())) {
+                if (child == owner.child("trueValue")) enqueue(positive, owner.child("condition"));
+                if (child == owner.child("falseValue")) enqueue(negative, owner.child("condition"));
             } else if ("LogicalBinaryExpression".equals(owner.kind()) && child == owner.child("right")) {
                 if ("&&".equals(owner.property("operator"))) enqueue(positive, owner.child("left"));
                 if ("||".equals(owner.property("operator"))) enqueue(negative, owner.child("left"));
             }
-            if (!stable) { positive.clear(); negative.clear(); }
+            if (flowVar && !(positive.isEmpty() && negative.isEmpty())) {
+                if (called == null) called = assignments.stream().anyMatch(each -> assignedByCall(each, target));
+                if (called) return null;
+                // a deferred block runs after everything else in the block it belongs to
+                if (lambdaCrossed || (deferCrossed ? assignedWithin(owner, assignments)
+                        : !undisturbed(child, reference, assignments))) { positive.clear(); negative.clear(); }
+            }
             while (!positive.isEmpty() || !negative.isEmpty()) {
                 boolean truth = !positive.isEmpty();
                 Node condition = (truth ? positive : negative).removeFirst();
@@ -872,7 +890,8 @@ final class TypeInference {
         return true;
     }
 
-    private static final Set<String> BRANCHING = Set.of("IfStatement", "WhenStatement", "WhenBranch", "MatchStatement", "EnumCase");
+    private static final Set<String> BRANCHING = Set.of("IfStatement", "WhenStatement", "WhenBranch", "MatchStatement", "EnumCase",
+            "ConditionalExpression", "IfExpression");
 
     private boolean assignedByCall(Node assignment, Node declaration) {
         Node home = parents.get(declaration);

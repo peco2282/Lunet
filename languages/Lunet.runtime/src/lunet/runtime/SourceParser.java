@@ -1214,7 +1214,7 @@ public final class SourceParser {
     /** Whether `?` here propagates a failure rather than starting a conditional. */
     private static boolean endsTry(Token next) {
         return next.newlineBefore || next.kind == Kind.END
-                || next.kind != Kind.STRING && next.kind != Kind.TEMPLATE && Set.of(")", "]", "}", ",", ";", ":", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
+                || next.kind != Kind.STRING && next.kind != Kind.TEMPLATE && Set.of(")", "]", "{", "}", ",", ";", ":", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
                 "&&", "||", "&", "|", "?:", "|>", "concat", "then", "else").contains(next.text);
     }
 

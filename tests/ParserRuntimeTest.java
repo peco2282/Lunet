@@ -85,6 +85,8 @@ public final class ParserRuntimeTest {
             "fn f(a: Int = 1\n+ 2): Int = a", "val a = function<(Int) -> Int> { (x) => x\n+ 2 }",
             // recovery
             "val a = (1\nval b = 2\nprint(b)", "fn f(): Int { val a = ( }\nfn g(): Int { return zz }\nprint(yy)", "val a = [1, }\nval b = ]\nprint(c)", "val a = zz\nprint(a)\nval b = a\nprint(b)\nprint(zz)", "print(1))\nelse\nprint(q)",
+            "val a = '", "val a = 'ab'", "val a = ''", "print($\"${1)", "print($\"${1", "print($\"${\"a\")",
+            "fn f(): Result<Bool, Int> = Success(true)\nfn g(): Result<Bool, Int> { if f()? { return f() }; while f()? { break }; for x in [f()?] { }; return f() }",
             "1a", "/* a", "val a = \"", "record A() record B()", "val a = 1 // x\nval b = /* y */ 2");
     private static final Map<String, String> HELPERS = Map.of("good.ln", "val hidden = 2\nfn good(a: Int): Int = a * hidden\nrecord Good(a: Int)",
             "other.ln", "fn good(): Int = 1", "bad.ln", "val a = b\nval c = d\nprint(a)", "broken.ln", "val a = \"", "cycle.ln", "import \"cycle2.ln\"\nfn cycle(): Int = 1",
@@ -136,7 +138,7 @@ public final class ParserRuntimeTest {
                 expected.add("== " + path + "\n" + tree);
             }
             if (expected.get(pairs).contains("\nerror ")) throw new AssertionError(expected.get(pairs));
-            complete(String.join("\n", expected));
+            complete(expected);
             VmProgram program = VmCompiler.compile(SourceParser.load(Path.of("compiler/tree.ln")), natives(List.of()));
             List<String> printed = new ArrayList<>();
             VmRuntime.run(program, natives(names), printed::add, true);
@@ -212,7 +214,7 @@ public final class ParserRuntimeTest {
         return lines.size() == whole || lines.isEmpty() ? null : String.join("\n", lines);
     }
 
-    private static List<String> pieces(String source) {
+    static List<String> pieces(String source) {
         List<String> result = new ArrayList<>();
         Matcher piece = PIECE.matcher(source);
         while (piece.find()) result.add(piece.group());
@@ -237,33 +239,71 @@ public final class ParserRuntimeTest {
         return String.join("", pieces);
     }
 
+    /** Without the trees, where a string of the source may read like a message. */
+    static String errorsIn(List<String> expected) {
+        return String.join("\n", expected.stream().filter(each -> each.substring(each.indexOf('\n') + 1).startsWith("error ")).toList());
+    }
+
     /** Every message that the parser in Java can give must have been compared. */
-    private static void complete(String expected) throws IOException {
+    private static void complete(List<String> expected) throws IOException {
+        String errors = errorsIn(expected), trees = String.join("\n", expected);
         String source = Files.readString(Path.of("languages/Lunet.runtime/src/lunet/runtime/SourceParser.java"));
         Matcher message = Pattern.compile("(?:error\\(|RuntimeError\\()(?!\"Line )[^\"\\n]*\"((?:[^\"\\\\]|\\\\.)+)\"").matcher(source);
         List<String> missing = new ArrayList<>();
         // these need a file that is too large, is not text, or has 64 imports
-        List<String> skipped = List.of("Source file is too large", "Source file is not UTF-8: ", "Too many imported Files", "\\n");
+        List<String> skipped = List.of("Source file is too large", "Source file is not UTF-8: ", "Too many imported Files", "\\n",
+                // a single source text only, which has no file
+                "import is only available when running a file",
+                // the lexer finds the same end, and says it first
+                "Unterminated ${ in a string");
         while (message.find()) {
             String text = message.group(1);
-            if (!skipped.contains(text) && !expected.contains(text)) missing.add(text);
+            if (!skipped.contains(text) && !errors.contains(text)) missing.add(text);
         }
         if (!missing.isEmpty()) throw new AssertionError("No source gives these errors: " + missing);
         // and every kind of node must be in a tree, which a file with an error does not have
         String kinds = Files.readString(Path.of("compiler/node.ln"));
-        kinds = kinds.substring(kinds.indexOf("enum Kind {") + 11, kinds.indexOf("}", kinds.indexOf("enum Kind {")));
+        // those after the comment come from the type checker
+        kinds = kinds.substring(kinds.indexOf("enum Kind {") + 11, kinds.indexOf("//", kinds.indexOf("enum Kind {")));
         for (String kind : kinds.trim().split("[\\s,]+")) {
-            if (!kind.equals("Holder") && !expected.contains(" " + kind + " ")) missing.add(kind);
+            if (!kind.equals("Holder") && !trees.contains(" " + kind + " ")) missing.add(kind);
         }
         if (!missing.isEmpty()) throw new AssertionError("No tree has these nodes: " + missing);
     }
 
-    private static NativeLibrary natives(List<String> arguments) {
+    interface Part { void run(int from, int to) throws Exception; }
+
+    /** A few parts at the same time; half of the processors are left alone. */
+    static void inParts(int size, Part part) throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, Math.min(6, Runtime.getRuntime().availableProcessors() / 2)));
+        try {
+            List<java.util.concurrent.Future<?>> parts = new ArrayList<>();
+            for (int from = 0; from < size; from += 100) {
+                int start = from;
+                parts.add(pool.submit(() -> {
+                    part.run(start, Math.min(size, start + 100));
+                    return null;
+                }));
+            }
+            for (var each : parts) {
+                try {
+                    each.get();
+                } catch (java.util.concurrent.ExecutionException failure) {
+                    if (failure.getCause() instanceof Error error) throw error;
+                    throw failure;
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    static NativeLibrary natives(List<String> arguments) {
         return NativeLibrary.standard().withFiles(true).withConsole(new BufferedReader(new StringReader("")), arguments);
     }
 
     /** What compiler/tree.ln should print for a file, from the parser in Java. */
-    private static String tree(Path path) throws Exception {
+    static String tree(Path path) throws Exception {
         Method open = SourceParser.class.getDeclaredMethod("open", Path.class, Map.class);
         Method parse = SourceParser.class.getDeclaredMethod("parseFile", List.class);
         Field file = SourceParser.class.getDeclaredField("file");
@@ -286,13 +326,19 @@ public final class ParserRuntimeTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static void show(Node node, String role, String indent, List<String> lines) throws Exception {
+    static void show(Node node, String role, String indent, List<String> lines) throws Exception {
         StringBuilder line = new StringBuilder(indent + role + node.kind() + " " + node.line() + ":" + node.column());
         if (node.property("name") != null) line.append(" name=").append(quoted(node.property("name")));
         String value = value(node);
         if (value != null) line.append(" value=").append(quoted(value));
-        if (node.property("operator") != null) line.append(" operator=").append(node.property("operator"));
+        for (String operator : List.of("operator", "operation")) if (node.property(operator) != null) line.append(" operator=").append(node.property(operator));
         for (String flag : List.of("broadcast", "safe", "call", "override")) if (node.property(flag) != null) line.append(" ").append(flag);
+        // what only the type checker writes
+        for (String name : List.of("rank", "element")) if (node.property(name) != null) line.append(" ").append(name).append("=").append(node.property(name));
+        for (String flag : List.of("textOrder", "result")) if (node.property(flag) != null) line.append(" ").append(flag);
+        Field type = node.getClass().getDeclaredField("type");
+        type.setAccessible(true);
+        if (type.get(node) != null) line.append(" : ").append(typeName((Node) type.get(node)));
         Node target = node.target();
         if (target != null) {
             line.append(" -> ").append(target.kind()).append(" ").append(target.property("name") == null ? "" : target.property("name"))
@@ -307,6 +353,12 @@ public final class ParserRuntimeTest {
         }
     }
 
+    private static String typeName(Node type) throws Exception {
+        Method name = Class.forName("lunet.runtime.SourceBinder").getDeclaredMethod("name", Node.class);
+        name.setAccessible(true);
+        return (String) name.invoke(null, type);
+    }
+
     private static String value(Node node) {
         for (String name : List.of("value", "symbol", "source")) if (node.property(name) != null) return node.property(name);
         return null;
@@ -316,7 +368,7 @@ public final class ParserRuntimeTest {
         return "\"" + text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r") + "\"";
     }
 
-    private static void compare(String mode, List<String> expected, String printed) throws IOException {
+    static void compare(String mode, List<String> expected, String printed) throws IOException {
         // the reason is the system's own text
         Pattern reason = Pattern.compile("(Cannot read source file: ).*");
         String[] wanted = reason.matcher(String.join("\n", expected)).replaceAll("$1").split("\n", -1);
@@ -331,10 +383,10 @@ public final class ParserRuntimeTest {
         }
     }
 
-    private static void nativeProgram(VmProgram program, Path folder, List<String> paths, List<String> expected) throws Exception {
+    static void nativeProgram(VmProgram program, Path folder, List<String> paths, List<String> expected) throws Exception {
         String chosen = System.getenv("LUNET_CC");
         List<String> command = new ArrayList<>(List.of((chosen == null ? "clang" : chosen).split("\\s+")));
-        Path code = folder.resolve("tree.c"), executable = folder.resolve("tree.exe"), output = folder.resolve("tree.out");
+        Path code = folder.resolve("tree.c"), executable = folder.resolve("tree.exe");
         Files.writeString(code, CTranslator.translate(program, true));
         boolean windows = System.getProperty("os.name").startsWith("Windows");
         command.addAll(List.of("-std=gnu11", "-O1", "-ffp-contract=off", "-fno-math-errno", "-w", code.toString(), "-o", executable.toString()));
@@ -344,18 +396,18 @@ public final class ParserRuntimeTest {
             String said = new String(compiler.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             if (compiler.waitFor() != 0) throw new AssertionError("C compiler: " + said);
         } catch (IOException none) {
-            System.out.println("Parser: native part skipped, there is no C compiler");
+            System.out.println("Native part skipped, there is no C compiler");
             return;
         }
         // a command line has a limited length
-        for (int from = 0; from < paths.size(); from += 200) {
-            int to = Math.min(paths.size(), from + 200);
+        inParts(paths.size(), (from, to) -> {
             List<String> run = new ArrayList<>(List.of(executable.toString()));
             run.addAll(paths.subList(from, to));
+            Path output = folder.resolve("tree" + from + ".out");
             int status = new ProcessBuilder(run).redirectErrorStream(true).redirectOutput(output.toFile()).start().waitFor();
             String printed = Files.readString(output).replace("\r\n", "\n");
-            if (status != 0) throw new AssertionError("native parser failed: " + printed.substring(Math.max(0, printed.length() - 500)));
+            if (status != 0) throw new AssertionError("native program failed: " + printed.substring(Math.max(0, printed.length() - 500)));
             compare("native", expected.subList(from, to), printed.substring(0, printed.length() - 1));
-        }
+        });
     }
 }

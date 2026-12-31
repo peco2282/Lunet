@@ -25,7 +25,7 @@ val operatorKinds = [Kind.LogicalBinaryExpression, Kind.LogicalBinaryExpression,
     Kind.ElvisExpression, Kind.RangeExpression, Kind.RangeExpression, Kind.BinaryExpression, Kind.BinaryExpression,
     Kind.StringConcatenation, Kind.BinaryExpression, Kind.BinaryExpression, Kind.BinaryExpression]
 /** 後ろに値が来ない記号。`x?` の後がこれなら、条件式ではなく失敗の伝播です */
-val tryEnds = [")", "]", "}", ",", ";", ":", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
+val tryEnds = [")", "]", "{", "}", ",", ";", ":", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
     "&&", "||", "&", "|", "?:", "|>", "concat", "then", "else"]
 
 val maxNesting = 100
@@ -82,8 +82,8 @@ fn returnNothing(function: Node) {
         .add(Role.Value, nodeAt(Kind.UnitLiteral, 0, 0)))
 }
 
-fn newParser(source: String?, tokens: Array<Token>): Parser =
-    Parser(tokens, 0, Node(Kind.File, 0, 0, "main", source, null, null, [], false, false, false, false),
+fn newParser(source: String, tokens: Array<Token>): Parser =
+    Parser(tokens, 0, nodeAt(Kind.File, 0, 0).named("main").valued(source),
         noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false)
 
 /**

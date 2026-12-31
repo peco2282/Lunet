@@ -1,0 +1,725 @@
+// 式の型と、省いた型引数の推論。式は計算しません。型検査で決まった種類のノードを読みます
+import "lexer.ln"
+import "node.ln"
+import "types.ln"
+import "narrowing.ln"
+
+val maxInference = 128
+/** 結果の型を、型検査がノードに書いてあるもの */
+val checkedKinds = [Kind.MaskExpression, Kind.MaskNot, Kind.ArrayFlatten, Kind.ArrayReshape, Kind.ArrayAggregate,
+    Kind.ArraySelect, Kind.ArrayColumn, Kind.ArrayExtra, Kind.ArrayNumeric, Kind.AwaitExpression,
+    Kind.ResultMatchExpression, Kind.CollectExpression, Kind.TaskScopeExpression]
+val intKinds = [Kind.IntLiteral, Kind.ArrayLength, Kind.ArrayIndexOf, Kind.StringLength, Kind.IntAbsolute, Kind.IntSign]
+val stringKinds = [Kind.StringLiteral, Kind.StringTemplate, Kind.StringTrim, Kind.StringLowercase, Kind.StringUppercase,
+    Kind.ToStringExpression, Kind.StringConcatenation, Kind.StringRemovePrefix, Kind.StringRemoveSuffix, Kind.StringRepeat,
+    Kind.ArrayJoin]
+val boolKinds = [Kind.BoolLiteral, Kind.LogicalBinaryExpression, Kind.LogicalNotExpression, Kind.TypeTestExpression,
+    Kind.InExpression, Kind.NullCheckExpression, Kind.StringIsBlank, Kind.StringStartsWith, Kind.StringEndsWith,
+    Kind.StringContains, Kind.ArrayAny, Kind.ArrayAll]
+/** 結果が Int になる、Double の操作 */
+val wholeNames = ["toInt", "floor", "ceil", "round"]
+/** もとの配列と同じ型になる操作 */
+val keepingKinds = [Kind.ArrayReverse, Kind.ArrayDistinct, Kind.ArraySorted, Kind.ArrayFilter, Kind.ArrayAppend,
+    Kind.ArrayConcat, Kind.ArrayUpdated, Kind.ArraySlice, Kind.ArrayTranspose]
+val resultKinds = [Kind.ResultMap, Kind.ResultMapError, Kind.ResultFlatMap, Kind.ResultUnwrapOr]
+/** 要素を受け取る関数を引数にする操作 */
+val elementKinds = [Kind.ArrayMap, Kind.ArrayFilter, Kind.ArrayAny, Kind.ArrayAll, Kind.ArrayFind, Kind.ArrayFold,
+    Kind.ArrayExtra]
+val referenceKinds = [Kind.MethodReference, Kind.SafeMethodReference, Kind.UnboundMethodReference]
+
+fn limited(depth: Int): Result<Bool, SourceError> =
+    depth >= maxInference ? problem("Type inference nesting limit exceeded") : Success(true)
+
+/** 分からない型を使おうとしたら誤りにします */
+fn known(type: Node?): Result<Node, SourceError> {
+    if type == null { return problem("Cannot infer expression type; provide explicit type arguments") }
+    return Success(type)
+}
+
+fn inferred(expression: Node?, scope: Scope, depth: Int): Result<Node, SourceError> =
+    resolve(known(typeOf(expression, scope, depth)?)?, scope, 0)
+
+/** 式の型。空の配列の要素のように、分からないところは null か、要素のない Array になります */
+fn typeOf(expression: Node?, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    limited(depth)?
+    if expression == null { return problem("Missing expression for type inference") }
+    val kind = expression.kind
+    if kind == Kind.VariableReference { return variableType(expression, scope, depth) }
+    if checkedKinds.contains(kind) { return Success(expression.child(Role.ResultType)) }
+    if intKinds.contains(kind) { return Success(simple(Kind.IntType)) }
+    if stringKinds.contains(kind) { return Success(simple(Kind.StringType)) }
+    if boolKinds.contains(kind) { return Success(simple(Kind.BoolType)) }
+    if keepingKinds.contains(kind) { return typeOf(expression.child(Role.Array), scope, depth + 1) }
+    if resultKinds.contains(kind) { return resultOperation(expression, scope, depth) }
+    if kind == Kind.ComparisonExpression {
+        return Success(expression.child(Role.ResultType) ?: simple(Kind.BoolType))
+    }
+    if kind == Kind.NumberOperation {
+        return Success(expression.child(Role.ResultType) ?:
+            simple(wholeNames.contains(expression.operator ?: "") ? Kind.IntType : Kind.DoubleType))
+    }
+    if kind == Kind.DoubleLiteral { return Success(simple(Kind.DoubleType)) }
+    if kind == Kind.UnitLiteral { return Success(simple(Kind.UnitType)) }
+    if kind == Kind.AsyncExpression { return Success(simple(Kind.TaskType)) }
+    if kind == Kind.RangeExpression { return Success(simple(Kind.IntRangeType)) }
+    if kind == Kind.StringChars || kind == Kind.StringSplit { return Success(arrayOf(simple(Kind.StringType))) }
+    if kind == Kind.ClassConstruction || kind == Kind.RecordConstruction {
+        val type = resolve(known(expression.child(Role.Type))?, scope, 0)?
+        return constructionType(expression, type, scope)
+    }
+    if kind == Kind.CheckedCastExpression || kind == Kind.NullLiteral || kind == Kind.LambdaExpression ||
+            kind == Kind.ThisExpression {
+        return Success(expression.child(Role.Type))
+    }
+    if kind == Kind.EnumValue || kind == Kind.EnumMatch { return resolveAny(expression.child(Role.Type), scope) }
+    if kind == Kind.FunctionCall || kind == Kind.PipelineCall || kind == Kind.GenericFunctionCall {
+        val function = known(expression.target)?
+        val result = function.child(Role.ReturnType)
+        if kind != Kind.GenericFunctionCall && !function.has(Role.TypeParameters) { return Success(result) }
+        return resolveAny(result, binding(scope, callArguments(expression, noBindings(), scope, depth + 1)?))
+    }
+    if kind == Kind.MethodCall || kind == Kind.SafeMethodCall { return methodCallType(expression, scope, depth) }
+    if kind == Kind.RecordFieldAccess { return fieldType(expression, scope, depth) }
+    if kind == Kind.SafeFieldAccess {
+        return Success(nullable(memberType(expression, (known(expression.target)?).child(Role.TypeAnnotation), scope, depth)?))
+    }
+    if kind == Kind.FunctionLambdaExpression { return lambdaType(expression, scope, depth + 1) }
+    if kind == Kind.FunctionReference { return functionReferenceType(known(expression.target)?) }
+    if referenceKinds.contains(kind) { return methodReferenceType(expression, scope, depth) }
+    if kind == Kind.FunctionValueCall || kind == Kind.SafeFunctionValueCall {
+        var function: Node? = inferred(expression.child(Role.Function), scope, depth + 1)?
+        val safe = kind == Kind.SafeFunctionValueCall
+        if safe { function = strip(function) }
+        if function == null { return problem("Expected function type") }
+        if function.kind != Kind.FunctionType { return problem("Expected function type") }
+        val result = function.child(Role.ReturnType)
+        return Success(safe ? nullable(result) : result)
+    }
+    if kind == Kind.ArrayLiteral { return arrayType(expression, scope, depth) }
+    if kind == Kind.BinaryExpression {
+        val left = typeOf(expression.child(Role.Left), scope, depth + 1)?
+        val first = resolve(known(left)?, scope, 0)?
+        if expression.broadcast {
+            // 次元の多いほうが形を決めます
+            val right = typeOf(expression.child(Role.Right), scope, depth + 1)?
+            if rank(resolveAny(right, scope)?) > rank(first) { return Success(right) }
+        }
+        return Success(if isArray(first) || isDouble(first) then left else simple(Kind.IntType))
+    }
+    if kind == Kind.NegateExpression {
+        val first = typeOf(expression.child(Role.Operand), scope, depth + 1)?
+        val type = resolve(known(first)?, scope, 0)?
+        if isArray(type) { return Success(first) }
+        return Success(simple(isDouble(type) ? Kind.DoubleType : Kind.IntType))
+    }
+    if kind == Kind.ArrayReduction { return Success(simple(expression.element ?: Kind.IntType)) }
+    if kind == Kind.ArrayMap {
+        return Success(arrayOf(lambdaResult(expression.child(Role.Function), scope, depth)?))
+    }
+    if kind == Kind.ArrayFold { return typeOf(expression.child(Role.Initial), scope, depth + 1) }
+    if kind == Kind.ArrayFind {
+        val element = (inferred(expression.child(Role.Array), scope, depth + 1)?).child(Role.ElementType)
+        return Success(if element == null then simple(Kind.NullableType) else nullable(element))
+    }
+    if kind == Kind.ArrayAccess { return accessType(expression, scope, depth) }
+    if kind == Kind.ConditionalExpression || kind == Kind.IfExpression {
+        val left = typeOf(expression.child(Role.TrueValue), scope, depth + 1)?
+        val right = typeOf(expression.child(Role.FalseValue), scope, depth + 1)?
+        val first = resolveAny(left, scope)?
+        val second = resolveAny(right, scope)?
+        if sameType(first, second) { return Success(left) }
+        if first != null && second != null {
+            // T と T? なら T? のように、もう一方も受け取れるほうの型です
+            if subtype(second, first)? { return Success(left) }
+            if subtype(first, second)? { return Success(right) }
+        }
+        return problem("Conflicting conditional result types during inference")
+    }
+    if kind == Kind.RecordUpdateExpression { return typeOf(expression.child(Role.Receiver), scope, depth + 1) }
+    if kind == Kind.ElvisExpression {
+        val left = resolveAny(typeOf(expression.child(Role.Left), scope, depth + 1)?, scope)?
+        if left == null { return problem("Elvis requires nullable input") }
+        if left.kind != Kind.NullableType { return problem("Elvis requires nullable input") }
+        return Success(left.child(Role.BaseType))
+    }
+    if kind == Kind.SuccessExpression || kind == Kind.FailureExpression {
+        // 書いていないほうは Nothing で、どの型にも合います
+        val payload = known(typeOf(expression.child(Role.Value), scope, depth + 1)?)?
+        val nothing = simple(Kind.NothingType)
+        return Success(kind == Kind.SuccessExpression ? resultOf(payload, nothing) : resultOf(nothing, payload))
+    }
+    if kind == Kind.TryExpression {
+        val sides = resultSides(expression, scope, depth)?
+        if sides.length != 2 { return problem("Cannot infer the type of ?; the operand needs a Result<T, E> type") }
+        return Success(sides[0])
+    }
+    return problem("Cannot infer expression type; provide explicit type arguments: " + kindText(kind))
+}
+
+/** Result の成功と失敗の型。分からなければ空 */
+fn resultSides(expression: Node, scope: Scope, depth: Int): Result<Array<Node>, SourceError> {
+    val operand = resolveAny(typeOf(expression.child(Role.Operand), scope, depth + 1)?, scope)?
+    if operand == null { return Success([]) }
+    return Success(if operand.kind == Kind.ResultType then operand.children(Role.TypeArguments) else [] as Array<Node>)
+}
+
+fn variableType(reference: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    val declaration = known(reference.target)?
+    var present = false
+    var type = declaration.child(Role.TypeAnnotation)
+    match narrowed(reference)? {
+        As(tested) => { type = tested }
+        Present => { present = true }
+        Unchanged => {}
+    }
+    if type == null && declaration.kind == Kind.Parameter { type = parameterType(declaration, scope, depth + 1)? }
+    if type == null { type = typeOf(declaration.child(Role.Value), scope, depth + 1)? }
+    return Success(present ? strip(type) : type)
+}
+
+fn fieldType(access: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    val declared = memberType(access, (known(access.target)?).child(Role.TypeAnnotation), scope, depth)?
+    match narrowed(access)? {
+        As(tested) => return Success(tested)
+        Present => return Success(strip(declared))
+        Unchanged => return Success(declared)
+    }
+}
+
+fn arrayType(literal: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    var element: Node? = null
+    for value in literal.children(Role.Elements) {
+        val next = typeOf(value, scope, depth + 1)?
+        if element == null { element = next }
+        else if !sameType(resolveAny(element, scope)?, resolveAny(next, scope)?) {
+            return problem("Conflicting array element types during inference")
+        }
+    }
+    return Success(arrayOf(element))
+}
+
+fn accessType(access: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    val array = inferred(access.child(Role.Array), scope, depth + 1)?
+    if array.kind == Kind.StringType { return Success(simple(Kind.StringType)) }
+    if array.kind != Kind.ArrayType { return problem("Expected array during type inference") }
+    val index = inferred(access.child(Role.Index), scope, depth + 1)?
+    // 範囲で読むと、配列のままです
+    return Success(if index.kind == Kind.IntRangeType then array else array.child(Role.ElementType))
+}
+
+fn resultOperation(expression: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    val sides = resultSides(expression, scope, depth)?
+    if sides.length != 2 { return problem("Result operations need a Result<T, E> type") }
+    if expression.kind == Kind.ResultUnwrapOr {
+        if sides[0].kind == Kind.NothingType { return typeOf(expression.child(Role.Value), scope, depth + 1) }
+        return Success(sides[0])
+    }
+    val answer = resolveAny(lambdaResult(expression.child(Role.Function), scope, depth)?, scope)?
+    if expression.kind == Kind.ResultFlatMap { return Success(answer) }
+    val changed = known(answer)?
+    return Success(expression.kind == Kind.ResultMap ? resultOf(changed, sides[1]) : resultOf(sides[0], changed))
+}
+
+/** 引数に渡した関数の、戻り値の型 */
+fn lambdaResult(function: Node?, scope: Scope, depth: Int): Result<Node?, SourceError> =
+    Success((known(typeOf(function, scope, depth + 1)?)?).child(Role.ReturnType))
+
+// ---- メンバー ----
+
+/** 受け手の型。null かもしれなければ、null でないときの型です */
+fn receiverType(access: Node, scope: Scope, depth: Int): Result<Node?, SourceError> =
+    Success(strip(resolveAny(typeOf(access.child(Role.Receiver), scope, depth + 1)?, scope)?))
+
+/** 受け手の型引数の対応。generic な宣言の中では、型引数のまま残っていることがあります */
+fn receiverBindings(receiver: Node, scope: Scope): Result<Bindings, SourceError> {
+    val declaration = known(receiver.target)?
+    val parameters = declaration.children(Role.TypeParameters)
+    val arguments = resolveAll(receiver.children(Role.TypeArguments), scope, 0)?
+    if parameters.length == arguments.length && arguments.any((each) => mentionsTypeParameter(each)) {
+        return Success(Bindings(parameters, arguments))
+    }
+    return typeBindings(declaration, arguments)
+}
+
+fn methodCallType(call: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    val method = known(call.target)?
+    var result = method.child(Role.ReturnType)
+    if method.has(Role.TypeParameters) {
+        val receiver = receiverType(call, scope, depth)?
+        if receiver == null { return problem("Cannot infer generic method receiver") }
+        val bindings = noBindings()
+        bindings.putAll(receiverBindings(receiver, scope)?)
+        bindings.putAll(callArguments(call, bindings, scope, 0)?)
+        result = resolveAny(result, binding(scope, bindings))?
+    } else { result = memberType(call, result, scope, depth)? }
+    return Success(call.kind == Kind.SafeMethodCall ? nullable(resolveAny(result, scope)?) : result)
+}
+
+/** フィールドや戻り値の型を、受け手の型引数で置き換えます */
+fn memberType(access: Node, declared: Node?, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    val owner = (known(access.target)?).parent
+    if owner == null || declared == null { return Success(declared) }
+    if !owner.has(Role.TypeParameters) { return Success(declared) }
+    val receiver = receiverType(access, scope, depth)?
+    if receiver == null { return problem("Cannot infer generic record field type; provide explicit type arguments") }
+    val declaration = receiver.target
+    if declaration == null || !isNominal(receiver) {
+        return problem("Cannot infer generic record field type; provide explicit type arguments")
+    }
+    if !(lineage(declaration)?).contains(owner) && !(interfaces(declaration)?).contains(owner) {
+        return problem("Cannot infer generic record field type; provide explicit type arguments")
+    }
+    return resolveAny(declared, binding(scope, receiverBindings(receiver, scope)?))
+}
+
+// ---- 関数の型 ----
+
+fn functionReferenceType(function: Node): Result<Node, SourceError> {
+    if function.has(Role.TypeParameters) { return problem("Generic functions cannot be referenced as values") }
+    var types: Array<Node> = []
+    for parameter in function.children(Role.Params) {
+        if parameter.has(Role.DefaultValue) { return problem("Functions with defaults cannot be referenced as values") }
+        types = types.append(known(parameter.child(Role.TypeAnnotation))?)
+    }
+    val type = functionType(types, function.child(Role.ReturnType))
+    requireClosed(type, 0)?
+    return Success(type)
+}
+
+fn lambdaType(lambda: Node, scope: Scope, depth: Int): Result<Node, SourceError> {
+    limited(depth)?
+    val body = known(lambda.child(Role.Implementation))?
+    val expected = expectedFunction(lambda, scope, depth + 1)?
+    if expected != null && expected.kind != Kind.FunctionType { return problem("Function lambda requires a function type") }
+    val parameters = body.children(Role.Params)
+    val wanted = if expected == null then [] as Array<Node> else expected.children(Role.ParameterTypes)
+    if expected != null && wanted.length != parameters.length { return problem("Function lambda parameter count mismatch") }
+    val types = noBindings()
+    for i in 0 ..< parameters.length {
+        var annotation = parameters[i].child(Role.TypeAnnotation)
+        if annotation == null && expected != null { annotation = wanted[i] }
+        if annotation == null { return problem("Cannot infer lambda parameter type; add a function type or annotation") }
+        types.put(parameters[i], resolve(annotation, scope, 0)?)
+    }
+    val written = if expected == null then null as Node? else expected.child(Role.ReturnType)
+    var result = body.child(Role.ReturnType)
+    val value = body.child(Role.ExpressionBody)
+    if result == null && value != null {
+        result = typeOf(value, expecting(scope, types), depth + 1)?
+        if expected != null && incomplete(result) { result = written }
+    }
+    if result == null { result = written }
+    if result == null { return problem("Cannot infer block lambda return type; add a function type or annotation") }
+    val type = functionType(types.values, resolve(result, scope, 0)?)
+    requireClosed(type, 0)?
+    if expected != null && !subtype(type, expected)? { return problem("Function lambda signature mismatch") }
+    return Success(type)
+}
+
+/** 空の配列のように、まだ決まっていないところがあるか */
+fn incomplete(type: Node?): Bool {
+    if type == null { return true }
+    if type.kind == Kind.FunctionType {
+        return type.children(Role.ParameterTypes).any((each) => incomplete(each)) || incomplete(type.child(Role.ReturnType))
+    }
+    if type.kind == Kind.ArrayType { return incomplete(type.child(Role.ElementType)) }
+    if type.kind == Kind.NullableType { return incomplete(type.child(Role.BaseType)) }
+    return false
+}
+
+/** ラムダやメソッド参照を書いた場所が求める関数型。なければ null */
+fn expectedFunction(lambda: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    limited(depth)?
+    // ::Type.method の Type は受け手の型で、求める関数型ではありません
+    val written = if referenceKinds.contains(lambda.kind) then null as Node? else lambda.child(Role.Type)
+    if written != null { return resolveAny(written, scope) }
+    val context = scope.expectedType(lambda)
+    if context != null { return Success(functionOnly(strip(resolve(context, scope, 0)?))) }
+    val parent = lambda.parent
+    if parent == null { return Success(null) }
+    val kind = parent.kind
+    val target = parent.target
+    var type: Node? = null
+    if (kind == Kind.VariableDeclaration || kind == Kind.MutableVariableDeclaration) && parent.child(Role.Value) == lambda {
+        type = parent.child(Role.TypeAnnotation)
+    } else if (kind == Kind.FunctionCall || kind == Kind.MethodCall || kind == Kind.SafeMethodCall ||
+            kind == Kind.GenericFunctionCall) && target != null {
+        val explicit = parent.children(Role.TypeArguments)
+        if target.has(Role.TypeParameters) && explicit.length == 0 { return Success(null) }
+        val at = parent.children(Role.Arguments).indexOf(lambda)
+        val formals = target.children(Role.Params)
+        if at >= 0 && at < formals.length {
+            type = formals[at].child(Role.TypeAnnotation)
+            if explicit.length > 0 {
+                return resolveAny(type, binding(scope, bind(target.children(Role.TypeParameters), explicit, scope)?))
+            }
+        }
+    } else if kind == Kind.FunctionValueCall || kind == Kind.SafeFunctionValueCall {
+        val callee = resolveAny(typeOf(parent.child(Role.Function), scope, depth + 1)?, scope)?
+        val function = if kind == Kind.SafeFunctionValueCall then strip(callee) else callee
+        val at = parent.children(Role.Arguments).indexOf(lambda)
+        if function != null && at >= 0 {
+            val inputs = function.children(Role.ParameterTypes)
+            if at < inputs.length { type = inputs[at] }
+        }
+    } else if resultKinds.contains(kind) && parent.child(Role.Function) == lambda {
+        val sides = resultSides(parent, scope, depth)?
+        if sides.length == 2 {
+            // 結果の型は本体が決めます
+            return Success(functionType([sides[kind == Kind.ResultMapError ? 1 : 0]], nullableAny()))
+        }
+    } else if elementKinds.contains(kind) && parent.child(Role.Function) == lambda {
+        val array = resolveAny(typeOf(parent.child(Role.Array), scope, depth + 1)?, scope)?
+        val element = if array == null then null as Node? else array.child(Role.ElementType)
+        if element != null {
+            if kind == Kind.ArrayFold {
+                val total = inferred(parent.child(Role.Initial), scope, depth + 1)?
+                return Success(functionType([total, element], total))
+            }
+            if parent.operator == "reduce" { return Success(functionType([element, element], element)) }
+            // map と sortedBy の結果の型は本体が決めます。ほかは Bool を返します
+            val free = kind == Kind.ArrayMap || parent.operator == "sortedBy"
+            return Success(functionType([element], free ? nullableAny() : simple(Kind.BoolType)))
+        }
+    } else if kind == Kind.ReturnStatement {
+        type = enclosingResult(parent)
+    } else if isCallable(parent) && parent.child(Role.ExpressionBody) == lambda { type = parent.child(Role.ReturnType) }
+    return Success(functionOnly(resolveAny(strip(type), scope)?))
+}
+
+fn functionOnly(type: Node?): Node? = if type != null && type.kind == Kind.FunctionType then type else null
+
+/** return が抜ける関数の、戻り値の型 */
+fn enclosingResult(statement: Node): Node? {
+    var at = statement.parent
+    while at != null {
+        if isCallable(at) { return at.child(Role.ReturnType) }
+        at = at.parent
+    }
+    return null
+}
+
+/** 型を書いていないラムダの引数の型 */
+fn parameterType(parameter: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    limited(depth)?
+    val context = scope.expectedType(parameter)
+    if context != null { return Success(context) }
+    val body = parameter.parent
+    if body == null { return Success(null) }
+    val lambda = body.parent
+    if lambda == null { return Success(null) }
+    val at = body.children(Role.Params).indexOf(parameter)
+    if at < 0 { return Success(null) }
+    if lambda.kind == Kind.FunctionLambdaExpression {
+        val expected = expectedFunction(lambda, scope, depth + 1)?
+        if expected != null {
+            val inputs = expected.children(Role.ParameterTypes)
+            if at < inputs.length { return Success(inputs[at]) }
+        }
+    }
+    val written = lambda.child(Role.Type)
+    if lambda.kind != Kind.LambdaExpression || written == null { return Success(null) }
+    val declaration = known(written.target)?
+    val inputs = (onlyMethod(declaration)?).children(Role.Params)
+    if at >= inputs.length { return Success(null) }
+    val type = inputs[at].child(Role.TypeAnnotation)
+    if !declaration.has(Role.TypeParameters) { return Success(type) }
+    val actual = resolve(written, scope, 0)?
+    return resolveAny(type, binding(null, typeBindings(declaration, actual.children(Role.TypeArguments))?))
+}
+
+fn methodReferenceType(reference: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
+    known(reference.target)?
+    if reference.kind == Kind.UnboundMethodReference {
+        // 受け手が、関数のはじめの引数になります
+        val owner = resolve(known(reference.child(Role.Type))?, scope, 0)?
+        return referenceSignature(reference, owner, [owner], scope, depth)
+    }
+    val safe = reference.kind == Kind.SafeMethodReference
+    val receiver = resolveAny(typeOf(reference.child(Role.Receiver), scope, depth + 1)?, scope)?
+    if !safe && receiver != null && receiver.kind == Kind.NullableType {
+        return problem("Method reference requires a non-null receiver")
+    }
+    val base = strip(receiver)
+    if base == null { return problem("Cannot infer method reference receiver") }
+    if base.target == null { return problem("Cannot infer method reference receiver") }
+    val function = referenceSignature(reference, base, [], scope, depth)?
+    return Success(safe ? nullable(function) : function)
+}
+
+fn referenceSignature(reference: Node, receiver: Node, leading: Array<Node>, scope: Scope, depth: Int): Result<Node, SourceError> {
+    val method = known(reference.target)?
+    val bindings = noBindings()
+    bindings.putAll(receiverBindings(receiver, scope)?)
+    bindings.putAll(referenceArguments(reference, bindings, scope, leading.length, depth)?)
+    val inner = binding(scope, bindings)
+    var types = leading
+    for parameter in method.children(Role.Params) {
+        types = types.append(resolve(known(parameter.child(Role.TypeAnnotation))?, inner, 0)?)
+    }
+    return Success(functionType(types, resolveAny(method.child(Role.ReturnType), inner)?))
+}
+
+/** メソッド参照の型引数。書いていなければ、求められている関数型から決めます。skip は受け手の分の引数の数です */
+fn referenceArguments(reference: Node, receiver: Bindings, scope: Scope, skip: Int, depth: Int): Result<Bindings, SourceError> {
+    val method = known(reference.target)?
+    val parameters = method.children(Role.TypeParameters)
+    val explicit = reference.children(Role.TypeArguments)
+    if explicit.length > 0 {
+        if explicit.length != parameters.length {
+            return problem(parameters.length == 0 ? "Method has no type parameters"
+                : "Method reference type argument count mismatch")
+        }
+        return bind(parameters, explicit, scope)
+    }
+    if parameters.length == 0 { return Success(noBindings()) }
+    val expected = expectedFunction(reference, scope, depth + 1)?
+    val formals = method.children(Role.Params)
+    val inputs = if expected == null then [] as Array<Node> else expected.children(Role.ParameterTypes)
+    if expected == null || inputs.length != formals.length + skip {
+        return problem("Generic method references require explicit type arguments or an expected function type")
+    }
+    val found = Unknowns(parameters, receiver, noBindings(), scope)
+    for i in 0 ..< formals.length { found.learn(formals[i].child(Role.TypeAnnotation), inputs[i + skip], depth + 1)? }
+    // 結果の型は、引数で決まらなかったところだけに使います
+    if !found.complete() { found.learn(method.child(Role.ReturnType), expected.child(Role.ReturnType), depth + 1)? }
+    return found.bound()
+}
+
+// ---- 型引数の推論 ----
+
+/** 決めようとしている型引数。receiver は、すでに分かっている受け手の型引数です */
+class Unknowns(val parameters: Array<Node>, val receiver: Bindings, val found: Bindings, val scope: Scope) {
+    fn complete(): Bool = this.found.keys.length >= this.parameters.length
+
+    fn bound(): Result<Bindings, SourceError> {
+        var actual: Array<Node> = []
+        for parameter in this.parameters {
+            val type = this.found.find(parameter)
+            if type == null { return problem("Cannot infer type argument; provide explicit type arguments") }
+            actual = actual.append(type)
+        }
+        return bind(this.parameters, actual, this.scope)
+    }
+
+    /** 宣言の型 pattern と実際の型を見比べて、型引数を決めます。空の配列のように分からない型からは決めません */
+    fn learn(pattern: Node?, actual: Node?, depth: Int): Result<Bool, SourceError> {
+        limited(depth)?
+        if pattern == null { return problem("Missing generic parameter type") }
+        if actual == null { return Success(true) }
+        val target = pattern.target
+        if pattern.kind == Kind.TypeParameterType && target != null {
+            if this.receiver.find(target) != null { return Success(true) }
+            if !this.parameters.contains(target) { return problem("Foreign type parameter in signature") }
+            if incomplete(actual) { return Success(true) }
+            val previous = this.found.find(target)
+            if previous == null { this.found.put(target, actual) }
+            else if !sameType(resolve(previous, this.scope, 0)?, resolve(actual, this.scope, 0)?) {
+                return problem("Conflicting inferred type arguments")
+            }
+            return Success(true)
+        }
+        if pattern.kind == Kind.NullableType { return this.learn(pattern.child(Role.BaseType), strip(actual), depth + 1) }
+        val declaration = actual.target
+        if pattern.kind == actual.kind && pattern.target == declaration {
+            if pattern.kind == Kind.ArrayType {
+                return this.learn(pattern.child(Role.ElementType), actual.child(Role.ElementType), depth + 1)
+            }
+            if pattern.kind == Kind.FunctionType {
+                val formals = pattern.children(Role.ParameterTypes)
+                val inputs = actual.children(Role.ParameterTypes)
+                if formals.length != inputs.length { return problem("Function type argument count mismatch") }
+                this.learnAll(formals, inputs, depth + 1)?
+                return this.learn(pattern.child(Role.ReturnType), actual.child(Role.ReturnType), depth + 1)
+            }
+            val formals = pattern.children(Role.TypeArguments)
+            val inputs = actual.children(Role.TypeArguments)
+            if pattern.kind != Kind.ResultType { return this.learnAll(formals, inputs, depth + 1) }
+            for i in 0 ..< (formals.length < inputs.length ? formals.length : inputs.length) {
+                // Success(1) の失敗の型のように、書いていない側からは決めません
+                if inputs[i].kind != Kind.NothingType { this.learn(formals[i], inputs[i], depth + 1)? }
+            }
+            return Success(true)
+        }
+        if target == null || declaration == null || !isNominal(pattern) || !isNominal(actual) { return Success(true) }
+        // 親や interface として受け取るなら、その型引数に直してから見比べます
+        val inherited = if pattern.kind == Kind.InterfaceType then (interfaces(declaration)?).contains(target)
+            else pattern.kind == actual.kind && (lineage(declaration)?).contains(target)
+        if !inherited { return Success(true) }
+        val arguments = resolveAll(actual.children(Role.TypeArguments), this.scope, 0)?
+        return this.learnAll(pattern.children(Role.TypeArguments), argumentsFor(declaration, arguments, target)?, depth + 1)
+    }
+
+    fn learnAll(patterns: Array<Node>, actual: Array<Node>, depth: Int): Result<Bool, SourceError> {
+        for i in 0 ..< (patterns.length < actual.length ? patterns.length : actual.length) {
+            this.learn(patterns[i], actual[i], depth)?
+        }
+        return Success(true)
+    }
+
+    /** いま分かっている型引数で置き換えた型。まだ決められなければ null */
+    fn partial(type: Node?, depth: Int): Result<Node?, SourceError> {
+        limited(depth)?
+        if type == null { return Success(null) }
+        if type.kind == Kind.TypeParameterType {
+            val fixed = this.receiver.find(type.target)
+            if fixed != null { return Success(fixed) }
+            if !this.parameters.any((each) => each == type.target) { return problem("Foreign type parameter in signature") }
+            return resolveAny(this.found.find(type.target), this.scope)
+        }
+        if type.kind == Kind.ArrayType {
+            val element = this.partial(type.child(Role.ElementType), depth + 1)?
+            return Success(if element == null then null else arrayOf(element))
+        }
+        if type.kind == Kind.NullableType { return Success(nullable(this.partial(type.child(Role.BaseType), depth + 1)?)) }
+        if type.kind == Kind.FunctionType {
+            var inputs: Array<Node> = []
+            for input in type.children(Role.ParameterTypes) {
+                val known = this.partial(input, depth + 1)?
+                if known == null { return Success(null) }
+                inputs = inputs.append(known)
+            }
+            val result = this.partial(type.child(Role.ReturnType), depth + 1)?
+            return Success(if result == null then null else functionType(inputs, result))
+        }
+        return Success(type)
+    }
+
+    /** ラムダに期待する型。引数の型がまだ決まらなければ null */
+    fn lambdaContext(declared: Node?, lambda: Node, depth: Int): Result<Node?, SourceError> {
+        var pattern = strip(declared)
+        if pattern != null && pattern.kind == Kind.TypeParameterType { pattern = this.partial(pattern, depth + 1)? }
+        if pattern == null { return Success(null) }
+        if pattern.kind != Kind.FunctionType { return Success(null) }
+        val body = known(lambda.child(Role.Implementation))?
+        val parameters = body.children(Role.Params)
+        val formals = pattern.children(Role.ParameterTypes)
+        if formals.length != parameters.length { return problem("Function lambda parameter count mismatch") }
+        var inputs: Array<Node> = []
+        for i in 0 ..< formals.length {
+            var type = this.partial(formals[i], depth + 1)?
+            if type == null { type = resolveAny(parameters[i].child(Role.TypeAnnotation), this.scope)? }
+            if type == null { return Success(null) }
+            inputs = inputs.append(type)
+        }
+        val result = this.partial(pattern.child(Role.ReturnType), depth + 1)?
+        if result == null && !body.has(Role.ExpressionBody) && !body.has(Role.ReturnType) { return Success(null) }
+        return Success(functionType(inputs, result ?: nullableAny()))
+    }
+}
+
+/** 引数の型を1つでも書いていないラムダか */
+fn openLambda(node: Node): Bool {
+    val body = node.child(Role.Implementation)
+    return node.kind == Kind.FunctionLambdaExpression && body != null &&
+        body.children(Role.Params).any((parameter) => !parameter.has(Role.TypeAnnotation))
+}
+
+/** 呼び出しの型引数。書いていなければ、引数と、結果を使う場所の型から決めます */
+fn callArguments(call: Node, receiver: Bindings, scope: Scope, depth: Int): Result<Bindings, SourceError> {
+    limited(depth)?
+    val function = known(call.target)?
+    val parameters = function.children(Role.TypeParameters)
+    val explicit = call.children(Role.TypeArguments)
+    if explicit.length > 0 { return bind(parameters, explicit, scope) }
+    val formals = function.children(Role.Params)
+    val values = inParameterOrder(call.children(Role.Arguments), formals)?
+    val found = Unknowns(parameters, receiver, noBindings(), scope)
+    var postponed: Array<Int> = []
+    for i in 0 ..< formals.length {
+        val value = values.find(formals[i])
+        if value == null { continue }
+        if openLambda(value) && !value.has(Role.Type) { postponed = postponed.append(i) }
+        else { found.learn(formals[i].child(Role.TypeAnnotation), typeOf(value, scope, depth + 1)?, depth + 1)? }
+    }
+    // ラムダの引数の型は、ほかの引数から決めた型引数で補います
+    while postponed.length > 0 {
+        var waiting: Array<Int> = []
+        for i in postponed {
+            val lambda = known(values.find(formals[i]))?
+            val pattern = formals[i].child(Role.TypeAnnotation)
+            val context = found.lambdaContext(pattern, lambda, depth + 1)?
+            if context == null { waiting = waiting.append(i) }
+            else {
+                val inner = expecting(scope, Bindings([lambda], [context]))
+                found.learn(pattern, lambdaType(lambda, inner, depth + 1)?, depth + 1)?
+            }
+        }
+        if waiting.length == postponed.length {
+            return problem("Cannot infer lambda parameter type; add annotations or explicit type arguments")
+        }
+        postponed = waiting
+    }
+    if !found.complete() && (call.kind == Kind.FunctionCall || call.kind == Kind.GenericFunctionCall) {
+        val expected = resolveAny(expectedResult(call), scope)?
+        val result = function.child(Role.ReturnType)
+        if expected != null && result != null {
+            found.learn(result, if result.kind == Kind.NullableType then expected else strip(expected), depth + 1)?
+        }
+    }
+    return found.bound()
+}
+
+/** 引数と値の対応。省いた引数は入りません */
+fn inParameterOrder(arguments: Array<Node>, formals: Array<Node>): Result<Bindings, SourceError> {
+    if arguments.length > formals.length { return problem("Generic value argument count mismatch") }
+    val result = noBindings()
+    for i in 0 ..< arguments.length {
+        val named = arguments[i].kind == Kind.NamedArgument
+        val formal = known(if named then arguments[i].target else formals[i])?
+        val value = known(if named then arguments[i].child(Role.Value) else arguments[i])?
+        if result.put(formal, value) != null { return problem("Duplicate or unknown named argument") }
+    }
+    for formal in formals {
+        if result.find(formal) == null && !formal.has(Role.DefaultValue) {
+            return problem("Generic value argument count mismatch")
+        }
+    }
+    return Success(result)
+}
+
+/** 呼び出しの結果を使う場所に書いてある型 */
+fn expectedResult(call: Node): Node? {
+    val parent = call.parent
+    if parent == null { return null }
+    val kind = parent.kind
+    val target = parent.target
+    if kind == Kind.VariableDeclaration || kind == Kind.MutableVariableDeclaration { return parent.child(Role.TypeAnnotation) }
+    if kind == Kind.ReturnStatement { return enclosingResult(parent) }
+    if isCallable(parent) && parent.child(Role.ExpressionBody) == call { return parent.child(Role.ReturnType) }
+    if kind == Kind.AssignmentStatement && parent.child(Role.Value) == call {
+        val variable = parent.child(Role.Target)
+        if variable == null { return null }
+        val declaration = variable.target
+        return if declaration == null then null else declaration.child(Role.TypeAnnotation)
+    }
+    if kind == Kind.NamedArgument {
+        return if target != null && plainCall(parent.parent) then target.child(Role.TypeAnnotation) else null
+    }
+    if target == null || !plainCall(parent) { return null }
+    val at = parent.children(Role.Arguments).indexOf(call)
+    val formals = target.children(Role.Params)
+    return if at >= 0 && at < formals.length then formals[at].child(Role.TypeAnnotation) else null
+}
+
+/** 自分も型引数を持つ関数は、引数に期待する型を決められません */
+fn plainCall(call: Node?): Bool {
+    if call == null { return false }
+    val function = call.target
+    return call.kind == Kind.FunctionCall && function != null && !function.has(Role.TypeParameters)
+}
+
+/** 型引数を書いていない `Box(1)` は、フィールドの型から型引数を決めます */
+fn constructionType(construction: Node, type: Node, scope: Scope): Result<Node, SourceError> {
+    val declaration = known(type.target)?
+    val parameters = declaration.children(Role.TypeParameters)
+    if parameters.length == 0 || type.has(Role.TypeArguments) { return Success(type) }
+    if declaration.has(Role.SuperType) {
+        return problem("Cannot infer type arguments of an inheriting class; provide explicit type arguments")
+    }
+    // フィールドを引数に取る関数の呼び出しと同じです
+    val maker = simple(Kind.FunctionDeclaration).addAll(Role.TypeParameters, parameters)
+        .addAll(Role.Params, declaration.children(Role.Fields))
+    val call = simple(Kind.FunctionCall).to(maker).addAll(Role.Arguments, construction.children(Role.Arguments))
+    return Success(instantiated(type.kind, declaration, (callArguments(call, noBindings(), scope, 0)?).values))
+}

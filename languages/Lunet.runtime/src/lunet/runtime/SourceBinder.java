@@ -114,8 +114,7 @@ final class SourceBinder {
         all.addAll(declarations);
         for (SourceNode declaration : declarations) {
             try {
-                ObjectSupport.validate(java.util.Collections.singleton((Node) declaration).equals(all) ? all
-                        : closure(declaration, all));
+                ObjectSupport.validate(closure(declaration, all));
             } catch (RuntimeError problem) {
                 report(parents.get(declaration).property("source"), error(declaration, problem.getMessage()));
             }
@@ -124,7 +123,8 @@ final class SourceBinder {
 
     /** The declaration to validate, with everything it inherits from. */
     private static Set<Node> closure(Node declaration, Set<Node> all) {
-        Set<Node> result = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        // in a fixed order, so that the same mistake is reported each time
+        Set<Node> result = new java.util.LinkedHashSet<>();
         result.add(declaration);
         for (Node ancestor : ObjectSupport.lineage(declaration)) if (all.contains(ancestor)) result.add(ancestor);
         for (Node contract : ObjectSupport.interfaces(declaration)) if (all.contains(contract)) result.add(contract);
@@ -825,10 +825,11 @@ final class SourceBinder {
             require(second, expected, right, "Second branch");
             return expected;
         }
-        if (left != null && right != null && !assignable(left, right) && !assignable(right, left)) {
-            throw error(node, "Branches have different types: " + name(left) + " and " + name(right));
-        }
-        return left != null ? left : right;
+        if (left == null || right == null) return left != null ? left : right;
+        // the branch that can hold the other, such as T? for T and T?
+        if (assignable(left, right)) return left;
+        if (assignable(right, left)) return right;
+        throw error(node, "Branches have different types: " + name(left) + " and " + name(right));
     }
 
     private Node call(SourceNode node, Environment env) {

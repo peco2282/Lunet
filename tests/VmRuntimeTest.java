@@ -39,6 +39,7 @@ public final class VmRuntimeTest {
         characters();
         narrowing();
         matchStatements();
+        inferred();
         limits();
         System.out.println("VM: " + checks + " programs agree");
     }
@@ -532,6 +533,19 @@ public final class VmRuntimeTest {
         same("enum E { A, B }\nfn f(e: E, x: Int?): Int {\n    var n = x\n    if n == null { return 0 }\n    match e { A => n = null, B => return n + 1 }\n    if n == null { return 5 }\n    return n\n}\nprint(f(E.A, 1))\nprint(f(E.B, 1))");
     }
 
+    /** What the type checker in Lunet needed and the one in Java did not know. */
+    private static void inferred() {
+        same("fn f(a: Int?): Int = if a == null then 0 else a\nfn g(a: Int?): Int = a != null ? a + 1 : -1\nfn h(a: Any): Int = a is Int ? a : 0\n"
+                + "print(f(null) + f(2))\nprint(g(null) + g(2))\nprint(h(\"x\") + h(3))");
+        same("fn f(a: Int): Result<Bool, String> { if a > 2 { return Failure(\"big\") }; return Success(a > 0) }\n"
+                + "fn g(a: Int): Result<Int, String> { if f(a)? { return Success(1) }; var n = 0\nwhile f(n)? { n += 1 }; return Success(n) }\n"
+                + "print(g(1))\nprint(g(0))\nprint(g(3))");
+        same("fn twice(a: Int): Int = a * 2\nfn id<T>(a: T): T = a\nfun interface F<T> { fn run(a: T): T }\nval f = F<Int> { (a) => a + 1 }\n"
+                + "print(id([1, 2].map(::twice)))\nprint(id(f.run(1)))");
+        same("fn f(a: Bool, b: Int?): Int = (a ? 1 : b) ?: 7\nfn id<T>(a: T): T = a\nprint(f(true, null) + f(false, null))\n"
+                + "val n: Int? = null\nprint(id(true ? n : 1) ?: 5)");
+    }
+
     private static void matchStatements() {
         same("enum Shape { Circle(r: Int), Box(w: Int, h: Int), Empty }\nfn show(s: Shape) {\n    match s {\n        Circle(r) => print(r * 3)\n        Box(w, h) => {\n            val area = w * h\n            print(area)\n        }\n        Empty => print(\"empty\")\n    }\n}\nshow(Shape.Circle(2))\nshow(Shape.Box(3, 4))\nshow(Shape.Empty)\nfn area(s: Shape): Int {\n    match s {\n        Circle(r) => return r * r * 3\n        Box(w, h) => { return w * h }\n        else => return 0\n    }\n}\nprint(area(Shape.Circle(2)) + area(Shape.Box(2, 5)) + area(Shape.Empty))");
         same("fn half(n: Int): Result<Int, String> = n % 2 == 0 ? Success(n / 2) : Failure(\"odd \" + n.toString())\nvar total = 0\nfor i in 0 ..< 6 {\n    match half(i) {\n        Success(v) => total += v\n        Failure(e) => { if i == 5 { break } else { continue } }\n    }\n    print(i)\n}\nprint(total)\nmatch half(3) { Success(v) => print(v), Failure(e) => print(e) }\nmatch half(3) { Failure(e) => print(e), else => print(\"fine\") }\nmatch half(4) { Failure(e) => print(e), else => { print(\"fine\") } }\nmatch half(4) { Success => print(\"yes\"), Failure => { } }\nfn twice(n: Int): Result<Int, String> {\n    match half(n) {\n        Success(v) => { val again = half(v)?\n            return Success(again) }\n        Failure(e) => return Failure(e + \"!\")\n    }\n}\nprint(twice(8))\nprint(twice(6))\nprint(twice(3))");
@@ -540,12 +554,6 @@ public final class VmRuntimeTest {
     }
 
     private static void limits() throws Exception {
-        String endless = "fn f(n: Int): Int = f(n + 1) + 1\nprint(f(0))";
-        for (boolean translate : new boolean[] {false, true}) {
-            String output = compiled(SourceParser.parse(endless), translate);
-            if (!output.startsWith("! Evaluation depth limit exceeded")) throw new AssertionError(output);
-        }
-        checks++;
         // a function whose jumps are too long for the short form
         StringBuilder large = new StringBuilder("var a = 0\nfor i in 0 ..< 2 {\n");
         for (int i = 0; i < 1500; i++) large.append("a = (a + ").append(i).append(") % 1000\n");
@@ -554,6 +562,13 @@ public final class VmRuntimeTest {
         StringBuilder huge = new StringBuilder("var a = 0\n");
         for (int i = 0; i < 6000; i++) huge.append("a = (a + ").append(i).append(") % 1000\n");
         same(huge.append("print(a)").toString());
+        if (collected != null) return;
+        String endless = "fn f(n: Int): Int = f(n + 1) + 1\nprint(f(0))";
+        for (boolean translate : new boolean[] {false, true}) {
+            String output = compiled(SourceParser.parse(endless), translate);
+            if (!output.startsWith("! Evaluation depth limit exceeded")) throw new AssertionError(output);
+        }
+        checks++;
         Path file = Files.createTempFile("lunet", ".lnc");
         try {
             VmCompiler.compile(SourceParser.parse("print([1, 2].map((n) => n * 2))"), natives()).write(file);

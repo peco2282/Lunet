@@ -486,6 +486,7 @@ public final class SourceParserRuntimeTest {
     }
 
     private static void reports(String source, String... starts) {
+        if (VmRuntimeTest.collected != null) VmRuntimeTest.collected.add(source);
         try {
             SourceParser.parse(source);
         } catch (lunet.runtime.RuntimeError error) {
@@ -585,6 +586,7 @@ public final class SourceParserRuntimeTest {
     }
 
     private static void fails(String source, String message) {
+        if (VmRuntimeTest.collected != null) VmRuntimeTest.collected.add(source);
         try {
             run(source);
         } catch (RuntimeError error) {

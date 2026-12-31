@@ -1,0 +1,448 @@
+// メンバーの解決。record・class・interface のフィールドとメソッドと、組み込みの型の操作です
+import "lexer.ln"
+import "node.ln"
+import "types.ln"
+import "inference.ln"
+import "checker.ln"
+
+val mathNames = ["abs", "sqrt", "exp", "log", "sin", "cos", "toInt", "floor", "ceil", "round"]
+/** 結果が Int になるもの */
+val wholeNames = ["toInt", "floor", "ceil", "round"]
+val aggregateNames = ["sum", "min", "max", "mean", "variance", "std", "median"]
+val statisticNames = ["mean", "variance", "std", "median"]
+val shapeNames = ["flatten", "reshape", "select", "column", "variance", "std", "median"]
+val extraNames = ["cumsum", "product", "argmax", "argmin", "count", "contains", "take", "drop", "reduce", "sortedBy"]
+val textNames = ["indexOf", "reversed", "toInt", "toDouble"]
+/** 大小が決まるか、まだ分からない型 */
+val orderedKinds = [Kind.IntType, Kind.DoubleType, Kind.StringType, Kind.TypeParameterType, Kind.AnyType,
+    Kind.NullableType, Kind.NothingType]
+
+/** 引数なし、引数1つの文字列の操作 */
+val stringNames = ["trim", "lowercase", "uppercase", "length", "isBlank", "chars"]
+val stringKinds = [Kind.StringTrim, Kind.StringLowercase, Kind.StringUppercase, Kind.StringLength, Kind.StringIsBlank,
+    Kind.StringChars]
+val pairNames = ["startsWith", "endsWith", "contains", "removePrefix", "removeSuffix", "repeat", "split"]
+val pairKinds = [Kind.StringStartsWith, Kind.StringEndsWith, Kind.StringContains, Kind.StringRemovePrefix,
+    Kind.StringRemoveSuffix, Kind.StringRepeat, Kind.StringSplit]
+val arrayNames = ["length", "size", "sum", "min", "max", "reversed", "distinct", "sorted", "map", "filter", "any", "all",
+    "find", "fold", "join", "append", "concat", "updated", "slice", "indexOf", "transpose", "toDouble", "mean", "dot"]
+val arrayKinds = [Kind.ArrayLength, Kind.ArrayLength, Kind.ArrayReduction, Kind.ArrayReduction, Kind.ArrayReduction,
+    Kind.ArrayReverse, Kind.ArrayDistinct, Kind.ArraySorted, Kind.ArrayMap, Kind.ArrayFilter, Kind.ArrayAny, Kind.ArrayAll,
+    Kind.ArrayFind, Kind.ArrayFold, Kind.ArrayJoin, Kind.ArrayAppend, Kind.ArrayConcat, Kind.ArrayUpdated, Kind.ArraySlice,
+    Kind.ArrayIndexOf, Kind.ArrayTranspose, Kind.ArrayNumeric, Kind.ArrayNumeric, Kind.ArrayNumeric]
+val arrayArities = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 2, 1, 0, 0, 0, 1]
+val resultNames = ["map", "mapError", "flatMap", "unwrapOr"]
+val resultKinds = [Kind.ResultMap, Kind.ResultMapError, Kind.ResultFlatMap, Kind.ResultUnwrapOr]
+
+fn member(checker: Checker, node: Node, scope: Scope): Result<Node?, SourceError> {
+    val receiver = need(node, Role.Receiver)?
+    val name = nameOf(node)
+    var type = checker.expression(receiver, null, scope)?
+    // 空の配列は、要素の型は分からなくても、配列だと分かります
+    if type == null && receiver.kind == Kind.ArrayLiteral { type = simple(Kind.ArrayType) }
+    if type == null {
+        return wrong(node, "Cannot tell the type of the value before '." + name + "'; add a type annotation")
+    }
+    if type.kind == Kind.NullableType && !node.safe {
+        return wrong(node, "The value before '." + name + "' may be null; use ?. or check for null first")
+    }
+    val base = strip(type) ?: type
+    for owner in ownersOf(base) {
+        val declaration = need(owner, null)?
+        val field = fieldOf(declaration, name)?
+        if field != null {
+            if node.called { return fieldCall(checker, node, receiver, field, scope) }
+            node.kind = node.safe ? Kind.SafeFieldAccess : Kind.RecordFieldAccess
+            node.target = field
+            return Success(checker.typeAt(node, scope))
+        }
+        val method = checker.method(declaration, name)?
+        if method != null {
+            if !node.called { return wrong(node, "Call '" + name + "' with (), or refer to it with ::") }
+            return methodCall(checker, node, owner, method, scope)
+        }
+    }
+    if node.safe { return wrong(node, "?. works on fields and methods of records, classes and interfaces") }
+    val bounded = widen(base)
+    if bounded == null { return wrong(node, typeText(base) + " has no member '" + name + "'") }
+    return builtIn(checker, node, receiver, bounded, scope)
+}
+
+/** 値の型か、型引数ならその境界のうち、メンバーを宣言できる型 */
+fn ownersOf(type: Node): Array<Node> {
+    if isNominal(type) { return [type] }
+    val parameter = type.target
+    if type.kind != Kind.TypeParameterType || parameter == null { return [] }
+    var result: Array<Node> = []
+    for part in boundParts(parameter.child(Role.UpperBound)) {
+        val bound = strip(part)
+        if bound != null && isNominal(bound) { result = result.append(bound) }
+    }
+    return result
+}
+
+/** 関数を持つフィールドの呼び出し */
+fn fieldCall(checker: Checker, node: Node, receiver: Node, field: Node, scope: Scope): Result<Node?, SourceError> {
+    val access = nodeAt(node.safe ? Kind.SafeFieldAccess : Kind.RecordFieldAccess, node.line, node.column).to(field)
+    attach(access, Role.Receiver, receiver)
+    val arguments = node.children(Role.Arguments)
+    node.kind = node.safe ? Kind.SafeFunctionValueCall : Kind.FunctionValueCall
+    node.groups = []
+    attach(node, Role.Function, access)
+    node.addAll(Role.Arguments, arguments)
+    val type = strip(checker.typeAt(access, scope))
+    val inputs = if type == null then [] as Array<Node> else type.children(Role.ParameterTypes)
+    if type == null || type.kind != Kind.FunctionType { return wrong(node, "'" + nameOf(field) + "' cannot be called") }
+    for i in 0 ..< arguments.length {
+        checker.fitting(arguments[i], if i < inputs.length then inputs[i] else null, $"Argument ${i + 1}", scope)?
+    }
+    val result = type.child(Role.ReturnType)
+    return Success(node.safe ? nullable(result) : result)
+}
+
+fn methodCall(checker: Checker, node: Node, owner: Node, method: Node, scope: Scope): Result<Node?, SourceError> {
+    node.kind = node.safe ? Kind.SafeMethodCall : Kind.MethodCall
+    node.target = method
+    val name = nameOf(method)
+    val parameters = method.children(Role.Params)
+    val arguments = node.children(Role.Arguments)
+    if parameters.length != arguments.length {
+        return wrong(node, argumentCount(name, parameters.length, arguments.length))
+    }
+    val isGeneric = method.has(Role.TypeParameters)
+    val explicit = node.has(Role.TypeArguments)
+    if !isGeneric && explicit { return wrong(node, "'" + name + "' is not generic") }
+    val bindings = typeBindings(need(owner, null)?, owner.children(Role.TypeArguments)).map((found) => found as Bindings?)
+        .unwrapOr(null)
+    var all = bindings
+    if isGeneric {
+        if !explicit { for value in arguments { if !openLambda(value) { checker.expression(value, null, scope)? } } }
+        val known = bindings ?: noBindings()
+        val inferred = checker.strict(node, callArguments(node, known, scope, 0))?
+        if inferred == null { all = null }
+        else {
+            val both = noBindings()
+            both.putAll(known)
+            both.putAll(inferred)
+            all = both
+        }
+    }
+    for i in 0 ..< arguments.length {
+        val declared = substitute(all, parameters[i].child(Role.TypeAnnotation), scope)
+        checker.argument(arguments[i], declared, isGeneric && !explicit, $"Argument ${i + 1} of '${name}'", scope)?
+    }
+    val result = substitute(all, method.child(Role.ReturnType), scope)
+    return Success(node.safe ? nullable(result) : result)
+}
+
+// ---- 組み込みの型 ----
+
+fn requireCalled(node: Node): Result<Bool, SourceError> =
+    node.called ? Success(true) : wrong(node, "Call '" + nameOf(node) + "' with ()")
+
+/** 括弧と引数の数を確かめて、引数を返します */
+fn valuesOf(node: Node, arity: Int): Result<Array<Node>, SourceError> {
+    requireCalled(node)?
+    val values = node.children(Role.Arguments)
+    if values.length != arity { return wrong(node, argumentCount(nameOf(node), arity, values.length)) }
+    return Success(values)
+}
+
+/** メンバーを、受け手だけを子に持つ kind のノードにします */
+fn become(node: Node, kind: Kind, role: Role, receiver: Node) {
+    node.kind = kind
+    node.groups = []
+    node.add(role, receiver)
+}
+
+/** 名前で操作を区別するノードにします */
+fn becomeNamed(node: Node, kind: Kind, role: Role, receiver: Node) {
+    become(node, kind, role, receiver)
+    node.operator = node.name
+}
+
+/** 引数を role の子にして、型を調べます */
+fn give(checker: Checker, node: Node, role: Role, value: Node, wanted: Node?, subject: String, scope: Scope): Result<Bool, SourceError> {
+    node.add(role, value)
+    return checker.fitting(value, wanted, subject, scope)
+}
+
+fn requireOrdered(node: Node, type: Node?, message: String): Result<Bool, SourceError> {
+    if type == null || orderedKinds.contains(type.kind) { return Success(true) }
+    return wrong(node, message + ", not " + typeText(type))
+}
+
+fn builtIn(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    val kind = type.kind
+    if name == "toString" {
+        valuesOf(node, 0)?
+        become(node, Kind.ToStringExpression, Role.Operand, receiver)
+        return Success(checker.typeAt(node, scope))
+    }
+    if kind == Kind.IntRangeType {
+        val integers = arrayOf(simple(Kind.IntType))
+        if name == "toArray" {
+            valuesOf(node, 0)?
+            becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
+            return Success(keepResult(node, integers))
+        }
+        // `(0 ..< 5).map(…)` のように、範囲は配列としても使えます
+        val array = nodeAt(Kind.ArrayExtra, node.line, node.column)
+        array.operator = "toArray"
+        attach(array, Role.Array, receiver)
+        keepResult(array, integers)
+        array.parent = node
+        return arrayMember(checker, node, array, integers, scope)
+    }
+    if kind == Kind.ArrayType { return arrayMember(checker, node, receiver, type, scope) }
+    if kind == Kind.DoubleType && (name == "pow" || name == "format") {
+        return numberMember(checker, node, receiver, type, scope)
+    }
+    if kind == Kind.StringType { return stringMember(checker, node, receiver, scope) }
+    if kind == Kind.ResultType { return resultMember(checker, node, receiver, type, scope) }
+    if (kind == Kind.DoubleType && mathNames.contains(name)) || (kind == Kind.IntType && name == "toDouble") {
+        valuesOf(node, 0)?
+        becomeNamed(node, Kind.NumberOperation, Role.Operand, receiver)
+        // 結果の型は、toInt などなら Int、ほかは Double です
+        return Success(simple(wholeNames.contains(name) ? Kind.IntType : Kind.DoubleType))
+    }
+    if kind == Kind.IntType && (name == "abs" || name == "sign") {
+        valuesOf(node, 0)?
+        become(node, name == "abs" ? Kind.IntAbsolute : Kind.IntSign, Role.Operand, receiver)
+        return Success(checker.typeAt(node, scope))
+    }
+    return wrong(node, typeText(type) + " has no member '" + name + "'")
+}
+
+fn stringMember(checker: Checker, node: Node, receiver: Node, scope: Scope): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    val text = simple(Kind.StringType)
+    if textNames.contains(name) {
+        val values = valuesOf(node, name == "indexOf" ? 1 : 0)?
+        becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
+        for value in values { give(checker, node, Role.Value, value, text, "Argument of " + name, scope)? }
+        return Success(keepResult(node, simple(name == "reversed" ? Kind.StringType :
+            name == "toDouble" ? Kind.DoubleType : Kind.IntType)))
+    }
+    val plain = stringNames.indexOf(name)
+    val pair = pairNames.indexOf(name)
+    if plain < 0 && pair < 0 { return wrong(node, "String has no member '" + name + "'") }
+    if name != "length" { requireCalled(node)? }
+    val values = node.children(Role.Arguments)
+    if values.length != (pair < 0 ? 0 : 1) { return wrong(node, argumentCount(name, pair < 0 ? 0 : 1, values.length)) }
+    if pair < 0 { become(node, stringKinds[plain], Role.Operand, receiver) }
+    else {
+        become(node, pairKinds[pair], Role.Left, receiver)
+        val wanted = if name == "repeat" then simple(Kind.IntType) else text
+        give(checker, node, Role.Right, values[0], wanted, "Argument of " + name, scope)?
+    }
+    return Success(checker.typeAt(node, scope))
+}
+
+fn resultMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    val at = resultNames.indexOf(name)
+    if at < 0 { return wrong(node, typeText(type) + " has no member '" + name + "'") }
+    val value = (valuesOf(node, 1)?)[0]
+    become(node, resultKinds[at], Role.Operand, receiver)
+    if name == "unwrapOr" {
+        val side = sideOf(type, "Success")
+        val wanted: Node? = if side != null && side.kind == Kind.NothingType then null else side
+        give(checker, node, Role.Value, value, wanted, "Fallback", scope)?
+    } else { give(checker, node, Role.Function, value, null, "", scope)? }
+    return Success(checker.typeAt(node, scope))
+}
+
+/** Double か Double の配列の `pow(x)` と、Double の `format(桁数)` */
+fn numberMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    val value = (valuesOf(node, 1)?)[0]
+    if !isDouble(innermost(type)) { return wrong(node, typeText(type) + " has no member '" + name + "'") }
+    val wanted = simple(name == "pow" ? Kind.DoubleType : Kind.IntType)
+    checker.fitting(value, wanted, "Argument of " + name, scope)?
+    becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
+    node.add(Role.Value, value)
+    return Success(keepResult(node, if name == "pow" then type else simple(Kind.StringType)))
+}
+
+// ---- 配列 ----
+
+fn arrayMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    val element = type.child(Role.ElementType)
+    if name == "pow" { return numberMember(checker, node, receiver, type, scope) }
+    if name == "columns" { return columns(checker, node, receiver, type, scope) }
+    if extraNames.contains(name) || (name == "join" && element != null && element.kind != Kind.StringType) {
+        return extra(checker, node, receiver, type, scope)
+    }
+    if shapeNames.contains(name) || (aggregateNames.contains(name) && (node.has(Role.Arguments) || rank(type) > 1)) {
+        return shaped(checker, node, receiver, type, scope)
+    }
+    if mathNames.contains(name) { return mathOnArray(node, receiver, type) }
+    val at = arrayNames.indexOf(name)
+    if at < 0 { return wrong(node, typeText(type) + " has no member '" + name + "'") }
+    if name != "length" && name != "size" { requireCalled(node)? }
+    val values = node.children(Role.Arguments)
+    if values.length != arrayArities[at] { return wrong(node, argumentCount(name, arrayArities[at], values.length)) }
+    val kind = arrayKinds[at]
+    val whole = simple(Kind.IntType)
+    become(node, kind, kind == Kind.ArrayJoin ? Role.Left : Role.Array, receiver)
+    if kind == Kind.ArraySorted { requireOrdered(node, element, "sorted needs numbers or Strings")? }
+    else if kind == Kind.ArrayTranspose {
+        if rank(type) < 2 { return wrong(node, "transpose needs a matrix, not " + typeText(type)) }
+    } else if kind == Kind.ArrayReduction {
+        node.operator = name
+        if isDouble(element) { node.element = Kind.DoubleType }
+        require(receiver, arrayOf(if isDouble(element) then element else whole), type, name)?
+    } else if kind == Kind.ArrayJoin {
+        give(checker, node, Role.Right, values[0], simple(Kind.StringType), "Argument of " + name, scope)?
+    } else if kind == Kind.ArrayUpdated {
+        give(checker, node, Role.Index, values[0], whole, "Index of " + name, scope)?
+        give(checker, node, Role.Value, values[1], element, "Element of " + name, scope)?
+    } else if kind == Kind.ArrayAppend {
+        give(checker, node, Role.Value, values[0], element, "Element of " + name, scope)?
+    } else if kind == Kind.ArrayNumeric { return numeric(checker, node, values, type, scope) }
+    else if kind == Kind.ArraySlice {
+        node.add(Role.Start, values[0]).add(Role.End, values[1])
+        for bound in values { checker.fitting(bound, whole, "Bound of " + name, scope)? }
+    } else if kind == Kind.ArrayIndexOf {
+        give(checker, node, Role.Value, values[0], element, "Argument of " + name, scope)?
+    } else if kind == Kind.ArrayConcat {
+        give(checker, node, Role.Other, values[0], type, "Argument of " + name, scope)?
+    } else if kind == Kind.ArrayFold {
+        node.add(Role.Initial, values[0]).add(Role.Function, values[1])
+        checker.expression(values[0], null, scope)?
+        checker.expression(values[1], null, scope)?
+    } else if values.length == 1 { give(checker, node, Role.Function, values[0], null, "", scope)? }
+    return Success(checker.typeAt(node, scope))
+}
+
+/** 配列の toDouble、mean、dot */
+fn numeric(checker: Checker, node: Node, values: Array<Node>, type: Node, scope: Scope): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    node.operator = name
+    val element = numericElement(node, type, name)?
+    val depth = rank(type)
+    if name == "toDouble" {
+        if element.kind != Kind.IntType { return wrong(node, "toDouble needs Int elements, not " + typeText(type)) }
+        return Success(keepResult(node, nested(simple(Kind.DoubleType), depth)))
+    }
+    if name == "mean" { return Success(keepResult(node, simple(Kind.DoubleType))) }
+    if depth > 2 { return wrong(node, "dot needs vectors or matrices, not " + typeText(type)) }
+    give(checker, node, Role.Other, values[0], type, "Argument of dot", scope)?
+    return Success(keepResult(node, if depth == 1 then element else type))
+}
+
+/** 数の関数を、配列の要素ごとに使います */
+fn mathOnArray(node: Node, receiver: Node, type: Node): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    valuesOf(node, 0)?
+    val element = numericElement(node, type, name)?
+    if name != "abs" && !isDouble(element) { return wrong(node, name + " needs Double elements, not " + typeText(type)) }
+    val result = if wholeNames.contains(name) then simple(Kind.IntType) else element
+    becomeNamed(node, Kind.NumberOperation, Role.Operand, receiver)
+    return Success(keepResult(node, nested(result, rank(type))))
+}
+
+/** 結果の型が配列の形で決まる操作 */
+fn shaped(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    requireCalled(node)?
+    val count = node.children(Role.Arguments).length
+    val aggregate = aggregateNames.contains(name)
+    val values = valuesOf(node, if aggregate then (count > 0 ? 1 : 0) else name == "reshape" ? 2 : name == "flatten" ? 0 : 1)?
+    val depth = rank(type)
+    val whole = simple(Kind.IntType)
+    val element = innermost(type)
+    if element == null { return wrong(node, "Cannot tell the element type; add a type annotation") }
+    node.groups = []
+    node.add(Role.Array, receiver)
+    node.rank = depth
+    if aggregate {
+        numericElement(node, type, name)?
+        node.kind = Kind.ArrayAggregate
+        node.operator = name
+        node.element = element.kind
+        val result = if statisticNames.contains(name) then simple(Kind.DoubleType) else element
+        if count == 0 { return Success(keepResult(node, result)) }
+        if depth != 2 { return wrong(node, name + " takes an axis only for a matrix, not " + typeText(type)) }
+        give(checker, node, Role.Value, values[0], whole, "Axis of " + name, scope)?
+        return Success(keepResult(node, arrayOf(result)))
+    }
+    if name == "column" {
+        if depth != 2 { return wrong(node, "column needs a matrix, not " + typeText(type)) }
+        node.kind = Kind.ArrayColumn
+        give(checker, node, Role.Value, values[0], whole, "Index of column", scope)?
+    } else if name == "flatten" { node.kind = Kind.ArrayFlatten }
+    else if name == "reshape" {
+        node.kind = Kind.ArrayReshape
+        node.add(Role.Start, values[0]).add(Role.End, values[1])
+        for size in values { checker.fitting(size, whole, "Size of " + name, scope)? }
+        return Success(keepResult(node, nested(element, 2)))
+    } else {
+        node.kind = Kind.ArraySelect
+        node.add(Role.Value, values[0])
+        val mask = checker.expression(values[0], null, scope)?
+        require(values[0], nested(simple(Kind.BoolType), depth), mask, "Mask of select")?
+    }
+    return Success(keepResult(node, arrayOf(element)))
+}
+
+/** `matrix.columns(1 ..< 3)` は、どの行からもその列だけを取り出します */
+fn columns(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): Result<Node?, SourceError> {
+    val value = (valuesOf(node, 1)?)[0]
+    if rank(type) != 2 { return wrong(node, "columns needs a matrix, not " + typeText(type)) }
+    val range = checker.expression(value, null, scope)?
+    if range != null && range.kind != Kind.IntRangeType {
+        return wrong(node, "columns needs a range such as 0 ..< 2, not " + typeText(range))
+    }
+    becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
+    node.add(Role.Value, value)
+    return Success(keepResult(node, type))
+}
+
+/** `cumsum` や `reduce` など、名前で区別する操作 */
+fn extra(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    requireCalled(node)?
+    val count = node.children(Role.Arguments).length
+    val single = name == "cumsum" || name == "product" || name == "argmax" || name == "argmin"
+    val values = valuesOf(node, single || (name == "count" && count == 0) ? 0 : 1)?
+    val element = type.child(Role.ElementType)
+    val whole = simple(Kind.IntType)
+    var result: Node? = type
+    becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
+    if single {
+        if element == null || (element.kind != Kind.IntType && element.kind != Kind.DoubleType) {
+            return wrong(node, name + " needs a one-dimensional array of numbers, not " + typeText(type))
+        }
+        if name != "cumsum" { result = if name == "product" then element else whole }
+    } else if name == "count" {
+        if count == 0 {
+            val inner = innermost(type)
+            if inner == null || inner.kind != Kind.BoolType {
+                return wrong(node, "count() needs Bool elements; give a condition, or use length")
+            }
+            node.rank = rank(type)
+        } else { give(checker, node, Role.Function, values[0], null, "", scope)? }
+        result = whole
+    } else if name == "contains" {
+        give(checker, node, Role.Value, values[0], element, "Argument of " + name, scope)?
+        result = simple(Kind.BoolType)
+    } else if name == "take" || name == "drop" {
+        give(checker, node, Role.Value, values[0], whole, "Argument of " + name, scope)?
+    } else if name == "join" {
+        result = simple(Kind.StringType)
+        give(checker, node, Role.Value, values[0], result, "Argument of " + name, scope)?
+    } else {
+        node.add(Role.Function, values[0])
+        val function = checker.expression(values[0], null, scope)?
+        if name == "reduce" { result = element }
+        else if function != null && function.kind == Kind.FunctionType {
+            requireOrdered(node, function.child(Role.ReturnType), "sortedBy needs a key that can be ordered")?
+        }
+    }
+    if result == null { return wrong(node, "Cannot tell the element type; add a type annotation") }
+    return Success(keepResult(node, result))
+}
