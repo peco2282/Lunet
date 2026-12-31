@@ -1449,3 +1449,106 @@ n += "a"
 class C(var t: String?) { }
 val c = C("a")
 c.t += "b"
+---
+if val x = 3 { print(x) }
+if val x = [] { print(x) }
+val n: Int? = 1
+if val x = n { print(x + "a") } else { print(x) }
+---
+fn f(n: Int?): Int {
+  if val x = n { return x }
+}
+---
+fn f(n: Int?): Int {
+  if val x = n { return x } else { return "a" }
+}
+---
+return
+---
+val a = true ? break : 1
+---
+enum E { A, B }
+fn f(e: E): Int { val a = match e { A => { print(1) }, B => 2 }
+  return a }
+---
+enum E { A, B }
+fn f(e: E): Int { val a = match e { A => return 1, B => return 2 }
+  return a }
+---
+enum E { A, B }
+fn f(e: E): Int { val a = match e { A => null, B => 2 }
+  return a }
+---
+fn f(r: Result<Int, String>): Int { val a = match r { Success(x) => x, Failure(e) => return e }
+  return a }
+---
+for i in 0 ..< 2 { val a = i > 0 ? i : { continue } }
+---
+val a: Int? = 1
+print(a?.nothing())
+print(a?.length)
+val b: String? = "a"
+print(b?.length() + 1)
+print(b?.startsWith(1))
+b?.trim()
+---
+fn f(): Result<String, String> = Success("a")
+print(f()?.length())
+fn g(): Int = f()?.length()
+fn h(): Result<Int, String> { return Success(f()?.size) }
+---
+fn f<T>(x: T): Int = x.length()
+fn g<T: U, U: T>(x: T): String = x.toString()
+---
+var a: String? = null
+a = "x"
+print(a.length())
+a = null
+print(a.length())
+fn f() { a = null }
+---
+var a: Int? = null
+a = 1
+while a < 3 { a = null }
+---
+fun interface J<T> { fn run(a: T): T }
+val j = J { (a) => a }
+val k: J<Int> = J { (a) => "x" }
+---
+fn empty<T>(): Array<T> = []
+fn two<T>(a: T, b: T): T = a
+val a = empty()
+val b: Int = empty()
+print(two(null, null))
+print(two(1, null))
+val c: Array<Int> = two([1], empty())
+print(two(empty(), empty()))
+---
+class C<T>(val a: T?) { }
+val c = C(null)
+val d: C<Int> = C(null)
+val e: C<Int> = C("a")
+---
+val f = (n: Int) => { if n > 0 { return 1 }
+  return "a" }
+val g = (n: Int) => { return null }
+val h = (n: Int) => { if n > 0 { return 1 } }
+val i = (n: Int) => { return nothing }
+---
+print("1".toIntOrNull() + 1)
+print("1".toIntOrNull(1))
+---
+val a = 1e
+---
+val a = 1e+
+---
+val a = ()
+print(a + 1)
+---
+fn f(): Int { val a = return 1 }
+---
+fn make<U>(): U = make<U>()
+fn g<T>(a: Array<T>?): Any? = a?.map((v) => make())
+---
+val a = 1e400
+val b = 1e

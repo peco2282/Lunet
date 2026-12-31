@@ -70,6 +70,27 @@ final class TypeInference {
         return inference.arguments(call, caller, 0);
     }
 
+    /**
+     * What some of the arguments and, where they leave something open, the expected result tell about the type
+     * parameters. Null among the values stands for one that is not known yet.
+     */
+    static Map<Node, Node> known(List<Node> parameters, List<Node> formals, List<Node> values, Node pattern, Node expected,
+            Map<Node, Node> receiver, Environment caller, ParentMap parents) {
+        TypeInference inference = new TypeInference(parents);
+        inference.fixed = receiver;
+        Map<Node, Node> inferred = new IdentityHashMap<>();
+        for (int i = 0; i < formals.size(); i++) {
+            if (values.get(i) == null) continue;
+            Node type = ((SourceNode) values.get(i)).type;
+            inference.match(formals.get(i), type != null ? type : inference.expression(values.get(i), caller, 1), parameters, inferred, caller, 1);
+        }
+        if (inferred.size() < parameters.size() && pattern != null && expected != null) {
+            if ("NullableType".equals(expected.kind()) && !"NullableType".equals(pattern.kind())) expected = expected.child("baseType");
+            inference.match(pattern, expected, parameters, inferred, caller, 1);
+        }
+        return inferred;
+    }
+
     static Node typeOf(Node expression, Environment caller, ParentMap parents, int depth) {
         return new TypeInference(parents).expression(expression, caller, depth);
     }
@@ -141,9 +162,8 @@ final class TypeInference {
         if (Set.of("VariableDeclaration", "MutableVariableDeclaration").contains(parent.kind()) && parent.child("value") == call) {
             type = parent.child("typeAnnotation");
         } else if ("ReturnStatement".equals(parent.kind())) {
-            for (Node owner = parents.get(parent); owner != null; owner = parents.get(owner)) {
-                if (ObjectSupport.callable(owner)) { type = owner.child("returnType"); break; }
-            }
+            Node owner = ObjectSupport.returnsFrom(parent, parents);
+            if (owner != null) type = owner.child("returnType");
         } else if (ObjectSupport.callable(parent) && parent.child("expressionBody") == call) type = parent.child("returnType");
         else if ("AssignmentStatement".equals(parent.kind()) && parent.child("value") == call) {
             Node target = parent.child("target");
@@ -448,6 +468,7 @@ final class TypeInference {
                         known(caller.resolveType(expression(index, caller, depth + 1))).kind())) yield array;
                 yield array.child("elementType");
             }
+            case "LetExpression" -> expression(expression.child("expression"), caller, depth + 1);
             case "ConditionalExpression", "IfExpression" -> {
                 Node left = expression(expression.child("trueValue"), caller, depth + 1);
                 Node right = expression(expression.child("falseValue"), caller, depth + 1);
@@ -675,6 +696,7 @@ final class TypeInference {
             if ("LambdaBody".equals(owner.kind())) lambdaCrossed = true;
             if ("DeferStatement".equals(child.kind())) deferCrossed = true;
             nonNull = false;
+            Node tested = null;
             Deque<Node> positive = new ArrayDeque<>(), negative = new ArrayDeque<>();
             if ("Block".equals(owner.kind()) || "File".equals(owner.kind())) {
                 List<Node> statements = owner.children("statements");
@@ -682,9 +704,14 @@ final class TypeInference {
                 previous:
                 for (int i = clear - 1; i >= 0; i--) {
                     Node previous = statements.get(i);
-                    if (!"WhenStatement".equals(previous.kind()) && !"IfStatement".equals(previous.kind())) continue;
+                    boolean given = flowVar && gives(previous, target);
+                    if (!given && !"WhenStatement".equals(previous.kind()) && !"IfStatement".equals(previous.kind())) continue;
                     // what it told holds only when nothing between it and here assigns the variable
-                    if (flowVar) while (clear > i) if (assignedWithin(statements.get(--clear), assignments)) break previous;
+                    if (flowVar) while (clear > (given ? i + 1 : i)) if (assignedWithin(statements.get(--clear), assignments)) break previous;
+                    if (given) {
+                        enqueue(positive, previous);
+                        break;
+                    }
                     if ("WhenStatement".equals(previous.kind())) {
                         // The leading branches that exit tell what held when the statement completed.
                         for (Node branch : previous.children("branches")) {
@@ -729,7 +756,8 @@ final class TypeInference {
                 if (present != null && proves(present, reference)) nonNull = true;
                 if (truth && "TypeTestExpression".equals(condition.kind())) {
                     Node operand = condition.child("operand");
-                    if (operand != null && samePath(reference, operand) && condition.child("type") != null) return condition.child("type");
+                    if (operand != null && samePath(reference, operand) && condition.child("type") != null
+                            && (tested == null || narrower(condition.child("type"), tested))) tested = condition.child("type");
                 } else if ("LogicalNotExpression".equals(condition.kind())) {
                     enqueue(truth ? negative : positive, condition.child("operand"));
                 } else if ("LogicalBinaryExpression".equals(condition.kind())
@@ -738,15 +766,37 @@ final class TypeInference {
                     enqueue(truth ? positive : negative, condition.child("right"));
                 }
             }
+            if (tested != null) return tested;
             if (nonNull) return NON_NULL;
             child = owner;
         }
         throw new RuntimeError("Flow type inference nesting limit exceeded");
     }
 
+    /** Whether the statement leaves something other than null in the variable. Only the checker of .ln knows. */
+    private static boolean gives(Node statement, Node variable) {
+        if (!(statement instanceof SourceNode) || statement.child("target") == null || statement.child("target").target() != variable) return false;
+        if ("NullCoalescingAssignment".equals(statement.kind())) return true;
+        if (!"AssignmentStatement".equals(statement.kind())) return false;
+        Node type = ((SourceNode) statement).node("value").type;
+        return type != null && !"NullableType".equals(type.kind());
+    }
+
+    /** Of two tests that both hold, the narrower type says more: `a is Any && a is Int`. */
+    private static boolean narrower(Node type, Node than) {
+        try {
+            return TypeRelations.subtype(type, than);
+        } catch (RuntimeError undecided) {
+            return false;
+        }
+    }
+
     /** The expression this condition, known to be true or false, proves to be non-null. */
     private static Node presentOperand(Node condition, boolean truth) {
         switch (condition.kind()) {
+            case "AssignmentStatement", "NullCoalescingAssignment" -> {
+                return condition.child("target");
+            }
             case "NullCheckExpression" -> {
                 return "!=".equals(condition.property("operator")) == truth ? condition.child("operand") : null;
             }
@@ -808,6 +858,14 @@ final class TypeInference {
             switch (present.kind()) {
                 case "SafeFieldAccess", "SafeMethodCall", "SafeMethodReference" -> present = present.child("receiver");
                 case "SafeFunctionValueCall" -> present = present.child("function");
+                // `text?.length`, which the checker writes as `text != null ? text.length : null`
+                case "LetExpression" -> present = present.child("variable").child("value");
+                case "ConditionalExpression" -> {
+                    Node check = present.child("condition"), otherwise = present.child("falseValue");
+                    if (check == null || otherwise == null || !"NullCheckExpression".equals(check.kind())
+                            || !"!=".equals(check.property("operator")) || !"NullLiteral".equals(otherwise.kind())) return false;
+                    present = check.child("operand");
+                }
                 default -> {
                     return false;
                 }
@@ -821,7 +879,7 @@ final class TypeInference {
     }
 
     /** Every path through the block ends in a return. Iterative to match the MPS rule. */
-    private static boolean endsWithReturn(Node block) {
+    static boolean endsWithReturn(Node block) {
         Deque<Node> blocks = new ArrayDeque<>();
         enqueue(blocks, block);
         if (blocks.isEmpty()) return false;

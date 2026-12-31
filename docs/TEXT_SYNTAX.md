@@ -60,7 +60,7 @@ VS Codeの色分けは[editors/vscode](../editors/vscode/README.md)にありま�
 
 ## 基本
 
-- 文は改行か`;`で区切ります。`()`の中では式を複数行に分けられます。
+- 文は改行か`;`で区切ります。`()`の中では式を複数行に分けられます。括弧の外でも、行頭が`&&`、`||`、`?:`、`.`なら前の行の続きです。
 - コメントは`//`と`/* … */`（入れ子にはできません）です。
 - 数は`1_000_000`のように`_`で区切れます。
 - `'a'`は文字の番号（Unicode）を表す`Int`です。`'a'`は97です。`'\n' '\t' '\r' '\'' '\"' '\\' '\$'`も書けます。
@@ -75,10 +75,11 @@ VS Codeの色分けは[editors/vscode](../editors/vscode/README.md)にありま�
 
 ## 数値
 
-`Int`は32bit整数、`Double`は64bit浮動小数点数です。小数点があると`Double`になります（`1.5`、`2.0`、`1.0e-3`。`1.`や`.5`は書けません）。`Double`は`.ln`だけの型で、MPSにはありません。
+`Int`は32bit整数、`Double`は64bit浮動小数点数です。小数点か指数があると`Double`になります（`1.5`、`2.0`、`1e9`、`1.0e-3`。`1.`や`.5`は書けません）。`Double`は`.ln`だけの型で、MPSにはありません。
 
 - `+ - * / %`と比較は、両辺が同じ型である必要があります。`Int`と混ぜる場合は`n.toDouble()`で変換します。
 - `Int`に戻すときは`toInt()`（0方向へ切り捨て）、`floor()`、`ceil()`、`round()`（ちょうど半分は大きい方）を使います。
+- `text.toIntOrNull()`と`text.toDoubleOrNull()`は、読めない数や範囲を超える数なら`null`を返します。
 - 無限大や非数にはなりません。0で割るとエラー、表せる範囲を超えてもエラーです。
 - 文字列から読むには、`stdlib/std.ln`の`toDouble(text)`を使います。
 
@@ -137,6 +138,8 @@ val run: (String) -> Unit = ::greet
 
 値を返す`return`の式は、`return`と同じ行に書きます。
 
+`()`は`Unit`のただ1つの値です。`Result<Unit, String>`の成功は`Success(())`と書きます。
+
 ## 文
 
 ```
@@ -148,9 +151,22 @@ while a { }    do { } while a    break    continue
 object.field += 1
 for n in values { }    for i in 0 ..< 10 { }
 defer { }      cancel task       yield value
+if val x = value { } else { }
 ```
 
 `when`の`else`は必須です。
+
+`defer { }`は、囲む`{ … }`を出るときに動きます。ファイル直下に書くと、プログラムの最後（エラーで止まるときも含む）に、後に書いたものから動きます。
+
+`if val`は、nullでない値か、`Result`の成功を取り出します。値がnullか失敗なら`else`へ進みます。
+
+```
+if val n = text.toIntOrNull() { print(n + 1) }
+else if val v = half(3) { print(v) }     // half は Result<Int, String> を返す
+else { print("none") }
+```
+
+`x`は最初の`{ … }`の中だけで使えます。失敗の中身を使うなら`match`で書きます。
 
 `match`は文としても書けます。各ケースには、`{ … }`か1つの文を書きます。
 
@@ -166,14 +182,14 @@ match half(n) {
 - すべてのケースを書くか、`else`が必要です。`Result`は`Success`と`Failure`の片方と`else`でも書けます。
 - 値を使わないケースは`Success => …`のように`(v)`を省けます。
 
-`if a != null { … }`や`a != null ? a.length : 0`の中など、nullでないと分かる場所では`T?`の変数を`T`として使えます。`var`は次に代入するまでです。
+`if a != null { … }`や`a != null ? a.length : 0`の中など、nullでないと分かる場所では`T?`の変数を`T`として使えます。`var`は次に代入するまでです。nullでない値を代入すれば、その後も`T`として使えます。`a is Any && a is Int`のように型を重ねて調べると、狭いほうの型になります。
 
 ```
 if a != null { a = a.append(1) }        // 右辺のaはnullではない
 while node != null { node = node.next }
 ```
 
-代入した後は、もう一度調べます。ループの中では、後ろの代入が次の回に影響するので、代入より前の使用も絞り込まれません（ループの中で調べ直せば使えます）。関数やラムダが代入する`var`は絞り込まれません。
+nullかもしれない値を代入した後は、もう一度調べます。ループの中では、後ろの代入が次の回に影響するので、代入より前の使用も絞り込まれません（ループの中で調べ直せば使えます）。関数やラムダが代入する`var`は絞り込まれません。
 
 関数やメソッドの呼び出しは、`counts.put("a", 1)`のようにそれだけで文にできます。返した値は捨てます。`xs.append(1)`のような組み込みのメンバーは値を作るだけなので、代入か`print`が必要です。
 
@@ -197,9 +213,16 @@ while node != null { node = node.next }
 - `< <= > >=`は、数どうしと文字列どうし（文字コード順）で使えます。文字列の大小比較は`.ln`だけです。
 - 文字列テンプレートは`$"合計は${a + b}"`です。
 - `if c then a else b`も書けます。片方が`T`でもう片方が`T?`なら、全体は`T?`です。
-- nullは、型が決まらない場所では`null as Int?`と書きます。
-- `as`は実行時に検査するキャストです。`??=`と`?.`は[言語仕様](LANGUAGE_SPEC.md)のとおりです。
-- `x?`は`Result`の失敗をそのまま返します。`if c then f()? else 2`、`c ? f()? : 2`、`if f()? { … }`とも書けます。
+- nullは、型が決まらない場所では`null as Int?`と書きます。条件式と`match`では、ほかの値の型から決まります（`c ? 3 : null`は`Int?`）。
+- 条件式、`?:`、式の`match`では、値の代わりに`return`、`break`、`continue`を書けます。`match`のケースには、これらで終わる`{ … }`も書けます。
+
+```
+val v = match half(n) { Success(x) => x, Failure(e) => return Failure(e) }
+val name = user ?: return "nobody"
+```
+
+- `as`は実行時に検査するキャストです。`??=`と`?.`は[言語仕様](LANGUAGE_SPEC.md)のとおりです。`names?.length`のように、組み込みのメンバーにも`?.`を使えます。
+- `x?`は`Result`の失敗をそのまま返します。`if c then f()? else 2`、`c ? f()? : 2`、`if f()? { … }`とも書けます。`f()?.name`と`f()?[0]`は、`f()`が失敗ならそれを返し、成功なら中身のメンバーや要素を読みます。条件式の`c ? [1] : [2]`は、`?`の前を空けます。
 - `collect as Array<Int> { yield 1 }`、`async 式`、`await t as Int`、`taskScope as Int { … yield v }`。
 
 ### 組み込みのメンバー
@@ -229,6 +252,12 @@ val f = (n: Int) => n + 1
 val g = function<(Int) -> Int> { (n) => n * 10 }
 ::add      ::object.method      ::object?.method      ::Type.method
 ```
+
+型引数とラムダの型は、次のものから推論します。決まらなければ、書くように伝えます。
+
+- 引数の型と、期待する型。`val b: Box<Int> = Box(empty())`や`c ? empty() : [1]`のように、入れ子の引数や条件式でも使います。
+- ブロックのラムダの結果は、`return`した値の型です。`return`する値がなければ`Unit`です。`Int`と`null`を返せば`Int?`になります。
+- `J { (a) => a }`（`fun interface J<T>`）の型引数は、期待する型から決まります。期待する型がなければ`J<Int> { … }`と書きます。
 
 ## 入力と引数
 
@@ -357,7 +386,7 @@ val m = Mapper<Int> { (x) => x * 3 }
 
 - フィールドは指定がなければ変更できません。classでは`var`で変更できます。
 - メンバーは`this.name`のように参照します。
-- 型パラメータには`out`、`in`、上限`T: A & B`を付けられます。
+- 型パラメータには`out`、`in`、上限`T: A & B`を付けられます。上限が型パラメータなら（`<T: Named, U: T>`）、その上限のメンバーも使えます。
 - `match`は列挙子をすべて書くか、`else`が必要です。`Result`は`Success(v)`と`Failure(e)`で分けます。結果の型が決まらない場合は`match s as Int { … }`と書きます。
 
 ## エラー

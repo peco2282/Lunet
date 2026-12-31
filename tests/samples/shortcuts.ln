@@ -1,0 +1,122 @@
+// 短く書くための構文: if val、途中で抜けるケース、行頭の演算子、?[ と ?.、直下の defer
+defer { print("done") }
+enum Shape { Circle(r: Int), Square(s: Int), Empty }
+fn half(n: Int): Int? = n % 2 == 0 ? n / 2 : null
+fn parse(n: Int): Result<Int, String> {
+    if n > 0 { return Success(n) }
+    return Failure($"bad ${n}")
+}
+fn show(n: Int): String {
+    if val v = half(n) { return $"half ${v}" }
+    else if val p = parse(n) { return $"parsed ${p + 1}" }
+    else { return "none" }
+}
+print(show(6))              //> half 3
+print(show(5))              //> parsed 6
+print(show(-3))             //> none
+var current = half(8)
+if val c = current {
+    current = null
+    print(c + 1)            //> 5
+}
+print(current == null)      //> true
+if val n = parse(0) { print(n) }
+
+fn doubled(r: Result<Int, String>): Result<Int, String> {
+    val v = match r {
+        Failure(e) => return Failure(e + "!")
+        Success(x) => x * 2
+    }
+    return Success(v + 1)
+}
+print(doubled(Success(3)))          //> Success(7)
+print(doubled(Failure("no")))       //> Failure(no!)
+fn area(s: Shape): Int {
+    val a = match s {
+        Empty => {
+            print("empty")
+            return -1
+        }
+        Circle(r) => r * r * 3
+        Square(q) => q * q
+    }
+    return a + 1
+}
+print(area(Shape.Empty))            //> empty
+                                    //> -1
+print(area(Shape.Circle(2)))        //> 13
+var total = 0
+for s in [Shape.Circle(1), Shape.Empty, Shape.Square(3), Shape.Circle(9), Shape.Square(5)] {
+    total += match s {
+        Empty => continue
+        Circle(r) => {
+            if r > 5 { break }
+            continue
+        }
+        Square(q) => q
+    }
+}
+print(total)                        //> 3
+fn size(n: Int?): String {
+    val m = n ?: return "null"
+    defer { print("leaving") }
+    val big = m > 3 ? m : return "small"
+    return $"big ${big}"
+}
+print(size(null))                   //> null
+print(size(1))                      //> leaving
+                                    //> small
+print(size(5))                      //> leaving
+                                    //> big 5
+fn tried(r: Result<Int, String>): Result<Int, String> {
+    val v = match r { Success(x) => doubled(Success(x))?, Failure(e) => 0 }
+    return Success(v)
+}
+print(tried(Success(1)))            //> Success(3)
+
+val yes = true
+    && 1 < 2
+    || false
+val number = half(3)
+    ?: 9
+print(yes)                          //> true
+print(number)                       //> 9
+print([1e3, 2E-1, 1_0e+1])          //> [1000.0, 0.2, 100.0]
+fn check(ok: Bool): Result<Unit, String> = ok ? Success(()) : Failure("not ok")
+print(check(true))                  //> Success(())
+match check(false) {
+    Success => print("ok")
+    Failure(e) => print(e)          //> not ok
+}
+
+record Point(name: String, xs: Array<Int>)
+fn point(ok: Bool): Result<Point, String> {
+    if ok { return Success(Point("a", [4, 5])) }
+    return Failure("no point")
+}
+fn list(): Result<Array<Int>, String> = Success([7, 8])
+fn maybe(): Result<Point?, String> = Success(null)
+fn first(ok: Bool): Result<Int, String> { return Success(point(ok)?.xs[0] + list()?[1]) }
+print(first(true))                  //> Success(12)
+print(first(false))                 //> Failure(no point)
+fn many(): Result<Int, String> { return Success(maybe()?.xs?.length ?: -1) }
+print(many())                       //> Success(-1)
+
+var calls = 0
+fn names(n: Int): Array<String>? {
+    calls += 1
+    return n > 0 ? ["a", "b"] : null
+}
+print(names(1)?.length)             //> 2
+print(names(0)?.join(names(1)?.join("+") ?: "none"))    //> null
+print(names(2)?.map((x) => x + "!")?.length ?: 0)       //> 2
+print(calls)                        //> 3
+var text: String? = " ab "
+print(text?.trim()?.uppercase())    //> AB
+if text?.length() == 4 { print(text.trim()) }           //> ab
+val none: Double? = null
+print(none?.sqrt())                 //> null
+val minus: Int? = -4
+print(minus?.abs())                 //> 4
+print(minus?.toString())            //> -4
+// 直下の defer は、プログラムの最後に動きます //> done

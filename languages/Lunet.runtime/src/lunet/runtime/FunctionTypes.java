@@ -136,9 +136,8 @@ final class FunctionTypes {
                 return of(List.of(env.resolveType(element)), result);
             }
         } else if ("ReturnStatement".equals(parent.kind())) {
-            for (Node owner = parents.get(parent); owner != null; owner = parents.get(owner)) {
-                if (ObjectSupport.callable(owner)) { type = owner.child("returnType"); break; }
-            }
+            Node owner = ObjectSupport.returnsFrom(parent, parents);
+            if (owner != null) type = owner.child("returnType");
         } else if (ObjectSupport.callable(parent) && parent.child("expressionBody") == lambda) type = parent.child("returnType");
         if (type != null && "NullableType".equals(type.kind())) type = type.child("baseType");
         type = env.resolveType(type);

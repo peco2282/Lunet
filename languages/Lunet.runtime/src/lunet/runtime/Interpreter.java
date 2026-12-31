@@ -193,30 +193,46 @@ public final class Interpreter {
     private Map<String, Value> executeFileBody(Node root) {
         prepare(root);
         Map<String, Value> result = new LinkedHashMap<>();
+        List<Node> deferred = new ArrayList<>();
+        RuntimeException pending = null;
         try {
-            for (Node constant : constants) executeStatement(constant, globals);
-            for (Node statement : file.children("statements")) {
-                executeStatement(statement, globals);
-                if ("VariableDeclaration".equals(statement.kind())
-                        || "MutableVariableDeclaration".equals(statement.kind())) {
-                    String name = statement.property("name");
-                    if (name == null || name.isEmpty() || result.containsKey(name)) {
-                        throw new RuntimeError("Missing or duplicate variable name: " + name);
-                    }
-                    result.put(name, globals.get(statement));
-                }
-            }
-            for (Node statement : file.children("statements")) {
-                if ("MutableVariableDeclaration".equals(statement.kind())) {
-                    result.put(statement.property("name"), globals.get(statement));
-                }
-            }
+            executeStatements(result, deferred);
+        } catch (RuntimeException failure) {
+            pending = failure;
+        }
+        try {
+            cleanUp(deferred, globals, pending);
         } catch (ReturnSignal signal) {
             throw new RuntimeError("Return outside function");
         } catch (LoopSignal signal) {
             throw new RuntimeError("Loop control outside loop");
         }
+        for (Node statement : file.children("statements")) {
+            if ("MutableVariableDeclaration".equals(statement.kind())) {
+                result.put(statement.property("name"), globals.get(statement));
+            }
+        }
         return Collections.unmodifiableMap(result);
+    }
+
+    private void executeStatements(Map<String, Value> result, List<Node> deferred) {
+        for (Node constant : constants) executeStatement(constant, globals);
+        for (Node statement : file.children("statements")) {
+            if ("DeferStatement".equals(statement.kind())) {
+                tick();
+                deferred.add(require(statement.child("body"), "defer body"));
+                continue;
+            }
+            executeStatement(statement, globals);
+            if ("VariableDeclaration".equals(statement.kind())
+                    || "MutableVariableDeclaration".equals(statement.kind())) {
+                String name = statement.property("name");
+                if (name == null || name.isEmpty() || result.containsKey(name)) {
+                    throw new RuntimeError("Missing or duplicate variable name: " + name);
+                }
+                result.put(name, globals.get(statement));
+            }
+        }
     }
 
     /**
@@ -331,7 +347,8 @@ public final class Interpreter {
                 top = module;
                 module = parent;
             }
-            if (declaringModule != null && declaringModule != module
+            // in .ln the parser already found the names, and the checker may have written a type that the file does not name
+            if (declaringModule != null && declaringModule != module && !(node instanceof SourceNode)
                     && modules.get(module).stream().noneMatch(imported -> imported == declaringModule)) {
                 throw new RuntimeError("Declaration is not imported: " + target.property("name"));
             }
@@ -641,6 +658,11 @@ public final class Interpreter {
         } catch (RuntimeException failure) {
             pending = failure;
         }
+        cleanUp(deferred, local, pending);
+    }
+
+    /** Runs the deferred blocks from the last one, then goes on with whatever ended the block they belong to. */
+    private void cleanUp(List<Node> deferred, Environment local, RuntimeException pending) {
         for (int i = deferred.size() - 1; i >= 0; i--) {
             cleanupDepth++;
             try {
@@ -761,6 +783,11 @@ public final class Interpreter {
                     yield new Value.BoolValue("==".equals(nullOperator) == isNull);
                 }
                 case "TypeTestExpression" -> typeTest(node, env);
+                case "LetExpression" -> {
+                    Environment local = new Environment(env);
+                    executeStatement(node.child("variable"), local);
+                    yield evaluateExpression(node.child("expression"), local);
+                }
                 case "ConditionalExpression", "IfExpression" -> {
                     boolean condition = bool(evaluateExpression(node.child("condition"), env));
                     yield evaluateExpression(node.child(condition ? "trueValue" : "falseValue"), env);
@@ -933,7 +960,7 @@ public final class Interpreter {
             if (Set.of("AsyncExpression", "DeferStatement").contains(owner.kind()) || "Parameter".equals(owner.kind())) {
                 throw new RuntimeError("? cannot leave a default value, task or deferred block");
             }
-            if (ObjectSupport.callable(owner)) {
+            if (ObjectSupport.callable(owner) && !ObjectSupport.matchCase(owner, parents)) {
                 Node declared = owner.child("returnType");
                 if (declared != null && !"ResultType".equals(declared.kind())) throw new RuntimeError("? requires a function returning Result");
                 return;
@@ -983,9 +1010,11 @@ public final class Interpreter {
         Environment local = new Environment(env);
         local.define(parameter, result.value());
         Value answer;
-        try {
-            if (handler.child("expressionBody") != null) answer = evaluateExpression(handler.child("expressionBody"), local);
-            else { executeBlock(handler.child("body"), local); throw new RuntimeError("Match handler completed without return"); }
+        // a value may hold a return, which leaves the function around the match
+        if (handler.child("expressionBody") != null) answer = evaluateExpression(handler.child("expressionBody"), local);
+        else try {
+            executeBlock(handler.child("body"), local);
+            throw new RuntimeError("Match handler completed without return");
         } catch (ReturnSignal returned) { answer = returned.value; }
         catch (LoopSignal control) { throw new RuntimeError("Loop control outside loop"); }
         checkType(resolveDeclaredType(handler.child("returnType"), env), answer, true);
@@ -1813,8 +1842,8 @@ public final class Interpreter {
                     if (name.equals(binding.property("name"))) return binding == target;
                 }
             }
-            if ("ForStatement".equals(parent.kind()) && parent.child("variable") == target) {
-                return current == parent.child("body");
+            if (Set.of("ForStatement", "LetExpression").contains(parent.kind()) && parent.child("variable") == target) {
+                return current == parent.child("ForStatement".equals(parent.kind()) ? "body" : "expression");
             }
             current = parent;
         }
@@ -2320,18 +2349,20 @@ public final class Interpreter {
             case "reversed" -> {
                 return new Value.StringValue(new StringBuilder(text).reverse().toString());
             }
-            case "toInt" -> {
+            case "toInt", "toIntOrNull" -> {
                 try {
                     return new Value.IntValue(Integer.parseInt(text));
                 } catch (NumberFormatException error) {
+                    if (operation.endsWith("OrNull")) return new Value.NullValue(TypeInference.named("IntType"));
                     throw new RuntimeError("Not an Int: " + text);
                 }
             }
-            case "toDouble" -> {
+            case "toDouble", "toDoubleOrNull" -> {
                 if (text.matches("-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?")) {
                     double number = Double.parseDouble(text);
                     if (Double.isFinite(number)) return new Value.DoubleValue(number == 0 ? 0 : number);
                 }
+                if (operation.endsWith("OrNull")) return new Value.NullValue(TypeInference.named("DoubleType"));
                 throw new RuntimeError("Not a Double: " + text);
             }
             default -> throw new RuntimeError("Unknown String member: " + operation);

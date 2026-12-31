@@ -8,7 +8,7 @@ enum Kind {
     TypeParameter, OutTypeParameter, InTypeParameter, Parameter, RecordField, MutableField, EnumEntry,
     AssignmentStatement, NullCoalescingAssignment, FieldAssignment, NullCoalescingFieldAssignment,
     ExpressionStatement, PrintStatement, AssertStatement, ReturnStatement, YieldStatement, CancelStatement,
-    DeferStatement, BreakStatement, ContinueStatement, IfStatement, WhenStatement, WhenBranch, MatchStatement,
+    DeferStatement, BreakStatement, ContinueStatement, IfStatement, IfValStatement, WhenStatement, WhenBranch, MatchStatement,
     EnumCase, WhileStatement, DoWhileStatement, ForStatement,
     IntType, StringType, BoolType, AnyType, IntRangeType, TaskType, NothingType, DoubleType, UnitType, ArrayType,
     ResultType, FunctionType, NullableType, IntersectionType, TypeParameterType, RecordType, EnumType, ClassType,
@@ -24,6 +24,7 @@ enum Kind {
     FunctionReference, MethodReference, SafeMethodReference, UnboundMethodReference,
     SuccessExpression, FailureExpression, AsyncExpression, AwaitExpression, CollectExpression, TaskScopeExpression,
     // ここから下は、型が分かってから決まる種類で、型検査が作ります
+    LetExpression,
     RecordFieldAccess, SafeFieldAccess, MethodCall, SafeMethodCall, NullCheckExpression, ResultMatchExpression, MaskNot,
     ToStringExpression, StringTrim, StringLowercase, StringUppercase, StringLength, StringIsBlank, StringChars,
     StringStartsWith, StringEndsWith, StringContains, StringRemovePrefix, StringRemoveSuffix, StringRepeat, StringSplit,

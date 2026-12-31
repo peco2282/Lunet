@@ -29,11 +29,11 @@ fn fitsInt(text: String): Bool {
     return atLeast(largestInt, digits)
 }
 
-/** text は `1.5` か `1.5e-3` の形 */
+/** text は `1.5` か `1e9` か `1.5e-3` の形 */
 fn fitsDouble(text: String): Bool {
     val parts = text.lowercase().split("e")
     val number = parts[0].split(".")
-    val all = codes(number[0] + number[1])
+    val all = codes(number.join(""))
     val zeros = leadingZeros(all)
     if zeros == all.length { return true }
     var exponent = 0

@@ -12,7 +12,7 @@ val aggregateNames = ["sum", "min", "max", "mean", "variance", "std", "median"]
 val statisticNames = ["mean", "variance", "std", "median"]
 val shapeNames = ["flatten", "reshape", "select", "column", "variance", "std", "median"]
 val extraNames = ["cumsum", "product", "argmax", "argmin", "count", "contains", "take", "drop", "reduce", "sortedBy"]
-val textNames = ["indexOf", "reversed", "toInt", "toDouble"]
+val textNames = ["indexOf", "reversed", "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull"]
 /** 大小が決まるか、まだ分からない型 */
 val orderedKinds = [Kind.IntType, Kind.DoubleType, Kind.StringType, Kind.TypeParameterType, Kind.AnyType,
     Kind.NullableType, Kind.NothingType]
@@ -34,17 +34,33 @@ val arrayArities = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 2, 1, 
 val resultNames = ["map", "mapError", "flatMap", "unwrapOr"]
 val resultKinds = [Kind.ResultMap, Kind.ResultMapError, Kind.ResultFlatMap, Kind.ResultUnwrapOr]
 
-fn member(checker: Checker, node: Node, scope: Scope): Result<Node?, SourceError> {
-    val receiver = need(node, Role.Receiver)?
+fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+    var receiver = need(node, Role.Receiver)?
     val name = nameOf(node)
-    var type = checker.expression(receiver, null, scope)?
+    var found = checker.expression(receiver, null, scope)?
     // 空の配列は、要素の型は分からなくても、配列だと分かります
-    if type == null && receiver.kind == Kind.ArrayLiteral { type = simple(Kind.ArrayType) }
-    if type == null {
+    if found == null && receiver.kind == Kind.ArrayLiteral { found = simple(Kind.ArrayType) }
+    if found == null {
         return wrong(node, "Cannot tell the type of the value before '." + name + "'; add a type annotation")
     }
+    var type = found
     if type.kind == Kind.NullableType && !node.safe {
         return wrong(node, "The value before '." + name + "' may be null; use ?. or check for null first")
+    }
+    if node.safe && type.kind == Kind.ResultType {
+        // `f()?.name` は、失敗なら関数を抜けます。`(f()?).name` と同じです
+        val tried = nodeAt(Kind.TryExpression, node.line, node.column)
+        attach(tried, Role.Operand, receiver)
+        val value = checker.propagated(tried, type, scope)?
+        tried.type = value
+        if value == null {
+            return wrong(node, "Cannot tell the type of the value before '." + name + "'; add a type annotation")
+        }
+        type = value
+        node.replace(Role.Receiver, tried)
+        tried.parent = node
+        receiver = tried
+        node.safe = type.kind == Kind.NullableType
     }
     val base = strip(type) ?: type
     for owner in ownersOf(base) {
@@ -59,26 +75,77 @@ fn member(checker: Checker, node: Node, scope: Scope): Result<Node?, SourceError
         val method = checker.method(declaration, name)?
         if method != null {
             if !node.called { return wrong(node, "Call '" + name + "' with (), or refer to it with ::") }
-            return methodCall(checker, node, owner, method, scope)
+            return methodCall(checker, node, owner, method, expected, scope)
         }
     }
-    if node.safe { return wrong(node, "?. works on fields and methods of records, classes and interfaces") }
+    if node.safe { return ifPresent(checker, node, receiver, type, scope) }
+    return builtIn(checker, node, receiver, boundedType(node, base)?, scope)
+}
+
+/** 組み込みの操作を探す型。型引数なら境界で、toString() だけは何にでもあります */
+fn boundedType(node: Node, base: Node): Result<Node, SourceError> {
     val bounded = widen(base)
-    if bounded == null { return wrong(node, typeText(base) + " has no member '" + name + "'") }
-    return builtIn(checker, node, receiver, bounded, scope)
+    if bounded != null { return Success(bounded) }
+    if nameOf(node) == "toString" { return Success(base) }
+    return wrong(node, typeText(base) + " has no member '" + nameOf(node) + "'")
+}
+
+/** 組み込みの型の `値?.length` を `値 != null ? 値.length : null` に直します。値を読むのは1度だけです */
+fn ifPresent(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): Result<Node?, SourceError> {
+    var choice = node
+    var variable: Node? = null
+    var source = receiver.target
+    if receiver.kind != Kind.VariableReference || (source != null && source.kind == Kind.MutableVariableDeclaration) {
+        // プログラムでは書けない名前です
+        val made = nodeAt(Kind.VariableDeclaration, receiver.line, receiver.column).named("?")
+        attach(made, Role.Value, receiver)
+        attach(made, Role.TypeAnnotation, copyType(type))
+        variable = made
+        source = made
+        choice = nodeAt(Kind.ConditionalExpression, node.line, node.column)
+    }
+    val checked = nodeAt(Kind.VariableReference, receiver.line, receiver.column).to(source)
+    val present = nodeAt(Kind.VariableReference, receiver.line, receiver.column).to(source)
+    checked.type = type
+    present.type = strip(type)
+    val check = nodeAt(Kind.NullCheckExpression, node.line, node.column)
+    check.operator = "!="
+    check.type = simple(Kind.BoolType)
+    attach(check, Role.Operand, checked)
+    val inner = nodeAt(Kind.Member, node.line, node.column).named(node.name)
+    inner.called = node.called
+    attach(inner, Role.Receiver, present)
+    for role in [Role.TypeArguments, Role.Arguments] {
+        for child in node.children(role) { attach(inner, role, child) }
+    }
+    node.name = null
+    node.called = false
+    node.safe = false
+    node.groups = []
+    choice.kind = Kind.ConditionalExpression
+    attach(choice, Role.Condition, check)
+    attach(choice, Role.TrueValue, inner)
+    if variable != null {
+        node.kind = Kind.LetExpression
+        attach(node, Role.Variable, variable)
+        attach(node, Role.Expression, choice)
+    }
+    val found = builtIn(checker, inner, present, boundedType(inner, strip(type) ?: type)?, scope)?
+    if found == null { return wrong(node, "Cannot tell the type of this value; check for null first") }
+    inner.type = found
+    val absent = nodeAt(Kind.NullLiteral, node.line, node.column)
+    val result = copyType(nullable(found) ?: found)
+    attach(absent, Role.Type, result)
+    absent.type = result
+    attach(choice, Role.FalseValue, absent)
+    choice.type = result
+    return Success(result)
 }
 
 /** 値の型か、型引数ならその境界のうち、メンバーを宣言できる型 */
 fn ownersOf(type: Node): Array<Node> {
     if isNominal(type) { return [type] }
-    val parameter = type.target
-    if type.kind != Kind.TypeParameterType || parameter == null { return [] }
-    var result: Array<Node> = []
-    for part in boundParts(parameter.child(Role.UpperBound)) {
-        val bound = strip(part)
-        if bound != null && isNominal(bound) { result = result.append(bound) }
-    }
-    return result
+    return if type.kind == Kind.TypeParameterType then boundsOf(type).filter((bound) => isNominal(bound)) else []
 }
 
 /** 関数を持つフィールドの呼び出し */
@@ -100,7 +167,7 @@ fn fieldCall(checker: Checker, node: Node, receiver: Node, field: Node, scope: S
     return Success(node.safe ? nullable(result) : result)
 }
 
-fn methodCall(checker: Checker, node: Node, owner: Node, method: Node, scope: Scope): Result<Node?, SourceError> {
+fn methodCall(checker: Checker, node: Node, owner: Node, method: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
     node.kind = node.safe ? Kind.SafeMethodCall : Kind.MethodCall
     node.target = method
     val name = nameOf(method)
@@ -115,21 +182,20 @@ fn methodCall(checker: Checker, node: Node, owner: Node, method: Node, scope: Sc
     val bindings = typeBindings(need(owner, null)?, owner.children(Role.TypeArguments)).map((found) => found as Bindings?)
         .unwrapOr(null)
     var all = bindings
+    var done: Array<Bool> = []
     if isGeneric {
-        if !explicit { for value in arguments { if !openLambda(value) { checker.expression(value, null, scope)? } } }
         val known = bindings ?: noBindings()
-        val inferred = checker.strict(node, callArguments(node, known, scope, 0))?
-        if inferred == null { all = null }
-        else {
-            val both = noBindings()
-            both.putAll(known)
-            both.putAll(inferred)
-            all = both
-        }
+        val values = arguments.map((value) => value as Node?)
+        done = explicit ? [] : checker.ready(values, scope)?
+        val inferred = checker.inferred(node, node, method.children(Role.TypeParameters), parameters, values, done,
+            method.child(Role.ReturnType), expected, known, scope, () => callArguments(node, known, scope, 0))?
+        done = inferred.done
+        val found = inferred.bindings
+        all = if found == null then null else joined(known, found)
     }
     for i in 0 ..< arguments.length {
         val declared = substitute(all, parameters[i].child(Role.TypeAnnotation), scope)
-        checker.argument(arguments[i], declared, isGeneric && !explicit, $"Argument ${i + 1} of '${name}'", scope)?
+        checker.argument(arguments[i], declared, done.length > 0 && done[i], $"Argument ${i + 1} of '${name}'", scope)?
     }
     val result = substitute(all, method.child(Role.ReturnType), scope)
     return Success(node.safe ? nullable(result) : result)
@@ -222,8 +288,8 @@ fn stringMember(checker: Checker, node: Node, receiver: Node, scope: Scope): Res
         val values = valuesOf(node, name == "indexOf" ? 1 : 0)?
         becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
         for value in values { give(checker, node, Role.Value, value, text, "Argument of " + name, scope)? }
-        return Success(keepResult(node, simple(name == "reversed" ? Kind.StringType :
-            name == "toDouble" ? Kind.DoubleType : Kind.IntType)))
+        val result = simple(name == "reversed" ? Kind.StringType : name.startsWith("toDouble") ? Kind.DoubleType : Kind.IntType)
+        return Success(keepResult(node, name.endsWith("OrNull") ? simple(Kind.NullableType).add(Role.BaseType, result) : result))
     }
     val plain = stringNames.indexOf(name)
     val pair = pairNames.indexOf(name)

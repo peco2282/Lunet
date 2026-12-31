@@ -66,6 +66,7 @@ public final class SourceParserRuntimeTest {
         language();
         positions();
         files();
+        indirect();
         console();
         several();
         deep();
@@ -457,6 +458,29 @@ public final class SourceParserRuntimeTest {
         rejected("val a = #", "val b = 1", "lib.ln:1:");
     }
 
+    /** The types of values from another file may be ones that this file cannot name. */
+    private static void indirect() {
+        try {
+            var directory = java.nio.file.Files.createTempDirectory("lunet-indirect-");
+            java.nio.file.Files.writeString(directory.resolve("item.ln"), "record Item(x: Int)");
+            java.nio.file.Files.writeString(directory.resolve("lib.ln"), "import \"item.ln\"\nfn many(): Array<Item> = [Item(1), Item(2)]\n"
+                    + "fn maybe(): Result<Item, String> = Success(Item(9))");
+            var entry = java.nio.file.Files.writeString(directory.resolve("main.ln"), "import \"lib.ln\"\nvar r = 0\n"
+                    + "for each in many() { r += each.x }\nmatch maybe() { Success(one) => r += one.x\nFailure(e) => print(e) }\n"
+                    + "if val one = maybe() { r += one.x }\nval same = many().map((each) => { return each })\nr += same[1].x");
+            try {
+                String found = Value.display(new Interpreter().executeFile(SourceParser.load(entry)).get("r"));
+                if (!found.equals("23")) throw new AssertionError("Indirect import -> " + found);
+                checks++;
+            } finally {
+                for (String name : java.util.List.of("item.ln", "lib.ln", "main.ln")) java.nio.file.Files.delete(directory.resolve(name));
+                java.nio.file.Files.delete(directory);
+            }
+        } catch (java.io.IOException error) {
+            throw new java.io.UncheckedIOException(error);
+        }
+    }
+
     private static void rejected(String library, String main, String start) {
         try {
             var directory = java.nio.file.Files.createTempDirectory("lunet-errors-");
@@ -557,7 +581,7 @@ public final class SourceParserRuntimeTest {
         fails("val a = 1 +", "Line 1, column 12: Expected a value");
         fails("val a = 1 === 1", "Line 1, column 13: Expected a value");
         fails("for (i in 0 ..< 3) { }", "Line 1, column 5: Expected a name");
-        fails("val a = true\n    && false", "Line 2, column 5: Expected a statement");
+        fails("val a = 1\n    + 2", "Line 2, column 5: Expected a statement");
         fails("print(\"a)\nprint(1)", "Line 1, column 7: Unterminated string");
         fails("else { }", "Line 1, column 1: Expected a value");
         fails("val f = (x) = x", "Line 1, column 10: Unknown variable: x");

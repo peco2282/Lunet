@@ -1,0 +1,82 @@
+// 型引数、ラムダの結果、絞り込みの推論
+fn empty<T>(): Array<T> = []
+class Bag<T>(val items: Array<T>) { }
+class Numbers(val items: Array<Int>) {
+    fn add<U>(value: U, to: Array<U>): Array<U> = to.append(value)
+}
+record Pair<A, B>(a: A, b: B?)
+fn or<T>(a: T?, b: T): T = a ?: b
+fn apply<T, U>(value: T, f: (T) -> U): U = f(value)
+val bag: Bag<Int> = Bag(empty())
+print(bag.items.append(5))              //> [5]
+print(Numbers(empty()).add(3, empty())) //> [3]
+val pair: Pair<Int, String> = Pair(1, null)
+print(pair)                             //> Pair(1, null)
+print(or(null, 1))                      //> 1
+print(or(b = 4, a = null))              //> 4
+val a: Array<Int> = true ? empty() : [1]
+val b = false ? empty() : [1, 2]
+print(a)                                //> []
+print(b)                                //> [1, 2]
+val c = true ? null : 3
+val d = b.length > 1 ? 3 : null
+print(c ?: 0)                           //> 0
+print(d)                                //> 3
+print(apply(3, (x) => {
+    if x > 2 { return "big" }
+    return "small"
+}))                                     //> big
+print([1, 2, 3].map((x) => {
+    if x == 2 { return null }
+    return x
+}))                                     //> [1, null, 3]
+val sum = (n: Int) => {
+    var t = 0
+    for i in 1 .. n { t += i }
+    return t
+}
+print(sum(4))                           //> 10
+val say = () => { print("said") }
+say()                                   //> said
+
+fun interface Change<T> { fn run(value: T): T }
+fn use(change: Change<String>): String = change.run("q")
+val more: Change<Int> = Change { (x) => x + 1 }
+print(more.run(1))                      //> 2
+print(use(Change { (x) => x + x }))     //> qq
+
+record Item(value: Int, next: Item?)
+fn walk(start: Item): Int {
+    var at: Item? = start
+    var total = 0
+    while at != null {
+        total += at.value
+        at = at.next
+    }
+    at ??= start
+    total += at.value * 10
+    at = Item(7, null)
+    return total + at.value * 100
+}
+print(walk(Item(1, Item(2, null))))     //> 713
+fn plus(x: Any): Int {
+    if x is Any && x is Int { return x + 1 }
+    return 0
+}
+print(plus(1))                          //> 2
+
+interface Sized { fn size(): Int }
+class Box() implements Sized { override fn size(): Int = 3 }
+fn both<T: Sized, U: T>(t: T, u: U): Int = u.size() + t.size()
+fn next<T: Int, U: T>(t: T, u: U): Int = t + u
+fn shout<T>(value: T): String = value.toString() + "!"
+print(both(Box(), Box()))               //> 6
+print(next(1, 4))                       //> 5
+print(shout([1, 2]))                    //> [1, 2]!
+
+print("12".toIntOrNull())               //> 12
+print("99999999999".toIntOrNull())      //> null
+print("x".toIntOrNull() ?: 0)           //> 0
+print("1.5e3".toDoubleOrNull())         //> 1500.0
+print("1e999".toDoubleOrNull())         //> null
+print("".toDoubleOrNull() ?: 0.5)       //> 0.5

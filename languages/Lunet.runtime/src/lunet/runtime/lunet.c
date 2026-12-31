@@ -2364,7 +2364,7 @@ static V site_reversedText(V v) {
     }
     return &out->h;
 }
-static V to_int(String *s, V shown) {
+static int read_int(String *s, int32_t *value) {
     int64_t i = s->length > 0 && (s->p[0] == '-' || s->p[0] == '+'), total = 0;
     int good = i < s->length;
     for (; good && i < s->length; i++) {
@@ -2373,11 +2373,16 @@ static V to_int(String *s, V shown) {
         if (total > 2147483648) good = 0;
     }
     if (s->length > 0 && s->p[0] == '-') total = -total;
-    if (!good || total != (int32_t) total) fail_with("Not an Int: ", S(shown));
-    return box((int32_t) total);
+    *value = (int32_t) total;
+    return good && total == *value;
+}
+static V to_int(String *s, V shown) {
+    int32_t value;
+    if (!read_int(s, &value)) fail_with("Not an Int: ", S(shown));
+    return box(value);
 }
 static int64_t digits(String *s, int64_t at) { while (at < s->length && s->p[at] >= '0' && s->p[at] <= '9') at++; return at; }
-static double to_double(String *s, V shown) {
+static int read_double(String *s, double *value) {
     int64_t at = s->length > 0 && s->p[0] == '-', end = digits(s, at);
     int good = end > at;
     if (good && end < s->length && s->p[end] == '.') { at = end + 1; end = digits(s, at); good = end > at; }
@@ -2387,14 +2392,28 @@ static double to_double(String *s, V shown) {
         end = digits(s, at);
         good = end > at;
     }
-    if (!good || end != s->length) fail_with("Not a Double: ", S(shown));
-    return strtod(new_string(s->p, s->length, -1)->p, NULL);
+    if (!good || end != s->length) return 0;
+    *value = strtod(new_string(s->p, s->length, -1)->p, NULL);
+    return 1;
+}
+static double to_double(String *s, V shown) {
+    double value;
+    if (!read_double(s, &value)) fail_with("Not a Double: ", S(shown));
+    return value;
 }
 static V site_toInt(V v) { return to_int(string(v), v); }
 static V site_toDouble(V v) {
     double value = to_double(string(v), v);
     if (!(fabs(value) <= DBL_MAX)) fail_with("Not a Double: ", S(v));
     return new_double(value + 0.0);
+}
+static V site_toIntOrNull(V v) {
+    int32_t value;
+    return read_int(string(v), &value) ? box(value) : &NULL_;
+}
+static V site_toDoubleOrNull(V v) {
+    double value;
+    return read_double(string(v), &value) && fabs(value) <= DBL_MAX ? new_double(value + 0.0) : &NULL_;
 }
 
 /* ---- native functions ---- */
@@ -2766,7 +2785,23 @@ static V nat_io_args(void);
 static int allow_files;
 static void file_access(void) { if (!allow_files) fail("File access is off; build with --allow-files"); }
 COLD __attribute__((noreturn)) static void file_failed(const char *message, V path) { fail_with(message, S(path)); }
+/* Whether this can be the name of a file, as Java sees it. Windows itself would drop a space at the end of a name,
+   and read `a:b` as a part of the file a. */
+static int is_path(V path) {
+    String *s = string(path);
+    if (memchr(s->p, 0, (size_t) s->length)) return 0;
+#ifdef _WIN32
+    for (int64_t i = 0; i < s->length; i++) {
+        unsigned char c = (unsigned char) s->p[i];
+        int last = i + 1 == s->length || s->p[i + 1] == '/' || s->p[i + 1] == '\\';
+        if (c < ' ' || strchr("<>\"|?*", c) || (c == ' ' && last)) return 0;
+        if (c == ':' && (i != 1 || (s->p[0] | 32) < 'a' || (s->p[0] | 32) > 'z')) return 0;
+    }
+#endif
+    return 1;
+}
 static FILE *open_file(V path, const char *mode) {
+    if (!is_path(path)) return NULL;
 #ifdef _WIN32
     wchar_t wide_mode[4] = {(wchar_t) mode[0], (wchar_t) mode[1], 0, 0};
     return _wfopen(wide(string(path), NULL), wide_mode);
@@ -2775,6 +2810,7 @@ static FILE *open_file(V path, const char *mode) {
 #endif
 }
 static int is_file(V path) {
+    if (!is_path(path)) return 0;
 #ifdef _WIN32
     DWORD kind = GetFileAttributesW(wide(string(path), NULL));
     return kind != INVALID_FILE_ATTRIBUTES && !(kind & FILE_ATTRIBUTE_DIRECTORY);
@@ -2816,6 +2852,7 @@ static V nat_io_deleteFile(V path) {
 static V nat_io_fileExists(V path) { file_access(); return rt_boxBool(is_file(path)); }
 static V nat_io_listFiles(V path) {
     file_access();
+    if (!is_path(path)) file_failed("listFiles failed: ", path);
     V names = rt_builder(8);
 #ifdef _WIN32
     WIN32_FIND_DATAW entry;

@@ -122,6 +122,7 @@ fn typeOf(expression: Node?, scope: Scope, depth: Int): Result<Node?, SourceErro
         return Success(if element == null then simple(Kind.NullableType) else nullable(element))
     }
     if kind == Kind.ArrayAccess { return accessType(expression, scope, depth) }
+    if kind == Kind.LetExpression { return typeOf(expression.child(Role.Expression), scope, depth + 1) }
     if kind == Kind.ConditionalExpression || kind == Kind.IfExpression {
         val left = typeOf(expression.child(Role.TrueValue), scope, depth + 1)?
         val right = typeOf(expression.child(Role.FalseValue), scope, depth + 1)?
@@ -389,11 +390,18 @@ fn expectedFunction(lambda: Node, scope: Scope, depth: Int): Result<Node?, Sourc
 
 fn functionOnly(type: Node?): Node? = if type != null && type.kind == Kind.FunctionType then type else null
 
+/** Result の match の場合か。値の中の return は、match を囲む関数を抜けます */
+fn isMatchCase(owner: Node): Bool {
+    val parent = owner.parent
+    return owner.kind == Kind.FunctionDeclaration && owner.has(Role.ExpressionBody) && parent != null &&
+        (parent.kind == Kind.ResultMatchExpression || parent.kind == Kind.EnumMatch)
+}
+
 /** return が抜ける関数の、戻り値の型 */
 fn enclosingResult(statement: Node): Node? {
     var at = statement.parent
     while at != null {
-        if isCallable(at) { return at.child(Role.ReturnType) }
+        if isCallable(at) && !isMatchCase(at) { return at.child(Role.ReturnType) }
         at = at.parent
     }
     return null
@@ -658,6 +666,25 @@ fn callArguments(call: Node, receiver: Bindings, scope: Scope, depth: Int): Resu
         }
     }
     return found.bound()
+}
+
+/**
+ * 一部の値と、それで決まらなければ期待する結果の型から分かる型引数。
+ * values のうち、まだ型の分からないものは null です。
+ */
+fn knownArguments(parameters: Array<Node>, formals: Array<Node>, values: Array<Node?>, pattern: Node?, expected: Node?,
+        receiver: Bindings, scope: Scope): Result<Unknowns, SourceError> {
+    val found = Unknowns(parameters, receiver, noBindings(), scope)
+    for i in 0 ..< formals.length {
+        val value = values[i]
+        if value == null { continue }
+        val type = if value.type != null then value.type else typeOf(value, scope, 1)?
+        found.learn(formals[i].child(Role.TypeAnnotation), type, 1)?
+    }
+    if !found.complete() && pattern != null && expected != null {
+        found.learn(pattern, if pattern.kind == Kind.NullableType then expected else strip(expected), 1)?
+    }
+    return Success(found)
 }
 
 /** 引数と値の対応。省いた引数は入りません */

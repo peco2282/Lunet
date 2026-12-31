@@ -50,6 +50,18 @@ print(match divide(6, 2) { Success(v) => v, Failure(e) => -1 })     // 3
 
 val missing: Int? = null
 print(missing ?: 10)                                                // 10
+
+fn describe(text: String): String {
+    if val n = text.toIntOrNull() { return $"number ${n}" }         // nullでなければ、nに入れて進む
+    return "text"
+}
+print(describe("12"))                                               // number 12
+
+fn half(a: Int): Result<Int, String> {
+    val v = match divide(a, 2) { Success(x) => x, Failure(e) => return Failure(e) }
+    return Success(v)                                               // 上の行は divide(a, 2)? とも書ける
+}
+print(half(8))                                                      // Success(4)
 ```
 
 ## 5. 配列でまとめて計算する

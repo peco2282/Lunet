@@ -1938,6 +1938,12 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
                 return this.rt("range", [start, this.coerce(bounds[1], 'I')])
             }
             InExpression => return this.membership(node)
+            LetExpression => {
+                val variable = the(node, Role.Variable)
+                val value = this.expression(the(variable, Role.Value))
+                this.define(variable, value, kindOf(variable.child(Role.TypeAnnotation)), this.top())
+                return this.expression(the(node, Role.Expression))
+            }
             ConditionalExpression => return this.conditional(node)
             IfExpression => return this.conditional(node)
             ElvisExpression => return this.elvis(node)
@@ -2668,7 +2674,7 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
             val parameter = the(handler, Role.Params)
             this.branch(result, () => {
                 this.bind(parameter, this.coerce(this.rt("payload", [subject]), kindOf(parameter.child(Role.TypeAnnotation))))
-                return this.inside(handler, result.kind)
+                return this.coerce(this.expression(the(handler, Role.ExpressionBody)), result.kind)
             })
             if role == Role.SuccessHandler {
                 this.jumpTo(end)

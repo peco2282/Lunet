@@ -37,7 +37,7 @@ fn narrowed(reference: Node): Result<Narrowed, SourceError> {
         if owner.kind == Kind.LambdaBody { inLambda = true }
         if child.kind == Kind.DeferStatement { inDefer = true }
         val facts = Facts([], [])
-        addFacts(owner, child, assignments, facts)
+        addFacts(owner, child, root, facts)
         if facts.truths.length > 0 || facts.falsehoods.length > 0 {
             // var は、調べてから使うまでに代入がなければ絞り込みます。関数やラムダが代入するものは、
             // どの呼び出しで変わるか分からないので、絞り込みません
@@ -57,8 +57,9 @@ fn narrowed(reference: Node): Result<Narrowed, SourceError> {
 }
 
 /** owner の中の child に来たときに成り立っている条件 */
-fn addFacts(owner: Node, child: Node, assignments: Array<Node>, facts: Facts) {
+fn addFacts(owner: Node, child: Node, root: Node, facts: Facts) {
     val kind = owner.kind
+    val assignments = root.assignments
     if kind == Kind.Block || kind == Kind.File {
         val statements = owner.children(Role.Statements)
         // clear から child までには、代入がありません
@@ -67,10 +68,15 @@ fn addFacts(owner: Node, child: Node, assignments: Array<Node>, facts: Facts) {
         while at > 0 {
             at -= 1
             val previous = statements[at]
-            if previous.kind != Kind.WhenStatement && previous.kind != Kind.IfStatement { continue }
-            while assignments.length > 0 && clear > at {
+            val given = assignments.length > 0 && gives(previous, root)
+            if !given && previous.kind != Kind.WhenStatement && previous.kind != Kind.IfStatement { continue }
+            while assignments.length > 0 && clear > (given ? at + 1 : at) {
                 clear -= 1
                 if assignedWithin(statements[clear], assignments) { return }
+            }
+            if given {
+                facts.know(previous, true)
+                return
             }
             if previous.kind == Kind.WhenStatement {
                 // 必ず抜ける枝が続くあいだは、その条件が成り立たなかったと分かります
@@ -101,9 +107,22 @@ fn addFacts(owner: Node, child: Node, assignments: Array<Node>, facts: Facts) {
     }
 }
 
+/** 文が、変数に null ではないものを入れるか */
+fn gives(statement: Node, variable: Node): Bool {
+    val written = statement.child(Role.Target)
+    if written == null { return false }
+    if written.target != variable { return false }
+    if statement.kind == Kind.NullCoalescingAssignment { return true }
+    val value = statement.child(Role.Value)
+    if statement.kind != Kind.AssignmentStatement || value == null { return false }
+    val type = value.type
+    return type != null && type.kind != Kind.NullableType
+}
+
 /** 条件を分解しながら、reference について分かることを探します。真の条件を先に見て、`is` で分かる型を優先します */
 fn prove(facts: Facts, reference: Node): Narrowed {
     var present = false
+    var tested: Node? = null
     var nextTruth = 0
     var nextFalsehood = 0
     while nextTruth < facts.truths.length || nextFalsehood < facts.falsehoods.length {
@@ -114,7 +133,11 @@ fn prove(facts: Facts, reference: Node): Narrowed {
         val inner = condition.child(Role.Operand)
         if condition.kind == Kind.TypeTestExpression {
             val type = condition.child(Role.Type)
-            if truth && inner != null && type != null && samePath(reference, inner) { return Narrowed.As(type) }
+            if truth && inner != null && type != null && samePath(reference, inner) {
+                // `a is Any && a is Int` のように両方が成り立つなら、狭いほうの型です
+                if tested == null { tested = type }
+                else if subtype(type, tested).unwrapOr(false) { tested = type }
+            }
         } else if condition.kind == Kind.LogicalNotExpression {
             facts.know(inner, !truth)
         } else if condition.kind == Kind.LogicalBinaryExpression && condition.operator == (truth ? "&&" : "||") {
@@ -122,12 +145,16 @@ fn prove(facts: Facts, reference: Node): Narrowed {
             facts.know(condition.child(Role.Right), truth)
         }
     }
+    if tested != null { return Narrowed.As(tested) }
     return present ? Narrowed.Present : Narrowed.Unchanged
 }
 
 /** 条件の真偽から、null でないと分かる式 */
 fn presentOperand(condition: Node, truth: Bool): Node? {
     val equal = condition.operator == "=="
+    if condition.kind == Kind.AssignmentStatement || condition.kind == Kind.NullCoalescingAssignment {
+        return condition.child(Role.Target)
+    }
     if condition.kind == Kind.NullCheckExpression {
         return if equal != truth then condition.child(Role.Operand) else null
     }
@@ -185,6 +212,16 @@ fn proves(present: Node?, subject: Node): Bool {
             at = at.child(Role.Receiver)
         } else if at.kind == Kind.SafeFunctionValueCall {
             at = at.child(Role.Function)
+        } else if at.kind == Kind.LetExpression {
+            val variable = at.child(Role.Variable)
+            at = if variable == null then null else variable.child(Role.Value)
+        } else if at.kind == Kind.ConditionalExpression {
+            // `text?.length` は、型検査が `text != null ? text.length : null` に直しています
+            val check = at.child(Role.Condition)
+            val otherwise = at.child(Role.FalseValue)
+            if check == null || otherwise == null { return false }
+            if check.kind != Kind.NullCheckExpression || check.operator != "!=" || otherwise.kind != Kind.NullLiteral { return false }
+            at = check.child(Role.Operand)
         } else { return false }
     }
     return false

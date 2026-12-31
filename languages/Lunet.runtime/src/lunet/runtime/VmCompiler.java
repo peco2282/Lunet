@@ -1834,6 +1834,12 @@ public final class VmCompiler {
                     return rt("range", coerce(bounds.get(0), 'I'), coerce(bounds.get(1), 'I'));
                 }
                 case "InExpression" -> { return membership(node); }
+                case "LetExpression" -> {
+                    Node variable = node.child("variable");
+                    Operand value = expression(variable.child("value"));
+                    define(variable, value, kind(variable.child("typeAnnotation")), top());
+                    return expression(node.child("expression"));
+                }
                 case "ConditionalExpression", "IfExpression" -> {
                     Node first = node.child("trueValue"), second = node.child("falseValue");
                     char kind = kind(type(first)) == kind(type(second)) ? stored(type(first)) : 'R';
@@ -2521,7 +2527,7 @@ public final class VmCompiler {
                 Node handler = node.child(role), parameter = handler.child("params");
                 branch(result, () -> {
                     bind(parameter, coerce(rt("payload", subject), kind(parameter.child("typeAnnotation"))));
-                    return inside(handler, result.kind);
+                    return coerce(expression(handler.child("expressionBody")), result.kind);
                 });
                 if (role.equals("successHandler")) {
                     jumpTo(end);

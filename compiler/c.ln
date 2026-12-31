@@ -263,7 +263,7 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
                 return (matrix ? "site_matmul(" : "site_dot(") + $"${array}, ${given(site, operands, Role.Other)}, ${doubles})"
             }
             ArrayExtra => {
-                if ["toArray", "cumsum", "argmax", "argmin", "toInt", "toDouble"].contains(operation) {
+                if ["toArray", "cumsum", "argmax", "argmin", "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull"].contains(operation) {
                     return $"site_${operation}(${array})"
                 }
                 if operation == "product" { return $"site_product(${array}, ${doubles})" }

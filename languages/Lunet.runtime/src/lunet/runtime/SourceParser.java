@@ -313,17 +313,17 @@ public final class SourceParser {
                     kind = Kind.DOUBLE;
                     index++;
                     while (index < source.length() && isNamePart(source.charAt(index))) index++;
-                    // the sign of an exponent
-                    if (index + 1 < source.length() && (source.charAt(index - 1) == 'e' || source.charAt(index - 1) == 'E')
-                            && (source.charAt(index) == '+' || source.charAt(index) == '-')) {
-                        index++;
-                        while (index < source.length() && isNamePart(source.charAt(index))) index++;
-                    }
+                } else if (source.substring(start, index).matches("[0-9_]+[eE][0-9_]*")) kind = Kind.DOUBLE; // `1e9`
+                // the sign of an exponent
+                if (kind == Kind.DOUBLE && index + 1 < source.length() && (source.charAt(index - 1) == 'e' || source.charAt(index - 1) == 'E')
+                        && (source.charAt(index) == '+' || source.charAt(index) == '-')) {
+                    index++;
+                    while (index < source.length() && isNamePart(source.charAt(index))) index++;
                 }
                 text = source.substring(start, index);
                 // `1_000_000`: a separator stands only between two digits
                 String digits = "[0-9]+(_[0-9]+)*";
-                if (!text.matches(kind == Kind.INT ? digits : digits + "\\." + digits + "([eE][+-]?[0-9]+)?")) {
+                if (!text.matches(kind == Kind.INT ? digits : digits + "(\\." + digits + ")?([eE][+-]?[0-9]+)?")) {
                     throw error(line, column, "Invalid number: " + text);
                 }
                 text = text.replace("_", "");
@@ -440,20 +440,7 @@ public final class SourceParser {
             case "while" -> whileStatement();
             case "do" -> doStatement();
             case "for" -> forStatement();
-            case "break", "continue" -> {
-                advance();
-                if (loops == 0) throw error(token, word + " is only allowed inside a loop");
-                yield new SourceNode(word.equals("break") ? "BreakStatement" : "ContinueStatement").at(token);
-            }
-            case "return" -> {
-                advance();
-                if (!inFunction) throw error(token, "return is only allowed inside a function");
-                Token after = peek();
-                boolean bare = after.newlineBefore || after.kind == Kind.END || after.is(";") || after.is(",")
-                        || after.is("}");
-                yield new SourceNode("ReturnStatement").at(token)
-                        .add("value", bare ? new SourceNode("UnitLiteral").at(token) : expression());
-            }
+            case "return", "break", "continue" -> jump();
             case "print" -> call("PrintStatement", "value");
             case "assert" -> call("AssertStatement", "condition");
             case "defer" -> {
@@ -473,6 +460,25 @@ public final class SourceParser {
         };
         nesting--;
         return result;
+    }
+
+    /** `return`, `break` or `continue`. */
+    private SourceNode jump() {
+        Token token = advance();
+        if (!token.is("return")) {
+            if (loops == 0) throw error(token, token.text + " is only allowed inside a loop");
+            return new SourceNode(token.is("break") ? "BreakStatement" : "ContinueStatement").at(token);
+        }
+        if (!inFunction) throw error(token, "return is only allowed inside a function");
+        Token after = peek();
+        boolean bare = after.newlineBefore || after.kind == Kind.END
+                || after.kind == Kind.SYMBOL && Set.of(";", ",", "}", ")", ":").contains(after.text);
+        return new SourceNode("ReturnStatement").at(token).add("value", bare ? new SourceNode("UnitLiteral").at(token) : expression());
+    }
+
+    /** A block where a value is expected, which leaves instead of giving one. The checker adds the type. */
+    private static SourceNode leaving(Token token, SourceNode block) {
+        return new SourceNode("TaskScopeExpression").at(token).add("body", block);
     }
 
     private void endStatement() {
@@ -550,7 +556,20 @@ public final class SourceParser {
     private SourceNode ifStatement() {
         enter();
         Token keyword = advance();
-        SourceNode statement = new SourceNode("IfStatement").at(keyword).add("condition", expression()).add("body", block());
+        SourceNode statement = new SourceNode("IfStatement").at(keyword);
+        if (peek().is("val") && peek().kind == Kind.NAME) {
+            // `if val x = value { }`: the block runs when there is a value, which x names
+            advance();
+            Token name = name();
+            expect("=");
+            SourceNode binding = new SourceNode("VariableDeclaration").at(name).with("name", name.text);
+            statement.kind = "IfValStatement";
+            statement.add("value", expression()).add("variable", binding);
+            scopes.push(new HashMap<>());
+            declare(name, binding);
+            statement.add("body", block());
+            scopes.pop();
+        } else statement.add("condition", expression()).add("body", block());
         if (peek().is("else") && peek().kind == Kind.NAME) {
             advance();
             // `else if` is an else block holding one if.
@@ -1100,8 +1119,9 @@ public final class SourceParser {
         SourceNode left = unary();
         while (true) {
             Token token = peek();
-            // Outside parentheses a new line ends the expression.
-            if (token.newlineBefore && parentheses == 0) return left;
+            // Outside parentheses a new line ends the expression, unless it begins with what no statement begins with.
+            if (token.newlineBefore && parentheses == 0
+                    && !(token.kind == Kind.SYMBOL && Set.of("&&", "||", "?:").contains(token.text))) return left;
             int rank = token.kind == Kind.STRING || token.kind == Kind.TEMPLATE ? 0 : rank(token.text);
             if (rank < minimum) return left;
             advance();
@@ -1196,7 +1216,7 @@ public final class SourceParser {
                 SourceNode call = new SourceNode("SafeFunctionValueCall").at(token).add("function", result);
                 arguments(call, null);
                 result = call;
-            } else if (token.is("?") && sameLine && endsTry(next(1))) {
+            } else if (token.is("?") && sameLine && (endsTry(next(1)) || !token.spaceBefore && next(1).is("[") && !next(1).spaceBefore)) {
                 advance();
                 result = new SourceNode("TryExpression").at(token).add("operand", result);
             } else if (allowCast && token.is("as") && sameLine) {
@@ -1339,6 +1359,9 @@ public final class SourceParser {
                 advance();
                 return thisExpression(token);
             }
+            case "return", "break", "continue" -> {
+                return leaving(token, new SourceNode("Block").at(token).add("statements", jump()));
+            }
             case "if" -> {
                 advance();
                 SourceNode result = new SourceNode("IfExpression").at(token).add("condition", expression());
@@ -1452,7 +1475,8 @@ public final class SourceParser {
     /** `(value)`, a lambda `(x: Int) => ...`, or the arguments of a pipeline `(a, b) |> f`. */
     private SourceNode parenthesized() {
         if (startsLambda()) return new SourceNode("FunctionLambdaExpression").at(peek()).add("implementation", lambdaBody(peek()));
-        advance();
+        Token start = advance();
+        if (accept(")")) return new SourceNode("UnitLiteral").at(start);
         parentheses++;
         List<SourceNode> values = new ArrayList<>();
         do values.add(expression());
@@ -1574,14 +1598,14 @@ public final class SourceParser {
             Token name = advance();
             if (name.is("else")) {
                 expect("=>");
-                node.add("elseValue", expression());
+                node.add("elseValue", caseValue());
             } else {
                 if (name.kind != Kind.NAME) throw error(name, "Expected a case name");
                 SourceNode matchCase = new SourceNode("EnumCase").at(name).with("name", name.text);
                 scopes.push(new HashMap<>());
                 bindings(matchCase);
                 expect("=>");
-                matchCase.add("value", expression());
+                matchCase.add("value", caseValue());
                 scopes.pop();
                 node.add("cases", matchCase);
             }
@@ -1590,6 +1614,11 @@ public final class SourceParser {
         }
         parentheses--;
         return node;
+    }
+
+    /** The value of a case, or a block that leaves the function or the loop. */
+    private SourceNode caseValue() {
+        return peek().kind == Kind.SYMBOL && peek().is("{") ? leaving(peek(), block()) : expression();
     }
 
     private SourceNode template(Token token) {

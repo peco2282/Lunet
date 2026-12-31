@@ -13,6 +13,18 @@ final class ObjectSupport {
     static boolean callable(Node n) {
         return n != null && Set.of("FunctionDeclaration", "NativeFunctionDeclaration", "LambdaBody", "MethodDeclaration", "AbstractMethodDeclaration").contains(n.kind());
     }
+    /** The function that a return below the node leaves. A Result match takes the value of a case without calling one. */
+    static Node returnsFrom(Node node, ParentMap parents) {
+        for (Node owner = parents.get(node); owner != null; owner = parents.get(owner)) {
+            if (callable(owner) && !matchCase(owner, parents)) return owner;
+        }
+        return null;
+    }
+    static boolean matchCase(Node owner, ParentMap parents) {
+        if (!"FunctionDeclaration".equals(owner.kind()) || owner.child("expressionBody") == null) return false;
+        Node parent = parents.get(owner);
+        return parent != null && Set.of("ResultMatchExpression", "EnumMatch").contains(parent.kind());
+    }
     static boolean concrete(Node method) {
         return !"AbstractMethodDeclaration".equals(method.kind())
                 && (method.child("body") != null || method.child("expressionBody") != null);

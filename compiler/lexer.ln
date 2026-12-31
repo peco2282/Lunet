@@ -177,10 +177,12 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
 
     /** 数を読み飛ばし、小数なら true。`1.5` は1つの数で、`1.abs()` と `0..<n` は違います */
     fn number(): Bool {
+        val start = this.at
         this.skipName()
-        if this.peek(0) != '.' || !isDigitCode(this.peek(1)) { return false }
-        this.at += 1
-        this.skipName()
+        if this.peek(0) == '.' && isDigitCode(this.peek(1)) {
+            this.at += 1
+            this.skipName()
+        } else if !this.endsWithExponent(start) { return false }
         val sign = this.peek(0)
         if (sign == '+' || sign == '-') && isExponent(this.codes[this.at - 1]) && this.at + 1 < this.codes.length {
             this.at += 1
@@ -189,11 +191,19 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
         return true
     }
 
+    /** `1e9` か、`1e+9` の符号の手前までか */
+    fn endsWithExponent(from: Int): Bool {
+        var at = from
+        while at < this.at && (isDigitCode(this.codes[at]) || this.codes[at] == '_') { at += 1 }
+        if at == this.at || !isExponent(this.codes[at]) { return false }
+        return this.codes[at + 1 ..< this.at].all((c) => isDigitCode(c) || c == '_')
+    }
+
     fn isNumber(from: Int, to: Int, double: Bool): Bool {
         val whole = digitsEnd(this.codes, from, to)
         if !double { return whole == to }
-        if this.codes[whole] != '.' { return false }
-        val fraction = digitsEnd(this.codes, whole + 1, to)
+        if whole == to { return false }
+        val fraction = this.codes[whole] == '.' ? digitsEnd(this.codes, whole + 1, to) : whole
         if fraction == to { return true }
         if !isExponent(this.codes[fraction]) { return false }
         var at = fraction + 1

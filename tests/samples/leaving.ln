@@ -1,0 +1,38 @@
+// 途中で抜ける値を、collect、async、ラムダ、メソッドの中で使います
+enum E { A, B(n: Int) }
+fn all(xs: Array<E>): Array<Int> = collect as Array<Int> {
+  for x in xs {
+    val v = match x { A => continue, B(n) => n }
+    yield v
+    if val w = [v].find((y) => y > 5) { yield w * 10 }
+  }
+}
+print(all([E.A, E.B(1), E.B(6)]))                       //> [1, 6, 60]
+fn work(n: Int): Result<Int, String> {
+  val t = async n * 2
+  val r = taskScope as Int {
+    val u = async n + 1
+    val d = await u as Int
+    val q = match (if d > 3 then Success(d) as Result<Int, String> else Failure("small")) { Success(v) => v, Failure(e) => return Failure(e) }
+    yield q
+  }
+  return Success(r + (await t as Int))
+}
+print(work(1))                                          //> Failure(small)
+print(work(5))                                          //> Success(16)
+val fs = [1, 2, 3].map((i) => { val k = i > 2 ? i : return 0
+  return k * 2 })
+print(fs)                                               //> [0, 0, 6]
+val gs = [1, 2, 3].filter((i) => i > 1).map((i) => match (if i > 2 then Success(i) as Result<Int, String> else Failure("x")) { Success(v) => v, Failure(e) => { return -1 } })
+print(gs)                                               //> [-1, 3]
+class Acc(var t: Int) { fn add(o: Int?): Int { val v = o ?: return this.t
+  this.t += v
+  return this.t } }
+val acc = Acc(1)
+print(acc.add(null) + acc.add(4))                       //> 6
+var g: Array<Int>? = [1]
+fn change() { g = null }
+print(g?.map((x) => { change(); return x })?.length)    //> 1
+print(g?.length)                                        //> null
+val name = "x"
+print(((name))?.length())                               //> 1

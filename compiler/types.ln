@@ -124,10 +124,37 @@ fn mentionsTypeParameter(type: Node?): Bool {
 /** 型引数は境界として使います。境界がなければ、何も分かりません */
 fn widen(type: Node?): Node? {
     if type == null || type.kind != Kind.TypeParameterType { return type }
-    val parameter = type.target
-    if parameter == null { return null }
-    val parts = boundParts(parameter.child(Role.UpperBound))
-    return if parts.length == 0 then null else strip(parts[0])
+    val parts = boundsOf(type)
+    return if parts.length == 0 then null else parts[0]
+}
+
+/** 型引数の境界。境界が別の型引数なら、その境界までたどります */
+fn boundsOf(type: Node): Array<Node> {
+    var result: Array<Node> = []
+    var open = [type]
+    var at = 0
+    while at < open.length {
+        val parameter = open[at].target
+        at += 1
+        if parameter == null { continue }
+        for part in boundParts(parameter.child(Role.UpperBound)) {
+            val bound = strip(part)
+            if bound == null { continue }
+            if bound.kind != Kind.TypeParameterType { result = result.append(bound) }
+            else if !open.any((seen) => seen.target == bound.target) { open = open.append(bound) }
+        }
+    }
+    return result
+}
+
+/** 型の中に、その型引数があるか */
+fn mentionsParameter(type: Node?, parameter: Node): Bool {
+    if type == null { return false }
+    if type.kind == Kind.TypeParameterType { return type.target == parameter }
+    for group in type.groups {
+        for child in group.nodes { if mentionsParameter(child, parameter) { return true } }
+    }
+    return false
 }
 
 // ---- 型引数の対応 ----
