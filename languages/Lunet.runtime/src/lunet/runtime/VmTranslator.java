@@ -593,6 +593,7 @@ final class VmTranslator {
                 }
                 case DNEG -> { load('D', in[pc + 2]); code.op(ClassFile.DNEG); store('D', in[pc + 1]); }
                 case DCHK -> { load('D', in[pc + 2]); runtime("finite", "(D)D"); store('D', in[pc + 1]); }
+                case DFIN -> { load('D', in[pc + 2]); runtime("bounded", "(D)D"); store('D', in[pc + 1]); }
                 case I2D -> { load('I', in[pc + 2]); code.op(ClassFile.I2D); store('D', in[pc + 1]); }
                 case JMP -> code.jump(ClassFile.GOTO, label(in[pc + 1]));
                 case JEQ -> compare(pc, ClassFile.IF_ICMPEQ);

@@ -196,6 +196,7 @@ final class VmMachine {
                 case DREM -> { doubles[code[pc + 1]] = VmRuntime.remainderDouble(doubles[code[pc + 2]], doubles[code[pc + 3]]); pc += 4; }
                 case DNEG -> { doubles[code[pc + 1]] = -doubles[code[pc + 2]]; pc += 3; }
                 case DCHK -> { doubles[code[pc + 1]] = VmRuntime.finite(doubles[code[pc + 2]]); pc += 3; }
+                case DFIN -> { doubles[code[pc + 1]] = VmRuntime.bounded(doubles[code[pc + 2]]); pc += 3; }
                 case I2D -> { doubles[code[pc + 1]] = ints[code[pc + 2]]; pc += 3; }
                 case JMP -> pc = code[pc + 1];
                 case JEQ -> pc = ints[code[pc + 1]] == ints[code[pc + 2]] ? code[pc + 3] : pc + 4;

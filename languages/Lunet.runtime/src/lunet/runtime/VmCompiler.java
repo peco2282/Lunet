@@ -132,6 +132,74 @@ public final class VmCompiler {
         return false;
     }
 
+    /** Whether an Int is certain not to be below zero. */
+    private boolean nonNegative(Node node, int depth) {
+        if (depth > 16) return false;
+        switch (node.kind()) {
+            case "IntLiteral", "ArrayLength", "ArraySize", "StringLength" -> { return true; }
+            case "RemainderExpression" -> { return nonNegative(node.child("left"), depth + 1); }
+            case "BinaryExpression" -> {
+                return !"-".equals(node.property("operator")) && kind(type(node)) == 'I'
+                        && nonNegative(node.child("left"), depth + 1) && nonNegative(node.child("right"), depth + 1);
+            }
+            case "VariableReference" -> {
+                Node declaration = node.target(), parent = parents.get(declaration);
+                if (assigned.contains(declaration)) return false;
+                if ("VariableDeclaration".equals(declaration.kind()) && declaration.child("value") != null) {
+                    return kind(type(declaration.child("value"))) == 'I' && nonNegative(declaration.child("value"), depth + 1);
+                }
+                if (parent == null || !"ForStatement".equals(parent.kind()) || parent.child("variable") != declaration) return false;
+                Node range = parent.child("iterable");
+                return "RangeExpression".equals(range.kind()) && nonNegative(range.child("start"), depth + 1);
+            }
+            default -> { return false; }
+        }
+    }
+
+    /**
+     * Array variables that the loop changes in every round and otherwise only reads elements of. One copy before the
+     * first round is then enough, and `updated` can write into that.
+     */
+    private List<Node> exclusive(Node loop) {
+        List<Node> result = new ArrayList<>();
+        for (Node statement : loop.child("body").children("statements")) {
+            if (selfUpdate(statement, "ArrayUpdated")) {
+                Node declaration = statement.child("target").target(), type = type(statement.child("value").child("array"));
+                char kind = is(type, "ArrayType") ? kind(type.child("elementType")) : '?';
+                if ((kind == 'I' || kind == 'D') && !result.contains(declaration) && !leaks(loop, declaration, false)) result.add(declaration);
+            }
+            if (mentions(statement, each -> Set.of("BreakStatement", "ContinueStatement", "ReturnStatement", "TryExpression",
+                    "YieldStatement", "DeferStatement").contains(each.kind()))) break;
+        }
+        return result;
+    }
+
+    /** Whether something in the node may see the array itself, or gives the variable another one. */
+    private boolean leaks(Node node, Node declaration, boolean apart) {
+        if ("LambdaBody".equals(node.kind()) && !inlined(parents.get(node))) apart = true;
+        if ("VariableReference".equals(node.kind()) && node.target() == declaration) {
+            Node parent = parents.get(node);
+            if (apart || parent == null) return true;
+            switch (parent.kind()) {
+                case "ArrayLength", "ArraySize", "ArrayReduction" -> { return false; }
+                case "ArrayAccess" -> {
+                    Node index = parent.child("index");
+                    return index == node || !is(type(index), "IntType") || mentions(index, VmCompiler::assigns);
+                }
+                case "ArrayUpdated" -> {
+                    Node assignment = parents.get(parent);
+                    return parent.child("array") != node || assignment == null || !selfUpdate(assignment, "ArrayUpdated")
+                            || assignment.child("value") != parent || mentions(parent, VmCompiler::assigns);
+                }
+                default -> { return parent.child("target") != node || !selfUpdate(parent, "ArrayUpdated"); }
+            }
+        }
+        for (List<Node> children : ((SourceNode) node).children.values()) {
+            for (Node child : children) if (leaks(child, declaration, apart)) return true;
+        }
+        return false;
+    }
+
     /** Whether evaluating the expression may leave the function around it, which a lambda in it cannot. */
     private static boolean leaves(Node node) {
         if (Set.of("TryExpression", "ReturnStatement").contains(node.kind())) return true;
@@ -322,6 +390,8 @@ public final class VmCompiler {
         final boolean variable;
         /** A Double that may have overflowed or be a negative zero, which is looked at only once per expression. */
         final boolean raw;
+        /** What is raw may be a negative zero as well. */
+        boolean signed;
         Operand(char kind, int register, boolean variable, boolean raw) {
             this.kind = kind;
             this.register = register;
@@ -392,6 +462,10 @@ public final class VmCompiler {
         private List<Operand> yields = new ArrayList<>();
         /** null for the function itself. */
         private Exit exit;
+        /** Array variables that the loops around this place may change in place. */
+        private Set<Node> owners = Collections.newSetFromMap(new IdentityHashMap<>());
+        /** Those of the loop that is about to begin. */
+        private List<Node> entering = List.of();
         /** The end of the last instruction and its result, so that a move after it can be saved. */
         private int lastEnd = -1, lastResult = -1;
         private char lastBank;
@@ -550,7 +624,7 @@ public final class VmCompiler {
         }
 
         private Operand checked(Operand value) {
-            return value.raw ? produce(Op.DCHK, 'D', value.register) : value;
+            return value.raw ? produce(value.signed ? Op.DCHK : Op.DFIN, 'D', value.register) : value;
         }
 
         /** The same value in a register that no variable has. */
@@ -774,12 +848,18 @@ public final class VmCompiler {
                 case "WhileStatement" -> {
                     // the test is at the end, so each round jumps once
                     Label body = new Label(), next = new Label(), end = new Label();
-                    jumpTo(next);
+                    List<Node> arrays = entering(node);
+                    if (arrays.isEmpty()) jumpTo(next);
+                    else {
+                        condition(node.child("condition"), false, end);
+                        enter(arrays);
+                    }
                     mark(body);
                     loop(node.child("body"), next, end);
                     mark(next);
                     condition(node.child("condition"), true, body);
                     mark(end);
+                    owners.removeAll(arrays);
                 }
                 case "DoWhileStatement" -> {
                     Label body = new Label(), next = new Label(), end = new Label();
@@ -792,17 +872,39 @@ public final class VmCompiler {
                 case "ForStatement" -> {
                     Node variable = node.child("variable");
                     Label end = new Label();
-                    each(node.child("iterable"), kind(variable.child("typeAnnotation")), 0, end, (item, next) -> {
+                    List<Node> arrays = entering(node);
+                    Sequence items = sequence(node.child("iterable"));
+                    entering = arrays;
+                    each(items, kind(variable.child("typeAnnotation")), 0, end, (item, next) -> {
                         if (cells.contains(variable)) define(variable, item, item.kind, top());
                         else bind(variable, item);
                         loop(node.child("body"), next, end);
                     });
                     mark(end);
+                    owners.removeAll(arrays);
                 }
                 default -> throw new Unsupported(node.kind().replace("Statement", "").toLowerCase(java.util.Locale.ROOT));
             }
             if (!keeps) reset(top);
             current = outer;
+        }
+
+        /** The variables that this loop is the first to change in place. */
+        private List<Node> entering(Node loop) {
+            if (!deferred.isEmpty()) return List.of();
+            return exclusive(loop).stream().filter(each -> {
+                Slot slot = slots.get(each);
+                return slot != null && slot.owned >= 0 && !slot.cell && !slot.global && !owners.contains(each);
+            }).toList();
+        }
+
+        private void enter(List<Node> arrays) {
+            for (Node each : arrays) {
+                Slot slot = slots.get(each);
+                write(slot, rt("own", read(each, true), new Operand('I', slot.owned, true, false)));
+                own(slot, 1);
+            }
+            owners.addAll(arrays);
         }
 
         private void loop(Node body, Label next, Label end) {
@@ -843,6 +945,11 @@ public final class VmCompiler {
                     return;
                 }
                 Operand index = coerce(expression(value.child("index")), 'I'), element = element(value);
+                if (owners.contains(declaration)) {
+                    rt(element.kind == 'I' ? "setInt" : "setDouble", read(declaration, true), index, element);
+                    current = node;
+                    return;
+                }
                 Operand array = read(declaration, true);
                 Operand owned = slot.owned < 0 ? constant(0) : slot.global ? call(Op.GGET, slot.owned, 'I', List.of())
                         : new Operand('I', slot.owned, true, false);
@@ -1009,11 +1116,6 @@ public final class VmCompiler {
 
         private interface Round { void run(Operand item, Label next); }
 
-        /** Runs the round for every item; `end` is marked by the caller, who may add code before it. */
-        private void each(Node iterable, char kind, int first, Label end, Round round) {
-            each(sequence(iterable), kind, first, end, round);
-        }
-
         /** Either an array, or the numbers from start to end. */
         private record Sequence(Operand array, Operand start, Operand end, char kind) {}
 
@@ -1063,7 +1165,13 @@ public final class VmCompiler {
             if (range && first > 0) emit(Op.IINC, index.register);
             Operand limit = range ? sequence.end : rt("length", sequence.array);
             Label body = new Label(), next = new Label(), test = new Label();
-            jumpTo(test);
+            if (entering.isEmpty()) jumpTo(test);
+            else {
+                jump(Op.JGE, end, index.register, limit.register);
+                List<Node> arrays = entering;
+                entering = List.of();
+                enter(arrays);
+            }
             mark(body);
             int[] top = top();
             // the counter only changes after the round, so it can serve as the item
@@ -1118,9 +1226,25 @@ public final class VmCompiler {
             current = outer;
         }
 
+        private Operand compared(Node node) {
+            Operand value = value(node);
+            value.signed = false;
+            return located(node, value);
+        }
+
         private void comparison(Node node, boolean wanted, Label target) {
-            List<Operand> sides = expressions(List.of(node.child("left"), node.child("right")));
-            Operand left = sides.get(0), right = sides.get(1);
+            Node first = node.child("left"), second = node.child("right");
+            Operand left, right;
+            if (kind(type(first)) == 'D' && kind(type(second)) == 'D') {
+                // comparing does not tell a negative zero from zero
+                left = compared(first);
+                if (left.variable && mentions(second, VmCompiler::assigns)) left = copy(left);
+                right = compared(second);
+            } else {
+                List<Operand> sides = expressions(List.of(first, second));
+                left = sides.get(0);
+                right = sides.get(1);
+            }
             String operator = node.property("operator");
             boolean equality = operator.equals("==") || operator.equals("!=");
             if (left.kind == 'R' || right.kind == 'R') {
@@ -1171,8 +1295,9 @@ public final class VmCompiler {
             return nodes.subList(at + 1, nodes.size()).stream().anyMatch(node -> mentions(node, VmCompiler::assigns));
         }
 
-        Operand expression(Node node) {
-            Operand value = value(node);
+        Operand expression(Node node) { return located(node, value(node)); }
+
+        private Operand located(Node node, Operand value) {
             if (!value.raw) return value;
             Node outer = current;
             current = node;
@@ -1259,7 +1384,7 @@ public final class VmCompiler {
                 case "NegateExpression" -> {
                     Operand operand = value(node.child("operand"));
                     if (operand.kind == 'I') return rt("negate", operand);
-                    if (operand.kind == 'D') return raw(produce(Op.DNEG, 'D', operand.register));
+                    if (operand.kind == 'D') return raw(produce(Op.DNEG, 'D', operand.register), true);
                     return site(node, List.of(boxed(operand)));
                 }
                 case "StringConcatenation" -> {
@@ -1458,20 +1583,31 @@ public final class VmCompiler {
             }
         }
 
-        private Operand raw(Operand value) { return new Operand(value.kind, value.register, value.variable, true); }
+        private Operand raw(Operand value, boolean signed) {
+            Operand result = new Operand(value.kind, value.register, value.variable, true);
+            result.signed = signed;
+            return result;
+        }
 
         /** Arithmetic on two unboxed numbers. */
         private Operand arithmetic(Operand left, Operand right, String operator) {
             if (left.kind == 'D' && right.kind == 'D') {
                 boolean divides = operator.equals("/") || operator.equals("%");
                 if (divides) right = checked(right);
+                // a sum is only a negative zero when both sides are, and a square never is
+                boolean signed = switch (operator) {
+                    case "+" -> left.signed && right.signed;
+                    case "-" -> left.signed;
+                    case "*" -> left.register != right.register;
+                    default -> true;
+                };
                 return raw(produce(switch (operator) {
                     case "+" -> Op.DADD;
                     case "-" -> Op.DSUB;
                     case "*" -> Op.DMUL;
                     case "/" -> Op.DDIV;
                     default -> Op.DREM;
-                }, 'D', left.register, right.register));
+                }, 'D', left.register, right.register), signed);
             }
             if (left.kind != 'I' || right.kind != 'I') throw new Unsupported("arithmetic on values of different types");
             return produce(switch (operator) {
@@ -1523,6 +1659,20 @@ public final class VmCompiler {
         private Operand access(Node node) {
             Node array = node.child(node.child("array") != null ? "array" : "operand"), index = node.child("index");
             Operand source = isArray(array) ? borrowed(array, index) : copyIf(expression(array), index);
+            char element = isArray(array) ? kind(type(array).child("elementType")) : '?';
+            if ((element == 'I' || element == 'D') && "BinaryExpression".equals(index.kind()) && kind(type(index)) == 'I'
+                    && !mentions(index, VmCompiler::assigns)) {
+                Node left = index.child("left"), right = index.child("right");
+                String name = element == 'I' ? "getIntAt" : "getDoubleAt";
+                boolean plus = "+".equals(index.property("operator")), minus = "-".equals(index.property("operator"));
+                if (minus && "IntLiteral".equals(right.kind()) && Integer.parseInt(right.property("value")) < 2_000_000_000) {
+                    return rt(name, source, factor(left), constant(-Integer.parseInt(right.property("value"))));
+                }
+                if (plus && (nonNegative(right, 0) || nonNegative(left, 0))) {
+                    Operand base = factor(left), offset = factor(right);
+                    return nonNegative(right, 0) ? rt(name, source, base, offset) : rt(name, source, offset, base);
+                }
+            }
             Operand position = expression(index);
             if (!isArray(array) || position.kind != 'I') {
                 // a slice of the whole array is the array itself
@@ -1535,6 +1685,17 @@ public final class VmCompiler {
                 case 'D' -> rt("getDouble", source, position);
                 default -> rt("get", source, position);
             };
+        }
+
+        /** Part of an index. */
+        private Operand factor(Node node) {
+            if (!"BinaryExpression".equals(node.kind()) || !"*".equals(node.property("operator"))) return coerce(expression(node), 'I');
+            List<Operand> sides = expressions(List.of(node.child("left"), node.child("right")));
+            Node outer = current;
+            current = node;
+            Operand result = rt("product", coerce(sides.get(0), 'I'), coerce(sides.get(1), 'I'));
+            current = outer;
+            return result;
         }
 
         private Operand copyIf(Operand value, Node later) {

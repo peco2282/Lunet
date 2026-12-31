@@ -129,6 +129,11 @@ public final class VmRuntime {
         if (Math.abs(value) <= Double.MAX_VALUE) return value + 0.0;
         throw new RuntimeError("Double overflow");
     }
+    /** The same for a result that cannot be a negative zero, or where that makes no difference. */
+    public static double bounded(double value) {
+        if (Math.abs(value) <= Double.MAX_VALUE) return value;
+        throw new RuntimeError("Double overflow");
+    }
     public static double divideDouble(double left, double right) {
         if (right == 0) throw new RuntimeError("Division by zero");
         return left / right;
@@ -227,20 +232,72 @@ public final class VmRuntime {
 
     public static int length(Value value) { return array(value).size; }
 
-    // a negative index is left to the array access itself, which the JIT often shows to be needless
+    // Where the array fills its storage, which is usual, the test of the index is the one Java makes itself, and the
+    // JIT can move it out of a loop. The rest is in methods of its own, so that these stay small.
 
     public static int getInt(Value value, int index) {
         Value.ArrayValue array = array(value);
         int[] ints = array.ints;
-        if (index >= array.size) throw outside();
-        return ints != null ? ints[index] : unboxInt(array.items[index]);
+        if (ints != null && ints.length == array.size && index >= 0 && index < ints.length) return ints[index];
+        return slowInt(array, index);
+    }
+    private static int slowInt(Value.ArrayValue array, int index) {
+        if (index < 0 || index >= array.size) throw outside();
+        return array.ints != null ? array.ints[index] : unboxInt(array.items[index]);
     }
     public static double getDouble(Value value, int index) {
         Value.ArrayValue array = array(value);
         double[] doubles = array.doubles;
-        if (index >= array.size) throw outside();
-        return doubles != null ? doubles[index] : unboxDouble(array.items[index]);
+        if (doubles != null && doubles.length == array.size && index >= 0 && index < doubles.length) return doubles[index];
+        return slowDouble(array, index);
     }
+    private static double slowDouble(Value.ArrayValue array, int index) {
+        if (index < 0 || index >= array.size) throw outside();
+        return array.doubles != null ? array.doubles[index] : unboxDouble(array.items[index]);
+    }
+
+    /**
+     * The element at base + offset. The offset is known to be above -2,000,000,000, so a sum that overflows is never an
+     * index of an array, and the overflow only has to be told from a wrong index afterwards.
+     */
+    public static int getIntAt(Value value, int base, int offset) {
+        Value.ArrayValue array = array(value);
+        int[] ints = array.ints;
+        int index = base + offset;
+        if (ints != null && ints.length == array.size && index >= 0 && index < ints.length) return ints[index];
+        return slowInt(array, Math.addExact(base, offset));
+    }
+    public static double getDoubleAt(Value value, int base, int offset) {
+        Value.ArrayValue array = array(value);
+        double[] doubles = array.doubles;
+        int index = base + offset;
+        if (doubles != null && doubles.length == array.size && index >= 0 && index < doubles.length) return doubles[index];
+        return slowDouble(array, Math.addExact(base, offset));
+    }
+    /** A product in an index: unlike multiplyExact, the JIT can move this out of a loop. */
+    public static int product(int left, int right) {
+        long exact = (long) left * right;
+        if ((int) exact != exact) throw new RuntimeError("Int overflow");
+        return (int) exact;
+    }
+
+    /** An array of numbers that a loop is going to change in place. */
+    public static Value own(Value value, int owned) { return owned != 0 ? value : array(value).copy(); }
+    public static void setInt(Value value, int index, int element) {
+        Value.ArrayValue array = array(value);
+        int[] ints = array.ints;
+        if (ints != null && ints.length == array.size && index >= 0 && index < ints.length) ints[index] = element;
+        else if (target(value, index).ints != null) ints[index] = element;
+        else array.items[index] = boxInt(element);
+    }
+    public static void setDouble(Value value, int index, double element) {
+        Value.ArrayValue array = array(value);
+        double[] doubles = array.doubles;
+        if (doubles != null && doubles.length == array.size && index >= 0 && index < doubles.length) doubles[index] = element;
+        else if (target(value, index).doubles != null) doubles[index] = element;
+        else array.items[index] = boxDouble(element);
+    }
+
     public static boolean getBool(Value value, int index) {
         Value.ArrayValue array = array(value);
         if (index >= array.size) throw outside();

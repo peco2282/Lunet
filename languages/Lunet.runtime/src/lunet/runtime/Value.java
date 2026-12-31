@@ -277,6 +277,11 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
          * Changes this array itself. Only compiled programs do so, for a copy that nothing else has seen since it was
          * made, so nothing remembered about the elements can be out of date.
          */
+        ArrayValue copy() {
+            return prefix(ints == null ? null : java.util.Arrays.copyOf(ints, size),
+                    doubles == null ? null : java.util.Arrays.copyOf(doubles, size),
+                    items == null ? null : java.util.Arrays.copyOf(items, size), size);
+        }
         void overwrite(int index, int value) { ints[index] = value; }
         void overwrite(int index, double value) { doubles[index] = value; }
         void overwrite(int index, Value value) { items[index] = value; }

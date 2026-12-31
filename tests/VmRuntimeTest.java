@@ -20,6 +20,7 @@ public final class VmRuntimeTest {
         numbers();
         control();
         inPlace();
+        loops();
         closures();
         objects();
         generics();
@@ -76,6 +77,39 @@ public final class VmRuntimeTest {
         same("var a = [0]\nfor i in 1 ..< 20 { a = a.append(i); a = a.updated(0, i) }\nprint(a)");
         same("var a = [1, 2]\na = a.updated(2, 1)");
         same("record R(xs: Array<Int>)\nvar a = [1, 2]\na = a.updated(0, 3)\nval r = R(a)\na = a.updated(0, 4)\nprint(r)");
+    }
+
+    /** Loops that own their array, and indexes put together from a base and an offset. */
+    private static void loops() {
+        same("var a = [1, 2, 3, 4]\nval b = a\nfor i in 0 ..< 4 { a = a.updated(i, a[3 - i] + i) }\nprint(a)\nprint(b)");
+        same("var a = [1.0, 2.0]\nval b = a\nvar i = 0\nwhile i < 2 { a = a.updated(i, a[i] * 0.5 - 1.0); if a[i] < 0.0 { a = a.updated(0, 7.0) }; i += 1 }\nprint(a)\nprint(b)");
+        same("var a = [0, 0]\nval b = a\nvar i = 0\ndo { a = a.updated(i, 5); i += 1 } while i < 2\nval c = a\nfor k in 0 ..< 2 { a = a.updated(k, k) }\nprint(a)\nprint(b)\nprint(c)");
+        same("var a = [1, 2]\nval b = a\nfor i in 0 ..< 0 { a = a.updated(i, 9) }\nwhile false { a = a.updated(0, 9) }\nprint(a == b)");
+        same("var a = [0, 0, 0]\nvar kept = [a]\nfor r in 0 ..< 3 { for i in 0 ..< 3 { a = a.updated(i, a[i] + r) }\n kept = kept.append(a) }\nprint(kept)");
+        same("var a = [0, 0, 0]\nvar kept = [a]\nfor i in 0 ..< 3 { a = a.updated(i, 1)\n if i == 1 { kept = kept.append(a) } }\nprint(kept)");
+        same("var a = [3, 4]\nfor v in a { a = a.updated(0, a[0] + v) }\nprint(a)");
+        same("var a = [1, 2]\nfor i in 0 ..< 3 { a = a.updated(i, 0) }\nprint(a)");
+        same("var a: Array<Int> = []\nfor i in 0 ..< 3 { a = a.updated(i, 0) }\nprint(a)");
+        same("var a = [1, 2, 3]\nvar s = a[0 ..< 2]\nfor i in 0 ..< 2 { s = s.updated(i, 9) }\nprint(a)\nprint(s)");
+        same("fn f(n: Int): Array<Int> { var a = [0, 0, 0, 0]\n for i in 0 ..< n { a = a.updated(i, i)\n if i == 2 { return a } }\n return a }\nprint(f(2))\nprint(f(4))");
+        same("var a = [0, 0]\nval f = () => a\nfor i in 0 ..< 2 { a = a.updated(i, 1)\n val g = f()\n print(g) }");
+        same("val a = [1, 2, 3, 4, 5, 6]\nfor i in 0 ..< 2 { for j in 0 ..< 3 { print(a[i * 3 + j]) } }\nfor i in 1 ..< 6 { print(a[i] - a[i - 1]) }");
+        same("val a = [1.0, 2.0]\nfor i in 0 ..< 2 { print(a[i - 1]) }");
+        same("val a = [1, 2]\nval big = 2147483647\nfor i in 1 ..< 2 { print(a[big * i + 0]) }");
+        same("val a = [1, 2]\nval big = 2147483647\nprint(a[big * 2 + 1])");
+        fails("val a = [1, 2]\nval big = 2147483647\nfor i in 1 ..< 2 { print(a[big + i]) }", "! Int overflow");
+        fails("val a = [1, 2]\nval low = -2147483647\nprint(a[low - 5])", "! Int overflow");
+        same("val z = 0.0\nval n = z * -1.0\nprint(n)\nprint(z * -1.0 + z * -1.0)\nprint(z * -1.0 - z)\nprint(z - z)\nprint(-(z * -1.0 + 1.0) + 1.0)\nprint(z * -1.0 == z)\nprint(-z < z)\nprint(-4.0 % 2.0)\nprint((z * -1.0).toString())");
+        same("val b = 1.0e200\nprint(b * b < 1.0)");
+    }
+
+    /** The message agrees, though the place may be the element instead of its index. */
+    private static void fails(String source, String message) {
+        for (String output : List.of(tree(SourceParser.parse(source)), compiled(SourceParser.parse(source), false),
+                compiled(SourceParser.parse(source), true))) {
+            if (!output.startsWith(message)) throw new AssertionError(source + "\n" + output);
+        }
+        checks++;
     }
 
     private static void closures() {

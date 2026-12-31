@@ -31,7 +31,7 @@ public final class VmProgram {
         ICONST("Ik"), DCONST("Dc"), STR("Rs"), NULL("R"), UNIT("R"),
         IMOV("Ii"), DMOV("Dd"), RMOV("Rr"),
         IADD("Iii"), ISUB("Iii"), IMUL("Iii"), IDIV("Iii"), IREM("Iii"), IINC("I"),
-        DADD("Ddd"), DSUB("Ddd"), DMUL("Ddd"), DDIV("Ddd"), DREM("Ddd"), DNEG("Dd"), DCHK("Dd"), I2D("Di"),
+        DADD("Ddd"), DSUB("Ddd"), DMUL("Ddd"), DDIV("Ddd"), DREM("Ddd"), DNEG("Dd"), DCHK("Dd"), DFIN("Dd"), I2D("Di"),
         JMP("t"), JEQ("iit"), JNE("iit"), JLT("iit"), JLE("iit"), JGT("iit"), JGE("iit"),
         DJEQ("ddt"), DJNE("ddt"), DJLT("ddt"), DJLE("ddt"), DJGT("ddt"), DJGE("ddt"),
         JT("it"), JF("it"), JNULL("rt"), JNN("rt"),
