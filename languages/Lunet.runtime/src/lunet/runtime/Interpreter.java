@@ -1954,6 +1954,7 @@ public final class Interpreter {
 
     private static Value compoundValue(Value current, Value value, String operator) {
         if (current instanceof Value.DoubleValue) return doubleOperation(current, value, operator.substring(0, 1));
+        if (operator.equals("+=") && current instanceof Value.StringValue text && value instanceof Value.StringValue more) return text.concat(more);
         int left = integer(current);
         int right = integer(value);
         return switch (operator) {

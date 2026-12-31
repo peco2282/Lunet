@@ -254,7 +254,8 @@ final class SourceBinder {
             elementwise(node, node, declared, value, right, operator.substring(0, 1));
             return;
         }
-        Node number = scalar(isDouble(declared) ? "DoubleType" : "IntType");
+        boolean text = operator.equals("+=") && declared != null && "StringType".equals(declared.kind());
+        Node number = scalar(text ? "StringType" : isDouble(declared) ? "DoubleType" : "IntType");
         require(node, number, declared, "Left side of " + operator);
         require(value, number, expression(value, number, env), "Right side of " + operator);
     }

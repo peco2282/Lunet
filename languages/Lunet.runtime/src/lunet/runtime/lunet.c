@@ -192,6 +192,7 @@ typedef struct {
     uint8_t kind, plain, class_;
     /* of a small page: the size of its objects; of a large object: how many pages; of the rest: where it begins */
     uint32_t number;
+    /* of a large object: its size; of a small page: 2 to the 32 divided by the size of its objects, rounded up */
     uint64_t bytes;
     /* the next page of the same class that is still to be swept, plus one */
     uint32_t next;
@@ -337,7 +338,8 @@ static void mark(uintptr_t word) {
     uint64_t bytes;
     size_t bit;
     if (page->kind == P_SMALL) {
-        uint32_t size = page->number, slot = (uint32_t) (offset & (PAGE - 1)) / size;
+        // a multiplication instead of the division by the size; it is exact below PAGE
+        uint32_t size = page->number, slot = (uint32_t) ((offset & (PAGE - 1)) * page->bytes >> 32);
         if ((slot + 1) * size > PAGE) return;
         bytes = size;
         bit = slot * size / 16;
@@ -365,6 +367,9 @@ static void mark(uintptr_t word) {
             _Exit(1);
         }
     }
+    // fetched while others are looked at, since most of the time goes into waiting for memory
+    __builtin_prefetch(start);
+    if (bytes > 64) __builtin_prefetch(start + 64);
     work[work_count++] = (Work) {start, bytes};
 }
 
@@ -372,9 +377,25 @@ static void mark_words(const void *from, const void *to) {
     for (const uintptr_t *at = from; (const void *) at < to; at++) mark(*at);
 }
 static void drain(void) {
-    while (work_count > 0) {
-        Work item = work[--work_count];
-        mark_words(item.at, item.at + item.bytes);
+    // the last few objects wait here, so that memory has time to deliver them
+    enum { WAITING = 8 };
+    Work next[WAITING] = {{0}};
+    size_t at = 0, empty = 0;
+    while (empty < WAITING) {
+        Work item = next[at];
+        if (work_count > 0) {
+            next[at] = work[--work_count];
+            __builtin_prefetch(next[at].at);
+            empty = 0;
+        } else {
+            next[at].bytes = 0;
+            empty++;
+        }
+        at = (at + 1) % WAITING;
+        if (item.bytes > 0) {
+            mark_words(item.at, item.at + item.bytes);
+            empty = 0;
+        }
     }
 }
 
@@ -422,7 +443,9 @@ COLD static void collect(void) {
     }
     small_hint = large_hint = 0;
     allocated = 0;
-    threshold = live > LEAST ? live : LEAST;
+    // more memory for less marking, as long as there is plenty of it
+    uint64_t room = live < (uint64_t) page_limit << PAGE_BITS >> 3 ? live * 2 : live;
+    threshold = room > LEAST ? room : LEAST;
 #ifdef LUNET_STRESS
     threshold = LEAST;
     for (size_t i = 0; i < page_top; i++) {
@@ -514,7 +537,8 @@ COLD static void *allocate_slowly(int class_, int plain) {
             waiting[plain][class_] = pages[number - 1].next;
         } else {
             size_t at = take_pages(1);
-            pages[at] = (Page) {.kind = P_SMALL, .plain = (uint8_t) plain, .class_ = (uint8_t) class_, .number = size};
+            pages[at] = (Page) {.kind = P_SMALL, .plain = (uint8_t) plain, .class_ = (uint8_t) class_, .number = size,
+                    .bytes = (((uint64_t) 1 << 32) + size - 1) / size};
             number = (uint32_t) at + 1;
         }
         sweeping[plain][class_] = number;
@@ -1296,8 +1320,16 @@ static V field_of(V object, const TypeInfo *type, int i) {
         default: return *(V *) field;
     }
 }
-static int rt_equal(V a, V b) {
-    if (is_int(a) || is_int(b)) return a == b;
+static int equal_slowly(V a, V b);
+INLINE int rt_equal(V a, V b) {
+    if (a == b) return 1;
+    if (is_int(a) || is_int(b)) return 0;
+    // two entries of an enum, the most common case by far
+    if (a->tag != b->tag && kind_of(a) == T_OBJECT && kind_of(b) == T_OBJECT
+            && TYPES[a->tag >> 8].identity != TYPES[b->tag >> 8].identity) return 0;
+    return equal_slowly(a, b);
+}
+static int equal_slowly(V a, V b) {
     if (a->tag == T_STRING && b->tag == T_STRING) return same_text(S(a), S(b));
     if (is_array(a) && is_array(b)) {
         Array *x = A(a), *y = A(b);
@@ -1635,7 +1667,10 @@ static V rt_elementwiseReusing(V left, V right, int32_t operator_, int32_t free_
     Array *room = (free_ & 1) && is_array(left) ? A(left) : (free_ & 2) && is_array(right) ? A(right) : NULL;
     return broadcast(left, rank_of(left), right, rank_of(right), operator_, room);
 }
-static V rt_combine(V left, V right, int32_t operator_) { return rt_elementwise(left, right, operator_); }
+static V rt_combine(V left, V right, int32_t operator_) {
+    if (operator_ == O_ADD && tag_of(left) == T_STRING) return rt_concat(left, right);
+    return rt_elementwise(left, right, operator_);
+}
 
 static Array *filled(V v, const char *operation) {
     Array *a = array(v);

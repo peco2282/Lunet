@@ -1439,3 +1439,13 @@ val d: Any = []
 if [] { print(1) }
 fn e(a: Int?): Int = 1
 print(e([]))
+---
+var s = "a"
+s += 1
+s -= "b"
+s += "b"
+var n = 1
+n += "a"
+class C(var t: String?) { }
+val c = C("a")
+c.t += "b"

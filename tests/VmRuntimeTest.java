@@ -286,6 +286,10 @@ public final class VmRuntimeTest {
         same("val r = taskScope as Int {\nval xs = collect as Array<Int> { for i in 0 ..< 3 { yield i } }\nyield xs.sum() }\nprint(r)");
         same(spin + bad + "val t = async spin()\ncancel t\nprint(bad(0))");
         same("fn f(): Int = taskScope as Int { yield 3 }\nval t = async f()\nprint(await t as Int)");
+        // += on texts, in a variable, a captured one, a field and with a value that changes the variable
+        same("fn f(n: Int): String { var s = \"\"\nval add: (Int) -> String = (i: Int) => { s += i.toString() + \",\"\nreturn s }\nfor i in 0 ..< n { add(i) }\ns += s\nreturn s }\nprint(f(4))\n"
+                + "var g = \"あ\"\nfn grow(): String { g += \"!\"\nreturn g }\ng += grow()\nprint(g)\nprint(grow())\nclass C(var t: String) { }\nval c = C(\"\")\nfor i in 0 ..< 300 { c.t += \"ab\" }\nprint(c.t.length())");
+        same("var s = \"x\".repeat(1000)\nfor i in 0 ..< 20 { s += s }\nprint(s.length())");
     }
 
     private static void cancelled(String source, String expected) {

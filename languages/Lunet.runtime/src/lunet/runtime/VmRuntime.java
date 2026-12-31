@@ -442,6 +442,7 @@ public final class VmRuntime {
 
     /** What `x op= y` does when only running tells whether x is a number or an array. */
     public static Value combine(Value left, Value right, int operator) {
+        if (left instanceof Value.StringValue && OPERATORS[operator].equals("+")) return concat(left, right);
         if (left instanceof Value.IntValue && right instanceof Value.IntValue) {
             int a = unboxInt(left), b = unboxInt(right);
             return boxInt(switch (OPERATORS[operator]) {

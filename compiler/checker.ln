@@ -374,7 +374,8 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             elementwise(node, declared, value, right, operator.removeSuffix("="))?
             return Success(true)
         }
-        val number = simple(isDouble(declared) ? Kind.DoubleType : Kind.IntType)
+        val text = operator == "+=" && declared != null && declared.kind == Kind.StringType
+        val number = simple(text ? Kind.StringType : isDouble(declared) ? Kind.DoubleType : Kind.IntType)
         require(node, number, declared, "Left side of " + operator)?
         return this.fitting(value, number, "Right side of " + operator, scope)
     }

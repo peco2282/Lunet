@@ -93,7 +93,8 @@ public final class SourceParserRuntimeTest {
         fails("val a = 1 + \"x\"", "Left side of + must be String, not Int");
         fails("val a: Int = \"x\"", "Value of 'a' must be Int, not String");
         fails("var a = 1\na = \"x\"", "Value of 'a' must be Int");
-        fails("var a = \"x\"\na += 1", "Left side of += must be Int");
+        fails("var a = \"x\"\na += 1", "Right side of += must be String, not Int");
+        fails("var a = \"x\"\na -= \"y\"", "Left side of -= must be Int");
         fails("var a = 1\na += true", "Right side of +=");
         fails("if 1 { print(1) }", "Condition of if must be Bool");
         fails("while 1 { }", "Condition of while");

@@ -39,3 +39,11 @@ print("abcdef"[1 ..< 3])    //> bc
 print("漢字😀".length())    //> 3
 print('a' + 1)              //> 98
 print(['a', 'z', '\n', '漢'])               //> [97, 122, 10, 28450]
+var grown = "a"
+grown += "b"
+grown += grown
+print(grown)                //> abab
+class Log(var text: String) { fn add(line: String) { this.text += line + ";" } }
+val log = Log("")
+for word in ["x", "y"] { log.add(word) }
+print(log.text)             //> x;y;
