@@ -224,7 +224,7 @@ importすると、そこで宣言している関数名（`max`、`count`、`args
 
 - `stdlib/numeric.ln`: `linspace` `arange` `minimum` `maximum` `clip` `percentile` `covariance` `correlation` `standardize` `fitLine`（最小二乗の直線）、`solve`（連立方程式）`inverse` `det`、`randomUniform(seed, 個数)` `randomNormal(seed, 個数)`、`parseTable(CSVの文字列, 見出しの有無)`、`fail(文)`（エラーで止める）。分散などは要素数で割ります。実行例は`examples/numeric.ln`です。
 - `stdlib/plot.ln`: `lineChart(題, x, y)`と`scatterChart(題, x, y)`がSVGの文字列を返します。保存には`stdlib/files.ln`の`writeFile`と`--allow-files`を使います。実行例は`examples/plot.ln`です。
-- `stdlib/set.ln`: `emptySet<T>()`で`add` `has` `remove` `size`。検索は線形です。実行例は`examples/set.ln`です。
+- `stdlib/set.ln`: `emptySet<T>()`で`add` `has` `remove` `size`。`remove`だけは件数に比例します。実行例は`examples/set.ln`です。
 - `stdlib/std.ln`の`millis()`は経過時間（ミリ秒）で、2回の差を使います。
 
 ## 辞書
@@ -241,7 +241,7 @@ counts.remove("a")
 print(counts.size())         // 0
 ```
 
-`keys`と`values`は追加順の配列です。検索は先頭から順に調べるので、件数が多いと遅くなり、実行ステップの上限に当たります（`--max-steps`で増やします）。実行例は`examples/map.ln`です。
+`keys`は追加順のキーの配列、`values()`は同じ順の値の配列です。検索・追加・上書きの速さは件数にほとんど依存しません。`remove`だけは件数に比例します。実行例は`examples/map.ln`です。
 
 ## ファイルの読み書き
 

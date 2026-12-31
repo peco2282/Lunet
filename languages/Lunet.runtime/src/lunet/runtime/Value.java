@@ -124,12 +124,241 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
         }
     }
 
-    record ArrayValue(List<Value> values) implements Value {
-        public ArrayValue {
-            if (values == null || values.stream().anyMatch(value -> value == null)) {
-                throw new RuntimeError("Missing array element");
+    /**
+     * An immutable array. Ints and Doubles are kept unboxed. Appending may write into the spare room behind this
+     * array, which no other array can see, so building one element at a time does not copy every time.
+     */
+    final class ArrayValue implements Value {
+        /** Exactly one of these is set; only the first {@link #size} elements belong to this array. */
+        final int[] ints;
+        final double[] doubles;
+        final Value[] items;
+        final int size;
+        private final Shared shared;
+
+        /** What arrays that share their storage know about it. */
+        private static final class Shared {
+            int used;
+            Node checkedType;
+            int checkedCount;
+            int uniformCount;
+            long scanned;
+            ArrayIndex index;
+            Shared(int used) { this.used = used; }
+        }
+
+        private ArrayValue(int[] ints, double[] doubles, Value[] items, int size, Shared shared) {
+            this.ints = ints;
+            this.doubles = doubles;
+            this.items = items;
+            this.size = size;
+            this.shared = shared;
+        }
+
+        public ArrayValue(List<Value> values) {
+            if (values == null) throw new RuntimeError("Missing array element");
+            if (values instanceof View view) {
+                ArrayValue same = view.array();
+                ints = same.ints; doubles = same.doubles; items = same.items; size = same.size; shared = same.shared;
+                return;
             }
-            values = List.copyOf(values);
+            Value[] copy = values.toArray(new Value[0]);
+            boolean whole = copy.length > 0, real = whole;
+            for (Value value : copy) {
+                if (value == null) throw new RuntimeError("Missing array element");
+                whole &= value instanceof IntValue;
+                real &= value instanceof DoubleValue;
+            }
+            size = copy.length;
+            shared = new Shared(size);
+            ints = whole ? new int[size] : null;
+            doubles = real ? new double[size] : null;
+            items = whole || real ? null : copy;
+            for (int i = 0; i < size; i++) {
+                if (whole) ints[i] = ((IntValue) copy[i]).value();
+                else if (real) doubles[i] = ((DoubleValue) copy[i]).value();
+            }
+        }
+
+        /** Takes over the given storage; the caller must not change it afterwards. */
+        static ArrayValue of(int[] values) { return new ArrayValue(values, null, null, values.length, new Shared(values.length)); }
+
+        /** As above; every number has to be finite, which is checked, and none may be a negative zero. */
+        static ArrayValue of(double[] values) {
+            for (double value : values) if (!Double.isFinite(value)) throw new RuntimeError("Double overflow");
+            return new ArrayValue(null, values, null, values.length, new Shared(values.length));
+        }
+
+        static ArrayValue of(Value[] values) { return new ArrayValue(null, null, values, values.length, new Shared(values.length)); }
+
+        /** For another thread: the same elements without the shared bookkeeping. */
+        ArrayValue detached() { return new ArrayValue(ints, doubles, items, size, new Shared(Integer.MAX_VALUE)); }
+
+        int size() { return size; }
+
+        Value get(int index) {
+            java.util.Objects.checkIndex(index, size);
+            if (ints != null) return new IntValue(ints[index]);
+            return doubles != null ? new DoubleValue(doubles[index]) : items[index];
+        }
+
+        public List<Value> values() { return new View(this); }
+
+        private Value[] boxed(int capacity) {
+            Value[] copy = new Value[capacity];
+            if (items != null) System.arraycopy(items, 0, copy, 0, size);
+            else for (int i = 0; i < size; i++) copy[i] = get(i);
+            return copy;
+        }
+
+        ArrayValue append(Value value) {
+            if (ints != null && value instanceof IntValue || doubles != null && value instanceof DoubleValue || items != null && size > 0) {
+                int length = ints != null ? ints.length : doubles != null ? doubles.length : items.length;
+                int[] whole = ints;
+                double[] real = doubles;
+                Value[] any = items;
+                Shared room = shared;
+                if (shared.used != size || size == length) {
+                    int capacity = Math.max(8, size + (size >> 1) + 1);
+                    if (whole != null) whole = grow(whole, size, capacity);
+                    else if (real != null) real = grow(real, size, capacity);
+                    else any = boxed(capacity);
+                    // everything known about these elements stays true for a longer array with the same beginning
+                    if (shared.used != size) room = new Shared(size);
+                }
+                if (whole != null) whole[size] = ((IntValue) value).value();
+                else if (real != null) real[size] = ((DoubleValue) value).value();
+                else any[size] = value;
+                room.used = size + 1;
+                return new ArrayValue(whole, real, any, size + 1, room);
+            }
+            Value[] copy = boxed(size + 1);
+            copy[size] = value;
+            return new ArrayValue(java.util.Arrays.asList(copy));
+        }
+
+        private static int[] grow(int[] values, int size, int capacity) {
+            int[] copy = new int[capacity];
+            System.arraycopy(values, 0, copy, 0, size);
+            return copy;
+        }
+
+        private static double[] grow(double[] values, int size, int capacity) {
+            double[] copy = new double[capacity];
+            System.arraycopy(values, 0, copy, 0, size);
+            return copy;
+        }
+
+        ArrayValue updated(int index, Value value) {
+            java.util.Objects.checkIndex(index, size);
+            if (ints != null && value instanceof IntValue number) {
+                int[] copy = java.util.Arrays.copyOf(ints, size);
+                copy[index] = number.value();
+                return of(copy);
+            }
+            if (doubles != null && value instanceof DoubleValue number) {
+                double[] copy = java.util.Arrays.copyOf(doubles, size);
+                copy[index] = number.value();
+                return new ArrayValue(null, copy, null, size, new Shared(size));
+            }
+            Value[] copy = boxed(size);
+            copy[index] = value;
+            return items != null ? of(copy) : new ArrayValue(java.util.Arrays.asList(copy));
+        }
+
+        ArrayValue slice(int from, int to) {
+            java.util.Objects.checkFromToIndex(from, to, size);
+            if (from == 0 && to == size) return this;
+            if (ints != null) return of(java.util.Arrays.copyOfRange(ints, from, to));
+            if (doubles != null) return new ArrayValue(null, java.util.Arrays.copyOfRange(doubles, from, to), null, to - from, new Shared(to - from));
+            return of(java.util.Arrays.copyOfRange(items, from, to));
+        }
+
+        /** The parts one after another. */
+        static ArrayValue concat(List<ArrayValue> parts) {
+            int total = 0;
+            boolean whole = true, real = true;
+            for (ArrayValue part : parts) {
+                total += part.size;
+                if (part.size == 0) continue;
+                whole &= part.ints != null;
+                real &= part.doubles != null;
+            }
+            int at = 0;
+            if (total > 0 && whole) {
+                int[] all = new int[total];
+                for (ArrayValue part : parts) if (part.size > 0) { System.arraycopy(part.ints, 0, all, at, part.size); at += part.size; }
+                return of(all);
+            }
+            if (total > 0 && real) {
+                double[] all = new double[total];
+                for (ArrayValue part : parts) if (part.size > 0) { System.arraycopy(part.doubles, 0, all, at, part.size); at += part.size; }
+                return new ArrayValue(null, all, null, total, new Shared(total));
+            }
+            Value[] all = new Value[total];
+            for (ArrayValue part : parts) {
+                for (int i = 0; i < part.size; i++) all[at + i] = part.get(i);
+                at += part.size;
+            }
+            return of(all);
+        }
+
+        /** Whether every element passes; an answer for one type is remembered, since elements never change. */
+        boolean conforms(Node type, java.util.function.Predicate<Value> test) {
+            if (size == 0) return true;
+            // whether an Int or a Double fits a type does not depend on which number it is
+            if (items == null) return test.test(get(0));
+            boolean known = shared.checkedType == type
+                    || shared.checkedType != null && ObjectSupport.sameType(shared.checkedType, type);
+            for (int i = known ? shared.checkedCount : 0; i < size; i++) if (!test.test(items[i])) return false;
+            if (!known || shared.checkedCount < size) {
+                shared.checkedType = type;
+                shared.checkedCount = size;
+            }
+            return true;
+        }
+
+        /** Whether every element is alike the first one, by a test that never changes its answer. */
+        boolean uniform(java.util.function.BiPredicate<Value, Value> alike) {
+            if (items == null || size == 0) return true;
+            for (int i = shared.uniformCount; i < size; i++) if (!alike.test(items[0], items[i])) return false;
+            shared.uniformCount = Math.max(shared.uniformCount, size);
+            return true;
+        }
+
+        /**
+         * The first position of an equal element, or -1. After some searches an index is built, and arrays made by
+         * appending keep using it. {@code same} must hold only for values that {@link ArrayIndex#hash} treats alike.
+         */
+        int indexOf(Value wanted, java.util.function.BiPredicate<Value, Value> same) {
+            if (ArrayIndex.supports(wanted)) {
+                if (shared.index != null || shared.scanned > 4L * size + 64) {
+                    if (shared.index == null) shared.index = new ArrayIndex();
+                    return shared.index.find(this, wanted, same);
+                }
+                shared.scanned += size;
+            }
+            if (ints != null) {
+                if (wanted instanceof IntValue number) for (int i = 0; i < size; i++) if (ints[i] == number.value()) return i;
+                return -1;
+            }
+            for (int i = 0; i < size; i++) if (same.test(get(i), wanted)) return i;
+            return -1;
+        }
+
+        @Override public boolean equals(Object other) {
+            return other instanceof ArrayValue array && values().equals(array.values());
+        }
+        @Override public int hashCode() { return values().hashCode(); }
+        @Override public String toString() { return "ArrayValue[values=" + values() + "]"; }
+
+        private static final class View extends java.util.AbstractList<Value> implements java.util.RandomAccess {
+            private final ArrayValue array;
+            View(ArrayValue array) { this.array = array; }
+            ArrayValue array() { return array; }
+            @Override public Value get(int index) { return array.get(index); }
+            @Override public int size() { return array.size; }
+            @Override public List<Value> subList(int from, int to) { return array.slice(from, to).values(); }
         }
     }
 

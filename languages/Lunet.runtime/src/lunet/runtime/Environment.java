@@ -48,7 +48,7 @@ public final class Environment {
             return copy;
         }
         Value copy = value;
-        if (value instanceof Value.ArrayValue array) copy = new Value.ArrayValue(array.values().stream().map(v -> snapshotValue(v, envs, copies, depth + 1)).toList());
+        if (value instanceof Value.ArrayValue array) copy = array.items == null ? array.detached() : new Value.ArrayValue(array.values().stream().map(v -> snapshotValue(v, envs, copies, depth + 1)).toList());
         if (value instanceof Value.EnumValue constant) copy = new Value.EnumValue(constant.declaration(), constant.entry(), constant.typeArguments(), constant.fields().stream().map(v -> snapshotValue(v, envs, copies, depth + 1)).toList());
         if (value instanceof Value.RecordValue record) copy = new Value.RecordValue(record.declaration(), record.typeArguments(), record.fields().stream().map(v -> snapshotValue(v, envs, copies, depth + 1)).toList());
         if (value instanceof Value.ResultValue result) copy = new Value.ResultValue(result.success(), snapshotValue(result.value(), envs, copies, depth + 1));

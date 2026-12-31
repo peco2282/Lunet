@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 public final class Interpreter {
     /** The deepest evaluation a host may ask for; .ln programs run with this. */
     public static final int MAX_DEPTH = 10_000;
-    private static final int MAX_ARRAY = 100_000;
+    static final int MAX_ARRAY = 10_000_000;
     /** Depths above this need more Java stack than a thread has by default. */
     private static final int DEFAULT_DEPTH = 128;
     private static final long DEEP_STACK = 512L << 20;
@@ -334,6 +334,13 @@ public final class Interpreter {
     private void tick() {
         if (cancellation != null && cancellation.get() && cleanupDepth == 0) throw new RuntimeError("Task cancelled");
         if (++steps > maxSteps) throw new RuntimeError("Execution step limit exceeded");
+    }
+
+    /** For a loop that runs without interruption: 16 elements count as one step. */
+    private void tick(long elements) {
+        tick();
+        if (steps + elements / 16 > maxSteps) throw new RuntimeError("Execution step limit exceeded");
+        steps += (int) (elements / 16);
     }
 
     private void executeStatement(Node node, Environment env) {
@@ -1784,8 +1791,19 @@ public final class Interpreter {
     /** Applied to a number, or to every number in an array of any depth. */
     private Value numberOperation(Value value, String operation) {
         if (value instanceof Value.ArrayValue items) {
-            tick();
-            return new Value.ArrayValue(items.values().stream().map(v -> numberOperation(v, operation)).toList());
+            tick(items.size());
+            Value.ArrayValue mapped = switch (operation) {
+                case "toDouble" -> NumberArrays.toDoubles(items);
+                case "abs" -> NumberArrays.map(items, Math::abs);
+                case "exp" -> NumberArrays.map(items, Math::exp);
+                case "sin" -> NumberArrays.map(items, Math::sin);
+                case "cos" -> NumberArrays.map(items, Math::cos);
+                case "sqrt" -> NumberArrays.map(items, Interpreter::squareRoot);
+                case "log" -> NumberArrays.map(items, Interpreter::logarithm);
+                default -> null;
+            };
+            return mapped != null ? mapped
+                    : new Value.ArrayValue(items.values().stream().map(v -> numberOperation(v, operation)).toList());
         }
         if ("toDouble".equals(operation)) return new Value.DoubleValue(integer(value));
         if ("abs".equals(operation) && value instanceof Value.IntValue whole) {
@@ -1795,15 +1813,9 @@ public final class Interpreter {
         double number = number(value);
         return switch (operation) {
             case "abs" -> new Value.DoubleValue(Math.abs(number));
-            case "sqrt" -> {
-                if (number < 0) throw new RuntimeError("sqrt requires a non-negative value");
-                yield new Value.DoubleValue(Math.sqrt(number));
-            }
+            case "sqrt" -> new Value.DoubleValue(squareRoot(number));
             case "exp" -> new Value.DoubleValue(Math.exp(number));
-            case "log" -> {
-                if (number <= 0) throw new RuntimeError("log requires a positive value");
-                yield new Value.DoubleValue(Math.log(number));
-            }
+            case "log" -> new Value.DoubleValue(logarithm(number));
             case "sin" -> new Value.DoubleValue(Math.sin(number));
             case "cos" -> new Value.DoubleValue(Math.cos(number));
             case "toInt" -> wholeNumber(number < 0 ? Math.ceil(number) : Math.floor(number));
@@ -1813,6 +1825,16 @@ public final class Interpreter {
             case "round" -> wholeNumber(Math.floor(number + 0.5));
             default -> throw new RuntimeError("Unknown number operation");
         };
+    }
+
+    static double squareRoot(double number) {
+        if (number < 0) throw new RuntimeError("sqrt requires a non-negative value");
+        return Math.sqrt(number);
+    }
+
+    static double logarithm(double number) {
+        if (number <= 0) throw new RuntimeError("log requires a positive value");
+        return Math.log(number);
     }
 
     private static Value wholeNumber(double number) {
@@ -1864,6 +1886,13 @@ public final class Interpreter {
 
     private Value broadcast(Value left, int leftRank, Value right, int rightRank, String operator) {
         if (leftRank == 0 && rightRank == 0) return scalarOperation(left, right, operator);
+        if (leftRank <= 1 && rightRank <= 1) {
+            Value fast = NumberArrays.elementwise(left, right, operator);
+            if (fast != null) {
+                tick(((Value.ArrayValue) fast).size());
+                return fast;
+            }
+        }
         // only the operand with at least as many dimensions is taken apart
         List<Value> first = leftRank >= rightRank ? array(left).values() : null;
         List<Value> second = rightRank >= leftRank ? array(right).values() : null;
@@ -1898,16 +1927,24 @@ public final class Interpreter {
 
     /** The elements in row order; `depth` is the number of array levels the static type says there are. */
     private List<Value> flatten(Value value, int depth) {
-        List<Value> result = new ArrayList<>();
-        flatten(array(value), depth, result);
-        return result;
+        if (depth <= 1) {
+            tick();
+            return array(value).values();
+        }
+        List<Value.ArrayValue> parts = new ArrayList<>();
+        long size = flatten(array(value), depth, parts, 0);
+        tick(size);
+        return Value.ArrayValue.concat(parts).values();
     }
 
-    private void flatten(Value.ArrayValue source, int depth, List<Value> result) {
+    private long flatten(Value.ArrayValue source, int depth, List<Value.ArrayValue> parts, long size) {
         tick();
-        if (depth <= 1) result.addAll(source.values());
-        else for (Value part : source.values()) flatten(array(part), depth - 1, result);
-        if (result.size() > MAX_ARRAY) throw new RuntimeError("Array is too long");
+        if (depth <= 1) {
+            parts.add(source);
+            size += source.size();
+        } else for (Value part : source.values()) size = flatten(array(part), depth - 1, parts, size);
+        if (size > MAX_ARRAY) throw new RuntimeError("Array is too long");
+        return size;
     }
 
     private Value reshapeArray(Node node, Environment env) {
@@ -1948,6 +1985,11 @@ public final class Interpreter {
             for (Value row : rows) result.add(aggregate(array(row).values(), operation, doubles));
         } else {
             for (int column = 0; column < width; column++) {
+                Value.ArrayValue down = NumberArrays.column(rows, column);
+                if (down != null) {
+                    result.add(aggregate(down.values(), operation, doubles));
+                    continue;
+                }
                 List<Value> values = new ArrayList<>(rows.size());
                 for (Value row : rows) values.add(array(row).values().get(column));
                 result.add(aggregate(values, operation, doubles));
@@ -1959,6 +2001,16 @@ public final class Interpreter {
     private Value aggregate(List<Value> values, String operation, boolean doubles) {
         if (values.isEmpty() && !"sum".equals(operation)) {
             throw new RuntimeError(operation + " of an empty array");
+        }
+        Value.ArrayValue plain = new Value.ArrayValue(values);
+        Value fast = NumberArrays.fold(plain, operation);
+        if (fast != null) {
+            tick(values.size());
+            return fast;
+        }
+        if (plain.doubles != null) {
+            tick(values.size());
+            return new Value.DoubleValue(statistic(Arrays.copyOf(plain.doubles, plain.size()), operation));
         }
         if ("mean".equals(operation) || "variance".equals(operation) || "std".equals(operation)
                 || "median".equals(operation)) {
@@ -2078,11 +2130,7 @@ public final class Interpreter {
                 return new Value.IntValue(total);
             }
             case "contains" -> {
-                for (Value item : items) {
-                    tick();
-                    if (equalValues(item, argument, 0)) return new Value.BoolValue(true);
-                }
-                return new Value.BoolValue(false);
+                return new Value.BoolValue(position(array(receiver), argument) >= 0);
             }
             case "take", "drop" -> {
                 // like a slice, but asking for more than there is takes what there is
@@ -2126,6 +2174,8 @@ public final class Interpreter {
                 if ("ArrayType".equals(type.kind())) type = type.child("elementType");
                 Value total = "DoubleType".equals(type.kind())
                         ? new Value.DoubleValue(sum ? 0 : 1) : new Value.IntValue(sum ? 0 : 1);
+                Value.ArrayValue totals = sum ? NumberArrays.cumulative(new Value.ArrayValue(items)) : null;
+                if (totals != null) return totals;
                 List<Value> running = new ArrayList<>(sum ? items.size() : 0);
                 for (Value item : items) {
                     tick();
@@ -2180,16 +2230,30 @@ public final class Interpreter {
     private Value power(Value base, double exponent) {
         tick();
         if (base instanceof Value.ArrayValue items) {
+            Value fast = items.doubles == null ? null : NumberArrays.map(items, number -> powerOf(number, exponent));
+            if (fast != null) {
+                tick(items.size());
+                return fast;
+            }
             return new Value.ArrayValue(items.values().stream().map(item -> power(item, exponent)).toList());
         }
-        double result = Math.pow(number(base), exponent);
+        return new Value.DoubleValue(powerOf(number(base), exponent));
+    }
+
+    static double powerOf(double base, double exponent) {
+        double result = Math.pow(base, exponent);
         if (!Double.isFinite(result)) throw new RuntimeError("Double out of range");
-        return new Value.DoubleValue(result);
+        return result;
     }
 
     private Value columnOfArray(Node node, Environment env) {
         List<Value> rows = array(evaluateExpression(node.child("array"), env)).values();
         int column = integer(evaluateExpression(node.child("value"), env));
+        Value.ArrayValue fast = NumberArrays.column(rows, column);
+        if (fast != null) {
+            tick(rows.size());
+            return fast;
+        }
         List<Value> result = new ArrayList<>(rows.size());
         for (Value row : rows) {
             tick();
@@ -2225,6 +2289,12 @@ public final class Interpreter {
         }
         List<Value> columns = new ArrayList<>(width);
         for (int i = 0; i < width; i++) {
+            Value.ArrayValue fast = NumberArrays.column(rows, i);
+            if (fast != null) {
+                tick(rows.size());
+                columns.add(fast);
+                continue;
+            }
             List<Value> column = new ArrayList<>(rows.size());
             for (Value row : rows) column.add(array(row).values().get(i));
             tick();
@@ -2250,8 +2320,9 @@ public final class Interpreter {
 
     private Value negate(Value value) {
         if (value instanceof Value.ArrayValue items) {
-            tick();
-            return new Value.ArrayValue(items.values().stream().map(this::negate).toList());
+            tick(items.size());
+            Value fast = NumberArrays.map(items, number -> -number);
+            return fast != null ? fast : new Value.ArrayValue(items.values().stream().map(this::negate).toList());
         }
         if (value instanceof Value.DoubleValue number) return new Value.DoubleValue(-number.value());
         return intOperation(0, integer(value), "-");
@@ -2267,8 +2338,9 @@ public final class Interpreter {
 
     private Value toDoubles(Value value) {
         if (value instanceof Value.ArrayValue items) {
-            tick();
-            return new Value.ArrayValue(items.values().stream().map(this::toDoubles).toList());
+            tick(items.size());
+            Value fast = NumberArrays.toDoubles(items);
+            return fast != null ? fast : new Value.ArrayValue(items.values().stream().map(this::toDoubles).toList());
         }
         return new Value.DoubleValue(integer(value));
     }
@@ -2289,6 +2361,11 @@ public final class Interpreter {
         List<Value> other = array(evaluateExpression(node.child("other"), env)).values();
         Node result = require(node.child("resultType"), "dot result type");
         if (!"ArrayType".equals(result.kind())) return dot(source, other, result);
+        Value.ArrayValue product = NumberArrays.product(source, other);
+        if (product != null) {
+            tick((long) source.size() * other.size() * array(other.get(0)).size());
+            return product;
+        }
         // a matrix product: each row of the left with each column of the right
         int width = other.isEmpty() ? 0 : array(other.get(0)).values().size();
         List<Value> rows = new ArrayList<>();
@@ -2311,6 +2388,11 @@ public final class Interpreter {
 
     private Value dot(List<Value> left, List<Value> right, Node type) {
         if (left.size() != right.size()) throw new RuntimeError("Array lengths differ");
+        Value fast = NumberArrays.dot(new Value.ArrayValue(left), new Value.ArrayValue(right));
+        if (fast != null) {
+            tick(left.size());
+            return fast;
+        }
         Value total = "DoubleType".equals(type.kind()) ? new Value.DoubleValue(0) : new Value.IntValue(0);
         for (int i = 0; i < left.size(); i++) {
             tick();
@@ -2358,6 +2440,13 @@ public final class Interpreter {
         }
         if (container instanceof Value.ArrayValue array) {
             List<Value> values = array.values();
+            // a search in an array whose elements are all alike, for one more of them, needs no closer look
+            boolean alike = !values.isEmpty() && plainKind(item) && sameRuntimeType(array.get(0), item)
+                    && array.uniform(Interpreter::sameRuntimeType);
+            if (alike) {
+                tick();
+                return new Value.BoolValue(array.indexOf(item, Interpreter::sameValue) >= 0);
+            }
             if (!values.isEmpty() && !hasBroadElementType(node.child("left"), env, 0)) {
                 List<Value> compared = new ArrayList<>(values);
                 compared.add(item);
@@ -2377,6 +2466,22 @@ public final class Interpreter {
             return new Value.BoolValue(false);
         }
         throw new RuntimeError("Membership requires Array or range");
+    }
+
+    /** Neither absent nor a container, so that being alike the first element means being alike every other one. */
+    private static boolean plainKind(Value value) {
+        return value instanceof Value.IntValue || value instanceof Value.DoubleValue || value instanceof Value.StringValue
+                || value instanceof Value.BoolValue || value instanceof Value.RecordValue || value instanceof Value.EnumValue;
+    }
+
+    /** The first position of an equal element, or -1. */
+    private int position(Value.ArrayValue source, Value wanted) {
+        tick();
+        if (wanted instanceof Value.NullValue) {
+            for (int i = 0; i < source.size(); i++) if (equalValues(source.get(i), wanted, 0)) return i;
+            return -1;
+        }
+        return source.indexOf(wanted, (left, right) -> equalValues(left, right, 0));
     }
 
     private static boolean sameValue(Value left, Value right) {
@@ -2515,12 +2620,12 @@ public final class Interpreter {
         Value.ArrayValue array = array(source);
         if (position instanceof Value.RangeValue range) {
             checkRange(range, array.values().size());
-            for (int i = range.start(); i < range.end(); i += 16) tick();
-            return new Value.ArrayValue(array.values().subList(range.start(), range.end()));
+            tick(range.end() - range.start());
+            return array.slice(range.start(), range.end());
         }
         int index = integer(position);
-        if (index < 0 || index >= array.values().size()) throw new RuntimeError("Array index out of bounds");
-        return array.values().get(index);
+        if (index < 0 || index >= array.size()) throw new RuntimeError("Array index out of bounds");
+        return array.get(index);
     }
 
     private static void checkRange(Value.RangeValue range, int size) {
@@ -2589,21 +2694,21 @@ public final class Interpreter {
 
     private Value distinctArray(Node node, Environment env) {
         Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
-        List<Value> result = new ArrayList<>();
+        Value.ArrayValue result = new Value.ArrayValue(List.of());
         for (Value candidate : source.values()) {
             tick();
-            boolean found = false;
-            for (Value existing : result) {
-                tick();
-                if (sameValue(candidate, existing)) { found = true; break; }
-            }
-            if (!found) result.add(candidate);
+            if (result.indexOf(candidate, Interpreter::sameValue) < 0) result = result.append(candidate);
         }
-        return new Value.ArrayValue(result);
+        return result;
     }
 
     private Value sortedArray(Node node, Environment env) {
         Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
+        Value.ArrayValue fast = NumberArrays.sorted(source);
+        if (fast != null) {
+            tick(source.size());
+            return fast;
+        }
         List<Value> result = new ArrayList<>(source.values());
         for (Value value : result) {
             tick();
@@ -2720,20 +2825,24 @@ public final class Interpreter {
 
     /** Arrays stay immutable: each of these makes a new one. Only .ln programs have them. */
     private Value growArray(Node node, Environment env) {
-        List<Value> source = array(evaluateExpression(node.child("array"), env)).values();
-        List<Value> result = new ArrayList<>(source);
+        Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
         if ("ArrayConcat".equals(node.kind())) {
-            result.addAll(array(evaluateExpression(node.child("other"), env)).values());
-        } else if ("ArrayUpdated".equals(node.kind())) {
-            int index = integer(evaluateExpression(node.child("index"), env));
-            if (index < 0 || index >= result.size()) throw new RuntimeError("Array index out of bounds: " + index);
-            result.set(index, evaluateExpression(node.child("value"), env));
-        } else {
-            result.add(evaluateExpression(node.child("value"), env));
+            Value.ArrayValue other = array(evaluateExpression(node.child("other"), env));
+            if ((long) source.size() + other.size() > MAX_ARRAY) throw new RuntimeError("Array is too long");
+            tick(source.size() + other.size());
+            return Value.ArrayValue.concat(List.of(source, other));
         }
-        if (result.size() > MAX_ARRAY) throw new RuntimeError("Array is too long");
-        for (int i = 0; i < result.size(); i += 16) tick();
-        return new Value.ArrayValue(result);
+        if ("ArrayUpdated".equals(node.kind())) {
+            int index = integer(evaluateExpression(node.child("index"), env));
+            if (index < 0 || index >= source.size()) throw new RuntimeError("Array index out of bounds: " + index);
+            Value value = evaluateExpression(node.child("value"), env);
+            tick(source.size());
+            return source.updated(index, value);
+        }
+        Value value = evaluateExpression(node.child("value"), env);
+        if (source.size() >= MAX_ARRAY) throw new RuntimeError("Array is too long");
+        tick();
+        return source.append(value);
     }
 
     private Value sliceArray(Node node, Environment env) {
@@ -2747,14 +2856,9 @@ public final class Interpreter {
         return new Value.ArrayValue(source.subList(start, end));
     }
 
-    /** The first position of an equal element, or -1. */
     private Value indexInArray(Node node, Environment env) {
-        List<Value> source = array(evaluateExpression(node.child("array"), env)).values();
-        Value wanted = evaluateExpression(node.child("value"), env);
-        for (int i = 0; i < source.size(); i++) {
-            if (equalValues(source.get(i), wanted, 0)) return new Value.IntValue(i);
-        }
-        return new Value.IntValue(-1);
+        Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
+        return new Value.IntValue(position(source, evaluateExpression(node.child("value"), env)));
     }
 
     private Value reverseArray(Node node, Environment env) {
@@ -2964,8 +3068,8 @@ public final class Interpreter {
             case "BoolType" -> value instanceof Value.BoolValue;
             case "EnumType" -> value instanceof Value.EnumValue constant && constant.declaration() == type.target()
                     && sameArguments(constant.typeArguments(), type.children("typeArguments"));
-            case "ArrayType" -> value instanceof Value.ArrayValue array && array.values().stream()
-                    .allMatch(element -> matchesType(typeChild(type), element));
+            case "ArrayType" -> value instanceof Value.ArrayValue array
+                    && array.conforms(typeChild(type), element -> matchesType(typeChild(type), element));
             case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
                     && ObjectSupport.conforms(type.target(), record.typeArguments(), type.children("typeArguments"));
             case "NullableType" -> value instanceof Value.NullValue nullValue
@@ -3000,7 +3104,7 @@ public final class Interpreter {
             case "EnumType" -> value instanceof Value.EnumValue constant && constant.declaration() == type.target()
                     && sameArguments(constant.typeArguments(), type.children("typeArguments"));
             case "ArrayType" -> value instanceof Value.ArrayValue array
-                    && array.values().stream().allMatch(element -> matchesType(typeChild(type), element));
+                    && array.conforms(typeChild(type), element -> matchesType(typeChild(type), element));
             case "RecordType" -> value instanceof Value.RecordValue record && record.declaration() == type.target()
                     && ObjectSupport.conforms(type.target(), record.typeArguments(), type.children("typeArguments"));
             case "NullableType" -> value instanceof Value.NullValue nullValue

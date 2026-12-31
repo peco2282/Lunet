@@ -233,18 +233,20 @@ public final class NativeLibrary {
     }
 
     private static int checkSize(long size) {
-        if (size < 0 || size > 100_000) throw new RuntimeError("Array size out of range: " + size);
+        if (size < 0 || size > Interpreter.MAX_ARRAY) throw new RuntimeError("Array size out of range: " + size);
         return (int) size;
     }
 
     private static Value filled(int size, Value value) {
-        return new Value.ArrayValue(Collections.nCopies(checkSize(size), value));
+        double[] values = new double[checkSize(size)];
+        java.util.Arrays.fill(values, ((Value.DoubleValue) value).value());
+        return Value.ArrayValue.of(values);
     }
 
     private static Value doubles(int size, java.util.function.DoubleSupplier next) {
-        java.util.ArrayList<Value> values = new java.util.ArrayList<>(checkSize(size));
-        for (int at = 0; at < size; at++) values.add(new Value.DoubleValue(next.getAsDouble()));
-        return new Value.ArrayValue(values);
+        double[] values = new double[checkSize(size)];
+        for (int at = 0; at < size; at++) values[at] = next.getAsDouble() + 0.0;
+        return Value.ArrayValue.of(values);
     }
 
     private static final int MAX_INPUT = 1 << 20;

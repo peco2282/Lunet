@@ -1,0 +1,232 @@
+package lunet.runtime;
+
+import java.util.List;
+import java.util.function.DoubleBinaryOperator;
+import java.util.function.DoubleUnaryOperator;
+
+/** Loops over unboxed arrays. Each answers null when the operands are not of the kind it handles. */
+final class NumberArrays {
+    private static final Value TRUE = new Value.BoolValue(true), FALSE = new Value.BoolValue(false);
+
+    private NumberArrays() {}
+
+    /** One-dimensional operands, either of which may be a single number that is repeated. */
+    static Value.ArrayValue elementwise(Value left, Value right, String operator) {
+        if (doubles(left) != null && doubles(right) != null) {
+            double[] a = doubles(left), b = doubles(right);
+            int n = length(left, right), stepA = size(left) == 1 ? 0 : 1, stepB = size(right) == 1 ? 0 : 1;
+            return switch (operator) {
+                case "+" -> {
+                    double[] out = new double[n];
+                    for (int i = 0; i < n; i++) out[i] = a[i * stepA] + b[i * stepB] + 0.0;
+                    yield Value.ArrayValue.of(out);
+                }
+                case "-" -> {
+                    double[] out = new double[n];
+                    for (int i = 0; i < n; i++) out[i] = a[i * stepA] - b[i * stepB] + 0.0;
+                    yield Value.ArrayValue.of(out);
+                }
+                case "*" -> {
+                    double[] out = new double[n];
+                    for (int i = 0; i < n; i++) out[i] = a[i * stepA] * b[i * stepB] + 0.0;
+                    yield Value.ArrayValue.of(out);
+                }
+                case "/", "%" -> {
+                    double[] out = new double[n];
+                    boolean divide = operator.equals("/");
+                    for (int i = 0; i < n; i++) {
+                        double divisor = b[i * stepB];
+                        if (divisor == 0) throw new RuntimeError(divide ? "Division by zero" : "Remainder by zero");
+                        out[i] = (divide ? a[i * stepA] / divisor : a[i * stepA] % divisor) + 0.0;
+                    }
+                    yield Value.ArrayValue.of(out);
+                }
+                case "==", "!=", "<", "<=", ">", ">=" -> {
+                    Value[] out = new Value[n];
+                    for (int i = 0; i < n; i++) out[i] = holds(operator, Double.compare(a[i * stepA], b[i * stepB]));
+                    yield Value.ArrayValue.of(out);
+                }
+                default -> null;
+            };
+        }
+        if (ints(left) != null && ints(right) != null) {
+            int[] a = ints(left), b = ints(right);
+            int n = length(left, right), stepA = size(left) == 1 ? 0 : 1, stepB = size(right) == 1 ? 0 : 1;
+            switch (operator) {
+                case "+", "-", "*" -> {
+                    int[] out = new int[n];
+                    char sign = operator.charAt(0);
+                    for (int i = 0; i < n; i++) {
+                        long x = a[i * stepA], y = b[i * stepB];
+                        long exact = sign == '+' ? x + y : sign == '-' ? x - y : x * y;
+                        if ((int) exact != exact) throw new RuntimeError("Int overflow");
+                        out[i] = (int) exact;
+                    }
+                    return Value.ArrayValue.of(out);
+                }
+                case "==", "!=", "<", "<=", ">", ">=" -> {
+                    Value[] out = new Value[n];
+                    for (int i = 0; i < n; i++) out[i] = holds(operator, Integer.compare(a[i * stepA], b[i * stepB]));
+                    return Value.ArrayValue.of(out);
+                }
+                default -> { return null; }
+            }
+        }
+        return null;
+    }
+
+    private static Value holds(String operator, int order) {
+        return switch (operator) {
+            case "==" -> order == 0;
+            case "!=" -> order != 0;
+            case "<" -> order < 0;
+            case "<=" -> order <= 0;
+            case ">" -> order > 0;
+            default -> order >= 0;
+        } ? TRUE : FALSE;
+    }
+
+    private static double[] doubles(Value value) {
+        if (value instanceof Value.ArrayValue array) return array.doubles;
+        return value instanceof Value.DoubleValue number ? new double[] {number.value()} : null;
+    }
+
+    private static int[] ints(Value value) {
+        if (value instanceof Value.ArrayValue array) return array.ints;
+        return value instanceof Value.IntValue number ? new int[] {number.value()} : null;
+    }
+
+    private static int size(Value value) { return value instanceof Value.ArrayValue array ? array.size() : 1; }
+
+    private static int length(Value left, Value right) {
+        int a = size(left), b = size(right);
+        if (a == b || b == 1) return a;
+        if (a == 1) return b;
+        throw new RuntimeError("Array lengths differ: " + a + " and " + b);
+    }
+
+    static Value.ArrayValue map(Value.ArrayValue source, DoubleUnaryOperator operation) {
+        if (source.doubles == null) return null;
+        double[] out = new double[source.size()];
+        for (int i = 0; i < out.length; i++) out[i] = operation.applyAsDouble(source.doubles[i]) + 0.0;
+        return Value.ArrayValue.of(out);
+    }
+
+    static Value.ArrayValue toDoubles(Value.ArrayValue source) {
+        if (source.ints == null) return null;
+        double[] out = new double[source.size()];
+        for (int i = 0; i < out.length; i++) out[i] = source.ints[i];
+        return Value.ArrayValue.of(out);
+    }
+
+    /** sum, min or max of a non-empty array. */
+    static Value fold(Value.ArrayValue source, String operation) {
+        int n = source.size();
+        if (n == 0) return null;
+        if (source.doubles != null) {
+            DoubleBinaryOperator step = switch (operation) {
+                case "sum" -> Double::sum;
+                case "min" -> Math::min;
+                case "max" -> Math::max;
+                default -> null;
+            };
+            if (step == null) return null;
+            double total = source.doubles[0];
+            for (int i = 1; i < n; i++) total = step.applyAsDouble(total, source.doubles[i]);
+            return new Value.DoubleValue(total);
+        }
+        if (source.ints == null) return null;
+        int best = source.ints[0];
+        switch (operation) {
+            case "sum" -> {
+                for (int i = 1; i < n; i++) {
+                    long exact = (long) best + source.ints[i];
+                    if ((int) exact != exact) throw new RuntimeError("Int overflow");
+                    best = (int) exact;
+                }
+            }
+            case "min" -> { for (int i = 1; i < n; i++) best = Math.min(best, source.ints[i]); }
+            case "max" -> { for (int i = 1; i < n; i++) best = Math.max(best, source.ints[i]); }
+            default -> { return null; }
+        }
+        return new Value.IntValue(best);
+    }
+
+    static Value dot(Value.ArrayValue left, Value.ArrayValue right) {
+        int n = left.size();
+        if (n == 0 || n != right.size()) return null;
+        if (left.doubles != null && right.doubles != null) {
+            double total = 0;
+            for (int i = 0; i < n; i++) total += left.doubles[i] * right.doubles[i];
+            return new Value.DoubleValue(total);
+        }
+        if (left.ints == null || right.ints == null) return null;
+        int total = 0;
+        for (int i = 0; i < n; i++) {
+            long product = (long) left.ints[i] * right.ints[i];
+            if ((int) product != product || (int) (total + product) != total + product) throw new RuntimeError("Int overflow");
+            total += (int) product;
+        }
+        return new Value.IntValue(total);
+    }
+
+    /** Rows of the same length that all hold Doubles, or null. */
+    private static double[][] matrix(List<Value> rows) {
+        double[][] result = new double[rows.size()][];
+        for (int i = 0; i < result.length; i++) {
+            if (!(rows.get(i) instanceof Value.ArrayValue row) || row.doubles == null) return null;
+            if (i > 0 && row.size() != ((Value.ArrayValue) rows.get(0)).size()) return null;
+            result[i] = row.doubles;
+        }
+        return result;
+    }
+
+    static Value.ArrayValue product(List<Value> left, List<Value> right) {
+        if (left.isEmpty() || right.isEmpty()) return null;
+        double[][] a = matrix(left), b = matrix(right);
+        if (a == null || b == null || ((Value.ArrayValue) left.get(0)).size() != b.length) return null;
+        int width = ((Value.ArrayValue) right.get(0)).size();
+        Value[] rows = new Value[a.length];
+        for (int row = 0; row < a.length; row++) {
+            double[] out = new double[width];
+            for (int k = 0; k < b.length; k++) {
+                double factor = a[row][k];
+                double[] line = b[k];
+                for (int column = 0; column < width; column++) out[column] += factor * line[column];
+            }
+            for (int column = 0; column < width; column++) out[column] += 0.0;
+            rows[row] = Value.ArrayValue.of(out);
+        }
+        return Value.ArrayValue.of(rows);
+    }
+
+    static Value.ArrayValue column(List<Value> rows, int column) {
+        double[] out = new double[rows.size()];
+        for (int i = 0; i < out.length; i++) {
+            if (!(rows.get(i) instanceof Value.ArrayValue row) || row.doubles == null || column < 0 || column >= row.size()) return null;
+            out[i] = row.doubles[column];
+        }
+        return out.length == 0 ? null : Value.ArrayValue.of(out);
+    }
+
+    static Value.ArrayValue sorted(Value.ArrayValue source) {
+        if (source.ints != null) {
+            int[] out = java.util.Arrays.copyOf(source.ints, source.size());
+            java.util.Arrays.sort(out);
+            return Value.ArrayValue.of(out);
+        }
+        if (source.doubles == null) return null;
+        double[] out = java.util.Arrays.copyOf(source.doubles, source.size());
+        java.util.Arrays.sort(out);
+        return Value.ArrayValue.of(out);
+    }
+
+    /** Running totals. */
+    static Value.ArrayValue cumulative(Value.ArrayValue source) {
+        if (source.doubles == null) return null;
+        double[] out = new double[source.size()];
+        double total = 0;
+        for (int i = 0; i < out.length; i++) out[i] = total += source.doubles[i];
+        return Value.ArrayValue.of(out);
+    }
+}

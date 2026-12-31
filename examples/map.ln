@@ -6,7 +6,7 @@ for word in "a b a c a b".split(" ") {
     counts.put(word, (counts.get(word) ?: 0) + 1)
 }
 print(counts.keys)
-print(counts.values)
+print(counts.values())
 print(counts.size())
 print(counts.has("c"))
 print(counts.get("zz"))

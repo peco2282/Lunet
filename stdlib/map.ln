@@ -1,17 +1,21 @@
-// キーと値の対応表。順序は追加順で、検索は先頭から順に調べます（件数に比例して遅くなります）。
+// キーと値の対応表。順序は追加順です。検索・追加・上書きの速さは件数にほとんど依存しません。
 
-class Map<K, V>(var keys: Array<K>, var values: Array<V>) {
+/** 値の入れ物。上書きのたびに配列を作り直さないために使います */
+class MapCell<V>(var value: V) {
+}
+
+class Map<K, V>(var keys: Array<K>, var cells: Array<MapCell<V>>) {
     fn size(): Int = this.keys.length
 
-    fn has(key: K): Bool = key in this.keys
+    fn has(key: K): Bool = this.keys.contains(key)
 
-    fn position(key: K): Int {
-        for i in 0 ..< this.keys.length {
-            if this.keys[i] == key {
-                return i
-            }
+    fn position(key: K): Int = this.keys.indexOf(key)
+
+    /** 値だけを追加順に並べた配列 */
+    fn values(): Array<V> = collect as Array<V> {
+        for cell in this.cells {
+            yield cell.value
         }
-        return -1
     }
 
     fn get(key: K): V? {
@@ -19,39 +23,30 @@ class Map<K, V>(var keys: Array<K>, var values: Array<V>) {
         if at < 0 {
             return null as V?
         }
-        return this.values[at]
+        return this.cells[at].value
     }
 
     fn put(key: K, value: V): Int {
         val at = this.position(key)
         if at < 0 {
             this.keys = this.keys.append(key)
-            this.values = this.values.append(value)
+            this.cells = this.cells.append(MapCell<V>(value))
         } else {
-            this.values = this.values.updated(at, value)
+            val cell = this.cells[at]
+            cell.value = value
         }
         return this.size()
     }
 
+    /** 削除だけは件数に比例します */
     fn remove(key: K): Bool {
         val at = this.position(key)
         if at < 0 {
             return false
         }
-        this.keys = collect as Array<K> {
-            for i in 0 ..< this.keys.length {
-                if i != at {
-                    yield this.keys[i]
-                }
-            }
-        }
-        this.values = collect as Array<V> {
-            for i in 0 ..< this.values.length {
-                if i != at {
-                    yield this.values[i]
-                }
-            }
-        }
+        val size = this.keys.length
+        this.keys = this.keys[0 ..< at].concat(this.keys[at + 1 ..< size])
+        this.cells = this.cells[0 ..< at].concat(this.cells[at + 1 ..< size])
         return true
     }
 }
