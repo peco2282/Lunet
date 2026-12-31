@@ -1485,7 +1485,15 @@ public final class VmCompiler {
 
         private Operand elementwise(Node node, String operator) {
             List<Operand> sides = expressions(List.of(node.child("left"), node.child("right")));
-            return rt("elementwise", boxed(sides.get(0)), boxed(sides.get(1)), constant(VmRuntime.operator(operator)));
+            int free = (fresh(node.child("left")) ? 1 : 0) + (fresh(node.child("right")) ? 2 : 0);
+            Operand left = boxed(sides.get(0)), right = boxed(sides.get(1)), sign = constant(VmRuntime.operator(operator));
+            return free == 0 ? rt("elementwise", left, right, sign) : rt("elementwiseReusing", left, right, sign, constant(free));
+        }
+
+        /** Whether the node makes a new array that only the expression around it sees. */
+        private boolean fresh(Node node) {
+            return isArray(node) && ("ArrayMap".equals(node.kind())
+                    || "BinaryExpression".equals(node.kind()) && !"%".equals(node.property("operator")));
         }
 
         private Operand numberOperation(Node node) {

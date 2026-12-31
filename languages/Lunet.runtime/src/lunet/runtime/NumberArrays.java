@@ -12,32 +12,41 @@ final class NumberArrays {
 
     /** One-dimensional operands, either of which may be a single number that is repeated. */
     static Value.ArrayValue elementwise(Value left, Value right, String operator) {
+        return elementwise(left, right, operator, null);
+    }
+
+    /** The result goes into the given array if that has the right size and kind; it may be one of the operands. */
+    static Value.ArrayValue elementwise(Value left, Value right, String operator, Value.ArrayValue room) {
         if (doubles(left) != null && doubles(right) != null) {
             double[] a = doubles(left), b = doubles(right);
             int n = length(left, right), stepA = size(left) == 1 ? 0 : 1, stepB = size(right) == 1 ? 0 : 1;
             return switch (operator) {
-                case "+" -> {
-                    double[] out = new double[n];
-                    for (int i = 0; i < n; i++) out[i] = a[i * stepA] + b[i * stepB] + 0.0;
-                    yield Value.ArrayValue.of(out);
+                case "+", "-", "*", "/" -> {
+                    boolean reuse = room != null && room.doubles != null && room.size == n
+                            // the divisors are needed again to explain an error
+                            && !(operator.equals("/") && room == right);
+                    double[] out = reuse ? room.doubles : new double[n];
+                    // in pieces that stay in the cache for the check
+                    for (int from = 0; from < n; from += PIECE) {
+                        int to = Math.min(n, from + PIECE);
+                        if (stepA == 0) numberFirst(out, a[0], b, stepB, from, to, operator);
+                        else if (stepB == 0) numberLast(out, a, b[0], from, to, operator);
+                        else both(out, a, b, from, to, operator);
+                        if (finite(out, from, to)) continue;
+                        // x / 0 is never finite
+                        for (int i = 0; operator.equals("/") && i < (stepB == 0 ? 1 : n); i++) {
+                            if (b[i] == 0) throw new RuntimeError("Division by zero");
+                        }
+                        throw new RuntimeError("Double overflow");
+                    }
+                    yield reuse ? room : Value.ArrayValue.prefix(null, out, null, n);
                 }
-                case "-" -> {
+                case "%" -> {
                     double[] out = new double[n];
-                    for (int i = 0; i < n; i++) out[i] = a[i * stepA] - b[i * stepB] + 0.0;
-                    yield Value.ArrayValue.of(out);
-                }
-                case "*" -> {
-                    double[] out = new double[n];
-                    for (int i = 0; i < n; i++) out[i] = a[i * stepA] * b[i * stepB] + 0.0;
-                    yield Value.ArrayValue.of(out);
-                }
-                case "/", "%" -> {
-                    double[] out = new double[n];
-                    boolean divide = operator.equals("/");
                     for (int i = 0; i < n; i++) {
                         double divisor = b[i * stepB];
-                        if (divisor == 0) throw new RuntimeError(divide ? "Division by zero" : "Remainder by zero");
-                        out[i] = (divide ? a[i * stepA] / divisor : a[i * stepA] % divisor) + 0.0;
+                        if (divisor == 0) throw new RuntimeError("Remainder by zero");
+                        out[i] = a[i * stepA] % divisor + 0.0;
                     }
                     yield Value.ArrayValue.of(out);
                 }
@@ -73,6 +82,60 @@ final class NumberArrays {
             }
         }
         return null;
+    }
+
+    private static final int PIECE = 1024;
+
+    // One plain loop for each case: the JIT turns these into vector instructions, which it does not for a general one.
+    // Adding 0.0 makes a negative zero positive.
+
+    private static void both(double[] out, double[] a, double[] b, int from, int to, String operator) {
+        switch (operator) {
+            case "+" -> { for (int i = from; i < to; i++) out[i] = a[i] + b[i] + 0.0; }
+            case "-" -> { for (int i = from; i < to; i++) out[i] = a[i] - b[i] + 0.0; }
+            case "*" -> { for (int i = from; i < to; i++) out[i] = a[i] * b[i] + 0.0; }
+            default -> { for (int i = from; i < to; i++) out[i] = a[i] / b[i] + 0.0; }
+        }
+    }
+
+    private static void numberLast(double[] out, double[] a, double b, int from, int to, String operator) {
+        switch (operator) {
+            case "+" -> { for (int i = from; i < to; i++) out[i] = a[i] + b + 0.0; }
+            case "-" -> { for (int i = from; i < to; i++) out[i] = a[i] - b + 0.0; }
+            case "*" -> { for (int i = from; i < to; i++) out[i] = a[i] * b + 0.0; }
+            default -> { for (int i = from; i < to; i++) out[i] = a[i] / b + 0.0; }
+        }
+    }
+
+    private static void numberFirst(double[] out, double a, double[] b, int stepB, int from, int to, String operator) {
+        if (stepB == 0) {
+            // two single numbers, at least one of them in an array
+            both(out, new double[] {a}, b, 0, 1, operator);
+            return;
+        }
+        switch (operator) {
+            case "+" -> { for (int i = from; i < to; i++) out[i] = a + b[i] + 0.0; }
+            case "-" -> { for (int i = from; i < to; i++) out[i] = a - b[i] + 0.0; }
+            case "*" -> { for (int i = from; i < to; i++) out[i] = a * b[i] + 0.0; }
+            default -> { for (int i = from; i < to; i++) out[i] = a / b[i] + 0.0; }
+        }
+    }
+
+    /** Whether all numbers are finite; zero times anything else is not zero. */
+    private static boolean finite(double[] values, int from, int to) {
+        double a = 0, b = 0, c = 0, d = 0;
+        int i = from;
+        for (; i + 7 < to; i += 8) {
+            a += (values[i] + values[i + 1]) * 0.0;
+            b += (values[i + 2] + values[i + 3]) * 0.0;
+            c += (values[i + 4] + values[i + 5]) * 0.0;
+            d += (values[i + 6] + values[i + 7]) * 0.0;
+        }
+        for (; i < to; i++) a += values[i] * 0.0;
+        if (a + b + c + d == 0) return true;
+        // two finite numbers may have added up to an infinite one
+        for (i = from; i < to; i++) if (!Double.isFinite(values[i])) return false;
+        return true;
     }
 
     private static Value holds(String operator, int order) {

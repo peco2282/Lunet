@@ -297,6 +297,19 @@ public final class VmRuntime {
         return array.updated(index, element);
     }
 
+    /** The same for operands of which some are results that nothing else uses: bit 0 for the left one, bit 1 for the right one. */
+    public static Value elementwiseReusing(Value left, Value right, int operator, int free) {
+        if (vector(left) && vector(right)) {
+            Value room = (free & 1) != 0 && left instanceof Value.ArrayValue ? left : (free & 2) != 0 ? right : null;
+            Value fast = NumberArrays.elementwise(left, right, OPERATORS[operator], room instanceof Value.ArrayValue array ? array : null);
+            if (fast != null) return fast;
+        }
+        return elementwise(left, right, operator);
+    }
+    private static boolean vector(Value value) {
+        return value instanceof Value.DoubleValue || value instanceof Value.ArrayValue array && array.doubles != null && array.size > 0;
+    }
+
     private static final String[] OPERATORS = {"+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "&", "|"};
     static int operator(String text) {
         for (int i = 0; i < OPERATORS.length; i++) if (OPERATORS[i].equals(text)) return i;

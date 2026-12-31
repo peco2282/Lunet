@@ -42,6 +42,10 @@ public final class VmRuntimeTest {
         same("print(1 < 2 && 2.0 >= 2.0 || !(\"a\" == \"b\"))\nprint(\"a\" < \"b\")\nprint([1, 2] == [1, 2])");
         same("print([1, 2, 3] * 2 + 1)\nprint([1.0, 2.0] / [4.0, 8.0])\nprint([1, 5] > 2)\nprint([[1, 2], [3, 4]] * [10, 100])");
         same("print([1, 2] + [1, 2, 3])");
+        same("val a = [1.0, 2.0, 3.0]\nval b = a * 2.0 + a\nprint(b)\nprint((a + 1.0) / (a - 0.5))\nprint(1.0 - (a + a) * (a + 1.0))\nprint(a)\nprint([1.0] - (a * 2.0))\nprint((a * [2.0]) - 1.0)");
+        same("val a = [1.0, 2.0]\nprint((a + 1.0) / (a - 1.0))");
+        same("val a = [1.0e200, 2.0]\nprint((a + 1.0) * (a - 1.0))");
+        same("val a = [1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308]\nprint(a * 1.0)\nprint(-1.0 * (a * 0.0))");
     }
 
     private static void control() {
