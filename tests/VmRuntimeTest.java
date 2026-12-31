@@ -17,6 +17,8 @@ public final class VmRuntimeTest {
     private static int checks;
     /** When set, the programs are only put here instead of being compared. */
     static List<String> collected;
+    /** How the output begins of those programs whose whole output depends on time. */
+    static final java.util.Map<String, String> beginnings = new java.util.HashMap<>();
 
     public static void main(String[] args) throws Exception {
         numbers();
@@ -256,7 +258,7 @@ public final class VmRuntimeTest {
         // where the cancellation finds the task is a matter of time
         cancelled(spin + "val t = async spin()\ncancel t\nprint(await t as Int)", "! Task cancelled");
         same("fn spin(n: Int): Int = n == 0 ? 1 : spin(n - 1)\nfn long(): Int {\nwhile true { spin(10) }\nreturn 1 }\nval t = async long()\ncancel t\nprint(\"end\")");
-        cancelled(spin + "fn tidy(): Int {\ndefer {\nvar n = 0\nfor i in 0 ..< 1000 { n += i }\nprint(n) }\nreturn spin() }\nval t = async tidy()\nvar n = 0\nfor i in 0 ..< 20000000 { n = (n + i) % 7 }\ncancel t", "499500");
+        cancelled(spin + "fn tidy(): Int {\ndefer {\nvar n = 0\nfor i in 0 ..< 1000 { n += i }\nprint(n) }\nreturn spin() }\nval t = async tidy()\nvar n = 0\nfor i in 0 ..< 60000000 { n = (n + i) % 7 }\ncancel t", "499500");
         // scopes
         same(fib + "val r = taskScope as Int {\nval a = async fib(12)\nval b = async fib(13)\nyield (await a as Int) + (await b as Int) }\nprint(r)");
         same("val r = taskScope as String { yield \"x\" }\nprint(r)");
@@ -273,7 +275,11 @@ public final class VmRuntimeTest {
     }
 
     private static void cancelled(String source, String expected) {
-        if (collected != null) return;
+        if (collected != null) {
+            collected.add(source);
+            beginnings.put(source, expected);
+            return;
+        }
         for (boolean translate : new boolean[] {false, true}) {
             String output = compiled(SourceParser.parse(source), translate);
             if (!output.startsWith(expected)) throw new AssertionError(source + "\n" + output);

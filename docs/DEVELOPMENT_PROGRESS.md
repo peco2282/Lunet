@@ -2,17 +2,23 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## asyncの変換（2026-12-31、`native-c`ブランチ）
+
+- `async`／`await`／`cancel`／`taskScope`を、命令列（`--vm`、`--build`）とC（`--native`）で実行できるようにした。Java側は`VmTasks.java`、C側は`lunet.c`のタスクの節。
+- 命令は増やしていない。実行時関数が増えたので、以前の`.lnc`は作り直しが必要。
+- 検証: `tests/run_tests.py`が68/68成功（Windows、clang 22）。タスクのプログラム37個を、構文木、VM、JVM変換、Cで比べた。時間で結果が変わる取り消しの2個は、期待する出力と比べた。Linux・macOS向けはコンパイルだけを確認し、実行は未確認。
+
 ## Cへの変換の試作（2026-12-31、`native-c`ブランチ）
 
 - 命令列をCに変換し、Cコンパイラで単体の実行ファイルを作る。`--native`、`--emit-c`、`--portable`を追加。実行時ライブラリは`lunet.c`。仕様・測定・Javaから離れる道筋は[Cへの変換](NATIVE.md)。
-- 変換できないものは命令列と同じ（`async`など）。構文木に切り替えず、理由を表示して止まる。
+- 変換できないものは命令列と同じ。構文木に切り替えず、理由を表示して止まる。
 - 検証: `tests/run_tests.py`が68/68成功（Windows、clang 22）。加えて、`SourceParserRuntimeTest`のプログラム、GCを絶えず動かす設定、未定義動作の検査でも比較した。Windows以外での実行は未確認。
 
 ## 命令列とVM（2026-12-31、`bytecode-vm`ブランチ）
 
 - `.ln`を独自の命令列に変換して実行する。`--vm`、`--vm-interpret`、`--list`を追加。`--build`は命令列を保存する。仕様と測定は[命令列とVM](BYTECODE.md)。
 - 既定の実行（指定なし）と保存済みモデルは、今までどおり構文木のまま。
-- 変換できないもの: `async`／`await`／`taskScope`、実行時の型引数の検査、他の引数を参照する既定値。構文木の実行に切り替わる。
+- 変換できないもの: 実行時の型引数の検査、他の引数を参照する既定値。構文木の実行に切り替わる。
 - `tests/VmRuntimeTest.java`を追加。構文木、VM、JVM変換の結果を、保存した`.lnc`を通して比べる。`SourceParserRuntimeTest`のプログラムも同じ比較に通す。
 - 検証: `tests/run_tests.py`が67/67成功（Windows、OpenJDK 21）。Java 17、Windows以外、MPSは未確認。
 

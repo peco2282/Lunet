@@ -172,6 +172,8 @@ final class VmTasks {
             } catch (RuntimeException failure) {
                 if (failing || observed || task.cancelled.get()) continue;
                 if (pending == null) pending = failure;
+                // without a look at the cancellation the others might never end
+                if (!polled) break;
                 for (int k = i + 1; k < started.size(); k++) started.get(k).cancelled.set(true);
             }
         }

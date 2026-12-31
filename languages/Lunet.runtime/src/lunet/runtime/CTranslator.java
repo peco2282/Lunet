@@ -28,11 +28,11 @@ import lunet.runtime.VmProgram.Type;
 public final class CTranslator {
     /** Runtime functions that take the place as their last argument, since they are part of the loops they stand in. */
     private static final Set<String> PLACED = Set.of("getInt", "getDouble", "getIntAt", "getDoubleAt", "product", "get", "getBool",
-            "setInt", "setDouble");
+            "setInt", "setDouble", "poll");
     /** Those that never fail, so that it does not matter where they are. */
     private static final Set<String> SAFE = Set.of("length", "boxInt", "boxBool", "maxInt", "minInt", "signInt", "absDouble", "nothing",
             "unit", "absent", "cell", "cellInt", "cellDouble", "cellValue", "setCellInt", "setCellDouble", "setCellValue",
-            "within", "bothTrue", "eitherTrue");
+            "within", "bothTrue", "eitherTrue", "taskCount", "quiet");
 
     private final VmProgram program;
     private final StringBuilder out = new StringBuilder();
@@ -110,19 +110,32 @@ public final class CTranslator {
     }
 
     private String translate(boolean files) {
+        boolean tasks = program.tasks();
         for (int i = 0; i < program.strings.size(); i++) {
             String text = program.strings.get(i);
             line("static String s" + i + " = TEXT_CONSTANT(" + quoted(text) + ", " + bytes(text).length + ", "
                     + text.codePointCount(0, text.length()) + ");");
         }
         // values and objects in one structure, for the collector
-        line("static struct { V none;");
+        line("static LOCAL struct { V none;");
         for (int i = 0; i < program.globals.length(); i++) if (program.globals.charAt(i) == 'R') line("V g" + i + ";");
         line("} globals;");
+        // in a program with tasks also the rest, since a new task gets a copy of all of it
+        if (tasks) line("static LOCAL struct { int none;");
+        String variable = tasks ? "" : "static ";
         for (int i = 0; i < program.globals.length(); i++) {
             char kind = program.globals.charAt(i);
-            if (kind != 'R') line("static " + (kind == 'D' ? "double" : "int32_t") + " g" + i + ";");
-            line("static int ready" + i + ";");
+            if (kind != 'R') line(variable + (kind == 'D' ? "double" : "int32_t") + " g" + i + ";");
+            line(variable + "int ready" + i + ";");
+        }
+        if (tasks) {
+            line("} scalars;");
+            for (int i = 0; i < program.globals.length(); i++) {
+                if (program.globals.charAt(i) != 'R') line("#define g" + i + " scalars.g" + i);
+                line("#define ready" + i + " scalars.ready" + i);
+            }
+            line("static void task_globals(V **references, size_t *count, char **rest, size_t *size) { *references = (V *) &globals; "
+                    + "*count = sizeof globals / sizeof(V); *rest = (char *) &scalars; *size = sizeof scalars; }");
         }
         line("static void mark_globals(void) { mark_words(&globals, &globals + 1); }");
         for (Type type : program.types) {
@@ -139,7 +152,7 @@ public final class CTranslator {
         for (Type type : program.types) {
             line("{" + quoted(type.name) + ", " + quoted(type.fields) + ", offsets" + type.id + ", "
                     + (type.body < 0 ? "NULL" : "(void *) f" + type.body) + ", " + type.kind + ", " + type.tag + ", " + type.arity + ", "
-                    + type.fields.length() + "},");
+                    + type.fields.length() + ", sizeof(T" + type.id + ")},");
         }
         line("{0}};");
         for (int i = 0; i < program.tests.size(); i++) line("static int is" + i + "(V v) { return " + test(program.tests.get(i), "v", 0) + "; }");
@@ -149,7 +162,8 @@ public final class CTranslator {
         line("static const char *const PLACES[] = {");
         for (String place : places.keySet()) line(quoted(place) + ",");
         line("\"\"};");
-        return runtime() + out;
+        String polled = program.calls("poll") ? "1" : "0";
+        return (tasks ? "#define LUNET_THREADS\n#define LUNET_POLLED " + polled + "\n" : "") + runtime() + out;
     }
 
     private void line(String text) { out.append(text).append('\n'); }
@@ -216,6 +230,12 @@ public final class CTranslator {
                         + "); int64_t " + at + " = a" + depth + "->h.tag != T_ITEMS && a" + depth + "->size > 1 ? 1 : a" + depth + "->size;"
                         + " for (int64_t i = 0; all" + depth + " && i < " + at + "; i++) { V " + each + " = element(a" + depth + ", i); all" + depth
                         + " = " + test(test.inner(), each, depth + 1) + "; } } all" + depth + "; })";
+            }
+            case 'T' -> "(tag_of(" + value + ") == T_TASK)";
+            case 'E' -> {
+                String each = "e" + depth;
+                yield "(tag_of(" + value + ") == T_RESULT && ({ V " + each + " = ((Result *) " + value + ")->value; ((Result *) " + value
+                        + ")->success ? " + test(test.inner(), each, depth + 1) + " : is" + test.declaration() + "(" + each + "); }))";
             }
             default -> "0";
         };
@@ -621,7 +641,7 @@ public final class CTranslator {
                         + quoted("Variable is not initialized: " + program.globalNames.get(code[pc + 1])) + ");";
                 case RT -> {
                     String name = VmRuntime.HELPERS.get(code[pc + 1]).name(), result = to == null ? "" : to + " = ";
-                    if (PLACED.contains(name)) yield result + "rt_" + name + "(" + all + ", " + at + ");";
+                    if (PLACED.contains(name)) yield result + "rt_" + name + "(" + all + (all.isEmpty() ? "" : ", ") + at + ");";
                     String failing = switch (name) {
                         case "sqrt" -> a + " < 0";
                         case "negate", "absInt" -> a + " == INT32_MIN";

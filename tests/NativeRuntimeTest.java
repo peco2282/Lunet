@@ -71,16 +71,15 @@ public final class NativeRuntimeTest {
 
     /** null when both agree, empty when the program cannot be compared, or else the difference. */
     private static String compare(String source, List<String> compiler, Path program) throws IOException, InterruptedException {
-        String expected;
-        String code;
+        String expected, code, beginning = VmRuntimeTest.beginnings.get(source);
         try {
             Node file = SourceParser.parse(source);
-            expected = VmRuntimeTest.tree(file);
+            expected = beginning == null ? VmRuntimeTest.tree(file) : beginning;
             // such a program ends because of a limit that compiled programs do not have
             if (expected.contains("step limit")) return "";
             code = CTranslator.translate(VmCompiler.compile(SourceParser.parse(source), NativeLibrary.standard().withFiles(false)), false);
         } catch (VmCompiler.Unsupported reason) {
-            return source.contains("async") ? "" : "Unsupported: " + reason.getMessage() + "\n" + shown(source);
+            return "Unsupported: " + reason.getMessage() + "\n" + shown(source);
         } catch (RuntimeError notAProgram) {
             return "";
         }
@@ -102,7 +101,7 @@ public final class NativeRuntimeTest {
         if (error.startsWith("Lunet: ")) actual += (actual.isEmpty() ? "" : "\n") + "! " + error.substring(7).stripTrailing();
         else if (run.exitValue() != 0) actual += "\nexit code " + run.exitValue() + " " + error;
         for (String suffix : List.of("", ".c", ".out", ".err")) remove(Path.of(program + suffix));
-        if (actual.equals(expected.stripTrailing())) return null;
+        if (beginning != null ? actual.startsWith(beginning) : actual.equals(expected.stripTrailing())) return null;
         return "Differs for\n" + shown(source) + "\n--- tree\n" + shown(expected) + "\n--- native\n" + shown(actual) + "\n";
     }
 

@@ -36,6 +36,12 @@
 #define UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define COLD __attribute__((noinline, cold))
 #define INLINE static inline __attribute__((always_inline))
+/* A program with tasks defines LUNET_THREADS first. Then every thread has its own copy of what is marked with LOCAL. */
+#ifdef LUNET_THREADS
+#define LOCAL _Thread_local
+#else
+#define LOCAL
+#endif
 
 /* ---- values ----
  * A value is an Int in the pointer itself (lowest bit set), or points to an object that begins with a tag.
@@ -46,7 +52,7 @@ typedef struct Obj { uint64_t tag; } Obj;
 typedef Obj *V;
 
 enum { T_INT, T_DOUBLE, T_BOOL, T_STRING, T_NULL, T_UNIT, T_INTS, T_DOUBLES, T_ITEMS, T_RANGE, T_RESULT, T_OBJECT,
-    T_CELL, T_BUFFER, T_BUILDER, T_CAUGHT };
+    T_CELL, T_BUFFER, T_BUILDER, T_CAUGHT, T_TASK };
 /* an object of the program has its type number above the lowest byte */
 #define OBJECT_TAG(type) ((uint64_t) T_OBJECT | (uint64_t) (type) << 8)
 
@@ -71,7 +77,7 @@ typedef struct {
     const char *name, *fields;
     const int32_t *offsets;
     void *body;
-    int32_t kind, tag, arity, count;
+    int32_t kind, tag, arity, count, size;
 } TypeInfo;
 static const TypeInfo TYPES[];
 
@@ -111,10 +117,10 @@ typedef struct Frame {
 
 static const char *const PLACES[];
 /* where the program is, set before anything outside the generated code that may fail */
-static int place;
-static Frame *frames;
-static V problem;
-static char *stack_end, *stack_base;
+static LOCAL int place;
+static LOCAL Frame *frames;
+static LOCAL V problem;
+static LOCAL char *stack_end, *stack_base;
 
 static void *allocate(size_t size, int plain);
 static void flush(void);
@@ -187,24 +193,24 @@ typedef struct {
 } Page;
 typedef struct { uint64_t bits[PAGE / 16 / 64]; } Marks;
 
-static char *heap;
-static Page *pages;
-static Marks *marks;
-static size_t page_limit, page_top, page_ready, small_hint, large_hint;
+static LOCAL char *heap;
+static LOCAL Page *pages;
+static LOCAL Marks *marks;
+static LOCAL size_t page_limit, page_top, page_ready, small_hint, large_hint;
 /* With LUNET_STRESS, for tests, memory is collected all the time and whatever is free is overwritten. */
 #ifdef LUNET_STRESS
 #define LEAST (1u << 16)
 #else
 #define LEAST (32u << 20)
 #endif
-static uint64_t allocated, threshold = LEAST;
+static LOCAL uint64_t allocated, threshold = LEAST;
 
 static const uint16_t CLASS_SIZES[] = {16, 32, 48, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768,
     896, 1024, 1360, 1632, 2048};
 #define CLASSES ((int) (sizeof CLASS_SIZES / sizeof *CLASS_SIZES))
-static char *free_at[2][CLASSES], *free_end[2][CLASSES];
-static uint32_t sweeping[2][CLASSES], waiting[2][CLASSES];
-static uint32_t sweep_slot[2][CLASSES];
+static LOCAL char *free_at[2][CLASSES], *free_end[2][CLASSES];
+static LOCAL uint32_t sweeping[2][CLASSES], waiting[2][CLASSES];
+static LOCAL uint32_t sweep_slot[2][CLASSES];
 
 INLINE int class_of(size_t size) {
     if (size <= 128) return size == 0 ? 0 : (int) ((size - 1) >> 4);
@@ -229,6 +235,55 @@ static int commit(void *at, size_t size) {
     return 1;
 #endif
 }
+
+#ifdef LUNET_THREADS
+static void release(void *at, size_t size) {
+#ifdef _WIN32
+    (void) size;
+    VirtualFree(at, 0, MEM_RELEASE);
+#else
+    munmap(at, size);
+#endif
+}
+static void decommit(void *at, size_t size) {
+#ifdef _WIN32
+    VirtualFree(at, size, MEM_DECOMMIT);
+#else
+    madvise(at, size, MADV_DONTNEED);
+#endif
+}
+
+#ifdef _WIN32
+typedef SRWLOCK Lock;
+typedef CONDITION_VARIABLE Signal;
+#define UNLOCKED SRWLOCK_INIT
+#define NO_SIGNAL CONDITION_VARIABLE_INIT
+static void lock(Lock *l) { AcquireSRWLockExclusive(l); }
+static void unlock(Lock *l) { ReleaseSRWLockExclusive(l); }
+static void wait_signal(Signal *s, Lock *l) { SleepConditionVariableSRW(s, l, INFINITE, 0); }
+static void signal_all(Signal *s) { WakeAllConditionVariable(s); }
+#else
+typedef pthread_mutex_t Lock;
+typedef pthread_cond_t Signal;
+#define UNLOCKED PTHREAD_MUTEX_INITIALIZER
+#define NO_SIGNAL PTHREAD_COND_INITIALIZER
+static void lock(Lock *l) { pthread_mutex_lock(l); }
+static void unlock(Lock *l) { pthread_mutex_unlock(l); }
+static void wait_signal(Signal *s, Lock *l) { pthread_cond_wait(s, l); }
+static void signal_all(Signal *s) { pthread_cond_broadcast(s); }
+#endif
+static Lock output_lock = UNLOCKED, input_lock = UNLOCKED;
+#define LOCKED(which, action) do { lock(&which); action; unlock(&which); } while (0)
+
+/* What this thread has already awaited, and whether it should stop. The program itself is never cancelled. */
+static int never;
+static LOCAL V awaited[32];
+static LOCAL int *stop = &never;
+static LOCAL int quiet;
+#define NO_COLLECTION UINT64_MAX
+#else
+#define LOCKED(which, action) do { action; } while (0)
+#endif
 
 static void start_memory(void) {
     size_t physical;
@@ -264,9 +319,9 @@ static int extend(size_t count) {
 }
 
 typedef struct { char *at; uint64_t bytes; } Work;
-static Work *work;
-static size_t work_count, work_room;
-static uint64_t live;
+static LOCAL Work *work;
+static LOCAL size_t work_count, work_room;
+static LOCAL uint64_t live;
 
 static void mark(uintptr_t word) {
     uintptr_t offset = word - (uintptr_t) heap;
@@ -322,6 +377,9 @@ static void drain(void) {
 static void mark_globals(void);
 
 COLD static void collect(void) {
+#ifdef LUNET_THREADS
+    if (threshold == NO_COLLECTION) { fputs("Lunet: Out of memory\n", stderr); _Exit(1); }
+#endif
     jmp_buf registers;
 #if defined(__clang__) || defined(__GNUC__)
     __builtin_unwind_init();
@@ -335,6 +393,9 @@ COLD static void collect(void) {
     mark_words((void *) ((uintptr_t) stack_now() & ~(uintptr_t) 7), stack_base);
     mark((uintptr_t) problem);
     mark_globals();
+#ifdef LUNET_THREADS
+    mark_words(awaited, awaited + 32);
+#endif
     drain();
     memset(free_at, 0, sizeof free_at);
     memset(free_end, 0, sizeof free_end);
@@ -808,6 +869,7 @@ static void put_value(Buffer *b, V v) {
             }
             break;
         }
+        case T_TASK: puts_(b, "<task>"); break;
         default: fail("Cannot display value");
     }
 }
@@ -2576,11 +2638,12 @@ static V nat_time_daysBetween(V y1, V m1, V d1, V y2, V m2, V d2) {
 static char out_buffer[1 << 16];
 static size_t out_used;
 static int interactive;
-static void flush(void) {
+static void flush_now(void) {
     fwrite(out_buffer, 1, out_used, stdout);
     fflush(stdout);
     out_used = 0;
 }
+static void flush(void) { LOCKED(output_lock, flush_now()); }
 static void write_out(const char *bytes, size_t length) {
     if (length > sizeof out_buffer - out_used) {
         fwrite(out_buffer, 1, out_used, stdout);
@@ -2590,15 +2653,18 @@ static void write_out(const char *bytes, size_t length) {
     memcpy(out_buffer + out_used, bytes, length);
     out_used += length;
 }
-static void print(V v) {
-    String *s = S(rt_show(v));
+static void write_line(String *s) {
     write_out(s->p, (size_t) s->length);
 #ifdef _WIN32
     write_out("\r\n", 2);
 #else
     write_out("\n", 1);
 #endif
-    if (interactive) flush();
+    if (interactive) flush_now();
+}
+static void print(V v) {
+    String *s = S(rt_show(v));
+    LOCKED(output_lock, write_line(s));
 }
 
 #define MAX_INPUT (1 << 20)
@@ -2608,17 +2674,22 @@ static V nat_io_hasLine(void) {
     if (c != EOF) ungetc(c, stdin);
     return rt_boxBool(c != EOF);
 }
-static V nat_io_readLine(void) {
-    flush();
+static void read_line(Buffer *b) {
     int c = getc(stdin);
-    if (c == EOF) fail("No more input; check io.hasLine first");
-    Buffer *b = (Buffer *) rt_buffer();
+    if (c == EOF) { b->length = -1; return; }
     for (; c != EOF && c != '\n'; c = getc(stdin)) {
-        if (b->length >= MAX_INPUT) fail("Input line is too long");
+        if (b->length >= MAX_INPUT) { b->length = -2; return; }
         char byte = (char) c;
         put(b, &byte, 1);
     }
     if (b->length > 0 && b->p[b->length - 1] == '\r') b->length--;
+}
+static V nat_io_readLine(void) {
+    flush();
+    Buffer *b = (Buffer *) rt_buffer();
+    LOCKED(input_lock, read_line(b));
+    if (b->length == -1) fail("No more input; check io.hasLine first");
+    if (b->length == -2) fail("Input line is too long");
     return &new_string(b->p, b->length, -1)->h;
 }
 static V nat_io_args(void);
@@ -2689,6 +2760,366 @@ static V nat_io_listFiles(V path) {
     return &part(sorted, 0, sorted->size < 10000 ? sorted->size : 10000)->h;
 }
 
+/* ---- threads ---- */
+
+#define STACK_SIZE ((size_t) 512 << 20)
+static void use_stack(char *here) {
+    stack_base = (char *) ((uintptr_t) here & ~(uintptr_t) 7);
+    stack_end = stack_base - STACK_SIZE + (1 << 20);
+}
+/* Runs the body in a thread with a large stack. */
+#ifdef _WIN32
+typedef HANDLE Thread;
+static DWORD WINAPI thread_main(void *body) { ((void (*)(void)) body)(); return 0; }
+static int start_thread(Thread *thread, void (*body)(void)) {
+    *thread = CreateThread(NULL, STACK_SIZE, thread_main, (void *) body, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    return *thread != NULL;
+}
+#else
+typedef pthread_t Thread;
+static void *thread_main(void *body) { ((void (*)(void)) body)(); return NULL; }
+static int start_thread(Thread *thread, void (*body)(void)) {
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, STACK_SIZE);
+    return pthread_create(thread, &attributes, thread_main, (void *) body) == 0;
+}
+#endif
+
+/* ---- tasks ----
+ * Every task runs in a thread with a heap of its own. Starting one copies what its expression uses and all global
+ * variables into the new heap, and awaiting it copies the result out again, so that no two threads ever see the same
+ * object and each collector only has to know its own thread. */
+#ifdef LUNET_THREADS
+
+#define MAX_TASKS 32
+#define MAX_WORKERS 4
+#define FIELDS(X) X(heap) X(pages) X(marks) X(page_limit) X(page_top) X(page_ready) X(small_hint) X(large_hint) X(allocated) \
+    X(threshold) X(free_at) X(free_end) X(sweeping) X(waiting) X(sweep_slot) X(work) X(work_count) X(work_room) X(live)
+/* the variables of one heap while no thread uses it */
+typedef struct {
+#define FIELD(name) __typeof__(name) name;
+    FIELDS(FIELD)
+#undef FIELD
+} Memory;
+static void save_memory(Memory *to) {
+#define FIELD(name) memcpy(&to->name, &name, sizeof name);
+    FIELDS(FIELD)
+#undef FIELD
+}
+static void load_memory(const Memory *from) {
+#define FIELD(name) memcpy(&name, &from->name, sizeof name);
+    FIELDS(FIELD)
+#undef FIELD
+}
+
+typedef struct {
+    Obj h;
+    /* handed over to the thread that runs the task */
+    V function, *references;
+    char *scalars;
+    Memory memory;
+    /* set before `done`, and only read after it */
+    V result;
+    char *message;
+    int64_t length;
+    int place, failed;
+    int done, observed, cancelled;
+} Task;
+static Task tasks[MAX_TASKS];
+/* how many were started, which only the program itself does, and how many a thread has begun with */
+static int task_count, taken, workers;
+static LOCAL Task *current;
+static Lock task_lock = UNLOCKED;
+static Signal task_started = NO_SIGNAL, task_done = NO_SIGNAL;
+
+/* Where this thread keeps the global variables of the program: values and objects, and the rest. */
+static void task_globals(V **references, size_t *count, char **scalars, size_t *size);
+
+/* Copies values out of one heap with everything they lead to; what was shared stays shared. */
+typedef struct {
+    uintptr_t from, size;
+    V *keys, *values, *open;
+    size_t room, count, open_room, open_count;
+} Copier;
+static void *checked_memory(void *memory) {
+    if (memory == NULL) { fputs("Lunet: Out of memory\n", stderr); _Exit(1); }
+    return memory;
+}
+static size_t copier_slot(Copier *c, V key) {
+    size_t at = (size_t) (((uint64_t) (uintptr_t) key >> 4) * 0x9E3779B97F4A7C15u >> 20) & (c->room - 1);
+    while (c->keys[at] != NULL && c->keys[at] != key) at = (at + 1) & (c->room - 1);
+    return at;
+}
+static void copier_open(Copier *c, V v) {
+    if (c->open_count == c->open_room) {
+        c->open_room = c->open_room ? c->open_room * 2 : 64;
+        c->open = checked_memory(realloc(c->open, c->open_room * sizeof(V)));
+    }
+    c->open[c->open_count++] = v;
+}
+static V copied(Copier *c, V v) {
+    // what is outside of the heap never changes: texts of the program, single values and tasks
+    if (is_int(v) || (uintptr_t) v - c->from >= c->size) return v;
+    if (c->count * 2 >= c->room) {
+        Copier old = *c;
+        c->room = old.room ? old.room * 2 : 256;
+        c->keys = checked_memory(calloc(c->room, sizeof(V)));
+        c->values = checked_memory(malloc(c->room * sizeof(V)));
+        for (size_t i = 0; i < old.room; i++) {
+            if (old.keys[i] == NULL) continue;
+            size_t at = copier_slot(c, old.keys[i]);
+            c->keys[at] = old.keys[i];
+            c->values[at] = old.values[i];
+        }
+        free(old.keys);
+        free(old.values);
+    }
+    size_t at = copier_slot(c, v);
+    if (c->keys[at] != NULL) return c->values[at];
+    V result;
+    size_t size = 0;
+    int plain = 0;
+    switch (kind_of(v)) {
+        case T_STRING: result = &new_string(S(v)->p, S(v)->length, S(v)->points)->h; break;
+        case T_INTS: result = &new_ints(A(v)->size)->h; memcpy(A(result)->data, A(v)->data, (size_t) A(v)->size * 4); break;
+        case T_DOUBLES: result = &new_doubles(A(v)->size)->h; memcpy(A(result)->data, A(v)->data, (size_t) A(v)->size * 8); break;
+        case T_ITEMS:
+            result = &new_items(A(v)->size)->h;
+            memcpy(A(result)->data, A(v)->data, (size_t) A(v)->size * sizeof(V));
+            copier_open(c, result);
+            break;
+        case T_DOUBLE: size = sizeof(Double); plain = 1; break;
+        case T_RANGE: size = sizeof(Range); plain = 1; break;
+        case T_RESULT: size = sizeof(Result); break;
+        case T_CELL: size = sizeof(Cell); break;
+        case T_OBJECT: {
+            const TypeInfo *type = &TYPES[v->tag >> 8];
+            size = type->size;
+            plain = strchr(type->fields, 'R') == NULL;
+            break;
+        }
+        default: fputs("Lunet: A task cannot use this value\n", stderr); _Exit(1);
+    }
+    if (size > 0) {
+        result = allocate(size, plain);
+        memcpy(result, v, size);
+        if (!plain) copier_open(c, result);
+    }
+    c->keys[at] = v;
+    c->values[at] = result;
+    c->count++;
+    return result;
+}
+/* Copies what the copies still refer to. */
+static void finish_copies(Copier *c) {
+    while (c->open_count > 0) {
+        V v = c->open[--c->open_count];
+        switch (kind_of(v)) {
+            case T_ITEMS: for (int64_t i = 0; i < A(v)->size; i++) ITEMS(A(v))[i] = copied(c, ITEMS(A(v))[i]); break;
+            case T_RESULT: ((Result *) v)->value = copied(c, ((Result *) v)->value); break;
+            case T_CELL: ((Cell *) v)->r = copied(c, ((Cell *) v)->r); break;
+            default: {
+                const TypeInfo *type = &TYPES[v->tag >> 8];
+                for (int i = 0; i < type->count; i++) {
+                    if (type->fields[i] != 'R') continue;
+                    V *field = (V *) ((char *) v + type->offsets[i]);
+                    *field = copied(c, *field);
+                }
+            }
+        }
+    }
+    free(c->keys);
+    free(c->values);
+    free(c->open);
+}
+
+static void wait_for(Task *task) {
+    lock(&task_lock);
+    while (!task->done) wait_signal(&task_done, &task_lock);
+    unlock(&task_lock);
+}
+static int is_cancelled(Task *task) { return __atomic_load_n(&task->cancelled, __ATOMIC_RELAXED); }
+static void cancel_from(int first) {
+    for (int i = first; i < task_count; i++) __atomic_store_n(&tasks[i].cancelled, 1, __ATOMIC_RELAXED);
+}
+
+/* Gives back the memory of a task that has ended, apart from the result. */
+static void settle_memory(Task *task) {
+    V *references;
+    char *scalars;
+    size_t count, size;
+    task_globals(&references, &count, &scalars, &size);
+    memset(references, 0, count * sizeof(V));
+    memset(awaited, 0, sizeof awaited);
+    problem = task->result;
+    if (task->failed || is_int(problem) || (uintptr_t) problem - (uintptr_t) heap >= page_top << PAGE_BITS) {
+        release(heap, (page_limit + 1) << PAGE_BITS);
+        page_top = 0;
+    } else if (page_top > 1024) {
+        collect();
+        for (size_t i = 0; i < page_top;) {
+            size_t end = i;
+            while (end < page_top && pages[end].kind == P_FREE) end++;
+            if (end > i) decommit(heap + (i << PAGE_BITS), (end - i) << PAGE_BITS);
+            i = end + 1;
+        }
+    }
+    problem = NULL;
+    release(pages, page_limit * sizeof(Page));
+    release(marks, page_limit * sizeof(Marks));
+    free(work);
+    save_memory(&task->memory);
+}
+
+__attribute__((noinline)) static void run_task(Task *task) {
+    V *references;
+    char *scalars;
+    size_t count, size;
+    task_globals(&references, &count, &scalars, &size);
+    memcpy(references, task->references, count * sizeof(V));
+    memcpy(scalars, task->scalars, size);
+    free(task->references);
+    free(task->scalars);
+    load_memory(&task->memory);
+    current = task;
+    stop = &task->cancelled;
+    quiet = 0;
+    Frame frame;
+    frame.outer = NULL;
+    frames = &frame;
+    if (CATCH(&frame)) {
+        Caught *error = (Caught *) problem;
+        task->length = error->message->length;
+        task->message = checked_memory(malloc((size_t) task->length + 1));
+        memcpy(task->message, error->message->p, (size_t) task->length);
+        task->place = (int) error->place;
+        task->failed = 1;
+    } else {
+        V function = task->function;
+        task->result = ((V (*)(V)) TYPES[function->tag >> 8].body)(function);
+    }
+    frames = NULL;
+}
+
+static void run_worker(void) {
+    char here;
+    use_stack(&here);
+    for (;;) {
+        lock(&task_lock);
+        while (taken == task_count) wait_signal(&task_started, &task_lock);
+        Task *task = &tasks[taken++];
+        unlock(&task_lock);
+        run_task(task);
+        settle_memory(task);
+        lock(&task_lock);
+        task->done = 1;
+        signal_all(&task_done);
+        unlock(&task_lock);
+    }
+}
+
+static V rt_start(V function) {
+    if (current != NULL) fail("Nested async is not supported");
+    if (task_count >= MAX_TASKS) fail("Task limit exceeded (%d)", MAX_TASKS);
+    Task *task = &tasks[task_count];
+    task->h.tag = T_TASK;
+    V *references;
+    char *scalars;
+    size_t count, size;
+    task_globals(&references, &count, &scalars, &size);
+    task->references = checked_memory(malloc(count * sizeof(V)));
+    task->scalars = checked_memory(malloc(size));
+    memcpy(task->scalars, scalars, size);
+    Copier copier = {.from = (uintptr_t) heap, .size = page_top << PAGE_BITS};
+    // the new heap is filled from here; nothing may be collected in it as long as only the copier knows its objects
+    static Memory mine, blank;
+    save_memory(&mine);
+    load_memory(&blank);
+    start_memory();
+    threshold = NO_COLLECTION;
+    task->function = copied(&copier, function);
+    for (size_t i = 0; i < count; i++) task->references[i] = copied(&copier, references[i]);
+    finish_copies(&copier);
+    threshold = allocated > LEAST ? allocated : LEAST;
+    save_memory(&task->memory);
+    load_memory(&mine);
+    lock(&task_lock);
+    task_count++;
+    signal_all(&task_started);
+    unlock(&task_lock);
+    if (workers < MAX_WORKERS) {
+        Thread thread;
+        if (start_thread(&thread, run_worker)) workers++;
+        else if (workers == 0) { fputs("Lunet: Cannot start a thread\n", stderr); _Exit(1); }
+    }
+    return &task->h;
+}
+static Task *as_task(V v) {
+    if (tag_of(v) != T_TASK) fail("Expected Task");
+    return (Task *) v;
+}
+COLD __attribute__((noreturn)) static void raise_from(Task *task) {
+    place = task->place;
+    fail_text(new_string(task->message, task->length, -1));
+}
+static V rt_await(V v) {
+    Task *task = as_task(v);
+    __atomic_store_n(&task->observed, 1, __ATOMIC_RELAXED);
+    wait_for(task);
+    if (task->failed) raise_from(task);
+    V *known = &awaited[task - tasks];
+    if (*known == NULL) {
+        Copier copier = {.from = (uintptr_t) task->memory.heap, .size = task->memory.page_top << PAGE_BITS};
+        uint64_t before = threshold;
+        threshold = NO_COLLECTION;
+        V result = copied(&copier, task->result);
+        finish_copies(&copier);
+        threshold = before;
+        *known = result;
+    }
+    return *known;
+}
+static void rt_cancel(V v) { __atomic_store_n(&as_task(v)->cancelled, 1, __ATOMIC_RELAXED); }
+static int32_t rt_taskCount(void) { return current != NULL ? 0 : task_count; }
+/* Waits for the tasks from the given one on. The first failure that nobody has seen stops the others. */
+static void rt_joinTasks(int32_t first, int32_t failing) {
+    // tasks start none themselves, so a scope in one has none to wait for
+    if (current != NULL) return;
+    Task *bad = NULL;
+    if (failing) cancel_from(first);
+    for (int i = first; i < task_count; i++) {
+        Task *task = &tasks[i];
+        int observed = __atomic_exchange_n(&task->observed, 1, __ATOMIC_RELAXED);
+        wait_for(task);
+        if (!task->failed || failing || observed || is_cancelled(task)) continue;
+        if (bad == NULL) bad = task;
+        // without a look at the cancellation the others might never end
+        if (!LUNET_POLLED) break;
+        cancel_from(i + 1);
+    }
+    if (bad != NULL) raise_from(bad);
+}
+INLINE void rt_poll(int at) { if (UNLIKELY(__atomic_load_n(stop, __ATOMIC_RELAXED)) && quiet == 0) fail_at(at, "Task cancelled"); }
+INLINE void rt_quiet(int32_t change) { quiet += change; }
+
+static void program(void);
+__attribute__((noinline)) static void run_with_tasks(void) {
+    Frame frame;
+    frame.outer = NULL;
+    frames = &frame;
+    if (CATCH(&frame)) {
+        frames = NULL;
+        cancel_from(0);
+        if (LUNET_POLLED) for (int i = 0; i < task_count; i++) wait_for(&tasks[i]);
+        raise_error(problem);
+    }
+    program();
+    rt_joinTasks(0, 0);
+    frames = NULL;
+}
+#endif
+
 /* ---- starting ---- */
 
 static void program(void);
@@ -2710,16 +3141,19 @@ static V nat_io_args(void) {
     return &out->h;
 }
 
-#define STACK_SIZE ((size_t) 512 << 20)
 __attribute__((noinline)) static void run(void) {
     char here;
-    stack_base = (char *) (((uintptr_t) &here) & ~(uintptr_t) 7);
-    stack_end = stack_base - STACK_SIZE + (1 << 20);
+    use_stack(&here);
+    start_memory();
+    start_text();
+#ifdef LUNET_THREADS
+    run_with_tasks();
+#else
     program();
+#endif
     flush();
 }
 #ifdef _WIN32
-static DWORD WINAPI start_thread(void *unused) { run(); return 0; }
 int main(void) {
     arguments = CommandLineToArgvW(GetCommandLineW(), &argument_count);
     _setmode(_fileno(stdout), _O_BINARY);
@@ -2728,29 +3162,21 @@ int main(void) {
     UINT before = GetConsoleOutputCP();
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
-    start_memory();
-    start_text();
-    HANDLE thread = CreateThread(NULL, STACK_SIZE, start_thread, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
-    if (thread == NULL) { fputs("Lunet: Cannot start\n", stderr); return 1; }
+    Thread thread;
+    if (!start_thread(&thread, run)) { fputs("Lunet: Cannot start\n", stderr); return 1; }
     WaitForSingleObject(thread, INFINITE);
     SetConsoleOutputCP(before);
     return 0;
 }
 #else
 #include <locale.h>
-static void *start_thread(void *unused) { run(); return NULL; }
 int main(int count, char **values) {
     setlocale(LC_CTYPE, "C.UTF-8");
     argument_count = count;
     arguments = values;
     interactive = isatty(1);
-    start_memory();
-    start_text();
-    pthread_t thread;
-    pthread_attr_t attributes;
-    pthread_attr_init(&attributes);
-    pthread_attr_setstacksize(&attributes, STACK_SIZE);
-    if (pthread_create(&thread, &attributes, start_thread, NULL) != 0) { fputs("Lunet: Cannot start\n", stderr); return 1; }
+    Thread thread;
+    if (!start_thread(&thread, run)) { fputs("Lunet: Cannot start\n", stderr); return 1; }
     pthread_join(thread, NULL);
     return 0;
 }
