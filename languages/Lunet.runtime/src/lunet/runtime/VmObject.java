@@ -1,13 +1,24 @@
 package lunet.runtime;
 
 /** An object of a compiled program: a record, a class instance, an enum value, a lambda or a function value. */
-public abstract non-sealed class VmObject implements Value {
+public abstract non-sealed class VmObject implements Value, Cloneable {
     public final VmProgram.Type type;
 
     protected VmObject(VmProgram.Type type) { this.type = type; }
 
     /** A field as a value, in declaration order with inherited fields first. */
     public abstract Value field(int index);
+
+    /** Changes a field that is not an Int, Bool or Double, in a copy for another thread. */
+    public abstract void set(int index, Value value);
+
+    VmObject duplicate() {
+        try {
+            return (VmObject) clone();
+        } catch (CloneNotSupportedException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
 
     // a function value answers the one for its number of parameters
     public Value call0() { throw notCallable(); }

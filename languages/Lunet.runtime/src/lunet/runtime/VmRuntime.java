@@ -168,6 +168,18 @@ public final class VmRuntime {
     public static void setCellDouble(Value cell, double value) { ((VmObject.Cell) cell).d = value; }
     public static void setCellValue(Value cell, Value value) { ((VmObject.Cell) cell).r = value; }
 
+    // ---- tasks ----
+
+    public static Value start(Value function) { return VmTasks.start(function); }
+    public static Value await(Value task) { return VmTasks.await(task); }
+    public static void cancel(Value task) { VmTasks.cancel(task); }
+    public static int taskCount() { return VmTasks.count(); }
+    public static void joinTasks(int first, int failing) { VmTasks.joinFrom(first, failing != 0); }
+    public static void poll() { VmTasks.poll(); }
+    public static void quiet(int change) { VmTasks.quiet(change); }
+    /** Not for programs: where the generated code finds its global variables when there are tasks. */
+    public static Object globals() { return VmTasks.current().globals; }
+
     // ---- text ----
 
     private static String text(Value value) {
@@ -540,7 +552,8 @@ public final class VmRuntime {
     }
 
     public static void print(Context context, Value value) {
-        context.output.accept(Value.display(value));
+        String text = Value.display(value);
+        synchronized (context) { context.output.accept(text); }
     }
 
     public static Value call(Value function, Value[] arguments) {
@@ -554,11 +567,11 @@ public final class VmRuntime {
         };
     }
 
-    static boolean is(Context context, Value value, int test) { return is(value, context.program.tests.get(test)); }
+    static boolean is(Context context, Value value, int test) { return is(context, value, context.program.tests.get(test)); }
 
     public static boolean isKind(Context context, Value value, int test) { return is(context, value, test); }
 
-    private static boolean is(Value value, VmProgram.Test test) {
+    private static boolean is(Context context, Value value, VmProgram.Test test) {
         return switch (test.kind()) {
             case 'I' -> value instanceof Value.IntValue;
             case 'D' -> value instanceof Value.DoubleValue;
@@ -568,14 +581,17 @@ public final class VmRuntime {
             case 'G' -> value instanceof Value.RangeValue;
             case '*' -> !(value instanceof Value.NullValue);
             case 'N' -> value instanceof VmObject object && object.type.isa(test.declaration());
-            case '?' -> value instanceof Value.NullValue || is(value, test.inner());
+            case '?' -> value instanceof Value.NullValue || is(context, value, test.inner());
             case 'A' -> {
                 if (!(value instanceof Value.ArrayValue array)) yield false;
                 // numbers are kept unboxed, so one of them speaks for all
                 int count = array.items == null ? Math.min(1, array.size) : array.size;
-                for (int i = 0; i < count; i++) if (!is(array.get(i), test.inner())) yield false;
+                for (int i = 0; i < count; i++) if (!is(context, array.get(i), test.inner())) yield false;
                 yield true;
             }
+            case 'T' -> value instanceof Value.TaskValue;
+            case 'E' -> value instanceof Value.ResultValue result
+                    && is(context, result.value(), result.success() ? test.inner() : context.program.tests.get(test.declaration()));
             default -> false;
         };
     }
@@ -601,8 +617,14 @@ public final class VmRuntime {
     /** Runs translated to JVM bytecode, or on the VM where that is not possible or not wanted. */
     public static void run(VmProgram program, NativeLibrary natives, Consumer<String> output, boolean translate) {
         Context context = new Context(program, natives, output);
+        if (program.tasks()) {
+            VmTasks.Engine engine = translate ? VmTranslator.link(context) : null;
+            if (engine == null) engine = new VmMachine(context);
+            VmTasks.run(program, engine, (Runnable) engine);
+            return;
+        }
         Runnable main = translate ? VmTranslator.link(context) : null;
-        if (main == null) main = new VmMachine(context)::run;
+        if (main == null) main = new VmMachine(context);
         Interpreter.onDeepStack(main);
     }
 

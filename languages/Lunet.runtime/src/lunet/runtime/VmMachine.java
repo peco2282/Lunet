@@ -9,7 +9,7 @@ import lunet.runtime.VmProgram.Type;
 /**
  * 命令列をそのまま順に実行する VM です。JVM への変換（{@link VmTranslator}）ができないときの実行と、変換結果との比較に使います。
  */
-final class VmMachine {
+final class VmMachine implements Runnable, VmTasks.Engine {
     private final VmRuntime.Context context;
     private final VmProgram program;
     private final int[] globalInts;
@@ -17,7 +17,7 @@ final class VmMachine {
     private final Value[] globalValues;
     private final boolean[] initialized;
     private final Value[] texts;
-    private final Value[] singles;
+    private final Item[] singles;
     /** The kinds behind each runtime function, so that a call does not look them up by name. */
     private final String[] helperParams = new String[VmRuntime.HELPERS.size()];
     private final char[] helperResults = new char[VmRuntime.HELPERS.size()];
@@ -41,7 +41,7 @@ final class VmMachine {
         globalValues = new Value[count];
         initialized = new boolean[count];
         texts = program.strings.stream().map(Value.StringValue::new).toArray(Value[]::new);
-        singles = new Value[program.types.size()];
+        singles = new Item[program.types.size()];
         for (int i = 0; i < fast.length; i++) {
             VmRuntime.Helper helper = VmRuntime.HELPERS.get(i);
             helperParams[i] = helper.params();
@@ -50,7 +50,27 @@ final class VmMachine {
         for (Fast each : Fast.values()) fast[VmRuntime.helper(each.name())] = each;
     }
 
-    void run() {
+    @Override public VmMachine fork(VmTasks.Copier copier) {
+        VmMachine other = new VmMachine(context);
+        copier.engine = other;
+        System.arraycopy(globalInts, 0, other.globalInts, 0, globalInts.length);
+        System.arraycopy(globalDoubles, 0, other.globalDoubles, 0, globalDoubles.length);
+        System.arraycopy(initialized, 0, other.initialized, 0, initialized.length);
+        for (int i = 0; i < globalValues.length; i++) other.globalValues[i] = copier.copy(globalValues[i]);
+        return other;
+    }
+    @Override public VmObject duplicate(VmObject object) {
+        Item item = (Item) object;
+        return item.type.fields.isEmpty() ? single(item.type) : new Item(item.type, item.numbers.clone(), item.values.clone());
+    }
+    private Item single(VmProgram.Type type) {
+        if (singles[type.id] == null) singles[type.id] = new Item(type, NO_NUMBERS, NO_VALUES);
+        return singles[type.id];
+    }
+    @Override public Object globals() { return null; }
+    @Override public RuntimeError locate(Throwable problem) { return VmRuntime.explain(problem, null, 0); }
+
+    @Override public void run() {
         Function main = program.functions.get(0);
         execute(main, new int[main.ints], new double[main.doubles], new Value[main.refs]);
     }
@@ -73,6 +93,8 @@ final class VmMachine {
                 default -> values[index];
             };
         }
+
+        @Override public void set(int index, Value value) { values[index] = value; }
 
         @Override public Value call0() { return callN(new Value[0]); }
         @Override public Value call1(Value a) { return callN(new Value[] {a}); }
@@ -241,8 +263,7 @@ final class VmMachine {
                 }
                 case SINGLE -> {
                     int type = code[pc + 2];
-                    if (singles[type] == null) singles[type] = new Item(program.types.get(type), NO_NUMBERS, NO_VALUES);
-                    refs[code[pc + 1]] = singles[type];
+                    refs[code[pc + 1]] = single(program.types.get(type));
                     pc += 3;
                 }
                 case GETF -> {

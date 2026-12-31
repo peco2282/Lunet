@@ -78,7 +78,16 @@ public final class VmCompiler {
                 && !"ResultMatchExpression".equals(parents.get(node) == null ? "" : parents.get(node).kind());
     }
 
+    /** Whether loops and calls look for a cancellation, which only something in the program can ask for. */
+    private boolean polls;
+
     private void analyze(Node root) {
+        boolean starts = false, stops = false;
+        for (Node node : parents.keySet()) {
+            starts |= "AsyncExpression".equals(node.kind());
+            stops |= Set.of("CancelStatement", "TaskScopeExpression").contains(node.kind());
+        }
+        polls = starts && stops;
         for (Node node : parents.keySet()) {
             if (Set.of("AssignmentStatement", "NullCoalescingAssignment").contains(node.kind())) {
                 Node declaration = node.child("target").target();
@@ -96,7 +105,7 @@ public final class VmCompiler {
                     if (home != null && "File".equals(home.kind())) shared.add(declaration);
                     break;
                 }
-                if ("LambdaBody".equals(at.kind()) && !inlined(parents.get(at))) crossed = true;
+                if (apart(at)) crossed = true;
             }
             if (crossed && assigned.contains(declaration)) cells.add(declaration);
         }
@@ -107,6 +116,11 @@ public final class VmCompiler {
             if (!declaresFunction(statement)) calls |= mentions(statement, VmCompiler::runsCode);
             if (calls && shared.contains(statement)) unsafe.add(statement);
         }
+    }
+
+    /** Whether the node becomes a function of its own that captures the variables it uses. */
+    private boolean apart(Node node) {
+        return "AsyncExpression".equals(node.kind()) || "LambdaBody".equals(node.kind()) && !inlined(parents.get(node));
     }
 
     private static boolean selfUpdate(Node assignment, String kind) {
@@ -213,7 +227,7 @@ public final class VmCompiler {
 
     /** Whether something in the node may see the array itself, or gives the variable another one. */
     private boolean leaks(Node node, Node declaration, boolean apart) {
-        if ("LambdaBody".equals(node.kind()) && !inlined(parents.get(node))) apart = true;
+        if (apart(node)) apart = true;
         if ("VariableReference".equals(node.kind()) && node.target() == declaration) {
             Node parent = parents.get(node);
             if (apart || parent == null) return true;
@@ -241,7 +255,7 @@ public final class VmCompiler {
     /** Whether evaluating the expression may leave the function around it, which a lambda in it cannot. */
     private static boolean leaves(Node node) {
         if (Set.of("TryExpression", "ReturnStatement").contains(node.kind())) return true;
-        if ("LambdaBody".equals(node.kind())) return false;
+        if (Set.of("LambdaBody", "AsyncExpression").contains(node.kind())) return false;
         for (List<Node> children : ((SourceNode) node).children.values()) for (Node child : children) if (leaves(child)) return true;
         return false;
     }
@@ -466,12 +480,20 @@ public final class VmCompiler {
     /** Where return and ? go when the function around them is part of another one. */
     private record Exit(Operand result, Label end, int deferred) {}
 
+    /** Where yield goes: into the builder, or out of the task scope with the result. */
+    private record Yield(Operand builder, Exit scope, Operand first) {}
+
+    /** A deferred block, or without one a task scope, whose tasks end with it. */
     private static final class Deferred {
         final Node body;
+        final Operand first;
         /** Pairs of positions between which leaving code runs that this block no longer protects. */
         final List<Integer> gaps = new ArrayList<>();
         int opened;
-        Deferred(Node body) { this.body = body; }
+        Deferred(Node body, Operand first) {
+            this.body = body;
+            this.first = first;
+        }
     }
 
     private static final class Ints {
@@ -499,7 +521,7 @@ public final class VmCompiler {
         private int line, column;
         private List<Loop> loops = new ArrayList<>();
         private List<Deferred> deferred = new ArrayList<>();
-        private List<Operand> yields = new ArrayList<>();
+        private List<Yield> yields = new ArrayList<>();
         /** null for the function itself. */
         private Exit exit;
         /** Array variables that the loops around this place may change in place. */
@@ -539,7 +561,8 @@ public final class VmCompiler {
 
         /** The body of a function or method. */
         void run(Node declaration) {
-            Node expression = declaration.child("expressionBody");
+            if (polls) rt("poll");
+            Node expression = declaration.child("AsyncExpression".equals(declaration.kind()) ? "operand" : "expressionBody");
             if (expression != null) leave(expression(expression));
             else block(declaration.child("body"));
         }
@@ -842,6 +865,7 @@ public final class VmCompiler {
                 case "Block" -> block(node);
                 case "ReturnStatement" -> leave(expression(node.child("value")));
                 case "ExpressionStatement" -> expression(node.child("value"));
+                case "CancelStatement" -> rt("cancel", boxed(expression(node.child("operand"))));
                 case "PrintStatement" -> emit(Op.PRINT, boxed(expression(node.child("value"))).register);
                 case "AssertStatement" -> {
                     Label fine = new Label();
@@ -861,7 +885,19 @@ public final class VmCompiler {
                 }
                 case "YieldStatement" -> {
                     if (yields.isEmpty()) throw new Unsupported("this yield");
-                    addTo(yields.get(yields.size() - 1), expression(node.child("value")));
+                    Yield yield = yields.get(yields.size() - 1);
+                    Operand value = expression(node.child("value"));
+                    if (yield.builder != null) {
+                        addTo(yield.builder, value);
+                        break;
+                    }
+                    Exit scope = yield.scope;
+                    value = copy(coerce(value, scope.result.kind));
+                    unwind(scope.deferred);
+                    move(scope.result, value);
+                    rt("joinTasks", yield.first, constant(0));
+                    jumpTo(scope.end);
+                    unwound(scope.deferred);
                 }
                 case "IfStatement" -> {
                     Label otherwise = new Label(), end = new Label();
@@ -949,6 +985,7 @@ public final class VmCompiler {
         }
 
         private void loop(Node body, Label next, Label end) {
+            if (polls) rt("poll");
             loops.add(new Loop(next, end, deferred.size()));
             block(body);
             loops.remove(loops.size() - 1);
@@ -1113,7 +1150,7 @@ public final class VmCompiler {
             for (int i = all.size() - 1; i >= depth; i--) {
                 all.get(i).opened = code.size;
                 deferred = new ArrayList<>(all.subList(0, i));
-                cleanup(all.get(i).body);
+                cleanup(all.get(i));
             }
             deferred = all;
         }
@@ -1125,14 +1162,20 @@ public final class VmCompiler {
             }
         }
 
-        private void cleanup(Node body) {
+        private void cleanup(Deferred entry) {
+            if (entry.body == null) {
+                rt("joinTasks", entry.first, constant(1));
+                return;
+            }
+            if (polls) rt("quiet", constant(1));
             Exit outerExit = exit;
             List<Loop> outerLoops = loops;
-            List<Operand> outerYields = yields;
+            List<Yield> outerYields = yields;
             exit = FORBIDDEN;
             loops = new ArrayList<>();
             yields = new ArrayList<>();
-            block(body);
+            block(entry.body);
+            if (polls) rt("quiet", constant(-1));
             exit = outerExit;
             loops = outerLoops;
             yields = outerYields;
@@ -1140,13 +1183,16 @@ public final class VmCompiler {
 
         /** The rest of the block with the deferred body after it, however the rest ends. */
         private void defer(Node body, List<Node> statements, int next) {
-            Deferred entry = new Deferred(body);
+            protect(new Deferred(body, null), () -> statements(statements, next));
+        }
+
+        private void protect(Deferred entry, Runnable rest) {
             int start = code.size;
             deferred.add(entry);
-            statements(statements, next);
+            rest.run();
             int end = code.size;
             deferred.remove(deferred.size() - 1);
-            cleanup(body);
+            cleanup(entry);
             Label done = new Label();
             jumpTo(done);
 
@@ -1164,7 +1210,7 @@ public final class VmCompiler {
             }
             if (used) {
                 int inner = code.size;
-                cleanup(body);
+                cleanup(entry);
                 int innerEnd = code.size;
                 emit(Op.THROW, error.register);
                 // an error while cleaning up does not hide the first one
@@ -1643,10 +1689,35 @@ public final class VmCompiler {
                 }
                 case "CollectExpression" -> {
                     Operand builder = rt("builder", constant(0));
-                    yields.add(builder);
+                    yields.add(new Yield(builder, null, null));
                     block(node.child("body"));
                     yields.remove(yields.size() - 1);
                     return rt("built", builder);
+                }
+                case "TaskScopeExpression" -> {
+                    Operand result = temporary(kind(node.child("resultType"))), first = rt("taskCount");
+                    Label end = new Label();
+                    yields.add(new Yield(null, new Exit(result, end, deferred.size() + 1), first));
+                    protect(new Deferred(null, first), () -> {
+                        block(node.child("body"));
+                        emit(Op.FAIL, string("taskScope completed without yield"));
+                    });
+                    yields.remove(yields.size() - 1);
+                    mark(end);
+                    return result;
+                }
+                case "AsyncExpression" -> {
+                    // like a lambda without parameters that another thread calls with a copy of what it uses
+                    return rt("start", closure(newType(VmProgram.FUNCTION, "", ""), node, "", 'R'));
+                }
+                case "AwaitExpression" -> {
+                    Node type = node.child("resultType");
+                    Operand value = rt("await", boxed(expression(node.child("operand"))));
+                    Label fine = new Label();
+                    jump(Op.JT, fine, produce(Op.IS, 'B', value.register, test(type)).register);
+                    emit(Op.FAIL, string("Type mismatch: expected " + type.kind()));
+                    mark(fine);
+                    return coerce(value, kind(type));
                 }
                 case "FunctionLambdaExpression" -> { return lambda(node); }
                 case "LambdaExpression" -> { return interfaceLambda(node); }
@@ -2143,6 +2214,13 @@ public final class VmCompiler {
                 case "UnitType" -> new VmProgram.Test('U', 0, null);
                 case "IntRangeType" -> new VmProgram.Test('G', 0, null);
                 case "AnyType" -> new VmProgram.Test('*', 0, null);
+                case "TaskType" -> new VmProgram.Test('T', 0, null);
+                case "ResultType" -> {
+                    List<Node> sides = type.children("typeArguments");
+                    if (sides.size() != 2) throw new Unsupported("a check for this Result while running");
+                    int failure = test(sides.get(1));
+                    yield new VmProgram.Test('E', failure, describe(sides.get(0)));
+                }
                 case "ArrayType" -> new VmProgram.Test('A', 0, describe(type.child("elementType")));
                 case "NullableType" -> new VmProgram.Test('?', 0, describe(type.child("baseType")));
                 case "RecordType", "ClassType", "InterfaceType", "EnumType" -> {

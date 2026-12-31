@@ -31,6 +31,8 @@ final class VmTranslator {
     private final Map<String, Integer> constantNumbers = new HashMap<>();
     private final BitSet guarded = new BitSet();
 
+    private boolean tasks;
+
     private VmTranslator(VmRuntime.Context context) {
         this.context = context;
         program = context.program;
@@ -41,7 +43,7 @@ final class VmTranslator {
     public static Object constant(int number) { return HANDOVER.get()[number]; }
 
     /** The program ready to run, or null when it does not fit into class files. */
-    static Runnable link(VmRuntime.Context context) {
+    static Linked link(VmRuntime.Context context) {
         VmTranslator translator = new VmTranslator(context);
         try {
             translator.translate();
@@ -51,7 +53,7 @@ final class VmTranslator {
         return translator.load();
     }
 
-    private Runnable load() {
+    private Linked load() {
         ClassLoader loader = new ClassLoader(VmTranslator.class.getClassLoader()) {
             @Override protected Class<?> findClass(String name) throws ClassNotFoundException {
                 byte[] bytes = classes.remove(name);
@@ -71,13 +73,52 @@ final class VmTranslator {
         } finally {
             HANDOVER.remove();
         }
-        return () -> {
+        return new Linked(main, loader, tasks ? blank(loader) : null);
+    }
+
+    private static Object blank(ClassLoader loader) {
+        try {
+            return Class.forName("lunet.program.Globals", true, loader).getConstructor().newInstance();
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    /** The classes of the program; with tasks, also the global variables of one thread. */
+    final class Linked implements Runnable, VmTasks.Engine {
+        private final Runnable main;
+        private final ClassLoader loader;
+        private final Object globals;
+
+        private Linked(Runnable main, ClassLoader loader, Object globals) {
+            this.main = main;
+            this.loader = loader;
+            this.globals = globals;
+        }
+
+        @Override public void run() {
             try {
                 main.run();
             } catch (RuntimeException | StackOverflowError | OutOfMemoryError problem) {
                 throw locate(problem);
             }
-        };
+        }
+        @Override public Linked fork(VmTasks.Copier copier) {
+            Linked other = new Linked(main, loader, blank(loader));
+            copier.engine = other;
+            try {
+                for (var field : globals.getClass().getFields()) {
+                    Object value = field.get(globals);
+                    field.set(other.globals, value instanceof Value each ? copier.copy(each) : value);
+                }
+            } catch (IllegalAccessException error) {
+                throw new IllegalStateException(error);
+            }
+            return other;
+        }
+        @Override public VmObject duplicate(VmObject object) { return object.type.fields.isEmpty() ? object : object.duplicate(); }
+        @Override public Object globals() { return globals; }
+        @Override public RuntimeError locate(Throwable problem) { return VmTranslator.this.locate(problem); }
     }
 
     /** The innermost function of the program in the stack trace tells where the error happened. */
@@ -126,6 +167,7 @@ final class VmTranslator {
     private void context(Code code) { constant(code, "context", CONTEXT, () -> context); }
 
     private void translate() {
+        tasks = program.tasks();
         for (Function f : program.functions) {
             for (int pc = 0; pc < f.code.length; pc += program.length(f.code, pc, f)) {
                 if (VmProgram.OPS[f.code[pc]] == Op.GCHK) guarded.set(f.code[pc + 1]);
@@ -218,6 +260,23 @@ final class VmTranslator {
         field.op(ClassFile.ARETURN);
         field.finish();
 
+        Code set = file.method(ClassFile.PUBLIC, "set", "(I" + V + ")V");
+        for (int i = 0; i < fields.length(); i++) {
+            if (fields.charAt(i) != 'R') continue;
+            Label next = new Label();
+            set.load('I', 1);
+            set.push(i);
+            set.jump(ClassFile.IF_ICMPNE, next);
+            set.load('A', 0);
+            set.load('A', 2);
+            set.field(ClassFile.PUTFIELD, file.name, "a" + i, V);
+            set.op(ClassFile.RETURN);
+            set.mark(next);
+            set.settle(next);
+        }
+        set.op(ClassFile.RETURN);
+        set.finish();
+
         for (int i = 0; i < type.methods.length; i += 2) {
             VmProgram.Selector selector = program.selectors.get(type.methods[i]);
             forward(file, "v" + type.methods[i], selector.params(), selector.result(), type.methods[i + 1]);
@@ -266,10 +325,25 @@ final class VmTranslator {
     private void globals() {
         ClassFile file = new ClassFile(HERE + "Globals", "java/lang/Object", ClassFile.PUBLIC);
         for (int i = 0; i < program.globals.length(); i++) {
-            file.field(ClassFile.PUBLIC | ClassFile.STATIC, "g" + i, plain(program.globals.charAt(i)));
-            if (guarded.get(i)) file.field(ClassFile.PUBLIC | ClassFile.STATIC, "z" + i, "I");
+            int access = tasks ? ClassFile.PUBLIC : ClassFile.PUBLIC | ClassFile.STATIC;
+            file.field(access, "g" + i, plain(program.globals.charAt(i)));
+            if (guarded.get(i)) file.field(access, "z" + i, "I");
+        }
+        if (tasks) {
+            Code create = file.method(ClassFile.PUBLIC, "<init>", "()V");
+            create.load('A', 0);
+            create.call(ClassFile.INVOKESPECIAL, "java/lang/Object", "<init>", "()V");
+            create.op(ClassFile.RETURN);
+            create.finish();
         }
         add(file);
+    }
+
+    /** With tasks every thread has global variables of its own, which its Thread object leads to. */
+    private void globalsHere(Code code) {
+        if (!tasks) return;
+        code.call(ClassFile.INVOKESTATIC, RUNTIME, "globals", "()Ljava/lang/Object;");
+        code.type(ClassFile.CHECKCAST, HERE + "Globals");
     }
 
     private void data() {
@@ -689,21 +763,25 @@ final class VmTranslator {
                 }
                 case GGET -> {
                     char kind = program.globals.charAt(in[pc + 1]);
-                    code.field(ClassFile.GETSTATIC, HERE + "Globals", "g" + in[pc + 1], plain(kind));
+                    globalsHere(code);
+                    code.field(tasks ? ClassFile.GETFIELD : ClassFile.GETSTATIC, HERE + "Globals", "g" + in[pc + 1], plain(kind));
                     store(kind, in[pc + 2]);
                 }
                 case GPUT -> {
                     char kind = program.globals.charAt(in[pc + 1]);
+                    globalsHere(code);
                     load(kind, in[pc + 2]);
-                    code.field(ClassFile.PUTSTATIC, HERE + "Globals", "g" + in[pc + 1], plain(kind));
+                    code.field(tasks ? ClassFile.PUTFIELD : ClassFile.PUTSTATIC, HERE + "Globals", "g" + in[pc + 1], plain(kind));
                     if (guarded.get(in[pc + 1])) {
+                        globalsHere(code);
                         code.push(1);
-                        code.field(ClassFile.PUTSTATIC, HERE + "Globals", "z" + in[pc + 1], "I");
+                        code.field(tasks ? ClassFile.PUTFIELD : ClassFile.PUTSTATIC, HERE + "Globals", "z" + in[pc + 1], "I");
                     }
                 }
                 case GCHK -> {
                     Label fine = new Label();
-                    code.field(ClassFile.GETSTATIC, HERE + "Globals", "z" + in[pc + 1], "I");
+                    globalsHere(code);
+                    code.field(tasks ? ClassFile.GETFIELD : ClassFile.GETSTATIC, HERE + "Globals", "z" + in[pc + 1], "I");
                     code.jump(ClassFile.IFNE, fine);
                     context(code);
                     code.push(in[pc + 1]);

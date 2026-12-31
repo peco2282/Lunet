@@ -31,6 +31,7 @@ public final class VmRuntimeTest {
         generics();
         defer();
         errors();
+        tasks();
         limits();
         System.out.println("VM: " + checks + " programs agree");
     }
@@ -219,6 +220,67 @@ public final class VmRuntimeTest {
         same("val xs: Array<Int> = []\nprint(xs.max())");
     }
 
+    private static void tasks() {
+        String fib = "fn fib(n: Int): Int = n < 2 ? n : fib(n - 1) + fib(n - 2)\n";
+        String spin = "fn spin(): Int {\nvar i = 0\nwhile true { i = (i + 1) % 1000 }\nreturn i\n}\n";
+        String bad = "fn bad(n: Int): Int = 1 / n\n";
+        same(fib + "val a = async fib(15)\nval b = async fib(16)\nprint(await a as Int)\nprint(await b as Int)\nprint(await a as Int)\nprint(a)");
+        // a task sees everything as it was when it started, and changes only its own copy
+        same("var g = 1\nfn up(): Int { g = g + 1\nreturn g }\nval t = async up() + up()\ng = 50\nprint(await t as Int)\nprint(g)\nprint(up())");
+        same("var a = [1, 2, 3]\nval t = async a[0] + a.size()\na = a.updated(0, 99)\nval u = async a.sum()\na = a.updated(1, 7)\nprint(await t as Int)\nprint(await u as Int)\nprint(a)");
+        same("fn run(): Int {\nvar a = [1, 2, 3]\nvar n = 5\nval t = async a[0] * 100 + n\na = a.updated(0, 9)\nn = n + 1\nval u = async a[0] * 100 + n\n"
+                + "for i in 0 ..< 3 { a = a.updated(i, i) }\nreturn (await t as Int) * 1000 + (await u as Int)\n}\nprint(run())");
+        same("var m = [[1, 2], [3, 4]]\nval t = async m[0][0] + m[1][1]\nm = m.updated(0, m[0].updated(0, 100))\nprint(await t as Int)\nprint(m)");
+        same("class C(var n: Int) { fn up(): Int { this.n = this.n + 1\nreturn this.n } }\nval c = C(1)\nval d = [c, c]\nval t = async d[0].up() + d[1].up() + c.up()\n"
+                + "print(await t as Int)\nprint(c.n)");
+        same("class C(var n: Int) { fn later(): Int {\nval t = async this.n * 2\nthis.n = 100\nreturn await t as Int } }\nprint(C(4).later())");
+        same("var n = 1\nval up: () -> Int = () => { n = n + 1\nreturn n }\nval t = async up() + up()\nprint(await t as Int)\nprint(up())\nprint(n)");
+        same("record P(x: Int, s: String?)\nval t = async P(3, null)\nval p = await t as P\nprint(p)\nprint(p == P(3, null))\nval u = async P(p.x + 1, \"s\")\nprint(await u as P)");
+        same("enum Shape { Dot, Box(w: Int, h: Int) }\nval t = async [Shape.Box(1, 2), Shape.Dot]\nfor s in await t as Array<Shape> { print(match s { Dot => 0, Box(w, h) => w + h }) }");
+        same("val t = async [1.5, 2.5] * 2.0\nprint((await t as Array<Double>).sum())\nval u = async \"a\" + \"b\"\nprint(await u as String)\nval v = async 1 < 2\nprint(await v as Bool)\nval w = async 1.0 / 8.0\nprint(await w as Double)");
+        same("var ts: Array<Task> = []\nfor i in 0 ..< 10 { ts = ts.append(async i * i) }\nvar sum = 0\nfor t in ts { sum += await t as Int }\nprint(sum)");
+        same("val t = async 2\nval u = async (await t as Int) + 1\nprint(await u as Int)");
+        same("fn half(n: Int): Result<Int, String> = n % 2 == 0 ? Success(n / 2) : Failure(\"odd\")\nval t = async half(5)\nprint(await t as Result<Int, String>)\nval u = async half(8)\nprint(await u as Result<Int, String>)");
+        // errors
+        same(bad + "val t = async bad(0)\nprint(await t as Int)");
+        same(bad + "val t = async bad(0)\nprint(\"on\")");
+        same(bad + "val t = async bad(1)\nval u = async bad(0)\nprint(await t as Int)");
+        same("val t = async 1\nprint(await t as String)");
+        same("val x: Any = async 3\nprint(await (x as Task) as Int)");
+        same("val x: Any = 3\ncancel x as Task");
+        same("fn f(): Int {\nval t = async 1\nreturn await t as Int }\nval t = async f()\nprint(await t as Int)");
+        same("fn deep(n: Int): Int = deep(n + 1) + 1\nval t = async 1\nprint(await t as Int)\nval u = async [1, 2][5]\nprint(await u as Int)");
+        same("var i = 0\nwhile i < 40 {\nval t = async 1\ni += 1 }");
+        // cancelling
+        same(spin + "val t = async spin()\ncancel t\nprint(\"end\")");
+        // where the cancellation finds the task is a matter of time
+        cancelled(spin + "val t = async spin()\ncancel t\nprint(await t as Int)", "! Task cancelled");
+        same("fn spin(n: Int): Int = n == 0 ? 1 : spin(n - 1)\nfn long(): Int {\nwhile true { spin(10) }\nreturn 1 }\nval t = async long()\ncancel t\nprint(\"end\")");
+        cancelled(spin + "fn tidy(): Int {\ndefer {\nvar n = 0\nfor i in 0 ..< 1000 { n += i }\nprint(n) }\nreturn spin() }\nval t = async tidy()\nvar n = 0\nfor i in 0 ..< 20000000 { n = (n + i) % 7 }\ncancel t", "499500");
+        // scopes
+        same(fib + "val r = taskScope as Int {\nval a = async fib(12)\nval b = async fib(13)\nyield (await a as Int) + (await b as Int) }\nprint(r)");
+        same("val r = taskScope as String { yield \"x\" }\nprint(r)");
+        same("val r = taskScope as Int { print(\"in\") }\nprint(r)");
+        same(spin + "val r = taskScope as Int {\nval t = async spin()\nprint(\"in\") }\nprint(r)");
+        same(spin + "fn f(): Int {\nval r = taskScope as Int {\nval t = async spin()\nreturn 5 }\nreturn r }\nprint(f())");
+        same(spin + "for i in 0 ..< 3 {\nval r = taskScope as Int {\nval t = async spin()\nif i == 1 { break }\ncontinue }\nprint(r) }\nprint(\"end\")");
+        same(spin + bad + "val r = taskScope as Int {\nval t = async spin()\nyield bad(0) }\nprint(r)");
+        same(spin + bad + "val r = taskScope as Int {\nval t = async bad(0)\nval u = async spin()\nyield 1 }\nprint(r)");
+        same("val r = taskScope as Int {\ndefer { print(\"out\") }\nval q = taskScope as Int { yield 2 }\nyield q + 1 }\nprint(r)");
+        same("val r = taskScope as Int {\nval xs = collect as Array<Int> { for i in 0 ..< 3 { yield i } }\nyield xs.sum() }\nprint(r)");
+        same(spin + bad + "val t = async spin()\ncancel t\nprint(bad(0))");
+        same("fn f(): Int = taskScope as Int { yield 3 }\nval t = async f()\nprint(await t as Int)");
+    }
+
+    private static void cancelled(String source, String expected) {
+        if (collected != null) return;
+        for (boolean translate : new boolean[] {false, true}) {
+            String output = compiled(SourceParser.parse(source), translate);
+            if (!output.startsWith(expected)) throw new AssertionError(source + "\n" + output);
+        }
+        checks++;
+    }
+
     private static void limits() throws Exception {
         String endless = "fn f(n: Int): Int = f(n + 1) + 1\nprint(f(0))";
         for (boolean translate : new boolean[] {false, true}) {
@@ -261,14 +323,7 @@ public final class VmRuntimeTest {
         }
         String expected = tree(SourceParser.parse(source));
         for (boolean translate : new boolean[] {false, true}) {
-            String actual;
-            try {
-                actual = compiled(SourceParser.parse(source), translate);
-            } catch (VmCompiler.Unsupported reason) {
-                // tasks are the only thing left to the syntax tree
-                if (source.contains("async")) return;
-                throw reason;
-            }
+            String actual = compiled(SourceParser.parse(source), translate);
             if (!actual.equals(expected)) {
                 String shown = source.length() > 2000 ? source.substring(0, 200) + "…" : source;
                 throw new AssertionError((translate ? "JVM" : "VM") + " differs for\n" + shown + "\n--- tree\n" + expected

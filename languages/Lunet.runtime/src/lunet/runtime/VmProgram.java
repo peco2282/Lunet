@@ -101,7 +101,8 @@ public final class VmProgram {
     /** The kinds of the arguments, without the receiver, and of the result. */
     record Selector(String name, String params, char result) {}
 
-    /** What to look for: I D B S(tring) U(nit) G (range) *(anything present) N(ominal) A(rray of) ?(null or). */
+    /** What to look for: I D B S(tring) U(nit) G (range) *(anything present) N(ominal) A(rray of) ?(null or) T(ask)
+     * E(ither): a Result whose success is as the inner test says and whose failure as the test numbered by the declaration. */
     record Test(char kind, int declaration, Test inner) {}
 
     final List<String> strings = new ArrayList<>();
@@ -116,6 +117,20 @@ public final class VmProgram {
     /** The kind of each global variable. */
     final StringBuilder globals = new StringBuilder();
     final List<String> globalNames = new ArrayList<>();
+
+    /** Whether the program uses one of these runtime functions anywhere. */
+    boolean calls(String... helpers) {
+        java.util.Set<Integer> wanted = new java.util.HashSet<>();
+        for (String each : helpers) wanted.add(VmRuntime.helper(each));
+        for (Function f : functions) {
+            for (int pc = 0; pc < f.code.length; pc += length(f.code, pc, f)) {
+                if (OPS[f.code[pc]] == Op.RT && wanted.contains(f.code[pc + 1])) return true;
+            }
+        }
+        return false;
+    }
+    /** Whether the program needs threads for tasks. */
+    boolean tasks() { return calls("start", "await", "cancel", "taskCount", "joinTasks", "poll", "quiet"); }
 
     // ---- walking the instructions ----
 
@@ -321,6 +336,7 @@ public final class VmProgram {
 
     /** Every register, jump and index has to exist, so that a damaged file is refused before it runs. */
     private void verify() {
+        for (int i = 0; i < tests.size(); i++) verify(tests.get(i), i);
         for (Type t : types) {
             if (t.parent >= t.id || t.parent >= 0 && !t.fields.startsWith(types.get(t.parent).fields)) throw new IndexOutOfBoundsException();
             if (t.body >= 0) functions.get(t.body);
@@ -365,6 +381,14 @@ public final class VmProgram {
                 register(f, 'R', f.handlers[i + 3]);
             }
         }
+    }
+
+    private static void verify(Test test, int number) {
+        if (test == null) return;
+        // each refers to earlier ones only, so looking them up comes to an end
+        if (test.kind == 'E' && (test.declaration < 0 || test.declaration >= number)) throw new IndexOutOfBoundsException();
+        if ((test.kind == 'E' || test.kind == 'A' || test.kind == '?') && test.inner == null) throw new IndexOutOfBoundsException();
+        verify(test.inner, number);
     }
 
     private static void register(Function f, char kind, int number) {

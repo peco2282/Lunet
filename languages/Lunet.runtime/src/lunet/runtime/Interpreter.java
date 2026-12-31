@@ -19,7 +19,7 @@ public final class Interpreter {
     static final int MAX_ARRAY = 10_000_000;
     /** Depths above this need more Java stack than a thread has by default. */
     private static final int DEFAULT_DEPTH = 128;
-    private static final long DEEP_STACK = 512L << 20;
+    static final long DEEP_STACK = 512L << 20;
     private final Map<Node, Node> parents = new IdentityHashMap<>();
     private final Set<Node> functions = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Node> records = Collections.newSetFromMap(new IdentityHashMap<>());
