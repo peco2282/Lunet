@@ -28,6 +28,9 @@ def main():
         if compiled.returncode != 0:
             print(compiled.stdout + compiled.stderr)
             return 1
+        # C への変換で使う実行時ライブラリ
+        runtime = Path("lunet") / "runtime" / "lunet.c"
+        (Path(output) / runtime).write_bytes((ROOT / "languages/Lunet.runtime/src" / runtime).read_bytes())
         java = ["java", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", output]
 
         def check_test(test):

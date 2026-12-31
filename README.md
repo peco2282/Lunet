@@ -463,7 +463,7 @@ for i in 0..<5 {
 
 ## テキストの .ln を実行する
 
-型検査まで済んだプログラムは、`lunet --build out.lnc main.ln`で独自形式の`.lnc`に書き出し、`lunet out.lnc`で実行できます（[テキスト構文](docs/TEXT_SYNTAX.md)）。中身は独自の命令列で、JVMの機械語に変換して実行します。保存せずに速く実行するには`lunet --vm main.ln`を使います。仕組みと測定結果は[命令列とVM](docs/BYTECODE.md)にあります。
+型検査まで済んだプログラムは、`lunet --build out.lnc main.ln`で独自形式の`.lnc`に書き出し、`lunet out.lnc`で実行できます（[テキスト構文](docs/TEXT_SYNTAX.md)）。中身は独自の命令列で、JVMの機械語に変換して実行します。保存せずに速く実行するには`lunet --vm main.ln`を使います。仕組みと測定結果は[命令列とVM](docs/BYTECODE.md)にあります。`lunet --native out main.ln`では、Cコンパイラを使って、Javaなしで動く実行ファイルを作れます（試作。[Cへの変換](docs/NATIVE.md)）。
 
 ```powershell
 python languages/Lunet.runtime/run.py examples/hello.ln

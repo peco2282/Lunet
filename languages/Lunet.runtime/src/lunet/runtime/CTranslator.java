@@ -55,6 +55,8 @@ public final class CTranslator {
         List<List<String>> compilers = chosen != null && !chosen.isBlank() ? List.of(List.of(chosen.trim().split("\\s+")))
                 : List.of(List.of("clang"), List.of("gcc"), List.of("cc"), List.of("zig", "cc"));
         boolean windows = System.getProperty("os.name").startsWith("Windows");
+        String name = target.getFileName().toString();
+        if (windows && !name.contains(".")) target = target.resolveSibling(name + ".exe");
         Path folder = null;
         try {
             folder = Files.createTempDirectory("lunet");
@@ -62,7 +64,7 @@ public final class CTranslator {
             Files.writeString(file, source);
             for (List<String> compiler : compilers) {
                 List<String> command = new ArrayList<>(compiler);
-                command.addAll(List.of("-std=gnu11", "-O3", "-ffp-contract=off", "-fno-math-errno", "-w"));
+                command.addAll(List.of("-std=gnu11", "-O3", "-falign-functions=32", "-ffp-contract=off", "-fno-math-errno", "-w"));
                 if (!portable) command.add("-march=native");
                 command.addAll(List.of(file.toString(), "-o", target.toAbsolutePath().toString()));
                 command.addAll(windows ? List.of("-lshell32") : List.of("-lm", "-lpthread"));
@@ -397,6 +399,95 @@ public final class CTranslator {
             return kept;
         }
 
+        /** Before every step, the registers that may hold a negative zero, which exists only between an operation and its check. */
+        private BitSet[] negatives() {
+            BitSet[] before = new BitSet[steps.size()];
+            before[0] = new BitSet();
+            boolean changed = true;
+            while (changed) {
+                changed = false;
+                for (int i = 0; i < steps.size(); i++) {
+                    if (before[i] == null) continue;
+                    Step step = steps.get(i);
+                    BitSet after = (BitSet) before[i].clone();
+                    if (!step.writes.isEmpty()) after.set(step.writes.get(0), negative(step, before[i]));
+                    if (step.op != Op.JMP && step.op != Op.RET && step.op != Op.FAIL && step.op != Op.THROW) changed |= merge(before, i + 1, after);
+                    if (step.target >= 0) changed |= merge(before, index.get(step.target), after);
+                    int handler = handler(step.pc);
+                    if (handler >= 0) {
+                        BitSet any = (BitSet) after.clone();
+                        any.or(before[i]);
+                        changed |= merge(before, index.get(f.handlers[handler * 4 + 2]), any);
+                    }
+                }
+            }
+            return before;
+        }
+
+        private static boolean merge(BitSet[] all, int at, BitSet more) {
+            if (all[at] == null) {
+                all[at] = (BitSet) more.clone();
+                return true;
+            }
+            int count = all[at].cardinality();
+            all[at].or(more);
+            return all[at].cardinality() != count;
+        }
+
+        private boolean negative(Step step, BitSet before) {
+            return switch (step.op) {
+                case DMUL, DDIV, DREM, DNEG -> true;
+                case DADD -> before.get(step.reads.get(0)) && before.get(step.reads.get(1));
+                case DSUB, DMOV, DFIN -> before.get(step.reads.get(0));
+                case DCONST -> Double.doubleToRawLongBits(program.numbers.get(code[step.pc + 2])) == Long.MIN_VALUE;
+                default -> false;
+            };
+        }
+
+        /**
+         * Registers that only ever hold new objects of one type whose fields are read and nothing else: the fields become variables
+         * and there is no object. Registers that are moved into each other are treated alike. The value is the type.
+         */
+        private Map<Integer, Type> apart() {
+            Map<Integer, Type> types = new HashMap<>();
+            if (f.handlers.length > 0) return types;
+            Set<Integer> whole = new java.util.HashSet<>();
+            int params = (int) f.params.chars().filter(kind -> bank((char) kind).equals("r")).count();
+            for (int i = 0; i < params; i++) whole.add(register('R', i));
+            for (Step step : steps) {
+                if (step.op == Op.RMOV) continue;
+                for (int register : step.writes) {
+                    if (step.op != Op.NEW) whole.add(register);
+                    else {
+                        Type type = program.types.get(code[step.pc + 1]);
+                        if (types.putIfAbsent(register, type) != null && types.get(register) != type) whole.add(register);
+                    }
+                }
+                if (step.op != Op.GETF) whole.addAll(step.reads);
+            }
+            boolean changed = true;
+            while (changed) {
+                changed = false;
+                for (Step step : steps) {
+                    if (step.op != Op.RMOV) continue;
+                    int from = step.reads.get(0), to = step.writes.get(0);
+                    Type type = types.get(from) == null ? types.get(to) : types.get(from);
+                    if (type != null && (types.putIfAbsent(from, type) == null | types.putIfAbsent(to, type) == null)) changed = true;
+                    if (types.get(from) != types.get(to)) changed |= whole.add(from);
+                    if (whole.contains(from) != whole.contains(to)) {
+                        whole.add(from);
+                        whole.add(to);
+                        changed = true;
+                    }
+                }
+            }
+            types.keySet().removeAll(whole);
+            types.values().removeIf(type -> type.fields.length() > 16);
+            return types;
+        }
+
+        private String part(int register, int field) { return name(register) + "_" + field; }
+
         void write() {
             boolean guarded = f.handlers.length > 0, calls = false;
             Set<Integer> labels = new TreeSet<>();
@@ -413,6 +504,11 @@ public final class CTranslator {
             declare("int32_t", 0, f.ints, params[0], kept);
             declare("double", 1, f.doubles, params[1], kept);
             declare("V", 2, f.refs, params[2], kept);
+            apart = apart();
+            for (var each : apart.entrySet()) {
+                String fields = each.getValue().fields;
+                for (int i = 0; i < fields.length(); i++) line(ctype(fields.charAt(i)) + " " + part(each.getKey(), i) + " = 0;");
+            }
             if (calls) line("DEEP(" + place(0) + ");");
             if (guarded) {
                 line("volatile int within = -1; Frame frame; frame.outer = frames; frames = &frame;");
@@ -423,7 +519,11 @@ public final class CTranslator {
                 line("default: frames = frame.outer; raise_error(problem); } }");
             }
             int within = -1;
-            for (Step step : steps) {
+            BitSet[] negatives = negatives();
+            for (int i = 0; i < steps.size(); i++) {
+                Step step = steps.get(i);
+                // the start of a handler or what follows a jump may not be reached at all
+                zero = negatives[i] == null || !step.reads.isEmpty() && negatives[i].get(step.reads.get(0));
                 boolean entry = labels.contains(step.pc);
                 if (entry) line("L" + step.pc + ":;");
                 int handler = handler(step.pc);
@@ -434,6 +534,8 @@ public final class CTranslator {
             line("__builtin_unreachable(); }");
         }
 
+        private boolean zero;
+        private Map<Integer, Type> apart;
         private final BitSet renamed = new BitSet();
 
         private void declare(String type, int bank, int count, int params, BitSet kept) {
@@ -464,12 +566,21 @@ public final class CTranslator {
                 case STR -> to + " = &s" + code[pc + 2] + ".h;";
                 case NULL -> to + " = NOTHING;";
                 case UNIT -> to + " = &UNIT_;";
-                case IMOV, DMOV, RMOV, I2D -> to + " = " + a + ";";
+                case RMOV -> {
+                    Type type = apart.get(reads.get(0));
+                    if (type == null) yield to + " = " + a + ";";
+                    StringBuilder result = new StringBuilder();
+                    for (int i = 0; i < type.fields.length(); i++) {
+                        result.append(part(step.writes.get(0), i)).append(" = ").append(part(reads.get(0), i)).append("; ");
+                    }
+                    yield result.toString();
+                }
+                case IMOV, DMOV, I2D -> to + " = " + a + ";";
                 case IADD -> checked("add", a, b, to, at);
                 case ISUB -> checked("sub", a, b, to, at);
                 case IMUL -> checked("mul", a, b, to, at);
-                case IDIV -> "place = " + at + "; " + to + " = rt_divide(" + a + ", " + b + ");";
-                case IREM -> "place = " + at + "; " + to + " = rt_remainder(" + a + ", " + b + ");";
+                case IDIV -> "if (UNLIKELY(" + b + " == 0 || " + b + " == -1)) place = " + at + "; " + to + " = rt_divide(" + a + ", " + b + ");";
+                case IREM -> "if (UNLIKELY(" + b + " == 0)) place = " + at + "; " + to + " = rt_remainder(" + a + ", " + b + ");";
                 case IINC -> to + "++;";
                 case DADD -> to + " = " + a + " + " + b + ";";
                 case DSUB -> to + " = " + a + " - " + b + ";";
@@ -478,7 +589,7 @@ public final class CTranslator {
                 case DREM -> "if (UNLIKELY(" + b + " == 0)) fail_at(" + at + ", \"Remainder by zero\"); " + to + " = fmod(" + a + ", " + b + ");";
                 case DNEG -> to + " = -" + a + ";";
                 case DCHK, DFIN -> "if (UNLIKELY(!(fabs(" + a + ") <= DBL_MAX))) fail_at(" + at + ", \"Double overflow\"); " + to + " = " + a
-                        + (step.op == Op.DCHK ? " + 0.0;" : ";");
+                        + (step.op == Op.DCHK && zero ? " + 0.0;" : ";");
                 case JMP -> jump;
                 case JEQ, DJEQ -> "if (" + a + " == " + b + ") " + jump;
                 case JNE, DJNE -> "if (" + a + " != " + b + ") " + jump;
@@ -494,9 +605,14 @@ public final class CTranslator {
                 case CALLV -> to + " = m" + code[pc + 1] + "(" + all + ", " + at + ");";
                 case CALLC -> to + " = ((V (*)(V" + ", V".repeat(reads.size() - 1) + ")) body_of(" + a + ", " + (reads.size() - 1) + ", " + at + "))("
                         + all + ");";
-                case NEW -> create(program.types.get(code[pc + 1]), reads, to);
+                case NEW -> {
+                    if (!apart.containsKey(step.writes.get(0))) yield create(program.types.get(code[pc + 1]), reads, to);
+                    StringBuilder result = new StringBuilder();
+                    for (int i = 0; i < reads.size(); i++) result.append(part(step.writes.get(0), i)).append(" = ").append(name(reads.get(i))).append("; ");
+                    yield result.toString();
+                }
                 case SINGLE -> to + " = (V) &single" + code[pc + 2] + ";";
-                case GETF -> to + " = " + field(code[pc + 1], code[pc + 2], a) + ";";
+                case GETF -> apart.containsKey(reads.get(0)) ? to + " = " + part(reads.get(0), code[pc + 2]) + ";" : to + " = " + field(code[pc + 1], code[pc + 2], a) + ";";
                 case PUTF -> field(code[pc + 1], code[pc + 2], a) + " = " + b + ";";
                 case TAG -> to + " = TYPES[" + a + "->tag >> 8].tag;";
                 case GGET -> to + " = " + global(code[pc + 1]) + ";";
@@ -506,7 +622,13 @@ public final class CTranslator {
                 case RT -> {
                     String name = VmRuntime.HELPERS.get(code[pc + 1]).name(), result = to == null ? "" : to + " = ";
                     if (PLACED.contains(name)) yield result + "rt_" + name + "(" + all + ", " + at + ");";
-                    yield (SAFE.contains(name) ? "" : "place = " + at + "; ") + result + "rt_" + name + "(" + all + ");";
+                    String failing = switch (name) {
+                        case "sqrt" -> a + " < 0";
+                        case "negate", "absInt" -> a + " == INT32_MIN";
+                        case "finite", "bounded" -> "!(fabs(" + a + ") <= DBL_MAX)";
+                        default -> null;
+                    };
+                    yield (SAFE.contains(name) ? "" : (failing == null ? "" : "if (UNLIKELY(" + failing + ")) ") + "place = " + at + "; ") + result + "rt_" + name + "(" + all + ");";
                 }
                 case NATIVE -> "place = " + at + "; " + to + " = nat_" + program.natives.get(code[pc + 2]).replace('.', '_') + "(" + all + ");";
                 case EVAL -> "place = " + at + "; " + to + " = "

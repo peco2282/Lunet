@@ -11,6 +11,7 @@
 #include <math.h>
 #include <setjmp.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -457,10 +458,11 @@ COLD static void *allocate_slowly(int class_, int plain) {
 /* `plain` objects hold no pointers. The contents are undefined, except that of large ones that are not plain. */
 INLINE void *allocate_inline(size_t size, int plain) {
     int class_ = class_of(size);
-    char *result = free_at[plain][class_], *next = result + CLASS_SIZES[class_];
-    // both are null at first
-    if (LIKELY(next <= free_end[plain][class_])) {
-        free_at[plain][class_] = next;
+    char *result = free_at[plain][class_];
+    // both are null at first, which nothing may be added to as a pointer
+    uintptr_t next = (uintptr_t) result + CLASS_SIZES[class_];
+    if (LIKELY(next <= (uintptr_t) free_end[plain][class_])) {
+        free_at[plain][class_] = (char *) next;
         return result;
     }
     return allocate_slowly(class_, plain);
@@ -642,11 +644,46 @@ static int text_order(String *a, String *b) {
 }
 
 /* The digits Double.toString gives: as few as tell the number from its neighbours, but at least two. */
+/* Writes a number that is not negative with at least the given count of digits. */
+static int show_digits(uint64_t value, char *out, int least) {
+    static const char pairs[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+    char room[24];
+    int at = sizeof room;
+    for (; value >= 100; value /= 100) memcpy(room + (at -= 2), pairs + value % 100 * 2, 2);
+    if (value >= 10) memcpy(room + (at -= 2), pairs + value * 2, 2);
+    else room[--at] = (char) ('0' + value);
+    while ((int) sizeof room - at < least) room[--at] = '0';
+    memcpy(out, room + at, sizeof room - (size_t) at);
+    return (int) sizeof room - at;
+}
+static int show_int(int32_t value, char *out) {
+    if (value >= 0) return show_digits((uint64_t) value, out, 1);
+    *out = '-';
+    return 1 + show_digits((uint64_t) -(int64_t) value, out + 1, 1);
+}
 static int show_double(double value, char *out) {
     char *to = out;
     if (value < 0) { *to++ = '-'; value = -value; }
     if (value == 0) { memcpy(to, "0.0", 4); return (int) (to - out) + 3; }
-    if (value < 1e7 && value == (double) (int32_t) value) return (int) (to - out) + sprintf(to, "%d.0", (int32_t) value);
+    if (value < 1e7 && value == (double) (int32_t) value) {
+        to += show_int((int32_t) value, to);
+        memcpy(to, ".0", 3);
+        return (int) (to - out) + 2;
+    }
+    if (value >= 1e-3 && value < 1e7) {
+        // up to 15 digits, a decimal that gives this number is the only one of its length; the powers and so the quotient are exact
+        static const double powers[] = {1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17};
+        for (int places = 1; places <= 17 && value * powers[places] < 1e15; places++) {
+            double whole = floor(value * powers[places] + 0.5);
+            if (whole / powers[places] != value) continue;
+            uint64_t scale = (uint64_t) powers[places], all = (uint64_t) whole;
+            to += show_digits(all / scale, to, 1);
+            *to++ = '.';
+            to += show_digits(all % scale, to, places);
+            *to = 0;
+            return (int) (to - out);
+        }
+    }
     char digits[40];
     int exponent = 0;
     for (int precision = value < DBL_MIN ? 1 : 14; precision <= 16; precision++) {
@@ -724,7 +761,7 @@ static void put_value(Buffer *b, V v) {
     char number[40];
     DEEP(place);
     switch (kind_of(v)) {
-        case T_INT: put(b, number, sprintf(number, "%d", unbox(v))); break;
+        case T_INT: put(b, number, show_int(unbox(v), number)); break;
         case T_DOUBLE: put(b, number, show_double(((Double *) v)->value, number)); break;
         case T_BOOL: puts_(b, v == &TRUE_ ? "true" : "false"); break;
         case T_STRING: put_string(b, S(v)); break;
@@ -735,7 +772,7 @@ static void put_value(Buffer *b, V v) {
             puts_(b, "[");
             for (int64_t i = 0; i < a->size; i++) {
                 if (i > 0) puts_(b, ", ");
-                if (v->tag == T_INTS) put(b, number, sprintf(number, "%d", INTS(a)[i]));
+                if (v->tag == T_INTS) put(b, number, show_int(INTS(a)[i], number));
                 else if (v->tag == T_DOUBLES) put(b, number, show_double(DOUBLES(a)[i], number));
                 else put_value(b, ITEMS(a)[i]);
             }
@@ -761,7 +798,7 @@ static void put_value(Buffer *b, V v) {
                     if (i > 0) puts_(b, ", ");
                     char *field = (char *) v + type->offsets[i];
                     switch (type->fields[i]) {
-                        case 'I': put(b, number, sprintf(number, "%d", *(int32_t *) field)); break;
+                        case 'I': put(b, number, show_int(*(int32_t *) field, number)); break;
                         case 'B': puts_(b, *(int32_t *) field ? "true" : "false"); break;
                         case 'D': put(b, number, show_double(*(double *) field, number)); break;
                         default: put_value(b, *(V *) field);
@@ -780,13 +817,13 @@ static V rt_show(V v) {
     put_value(b, v);
     return &finished(b)->h;
 }
-static V rt_showInt(int32_t value) { char out[16]; return &new_string(out, sprintf(out, "%d", value), -1)->h; }
+static V rt_showInt(int32_t value) { char out[16]; int length = show_int(value, out); return &new_string(out, length, length)->h; }
 static V rt_showBool(int32_t value) { return text(value ? "true" : "false"); }
-static V rt_showDouble(double value) { char out[40]; return &new_string(out, show_double(value, out), -1)->h; }
+static V rt_showDouble(double value) { char out[40]; int length = show_double(value, out); return &new_string(out, length, length)->h; }
 
 static void limited(V buffer) { if (((Buffer *) buffer)->units > MAX_TEXT) fail("String template is too long"); }
 static void rt_addText(V b, V v) { put_value((Buffer *) b, v); limited(b); }
-static void rt_addTextInt(V b, int32_t value) { char out[16]; put((Buffer *) b, out, sprintf(out, "%d", value)); limited(b); }
+static void rt_addTextInt(V b, int32_t value) { char out[16]; put((Buffer *) b, out, show_int(value, out)); limited(b); }
 static void rt_addTextBool(V b, int32_t value) { puts_((Buffer *) b, value ? "true" : "false"); limited(b); }
 static void rt_addTextDouble(V b, double value) { char out[40]; put((Buffer *) b, out, show_double(value, out)); limited(b); }
 static V rt_bufferText(V b) { return &finished((Buffer *) b)->h; }
@@ -940,45 +977,30 @@ static Array *copy_of(Array *a) {
 
 INLINE int32_t rt_length(V v) { return (int32_t) A(v)->size; }
 
-COLD static int32_t slow_int(V v, int64_t index, int at) {
-    place = at;
-    Array *a = array(v);
-    if (index < 0 || index >= a->size) fail("Array index out of bounds");
-    return a->h.tag == T_INTS ? INTS(a)[index] : rt_unboxInt(element(a, index));
-}
-COLD static double slow_double(V v, int64_t index, int at) {
-    place = at;
-    Array *a = array(v);
-    if (index < 0 || index >= a->size) fail("Array index out of bounds");
-    return a->h.tag == T_DOUBLES ? DOUBLES(a)[index] : rt_unboxDouble(element(a, index));
-}
-/* With 64 bits the sum of a base and an offset cannot overflow, and one that would is never an index. */
-COLD static int32_t slow_int_at(V v, int64_t index, int at) {
+/* Reading an element calls nothing that returns: so the C compiler sees that the array stays the same
+ * and looks at its kind, size and place only once before a loop. */
+COLD __attribute__((noreturn)) static void no_element(V v, int64_t index, int at) {
+    // with 64 bits the sum of a base and an offset cannot overflow, and one that would is never an index
     if (index != (int32_t) index) overflow_at(at);
-    return slow_int(v, index, at);
+    place = at;
+    if (index >= 0 && index < array(v)->size) fail("Unexpected kind of element");
+    fail("Array index out of bounds");
 }
-COLD static double slow_double_at(V v, int64_t index, int at) {
-    if (index != (int32_t) index) overflow_at(at);
-    return slow_double(v, index, at);
+#define WITHIN(v, index, kind) (A(v)->h.tag == (kind) && (uint64_t) (index) < (uint64_t) A(v)->size)
+INLINE int32_t int_element(V v, int64_t index, int at) {
+    if (LIKELY(WITHIN(v, index, T_INTS))) return INTS(A(v))[index];
+    if (WITHIN(v, index, T_ITEMS) && is_int(ITEMS(A(v))[index])) return unbox(ITEMS(A(v))[index]);
+    no_element(v, index, at);
 }
-INLINE int32_t rt_getInt(V v, int32_t index, int at) {
-    if (LIKELY(A(v)->h.tag == T_INTS && (uint64_t) (int64_t) index < (uint64_t) A(v)->size)) return INTS(A(v))[(int64_t) index];
-    return slow_int(v, index, at);
+INLINE double double_element(V v, int64_t index, int at) {
+    if (LIKELY(WITHIN(v, index, T_DOUBLES))) return DOUBLES(A(v))[index];
+    if (WITHIN(v, index, T_ITEMS) && tag_of(ITEMS(A(v))[index]) == T_DOUBLE) return ((Double *) ITEMS(A(v))[index])->value;
+    no_element(v, index, at);
 }
-INLINE double rt_getDouble(V v, int32_t index, int at) {
-    if (LIKELY(A(v)->h.tag == T_DOUBLES && (uint64_t) (int64_t) index < (uint64_t) A(v)->size)) return DOUBLES(A(v))[(int64_t) index];
-    return slow_double(v, index, at);
-}
-INLINE int32_t rt_getIntAt(V v, int32_t base, int32_t offset, int at) {
-    int64_t index = (int64_t) base + offset;
-    if (LIKELY(A(v)->h.tag == T_INTS && (uint64_t) index < (uint64_t) A(v)->size)) return INTS(A(v))[index];
-    return slow_int_at(v, index, at);
-}
-INLINE double rt_getDoubleAt(V v, int32_t base, int32_t offset, int at) {
-    int64_t index = (int64_t) base + offset;
-    if (LIKELY(A(v)->h.tag == T_DOUBLES && (uint64_t) index < (uint64_t) A(v)->size)) return DOUBLES(A(v))[index];
-    return slow_double_at(v, index, at);
-}
+INLINE int32_t rt_getInt(V v, int32_t index, int at) { return int_element(v, index, at); }
+INLINE double rt_getDouble(V v, int32_t index, int at) { return double_element(v, index, at); }
+INLINE int32_t rt_getIntAt(V v, int32_t base, int32_t offset, int at) { return int_element(v, (int64_t) base + offset, at); }
+INLINE double rt_getDoubleAt(V v, int32_t base, int32_t offset, int at) { return double_element(v, (int64_t) base + offset, at); }
 INLINE int32_t rt_product(int32_t a, int32_t b, int at) {
     int32_t result;
     if (UNLIKELY(__builtin_mul_overflow(a, b, &result))) overflow_at(at);
@@ -995,7 +1017,8 @@ INLINE V rt_get(V v, int32_t index, int at) {
     return slow_get(v, index, at);
 }
 INLINE int rt_getBool(V v, int32_t index, int at) {
-    V item = rt_get(v, index, at);
+    if (UNLIKELY(!WITHIN(v, (int64_t) index, T_ITEMS))) no_element(v, index, at);
+    V item = ITEMS(A(v))[(int64_t) index];
     if (LIKELY(item == &TRUE_)) return 1;
     if (UNLIKELY(item != &FALSE_)) fail_at(at, "Expected Bool");
     return 0;
@@ -1017,13 +1040,19 @@ static V rt_ownRow(V matrix, int32_t index, V mark_) {
     rows[index] = &row->h;
     return &row->h;
 }
+COLD __attribute__((noreturn)) static void no_target(V v, int32_t index, int at) {
+    place = at;
+    target(v, index);
+    fail("Unexpected kind of element");
+}
 COLD static void slow_set(V v, int32_t index, V value, int at) {
     place = at;
     ITEMS(target(v, index))[index] = value;
 }
 INLINE void rt_setInt(V v, int32_t index, int32_t value, int at) {
     if (LIKELY(A(v)->h.tag == T_INTS && (uint64_t) (int64_t) index < (uint64_t) A(v)->size)) INTS(A(v))[(int64_t) index] = value;
-    else slow_set(v, index, box(value), at);
+    else if (WITHIN(v, (int64_t) index, T_ITEMS)) ITEMS(A(v))[(int64_t) index] = box(value);
+    else no_target(v, index, at);
 }
 INLINE void rt_setDouble(V v, int32_t index, double value, int at) {
     if (LIKELY(A(v)->h.tag == T_DOUBLES && (uint64_t) (int64_t) index < (uint64_t) A(v)->size)) DOUBLES(A(v))[(int64_t) index] = value;
@@ -1697,31 +1726,34 @@ static V site_reshape(V v, V first, V second, int rank) {
     return &out->h;
 }
 
-/* Sorts keys by their lowest bytes; every pass keeps the order of the one before. Answers where the result is. */
-static uint64_t *radix_sort(uint64_t *keys, int64_t n, int bytes) {
-    uint64_t *other = storage(n, 8, 1);
-    for (int shift = 0; shift < bytes * 8; shift += 8) {
-        int64_t counts[256] = {0}, at = 0;
-        for (int64_t i = 0; i < n; i++) counts[keys[i] >> shift & 255]++;
-        if (counts[keys[0] >> shift & 255] == n) continue;
-        for (int i = 0; i < 256; i++) { int64_t count = counts[i]; counts[i] = at; at += count; }
-        for (int64_t i = 0; i < n; i++) other[counts[keys[i] >> shift & 255]++] = keys[i];
-        uint64_t *swap = keys;
-        keys = other;
-        other = swap;
-    }
-    return keys;
+/* Sorts keys by their bytes from the lowest; every pass keeps the order of the one before. Answers where the result is. */
+#define SORT_KEYS(name, K) \
+static K *name(K *keys, int64_t n) { \
+    if (n <= 64) { \
+        for (int64_t i = 1; i < n; i++) { \
+            K key = keys[i]; \
+            int64_t k = i; \
+            for (; k > 0 && keys[k - 1] > key; k--) keys[k] = keys[k - 1]; \
+            keys[k] = key; \
+        } \
+        return keys; \
+    } \
+    K *other = storage(n, sizeof(K), 1); \
+    int64_t counts[sizeof(K)][256] = {0}; \
+    for (int64_t i = 0; i < n; i++) for (unsigned b = 0; b < sizeof(K); b++) counts[b][keys[i] >> b * 8 & 255]++; \
+    for (unsigned b = 0; b < sizeof(K); b++) { \
+        int64_t *to = counts[b], at = 0; \
+        if (to[keys[0] >> b * 8 & 255] == n) continue; \
+        for (int i = 0; i < 256; i++) { int64_t count = to[i]; to[i] = at; at += count; } \
+        for (int64_t i = 0; i < n; i++) other[to[keys[i] >> b * 8 & 255]++] = keys[i]; \
+        K *swap = keys; \
+        keys = other; \
+        other = swap; \
+    } \
+    return keys; \
 }
-static uint64_t *sort_keys(uint64_t *keys, int64_t n, int bytes) {
-    if (n > 64) return radix_sort(keys, n, bytes);
-    for (int64_t i = 1; i < n; i++) {
-        uint64_t key = keys[i];
-        int64_t k = i;
-        for (; k > 0 && keys[k - 1] > key; k--) keys[k] = keys[k - 1];
-        keys[k] = key;
-    }
-    return keys;
-}
+SORT_KEYS(sort_long_keys, uint64_t)
+SORT_KEYS(sort_int_keys, uint32_t)
 #define SIGN ((uint64_t) 1 << 63)
 static Array *sorted_doubles(Array *a) {
     int64_t n = a->size;
@@ -1730,7 +1762,7 @@ static Array *sorted_doubles(Array *a) {
     uint64_t *keys = storage(n, 8, 1);
     memcpy(keys, a->data, (size_t) n * 8);
     for (int64_t i = 0; i < n; i++) keys[i] ^= keys[i] & SIGN ? ~(uint64_t) 0 : SIGN;
-    keys = sort_keys(keys, n, 8);
+    keys = sort_long_keys(keys, n);
     for (int64_t i = 0; i < n; i++) keys[i] ^= keys[i] & SIGN ? SIGN : ~(uint64_t) 0;
     memcpy(out->data, keys, (size_t) n * 8);
     return out;
@@ -1772,11 +1804,12 @@ static V site_sorted(V v) {
     if (v->tag == T_DOUBLES) return &sorted_doubles(a)->h;
     if (v->tag == T_INTS) {
         int64_t n = a->size;
-        Array *out = new_ints(n);
-        uint64_t *keys = storage(n, 8, 1);
+        if (n == 0) return v;
+        uint32_t *keys = storage(n, 4, 1);
         for (int64_t i = 0; i < n; i++) keys[i] = (uint32_t) INTS(a)[i] ^ 0x80000000u;
-        keys = sort_keys(keys, n, 4);
-        for (int64_t i = 0; i < n; i++) INTS(out)[i] = (int32_t) ((uint32_t) keys[i] ^ 0x80000000u);
+        keys = sort_int_keys(keys, n);
+        for (int64_t i = 0; i < n; i++) keys[i] ^= 0x80000000u;
+        Array *out = array_of(T_INTS, keys, n);
         return &out->h;
     }
     for (int64_t i = 0; i < a->size; i++) {
@@ -2409,6 +2442,33 @@ static double random_double(Random *r) {
     int64_t high = random_bits(r, 26) << 27;
     return (double) (high + random_bits(r, 27)) * 0x1.0p-53;
 }
+/* The logarithm of fdlibm for 0 < x < 1, which java.util.Random is specified to use; others differ in the last digit. */
+static double exact_log(double x) {
+    const double high = 6.93147180369123816490e-01, low = 1.90821492927058770002e-10;
+    uint64_t bits;
+    memcpy(&bits, &x, 8);
+    int32_t top = (int32_t) (bits >> 32), k = (top >> 20) - 1023;
+    top &= 0xfffff;
+    int32_t i = (top + 0x95f64) & 0x100000;
+    bits = (uint64_t) (uint32_t) (top | (i ^ 0x3ff00000)) << 32 | (uint32_t) bits;
+    memcpy(&x, &bits, 8);
+    k += i >> 20;
+    double f = x - 1, dk = k;
+    if ((0xfffff & (2 + top)) < 3) {
+        if (f == 0) return dk * high + dk * low;
+        double r = f * f * (0.5 - 0.33333333333333333 * f);
+        return k == 0 ? f - r : dk * high - ((r - dk * low) - f);
+    }
+    double s = f / (2 + f), z = s * s, w = z * z;
+    double t1 = w * (3.999999999940941908e-01 + w * (2.222219843214978396e-01 + w * 1.531383769920937332e-01));
+    double t2 = z * (6.666666666666735130e-01 + w * (2.857142874366239149e-01 + w * (1.818357216161805012e-01 + w * 1.479819860511658591e-01)));
+    double r = t2 + t1;
+    if (((top - 0x6147a) | (0x6b851 - top)) > 0) {
+        double half = 0.5 * f * f;
+        return k == 0 ? f - (half - s * (half + r)) : dk * high - ((half - (s * (half + r) + dk * low)) - f);
+    }
+    return k == 0 ? f - s * (f - r) : dk * high - ((s * (f - r) - dk * low) - f);
+}
 static double random_normal(Random *r) {
     if (r->has) { r->has = 0; return r->kept; }
     double a, b, s;
@@ -2417,7 +2477,7 @@ static double random_normal(Random *r) {
         b = 2 * random_double(r) - 1;
         s = a * a + b * b;
     } while (s >= 1 || s == 0);
-    double factor = sqrt(-2 * log(s) / s);
+    double factor = sqrt(-2 * exact_log(s) / s);
     r->kept = b * factor;
     r->has = 1;
     return a * factor;

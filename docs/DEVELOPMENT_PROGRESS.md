@@ -2,6 +2,12 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## Cへの変換の試作（2026-12-31、`native-c`ブランチ）
+
+- 命令列をCに変換し、Cコンパイラで単体の実行ファイルを作る。`--native`、`--emit-c`、`--portable`を追加。実行時ライブラリは`lunet.c`。仕様・測定・Javaから離れる道筋は[Cへの変換](NATIVE.md)。
+- 変換できないものは命令列と同じ（`async`など）。構文木に切り替えず、理由を表示して止まる。
+- 検証: `tests/run_tests.py`が68/68成功（Windows、clang 22）。加えて、`SourceParserRuntimeTest`のプログラム、GCを絶えず動かす設定、未定義動作の検査でも比較した。Windows以外での実行は未確認。
+
 ## 命令列とVM（2026-12-31、`bytecode-vm`ブランチ）
 
 - `.ln`を独自の命令列に変換して実行する。`--vm`、`--vm-interpret`、`--list`を追加。`--build`は命令列を保存する。仕様と測定は[命令列とVM](BYTECODE.md)。

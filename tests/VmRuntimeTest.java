@@ -20,6 +20,7 @@ public final class VmRuntimeTest {
 
     public static void main(String[] args) throws Exception {
         numbers();
+        shown();
         control();
         inPlace();
         loops();
@@ -51,6 +52,16 @@ public final class VmRuntimeTest {
         same("val a = [1.0, 2.0]\nprint((a + 1.0) / (a - 1.0))");
         same("val a = [1.0e200, 2.0]\nprint((a + 1.0) * (a - 1.0))");
         same("val a = [1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308, 1.0e308]\nprint(a * 1.0)\nprint(-1.0 * (a * 0.0))");
+    }
+
+    private static void shown() {
+        same("for d in [1.0e7, 9999999.0, 0.001, 0.00099, 1.0e300, 1.7976931348623157e308, 123456.789, 1.0e23, 9.007199254740993e15, 0.1, 100.25] { print(d)\n print(-d) }");
+        same("print(0.1 + 0.2)\nprint(1.0 / 3.0)\nprint(2.0 / 3.0 * 100.0)\nprint(1.0e6 / 7.0)\nprint(-2147483647 - 1)\nprint(1000)");
+        same("for d in [0.5, 1.5, 2.5, -0.5, 0.125, 0.375, 1.005, 2.675, 99.995, -0.04, 1.0e21] { print(d.format(0) + \" \" + d.format(1) + \" \" + d.format(2)) }");
+        same("print([3, -1, 2147483647, -2147483647 - 1].sorted())\nval a = (0 ..< 200).toArray() * 7919 % 101\nprint(a.sorted())\nprint((a.toDouble() / 3.0 - 9.0).sorted())\nprint(a.sortedBy((x) => x % 10))");
+        same("print(\"日本語🎉\".reversed())\nprint(\"日本語🎉\".chars())\nprint([\"b\", \"é\", \"あ\", \"🎉\", \"\"].sorted())\nprint(\"aÀß\".uppercase())");
+        same("native fn n(s: Int, c: Int): Array<Double> = \"array.randomNormal\"\nnative fn r(s: Int, c: Int): Array<Double> = \"array.random\"\nprint(n(42, 50))\nprint(r(-1, 50))");
+        same("val z = 0.0\nfn f(x: Double): Double { var s = 0.0\n for i in 0 ..< 3 { s = s + x * -1.0 }\n return s }\nprint(f(z))\nprint(z * -1.0 + z * -1.0)\nprint(z * -1.0 - z)\nprint(-(z * -1.0))");
     }
 
     private static void control() {
@@ -166,6 +177,9 @@ public final class VmRuntimeTest {
     }
 
     private static void objects() {
+        same("record P(x: Double, y: Double)\nfn walk(n: Int): Double { var p = P(0.0, 1.0)\n for i in 0 ..< n { val q = p\n p = P(q.x + q.y * 0.5, q.y - q.x * 0.5) }\n return p.x }\nprint(walk(9))");
+        same("record P(x: Int, y: Int)\nfn f(n: Int): P { var a = P(1, 2)\n var b = P(3, 4)\n for i in 0 ..< n { val t = a\n a = b\n b = P(t.y, t.x + a.x) }\n print(a.x + b.y)\n return b }\nprint(f(5))");
+        same("record P(x: Int, y: Int)\nfn f(n: Int): Int { var a = P(1, 2)\n for i in 0 ..< n { a = P(a.y, a.x + i) }\n return a.x * 100 + a.y }\nprint(f(7))");
         same("record P(x: Int, y: Double)\nval p = P(1, 2.5)\nprint(p)\nprint(p == P(1, 2.5))\nprint(p with { x = 9 })\nprint([p, p].distinct())");
         same("interface S { fn name(): String\n fn hi(): String = \"hi \" concat this.name() }\n"
                 + "abstract class A(val n: String) implements S { abstract fn legs(): Int }\n"
