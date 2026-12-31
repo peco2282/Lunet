@@ -117,7 +117,15 @@ fn assignable(expected: Node?, actual: Node?): Bool {
     return subtype(actual, expected).unwrapOr(true)
 }
 
+/** 型は分からなくても、配列であることは確かです */
+fn emptyArray(node: Node): Bool = node.kind == Kind.ArrayLiteral && !node.has(Role.Elements)
+
+val arrayTaking = [Kind.ArrayType, Kind.AnyType, Kind.TypeParameterType, Kind.IntersectionType]
+
 fn require(node: Node, expected: Node?, actual: Node?, subject: String): Result<Bool, SourceError> {
+    if actual == null && expected != null && emptyArray(node) && !arrayTaking.contains((strip(expected) ?: expected).kind) {
+        return wrong(node, subject + " must be " + typeText(expected) + ", not an empty array")
+    }
     if assignable(expected, actual) { return Success(true) }
     return wrong(node, subject + " must be " + typeText(expected) + ", not " + typeText(actual))
 }
@@ -1105,7 +1113,9 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
 
     fn requireKind(node: Node, kind: Kind, label: String, subject: String, scope: Scope): Result<Bool, SourceError> {
         val actual = widen(this.expression(node, simple(kind), scope)?)
-        if actual == null { return Success(true) }
+        if actual == null {
+            return if emptyArray(node) then wrong(node, subject + " must be " + label + ", not an empty array") else Success(true)
+        }
         if actual.kind == kind { return Success(true) }
         return wrong(node, subject + " must be " + label + ", not " + typeText(actual))
     }

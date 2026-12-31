@@ -1,0 +1,76 @@
+// native fn が結び付く関数の、引数と結果の型。Java版の NativeLibrary と同じ並びです
+import "node.ln"
+
+val signatures = [
+    "math.max(Int, Int): Int",
+    "math.min(Int, Int): Int",
+    "math.clamp(Int, Int, Int): Int",
+    "math.pow(Int, Int): Int",
+    "math.gcd(Int, Int): Int",
+    "math.isqrt(Int): Int",
+    "string.reverse(String): String",
+    "string.substring(String, Int, Int): String",
+    "string.codes(String): Array<Int>",
+    "string.fromCodes(Array<Int>, Int, Int): String",
+    "string.indexOf(String, String): Int",
+    "string.replace(String, String, String): String",
+    "string.padStart(String, Int, String): String",
+    "array.sum(Array<Int>): Int",
+    "array.max(Array<Int>): Int",
+    "array.min(Array<Int>): Int",
+    "array.mean(Array<Int>): Int",
+    "array.indexOf(Array<Int>, Int): Int",
+    "array.take(Array<Int>, Int): Array<Int>",
+    "array.drop(Array<Int>, Int): Array<Int>",
+    "array.rangeOf(Int, Int): Array<Int>",
+    "string.toInt(String): Int",
+    "array.filled(Int, Double): Array<Double>",
+    "array.filledMatrix(Int, Int, Double): Array<Array<Double>>",
+    "array.random(Int, Int): Array<Double>",
+    "array.randomNormal(Int, Int): Array<Double>",
+    "core.fail(String): Bool",
+    "time.millis(): Double",
+    "array.identity(Int): Array<Array<Double>>",
+    "string.toDouble(String): Double",
+    "string.count(String, String): Int",
+    "string.words(String): Array<String>",
+    "string.lines(String): Array<String>",
+    "random.next(Int): Int",
+    "random.between(Int, Int, Int): Int",
+    "random.shuffle(Int, Array<Int>): Array<Int>",
+    "time.isLeapYear(Int): Bool",
+    "time.daysInMonth(Int, Int): Int",
+    "time.dayOfWeek(Int, Int, Int): Int",
+    "time.daysBetween(Int, Int, Int, Int, Int, Int): Int",
+    "string.isDigits(String): Bool",
+    "io.hasLine(): Bool",
+    "io.readLine(): String",
+    "io.args(): Array<String>",
+    "io.readFile(String): String",
+    "io.writeFile(String, String): Bool",
+    "io.appendFile(String, String): Bool",
+    "io.fileExists(String): Bool",
+    "io.deleteFile(String): Bool",
+    "io.listFiles(String): Array<String>",
+    "system.run(Array<String>): Int",
+    "system.env(String): String",
+    "system.program(): String",
+    "system.exit(Int): Bool"
+]
+
+/** 誤りがあればその説明 */
+fn nativeProblem(function: Node): String? {
+    val symbol = function.value ?: ""
+    val signature = signatures.find((each) => each.startsWith(symbol + "("))
+    if signature == null { return "Unknown native function: " + symbol }
+    val parts = signature.removePrefix(symbol + "(").split("): ")
+    val wanted = if parts[0] == "" then [] as Array<String> else parts[0].split(", ")
+    val params = function.children(Role.Params)
+    if params.length != wanted.length { return "Native parameter count mismatch: " + symbol }
+    for i in 0 ..< params.length {
+        if params[i].has(Role.DefaultValue) { return "Native parameters do not support defaults: " + symbol }
+        if typeText(params[i].child(Role.TypeAnnotation)) != wanted[i] { return "Native parameter type mismatch: " + symbol }
+    }
+    if typeText(function.child(Role.ReturnType)) != parts[1] { return "Native return type mismatch: " + symbol }
+    return null
+}

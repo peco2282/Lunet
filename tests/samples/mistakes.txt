@@ -1429,3 +1429,13 @@ val e: Array<Any> = [1]
 val f: Array<Any> = same([1])
 print(same<Any>(1))
 print(same<Array<Any>>([1]))
+---
+val a = [1, 2]
+print(a.updated(0, []))
+print(a.append([]))
+val b: Int = []
+val c: Array<Int>? = []
+val d: Any = []
+if [] { print(1) }
+fn e(a: Int?): Int = 1
+print(e([]))

@@ -1,0 +1,731 @@
+// 命令列を C のソースコードに変換します。Java版（CTranslator）と同じ文になります。
+// 実行時ライブラリ lunet.c は含みません。前に置く行は header で、仕様は docs/NATIVE.md です
+import "node.ln"
+import "program.ln"
+import "../stdlib/map.ln"
+import "../stdlib/text.ln"
+
+/** 誤りの場所を最後の引数で受け取る、実行時の関数 */
+val placed = ["getInt", "getDouble", "getIntAt", "getDoubleAt", "product", "get", "getBool", "setInt", "setDouble", "poll"]
+/** 失敗しないもの */
+val safe = ["length", "boxInt", "boxBool", "maxInt", "minInt", "signInt", "absDouble", "nothing", "unit", "absent", "cell",
+    "cellInt", "cellDouble", "cellValue", "setCellInt", "setCellDouble", "setCellValue", "within", "bothTrue", "eitherTrue",
+    "taskCount", "quiet"]
+val calling = [Op.CALL, Op.CALLV, Op.CALLC, Op.RT, Op.EVAL, Op.NATIVE, Op.PRINT]
+val ending = [Op.JMP, Op.RET, Op.FAIL, Op.THROW]
+
+/** lunet.c の前に置く行 */
+fn headerOf(program: Program): Array<String> =
+    if program.tasks() then ["#define LUNET_THREADS", $"#define LUNET_POLLED ${program.calls(["poll"]) ? 1 : 0}"] else []
+
+/** lunet.c の後に続く行。変換できなければその理由 */
+fn translated(program: Program, files: Bool, runs: Bool): Result<Array<String>, String> {
+    val writer = Writer(program, [], emptyMap<String, Int>(), null)
+    writer.write(files, runs)
+    val failure = writer.failure
+    return if failure == null then Success(writer.lines) else Failure(failure)
+}
+
+fn cType(kind: Int): String = kind == 'D' ? "double" : kind == 'R' ? "V" : kind == 'V' ? "void" : "int32_t"
+
+/** レジスタの種類。0 は Int と Bool、1 は Double、2 はその他 */
+fn bankOf(kind: Int): Int = kind == 'I' || kind == 'i' || kind == 'B' || kind == 'b' ? 0 : kind == 'D' || kind == 'd' ? 1 : 2
+
+/** 種類も含めたレジスタの番号 */
+fn registerOf(kind: Int, number: Int): Int = number * 3 + bankOf(kind)
+
+fn bankName(bank: Int): String = bank == 0 ? "i" : bank == 1 ? "d" : "r"
+
+/** 種類の並びを、文字列に戻します */
+fn kindsText(kinds: Array<Int>): String = fromCodes(kinds, 0, kinds.length)
+
+/** UTF-8 のバイト列 */
+fn utf8(text: String): Array<Int> {
+    var bytes: Array<Int> = []
+    for code in codes(text) {
+        if code < 128 { bytes = bytes.append(code) }
+        else if code < 2048 { bytes = bytes.append(192 + code / 64).append(128 + code % 64) }
+        else if code < 65536 {
+            bytes = bytes.append(224 + code / 4096).append(128 + code / 64 % 64).append(128 + code % 64)
+        } else {
+            bytes = bytes.append(240 + code / 262144).append(128 + code / 4096 % 64).append(128 + code / 64 % 64)
+                .append(128 + code % 64)
+        }
+    }
+    return bytes
+}
+
+/** C の文字列。次の数字を取り込まないように、いつも3桁で書きます。? は3文字の特別な並びの始まりになることがあります */
+fn cText(text: String): String {
+    var result = ['"']
+    for byte in utf8(text) {
+        if byte < 32 || byte > 126 || byte == '"' || byte == '\\' || byte == '?' {
+            result = result.append('\\').append('0' + byte / 64).append('0' + byte / 8 % 8).append('0' + byte % 8)
+        } else { result = result.append(byte) }
+    }
+    result = result.append('"')
+    return fromCodes(result, 0, result.length)
+}
+
+fn cInteger(value: Int): String = value == -2147483647 - 1 ? "INT32_MIN" : value.toString()
+
+/** 1つの命令。reads と writes は registerOf の番号です */
+class Step(val pc: Int, val op: Op, val reads: Array<Int>, val writes: Array<Int>, val target: Int) {
+}
+
+class Writer(val program: Program, var lines: Array<String>, val places: Map<String, Int>, var failure: String?) {
+    fn line(text: String) { this.lines = this.lines.append(text) }
+
+    fn unsupported(message: String): String {
+        if this.failure == null { this.failure = message }
+        return ""
+    }
+
+    fn write(files: Bool, runs: Bool) {
+        val program = this.program
+        val tasks = program.tasks()
+        for i in 0 ..< program.strings.length {
+            val text = program.strings[i]
+            this.line($"static String s${i} = TEXT_CONSTANT(${cText(text)}, ${utf8(text).length}, ${text.length()});")
+        }
+        // 値とものは、不要なものを探すために1つの構造体にまとめます
+        this.line("static LOCAL struct { V none;")
+        for i in 0 ..< program.globals.length { if program.globals[i] == 'R' { this.line($"V g${i};") } }
+        this.line("} globals;")
+        // タスクを使うなら、新しいタスクが残りも写せるようにします
+        if tasks { this.line("static LOCAL struct { int none;") }
+        val variable = tasks ? "" : "static "
+        for i in 0 ..< program.globals.length {
+            val kind = program.globals[i]
+            if kind != 'R' { this.line(variable + (kind == 'D' ? "double" : "int32_t") + $" g${i};") }
+            this.line(variable + $"int ready${i};")
+        }
+        if tasks {
+            this.line("} scalars;")
+            for i in 0 ..< program.globals.length {
+                if program.globals[i] != 'R' { this.line($"#define g${i} scalars.g${i}") }
+                this.line($"#define ready${i} scalars.ready${i}")
+            }
+            this.line("static void task_globals(V **references, size_t *count, char **rest, size_t *size) { *references = (V *) &globals; " +
+                "*count = sizeof globals / sizeof(V); *rest = (char *) &scalars; *size = sizeof scalars; }")
+        }
+        this.line("static void mark_globals(void) { mark_words(&globals, &globals + 1); }")
+        for type in program.types {
+            var members = ""
+            for i in 0 ..< type.fields.length { members = members + cType(type.fields[i]) + $" f${i}; " }
+            this.line("typedef struct { uint64_t tag; " + members + $"} T${type.id};")
+            if type.fields.length == 0 { this.line($"static T${type.id} single${type.id} = {OBJECT_TAG(${type.id})};") }
+        }
+        for i in 0 ..< program.functions.length { this.line(this.signature(i) + ";") }
+        for type in program.types {
+            var offsets = $"static const int32_t offsets${type.id}[] = {"
+            for i in 0 ..< type.fields.length { offsets = offsets + $"offsetof(T${type.id}, f${i}), " }
+            this.line(offsets + "0};")
+        }
+        this.line("static const TypeInfo TYPES[] = {")
+        for type in program.types {
+            val body = type.body < 0 ? "NULL" : $"(void *) f${type.body}"
+            this.line("{" + cText(type.name) + ", " + cText(kindsText(type.fields)) + $", offsets${type.id}, ${body}, " +
+                $"${sortNumber(type.sort)}, ${type.tag}, ${type.arity}, ${type.fields.length}, sizeof(T${type.id}), ${type.identity()}},")
+        }
+        this.line("{0}};")
+        for i in 0 ..< program.tests.length {
+            this.line($"static int is${i}(V v) { return " + this.test(program.tests[i], "v", 0) + "; }")
+        }
+        this.dispatchers()
+        for i in 0 ..< program.functions.length { FunctionWriter(this, i, program.functions[i], [], [], [], [], [], [], 0).write() }
+        this.line("__attribute__((noinline)) static void program(void) { " + (files ? "allow_files = 1; " : "") +
+            (runs ? "allow_run = 1; " : "") + "f0(); }")
+        this.line("static const char *const PLACES[] = {")
+        for place in this.places.keys { this.line(cText(place) + ",") }
+        this.line("\"\"};")
+    }
+
+    fn signature(number: Int): String {
+        val function = this.program.functions[number]
+        var next = [0, 0, 0]
+        var params: Array<String> = []
+        for kind in function.params {
+            val bank = bankOf(kind)
+            params = params.append(cType(kind) + " " + bankName(bank) + next[bank].toString())
+            next = next.updated(bank, next[bank] + 1)
+        }
+        return "static " + cType(function.result) + $" f${number}(" + (params.length == 0 ? "void" : params.join(", ")) + ")"
+    }
+
+    fn test(test: Test, value: String, depth: Int): String {
+        val kind = test.kind
+        if kind == 'I' { return $"is_int(${value})" }
+        if kind == 'D' { return $"(tag_of(${value}) == T_DOUBLE)" }
+        if kind == 'B' { return $"(tag_of(${value}) == T_BOOL)" }
+        if kind == 'S' { return $"(tag_of(${value}) == T_STRING)" }
+        if kind == 'U' { return $"(tag_of(${value}) == T_UNIT)" }
+        if kind == 'G' { return $"(tag_of(${value}) == T_RANGE)" }
+        if kind == 'T' { return $"(tag_of(${value}) == T_TASK)" }
+        if kind == '*' { return $"(${value} != NOTHING)" }
+        if kind == 'N' {
+            var result = $"({ int yes = 0; switch (tag_of(${value})) { "
+            for type in this.program.types {
+                if type.belongs.contains(test.declaration) { result = result + $"case OBJECT_TAG(${type.id}): " }
+            }
+            return result + "yes = 1; default: ; } yes; })"
+        }
+        val inner = test.inner
+        if inner == null { return "0" }
+        if kind == '?' { return $"(${value} == NOTHING || " + this.test(inner, value, depth) + ")" }
+        if kind == 'A' {
+            val each = $"v${depth}"
+            val at = $"n${depth}"
+            // 数は箱に入れずに並べるので、1つ見れば足ります
+            return $"({ int all${depth} = is_array(${value}); if (all${depth}) { Array *a${depth} = A(${value}); " +
+                $"int64_t ${at} = a${depth}->h.tag != T_ITEMS && a${depth}->size > 1 ? 1 : a${depth}->size; " +
+                $"for (int64_t i = 0; all${depth} && i < ${at}; i++) { V ${each} = element(a${depth}, i); all${depth} = " +
+                this.test(inner, each, depth + 1) + $"; } } all${depth}; })"
+        }
+        val each = $"e${depth}"
+        return $"(tag_of(${value}) == T_RESULT && ({ V ${each} = ((Result *) ${value})->value; ((Result *) ${value})->success ? " +
+            this.test(inner, each, depth + 1) + $" : is${test.declaration}(${each}); }))"
+    }
+
+    /** 受け手を通して呼ぶメソッドごとに、実装を選ぶ関数を作ります */
+    fn dispatchers() {
+        val program = this.program
+        for number in 0 ..< program.selectors.length {
+            val selector = program.selectors[number]
+            var params = "V self"
+            var arguments = "self"
+            for i in 0 ..< selector.params.length {
+                params = params + ", " + cType(selector.params[i]) + $" a${i}"
+                arguments = arguments + $", a${i}"
+            }
+            var bodies: Array<Int> = []
+            var cases: Array<String> = []
+            for type in program.types {
+                val body = type.method(number)
+                if body < 0 { continue }
+                val text = $"case OBJECT_TAG(${type.id}): "
+                val at = bodies.indexOf(body)
+                if at >= 0 { cases = cases.updated(at, cases[at] + text) }
+                else {
+                    bodies = bodies.append(body)
+                    cases = cases.append(text)
+                }
+            }
+            this.line("INLINE " + cType(selector.result) + $" m${number}(${params}, int at) { switch (tag_of(self)) {")
+            for i in 0 ..< bodies.length { this.line(cases[i] + $"return f${bodies[i]}(${arguments});") }
+            this.line("default: fail_at(at, \"Method does not belong to receiver\"); } }")
+        }
+    }
+
+    /** 専用の命令のない操作は、lunet.c のそれぞれの関数です */
+    fn site(site: Site, operands: Array<String>): String {
+        val node = site.node
+        val operation = node.operator ?: ""
+        val rank = node.rank
+        val array = given(site, operands, Role.Array)
+        val value = given(site, operands, Role.Value)
+        val left = given(site, operands, Role.Left)
+        val right = given(site, operands, Role.Right)
+        val operand = given(site, operands, Role.Operand)
+        var type = node.child(Role.ResultType)
+        val matrix = type != null && type.kind == Kind.ArrayType
+        while type != null && type.kind == Kind.ArrayType { type = type.child(Role.ElementType) }
+        val doubles = type != null && type.kind == Kind.DoubleType ? 1 : 0
+        match node.kind {
+            BinaryExpression => return $"rt_elementwise(${left}, ${right}, ${signNumber(operation)})"
+            NegateExpression => return $"site_negate(${operand})"
+            MaskNot => return $"site_not(${operand})"
+            NumberOperation => return $"site_number(${operand}, N_${operation})"
+            ArrayFlatten => return $"site_flatten(${array}, ${rank})"
+            ArrayReshape => return $"site_reshape(${array}, ${given(site, operands, Role.Start)}, ${given(site, operands, Role.End)}, ${rank})"
+            ArrayAggregate => return $"site_aggregate(${array}, ${value == "null" ? "NULL" : value}, G_${operation}, " +
+                $"${node.element == Kind.DoubleType ? 1 : 0}, ${rank == 0 ? 1 : rank})"
+            ArraySelect => return $"site_select(${array}, ${value}, ${rank})"
+            ArrayColumn => return $"site_column(${array}, ${value})"
+            ArrayTranspose => return $"site_transpose(${array})"
+            ArraySlice => return $"site_slice(${array}, ${given(site, operands, Role.Start)}, ${given(site, operands, Role.End)})"
+            ArrayReverse => return $"site_reverse(${array})"
+            ArrayIndexOf => return $"site_indexOf(${array}, ${value})"
+            ArrayDistinct => return $"site_distinct(${array})"
+            ArraySorted => return $"site_sorted(${array})"
+            ArrayJoin => return $"site_joinStrings(${left}, ${right})"
+            StringSplit => return $"site_split(${left}, ${right})"
+            StringRepeat => return $"site_repeat(${left}, ${right})"
+            StringRemovePrefix => return $"site_removePrefix(${left}, ${right})"
+            StringRemoveSuffix => return $"site_removeSuffix(${left}, ${right})"
+            StringTrim => return $"site_trim(${operand})"
+            StringLowercase => return $"site_lowercase(${operand})"
+            StringUppercase => return $"site_uppercase(${operand})"
+            StringChars => return $"site_chars(${operand})"
+            ArrayNumeric => {
+                if operation == "toDouble" { return $"site_number(${array}, N_toDouble)" }
+                if operation == "mean" { return $"site_mean(${array})" }
+                return (matrix ? "site_matmul(" : "site_dot(") + $"${array}, ${given(site, operands, Role.Other)}, ${doubles})"
+            }
+            ArrayExtra => {
+                if ["toArray", "cumsum", "argmax", "argmin", "toInt", "toDouble"].contains(operation) {
+                    return $"site_${operation}(${array})"
+                }
+                if operation == "product" { return $"site_product(${array}, ${doubles})" }
+                if ["pow", "format", "columns", "contains", "take", "drop", "join"].contains(operation) {
+                    return $"site_${operation}(${array}, ${value})"
+                }
+                if operation == "count" { return $"site_count(${array}, ${rank})" }
+                if operation == "sortedBy" { return $"site_sortedBy(${array}, ${given(site, operands, Role.Function)})" }
+                if operation == "indexOf" { return $"site_find(${array}, ${value})" }
+                if operation == "reversed" { return $"site_reversedText(${array})" }
+                return this.unsupported("the array member " + operation)
+            }
+            else => return this.unsupported("the operation " + kindText(node.kind))
+        }
+        return ""
+    }
+}
+
+/** その役割の値。なければ null */
+fn given(site: Site, operands: Array<String>, role: Role): String {
+    var i = site.roles.length - 1
+    while i >= 0 {
+        if site.roles[i] == role { return operands[i] }
+        i -= 1
+    }
+    return "null"
+}
+
+fn sortNumber(sort: Sort): Int =
+    sort == Sort.Record ? 0 : sort == Sort.Class ? 1 : sort == Sort.Enum ? 2 : sort == Sort.Lambda ? 3 : 4
+
+/**
+ * 1つの関数。index は、命令の位置から steps の番号へ、apart は、ものを作らずに変数に分けるレジスタの型です（なければ -1）。
+ * renamed は、誤りの後も値が要るので別の変数に移した引数で、mark は次に見る場所の記録の位置です。
+ */
+class FunctionWriter(val writer: Writer, val number: Int, val function: Code, var steps: Array<Step>, var index: Array<Int>,
+        var places: Array<Int>, var apart: Array<Int>, var renamed: Array<Int>, var kept: Array<Int>, var registers: Int) {
+
+    fn read() {
+        val program = this.writer.program
+        val code = this.function.code
+        var index = code * 0
+        var steps: Array<Step> = []
+        var places: Array<Int> = []
+        var position = 0
+        var pc = 0
+        while pc < code.length {
+            index = index.updated(pc, steps.length)
+            val op = operation(code[pc])
+            var reads: Array<Int> = []
+            var writes: Array<Int> = []
+            var target = -1
+            var at = pc + 1
+            for operand in formatOf(code[pc]) {
+                if operand == '*' {
+                    for kind in program.registers(op, code, pc, this.function) {
+                        if kind < 'a' { writes = writes.append(registerOf(kind, code[at])) }
+                        else { reads = reads.append(registerOf(kind, code[at])) }
+                        at += 1
+                    }
+                } else if operand == 'n' {
+                    for i in 0 ..< code[at] { reads = reads.append(registerOf('r', code[at + 1 + i])) }
+                    at += 1 + code[at]
+                } else {
+                    if operand == 'I' || operand == 'D' || operand == 'R' { writes = writes.append(registerOf(operand, code[at])) }
+                    else if operand == 'i' || operand == 'd' || operand == 'r' { reads = reads.append(registerOf(operand, code[at])) }
+                    else if operand == 't' { target = code[at] }
+                    at += 1
+                }
+            }
+            if op == Op.IINC { reads = writes }
+            steps = steps.append(Step(pc, op, reads, writes, target))
+            while position < this.function.positions.length && this.function.positions[position] <= pc { position += 3 }
+            places = places.append(position)
+            pc = at
+        }
+        this.steps = steps
+        this.index = index
+        this.places = places
+        this.registers = 3 * (this.function.ints + this.function.doubles + this.function.refs + 1)
+    }
+
+    /** 命令の場所の番号 */
+    fn place(step: Int): Int {
+        val position = this.places[step]
+        val function = this.function
+        val line = position == 0 ? 0 : function.positions[position - 2]
+        val column = position == 0 ? 0 : function.positions[position - 1]
+        val at = if function.file == "" then $"line ${line}, column ${column}" else $"${function.file}:${line}:${column}"
+        val text = if function.around == "" then at else at + " in " + function.around
+        val places = this.writer.places
+        val known = places.get(text)
+        if known != null { return known }
+        places.put(text, places.size())
+        return places.size() - 1
+    }
+
+    /** この命令の誤りを受け取る、最初の場所。なければ -1 */
+    fn handler(pc: Int): Int {
+        val handlers = this.function.handlers
+        for i in 0 ..< handlers.length / 4 {
+            if pc >= handlers[4 * i] && pc < handlers[4 * i + 1] { return i }
+        }
+        return -1
+    }
+
+    /** 誤りを受け取った後も要るレジスタ。C では、volatile の変数だけが値を保ちます */
+    fn keptRegisters(): Array<Int> {
+        val steps = this.steps
+        val handlers = this.function.handlers
+        val none = (0 ..< this.registers).map((i) => 0)
+        var live = (0 ..< steps.length + 1).map((i) => none)
+        var changed = true
+        while changed {
+            changed = false
+            var i = steps.length - 1
+            while i >= 0 {
+                val step = steps[i]
+                var now = if ending.contains(step.op) then none else live[i + 1]
+                if step.target >= 0 { now = union(now, live[this.index[step.target]]) }
+                for register in step.writes { now = now.updated(register, 0) }
+                val handler = this.handler(step.pc)
+                if handler >= 0 {
+                    now = union(now, (live[this.index[handlers[4 * handler + 2]]]).updated(registerOf('R', handlers[4 * handler + 3]), 0))
+                }
+                for register in step.reads { now = now.updated(register, 1) }
+                if differs(now, live[i]) {
+                    live = live.updated(i, now)
+                    changed = true
+                }
+                i -= 1
+            }
+        }
+        var kept = none
+        for i in 0 ..< handlers.length / 4 {
+            kept = union(kept, (live[this.index[handlers[4 * i + 2]]]).updated(registerOf('R', handlers[4 * i + 3]), 0))
+        }
+        return kept
+    }
+
+    /**
+     * それぞれの命令の前で、負のゼロかもしれない Double のレジスタ。計算してから調べるまでの間だけ、ありえます。
+     * 来ることのない命令は、空の配列です
+     */
+    fn negatives(): Array<Array<Int>> {
+        val steps = this.steps
+        val handlers = this.function.handlers
+        val unknown: Array<Int> = []
+        var before = (0 ..< steps.length + 1).map((i) => unknown)
+        before = before.updated(0, (0 .. this.function.doubles).map((i) => 0))
+        var pending = [0]
+        while pending.length > 0 {
+            val i = pending[pending.length - 1]
+            pending = pending[0 ..< pending.length - 1]
+            val step = steps[i]
+            val now = before[i]
+            val after = if step.writes.length == 0 || step.writes[0] % 3 != 1 then now
+                else now.updated(step.writes[0] / 3, this.negative(step, now) ? 1 : 0)
+            var next: Array<Int> = []
+            if !ending.contains(step.op) { next = next.append(i + 1) }
+            if step.target >= 0 { next = next.append(this.index[step.target]) }
+            for to in next {
+                val merged = if before[to].length == 0 then after else union(before[to], after)
+                if before[to].length == 0 || differs(merged, before[to]) {
+                    before = before.updated(to, merged)
+                    pending = pending.append(to)
+                }
+            }
+            val handler = this.handler(step.pc)
+            if handler >= 0 {
+                val to = this.index[handlers[4 * handler + 2]]
+                val any = union(after, now)
+                val merged = if before[to].length == 0 then any else union(before[to], any)
+                if before[to].length == 0 || differs(merged, before[to]) {
+                    before = before.updated(to, merged)
+                    pending = pending.append(to)
+                }
+            }
+        }
+        return before
+    }
+
+    fn negative(step: Step, before: Array<Int>): Bool {
+        match step.op {
+            DMUL => return true
+            DDIV => return true
+            DREM => return true
+            DNEG => return true
+            DADD => return before[step.reads[0] / 3] == 1 && before[step.reads[1] / 3] == 1
+            DSUB => return before[step.reads[0] / 3] == 1
+            DMOV => return before[step.reads[0] / 3] == 1
+            DFIN => return before[step.reads[0] / 3] == 1
+            // 負のゼロは、Lunet の値にはありません
+            else => return false
+        }
+        return false
+    }
+
+    /**
+     * 1つの型の新しいものだけが入り、フィールドを読むだけのレジスタは、フィールドごとの変数にして、ものを作りません。
+     * 互いに移すレジスタは、同じように扱います。
+     */
+    fn separate(): Array<Int> {
+        var types = (0 ..< this.registers).map((i) => -1)
+        if this.function.handlers.length > 0 { return types }
+        val program = this.writer.program
+        val code = this.function.code
+        var whole = types * 0
+        for i in 0 ..< this.function.params.count((kind) => bankOf(kind) == 2) { whole = whole.updated(registerOf('R', i), 1) }
+        var moves: Array<Step> = []
+        for step in this.steps {
+            if step.op == Op.RMOV {
+                moves = moves.append(step)
+                continue
+            }
+            for register in step.writes {
+                if step.op != Op.NEW { whole = whole.updated(register, 1) }
+                else {
+                    val type = code[step.pc + 1]
+                    if types[register] < 0 { types = types.updated(register, type) }
+                    else if types[register] != type { whole = whole.updated(register, 1) }
+                }
+            }
+            if step.op != Op.GETF { for register in step.reads { whole = whole.updated(register, 1) } }
+        }
+        var changed = true
+        while changed {
+            changed = false
+            for step in moves {
+                val from = step.reads[0]
+                val to = step.writes[0]
+                val type = types[from] < 0 ? types[to] : types[from]
+                if type >= 0 && (types[from] < 0 || types[to] < 0) {
+                    types = types.updated(from, type)
+                    types = types.updated(to, type)
+                    changed = true
+                }
+                if types[from] != types[to] && whole[from] == 0 {
+                    whole = whole.updated(from, 1)
+                    changed = true
+                }
+                if whole[from] != whole[to] {
+                    whole = whole.updated(from, 1)
+                    whole = whole.updated(to, 1)
+                    changed = true
+                }
+            }
+        }
+        for register in 0 ..< types.length {
+            if types[register] >= 0 && (whole[register] == 1 || (program.types[types[register]]).fields.length > 16) {
+                types = types.updated(register, -1)
+            }
+        }
+        return types
+    }
+
+    fn write() {
+        this.read()
+        val out = this.writer
+        val function = this.function
+        val handlers = function.handlers
+        val guarded = handlers.length > 0
+        var labels = function.code * 0
+        var calls = false
+        var checks = false
+        for step in this.steps {
+            if step.target >= 0 { labels = labels.updated(step.target, 1) }
+            if calling.contains(step.op) { calls = true }
+            if step.op == Op.DCHK { checks = true }
+        }
+        for i in 0 ..< handlers.length / 4 { labels = labels.updated(handlers[4 * i + 2], 1) }
+        val none = (0 ..< this.registers).map((i) => 0)
+        this.renamed = none
+        this.kept = if guarded then this.keptRegisters() else none
+        out.line("/* " + function.name.split("*/").join("") + " */")
+        out.line(out.signature(this.number) + " {")
+        this.declare("int32_t", 0, function.ints)
+        this.declare("double", 1, function.doubles)
+        this.declare("V", 2, function.refs)
+        this.apart = this.separate()
+        for register in 0 ..< this.apart.length {
+            if this.apart[register] < 0 { continue }
+            val fields = (out.program.types[this.apart[register]]).fields
+            for i in 0 ..< fields.length { out.line(cType(fields[i]) + " " + this.part(register, i) + " = 0;") }
+        }
+        if calls { out.line($"DEEP(${this.place(0)});") }
+        if guarded {
+            out.line("volatile int within = -1; Frame frame; frame.outer = frames; frames = &frame;")
+            out.line("if (CATCH(&frame)) { switch (within) {")
+            for i in 0 ..< handlers.length / 4 {
+                out.line($"case ${i}: ${this.name(registerOf('R', handlers[4 * i + 3]))} = problem; goto L${handlers[4 * i + 2]};")
+            }
+            out.line("default: frames = frame.outer; raise_error(problem); } }")
+        }
+        var within = -1
+        val negatives = if checks then this.negatives() else [] as Array<Array<Int>>
+        for i in 0 ..< this.steps.length {
+            val step = this.steps[i]
+            val entry = labels[step.pc] == 1
+            if entry { out.line($"L${step.pc}:;") }
+            val handler = this.handler(step.pc)
+            if guarded && (entry || handler != within) { out.line($"within = ${handler};") }
+            within = handler
+            // 誤りを受け取る場所や、飛んだ後の命令には、来ることがないかもしれません
+            val zero = step.op == Op.DCHK && (negatives[i].length == 0 || negatives[i][step.reads[0] / 3] == 1)
+            out.line(this.instruction(step, this.place(i), guarded, zero))
+        }
+        out.line("__builtin_unreachable(); }")
+    }
+
+    fn declare(type: String, bank: Int, count: Int) {
+        val params = this.function.params.count((kind) => bankOf(kind) == bank)
+        for i in 0 ..< count {
+            val register = i * 3 + bank
+            val keep = this.kept[register] == 1
+            if i < params && !keep { continue }
+            // 誤りの後も要る引数は、別の変数に移します
+            if i < params { this.renamed = this.renamed.updated(register, 1) }
+            this.writer.line((bank == 2 && keep ? "V volatile " : (keep ? "volatile " : "") + type + " ") + this.name(register) +
+                " = " + (i < params ? bankName(bank) + i.toString() : "0") + ";")
+        }
+    }
+
+    fn name(register: Int): String = (this.renamed[register] == 1 ? "k" : "") + bankName(register % 3) + (register / 3).toString()
+
+    fn part(register: Int, field: Int): String = this.name(register) + "_" + field.toString()
+
+    fn instruction(step: Step, at: Int, guarded: Bool, zero: Bool): String {
+        val program = this.writer.program
+        val code = this.function.code
+        val pc = step.pc
+        val reads = step.reads
+        val to = step.writes.length == 0 ? "" : this.name(step.writes[0])
+        val a = reads.length == 0 ? "" : this.name(reads[0])
+        val b = reads.length < 2 ? "" : this.name(reads[1])
+        val jump = $"goto L${step.target};"
+        match step.op {
+            ICONST => return $"${to} = ${cInteger(code[pc + 2])};"
+            DCONST => return $"${to} = ${program.numbers[code[pc + 2]]};"
+            STR => return $"${to} = &s${code[pc + 2]}.h;"
+            NULL => return $"${to} = NOTHING;"
+            UNIT => return $"${to} = &UNIT_;"
+            RMOV => {
+                val type = this.apart[reads[0]]
+                if type < 0 { return $"${to} = ${a};" }
+                var result = ""
+                for i in 0 ..< (program.types[type]).fields.length {
+                    result = result + this.part(step.writes[0], i) + " = " + this.part(reads[0], i) + "; "
+                }
+                return result
+            }
+            IMOV => return $"${to} = ${a};"
+            DMOV => return $"${to} = ${a};"
+            I2D => return $"${to} = ${a};"
+            IADD => return checkedOperation("add", a, b, to, at)
+            ISUB => return checkedOperation("sub", a, b, to, at)
+            IMUL => return checkedOperation("mul", a, b, to, at)
+            IDIV => return $"if (UNLIKELY(${b} == 0 || ${b} == -1)) place = ${at}; ${to} = rt_divide(${a}, ${b});"
+            IREM => return $"if (UNLIKELY(${b} == 0)) place = ${at}; ${to} = rt_remainder(${a}, ${b});"
+            IINC => return $"${to}++;"
+            DADD => return $"${to} = ${a} + ${b};"
+            DSUB => return $"${to} = ${a} - ${b};"
+            DMUL => return $"${to} = ${a} * ${b};"
+            DDIV => return $"if (UNLIKELY(${b} == 0)) fail_at(${at}, \"Division by zero\"); ${to} = ${a} / ${b};"
+            DREM => return $"if (UNLIKELY(${b} == 0)) fail_at(${at}, \"Remainder by zero\"); ${to} = fmod(${a}, ${b});"
+            DNEG => return $"${to} = -${a};"
+            DCHK => return finite(a, to, at) + (zero ? " + 0.0;" : ";")
+            DFIN => return finite(a, to, at) + ";"
+            JMP => return jump
+            JEQ => return $"if (${a} == ${b}) ${jump}"
+            DJEQ => return $"if (${a} == ${b}) ${jump}"
+            JNE => return $"if (${a} != ${b}) ${jump}"
+            DJNE => return $"if (${a} != ${b}) ${jump}"
+            JLT => return $"if (${a} < ${b}) ${jump}"
+            DJLT => return $"if (${a} < ${b}) ${jump}"
+            JLE => return $"if (${a} <= ${b}) ${jump}"
+            DJLE => return $"if (${a} <= ${b}) ${jump}"
+            JGT => return $"if (${a} > ${b}) ${jump}"
+            DJGT => return $"if (${a} > ${b}) ${jump}"
+            JGE => return $"if (${a} >= ${b}) ${jump}"
+            DJGE => return $"if (${a} >= ${b}) ${jump}"
+            JT => return $"if (${a}) ${jump}"
+            JF => return $"if (!${a}) ${jump}"
+            JNULL => return $"if (${a} == NOTHING) ${jump}"
+            JNN => return $"if (${a} != NOTHING) ${jump}"
+            CALL => return $"${to} = f${code[pc + 1]}(${this.names(reads)});"
+            CALLV => return $"${to} = m${code[pc + 1]}(${this.names(reads)}, ${at});"
+            CALLC => return $"${to} = ((V (*)(V${", V".repeat(reads.length - 1)})) body_of(${a}, ${reads.length - 1}, ${at}))(" +
+                this.names(reads) + ");"
+            NEW => {
+                if this.apart[step.writes[0]] < 0 { return this.create(program.types[code[pc + 1]], reads, to) }
+                var result = ""
+                for i in 0 ..< reads.length { result = result + this.part(step.writes[0], i) + " = " + this.name(reads[i]) + "; " }
+                return result
+            }
+            SINGLE => return $"${to} = (V) &single${code[pc + 2]};"
+            GETF => {
+                val from = if this.apart[reads[0]] >= 0 then this.part(reads[0], code[pc + 2])
+                    else this.field(code[pc + 1], code[pc + 2], a)
+                return $"${to} = ${from};"
+            }
+            PUTF => return this.field(code[pc + 1], code[pc + 2], a) + $" = ${b};"
+            TAG => return $"${to} = TYPES[${a}->tag >> 8].tag;"
+            GGET => return $"${to} = ${this.global(code[pc + 1])};"
+            GPUT => return $"${this.global(code[pc + 1])} = ${a}; ready${code[pc + 1]} = 1;"
+            GCHK => return $"if (UNLIKELY(!ready${code[pc + 1]})) fail_at(${at}, " +
+                cText("Variable is not initialized: " + program.globalNames[code[pc + 1]]) + ");"
+            RT => {
+                val name = helperName(code[pc + 1])
+                val all = this.names(reads)
+                val result = to == "" ? "" : to + " = "
+                if placed.contains(name) { return result + "rt_" + name + "(" + all + (all == "" ? "" : ", ") + $"${at});" }
+                val failing = name == "sqrt" ? a + " < 0" : name == "negate" || name == "absInt" ? a + " == INT32_MIN" :
+                    name == "finite" || name == "bounded" ? $"!(fabs(${a}) <= DBL_MAX)" : ""
+                return (safe.contains(name) ? "" : (failing == "" ? "" : $"if (UNLIKELY(${failing})) ") + $"place = ${at}; ") +
+                    result + "rt_" + name + "(" + all + ");"
+            }
+            NATIVE => return $"place = ${at}; ${to} = nat_" + (program.natives[code[pc + 2]]).split(".").join("_") +
+                "(" + this.names(reads) + ");"
+            EVAL => return $"place = ${at}; ${to} = " +
+                this.writer.site(program.sites[code[pc + 2]], reads.map((each) => this.name(each))) + ";"
+            PRINT => return $"place = ${at}; print(${a});"
+            IS => return $"${to} = is${code[pc + 3]}(${a});"
+            RET => {
+                if !guarded { return $"return ${a};" }
+                return "{ " + cType(this.function.result) + $" answer = ${a}; frames = frame.outer; return answer; }"
+            }
+            FAIL => return $"place = ${at}; fail_text(&s${code[pc + 1]});"
+            THROW => return $"raise_error(${a});"
+        }
+        return ""
+    }
+
+    fn names(registers: Array<Int>): String = registers.map((each) => this.name(each)).join(", ")
+
+    fn create(type: ObjectType, values: Array<Int>, to: String): String {
+        var result = $"{ T${type.id} *made = " + (type.fields.length > 200 ? "allocate" : "allocate_inline") +
+            $"(sizeof(T${type.id}), ${type.fields.contains('R') ? 0 : 1}); ((V) made)->tag = OBJECT_TAG(${type.id}); "
+        for i in 0 ..< values.length { result = result + this.field(type.id, i, "made") + " = " + this.name(values[i]) + "; " }
+        return result + to + " = (V) made; }"
+    }
+
+    /** フィールドの種類だけで決めます。派生した型のものを、元の型のものとしても使うからです */
+    fn field(type: Int, field: Int, object: String): String =
+        "*(" + cType((this.writer.program.types[type]).fields[field]) + $" *) ((char *) ${object} + offsetof(T${type}, f${field}))"
+
+    fn global(number: Int): String = (this.writer.program.globals[number] == 'R' ? "globals." : "") + $"g${number}"
+}
+
+fn union(first: Array<Int>, second: Array<Int>): Array<Int> {
+    var result = first
+    for i in 0 ..< second.length { if second[i] == 1 { result = result.updated(i, 1) } }
+    return result
+}
+
+fn differs(first: Array<Int>, second: Array<Int>): Bool {
+    for i in 0 ..< first.length { if first[i] != second[i] { return true } }
+    return false
+}
+
+fn finite(a: String, to: String, at: Int): String =
+    $"if (UNLIKELY(!(fabs(${a}) <= DBL_MAX))) fail_at(${at}, \"Double overflow\"); ${to} = ${a}"
+
+fn checkedOperation(operation: String, a: String, b: String, to: String, at: Int): String =
+    $"{ int32_t t; if (UNLIKELY(__builtin_${operation}_overflow(${a}, ${b}, &t))) overflow_at(${at}); ${to} = t; }"

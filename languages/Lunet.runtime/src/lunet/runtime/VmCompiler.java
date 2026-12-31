@@ -1306,7 +1306,7 @@ public final class VmCompiler {
                     Operand column = coerce(expression(inner.child("index")), 'I');
                     current = inner;
                     if (!quiet(inner.child("value"))) rt("checkIndex", rt("get", read(declaration, true), index), column);
-                    Operand number = expression(inner.child("value"));
+                    Operand number = coerce(expression(inner.child("value")), elementKind(inner.child("array")));
                     Label known = new Label();
                     jump(Op.JT, known, slot.owned);
                     write(slot, rt("own", read(declaration, true), flag));
@@ -1321,6 +1321,7 @@ public final class VmCompiler {
                 if (!quiet(value.child("value"))) rt("checkIndex", read(declaration, true), index);
                 Operand element = element(value);
                 if (owners.contains(declaration)) {
+                    element = coerce(element, elementKind(value.child("array")));
                     rt(element.kind == 'I' ? "setInt" : "setDouble", read(declaration, true), index, element);
                     current = node;
                     return;
@@ -1346,6 +1347,9 @@ public final class VmCompiler {
         private void freshMark(Slot slot) { move(new Operand('R', slot.mark, true, false), rt("cell")); }
 
         /** The new element of `updated`, unboxed where the array holds such numbers. */
+        /** What is updated in place holds numbers of one kind. */
+        private char elementKind(Node array) { return kind(type(array).child("elementType")); }
+
         private Operand element(Node update) {
             Operand value = expression(update.child("value"));
             return value.kind == 'B' ? boxed(value) : value;

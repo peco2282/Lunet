@@ -178,7 +178,7 @@ public final class CheckerRuntimeTest {
         return result;
     }
 
-    private static boolean parses(String source) throws Exception {
+    static boolean parses(String source) throws Exception {
         Method tokenize = SourceParser.class.getDeclaredMethod("tokenize", String.class);
         Method scan = SourceParser.class.getDeclaredMethod("scan"), parse = SourceParser.class.getDeclaredMethod("parseFile", List.class);
         var constructor = SourceParser.class.getDeclaredConstructor(Path.class, List.class);
@@ -196,7 +196,7 @@ public final class CheckerRuntimeTest {
     }
 
     /** The programs of the other tests, both the right and the wrong ones. */
-    private static List<String> programs() throws Exception {
+    static List<String> programs() throws Exception {
         VmRuntimeTest.collected = new ArrayList<>();
         SourceParserRuntimeTest.main(new String[0]);
         VmRuntimeTest.main(new String[0]);
@@ -206,7 +206,7 @@ public final class CheckerRuntimeTest {
     }
 
     /** One to three words, numbers or operators replaced by others of the same sort, or by a value of any type. */
-    private static String changed(String source, Random random) {
+    static String changed(String source, Random random) {
         List<String> pieces = ParserRuntimeTest.pieces(source), words = new ArrayList<>();
         for (String piece : pieces) if (WORD.matcher(piece).matches()) words.add(piece);
         if (words.isEmpty()) words.add("a");

@@ -1,0 +1,37 @@
+// 引数のファイルを C に変換して表示します（--allow-files が必要）。lunet.c は省きます。Java版との比較に使います
+import "node.ln"
+import "checker.ln"
+import "program.ln"
+import "instructions.ln"
+import "c.ln"
+import "../stdlib/io.ln"
+
+fn show(path: String) {
+    match checkedProgram(path) {
+        Success(files) => {
+            match compileProgram(files) {
+                Success(program) => {
+                    match translated(program, false, false) {
+                        Success(lines) => {
+                            for line in headerOf(program) { print(line) }
+                            for line in lines { print(line) }
+                        }
+                        Failure(message) => print("unsupported " + message)
+                    }
+                }
+                Failure(refusal) => {
+                    match refusal {
+                        Wrong(message) => print("error " + message)
+                        Uncovered(message) => print("unsupported " + message)
+                    }
+                }
+            }
+        }
+        Failure(errors) => print("error " + errors)
+    }
+}
+
+for path in args() {
+    print("== " + path)
+    show(path)
+}

@@ -29,6 +29,9 @@
 #include <pthread.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <unistd.h>
 #endif
 
@@ -2766,6 +2769,15 @@ static V write_file(V path, V content, const char *mode, const char *message) {
 }
 static V nat_io_writeFile(V path, V content) { return write_file(path, content, "wb", "writeFile failed: "); }
 static V nat_io_appendFile(V path, V content) { return write_file(path, content, "ab", "appendFile failed: "); }
+static V nat_io_deleteFile(V path) {
+    file_access();
+#ifdef _WIN32
+    if (!is_file(path) || !DeleteFileW(wide(string(path), NULL))) file_failed("deleteFile failed: ", path);
+#else
+    if (!is_file(path) || unlink(new_string(string(path)->p, S(path)->length, -1)->p) != 0) file_failed("deleteFile failed: ", path);
+#endif
+    return &TRUE_;
+}
 static V nat_io_fileExists(V path) { file_access(); return rt_boxBool(is_file(path)); }
 static V nat_io_listFiles(V path) {
     file_access();
@@ -3170,6 +3182,115 @@ static V nat_io_args(void) {
 #endif
     }
     return &out->h;
+}
+
+/* ---- other programs ---- */
+
+static int allow_run;
+#ifdef _WIN32
+/* one argument as the usual rules for command lines take it apart again */
+static void put_argument(Buffer *line, String *argument) {
+    int quote = argument->length == 0;
+    for (int64_t i = 0; i < argument->length; i++) {
+        char c = argument->p[i];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '"') quote = 1;
+    }
+    if (line->length > 0) put(line, " ", 1);
+    if (!quote) { put(line, argument->p, argument->length); return; }
+    put(line, "\"", 1);
+    int64_t slashes = 0;
+    for (int64_t i = 0; i < argument->length; i++) {
+        char c = argument->p[i];
+        if (c == '"') for (int64_t k = 0; k <= slashes; k++) put(line, "\\", 1);
+        slashes = c == '\\' ? slashes + 1 : 0;
+        put(line, &c, 1);
+    }
+    for (int64_t k = 0; k < slashes; k++) put(line, "\\", 1);
+    put(line, "\"", 1);
+}
+#endif
+static V nat_system_run(V command) {
+    if (!allow_run) fail("Running programs is off; build with --allow-run");
+    Array *words = A(command);
+    if (words->size == 0) fail("run needs a program");
+    flush();
+#ifdef _WIN32
+    Buffer *line = (Buffer *) rt_buffer();
+    for (int64_t i = 0; i < words->size; i++) put_argument(line, string(element(words, i)));
+    STARTUPINFOW start = {.cb = sizeof start};
+    PROCESS_INFORMATION process;
+    if (!CreateProcessW(NULL, wide(new_string(line->p, line->length, -1), NULL), NULL, NULL, TRUE, 0, NULL, NULL, &start, &process)) {
+        return box(-1);
+    }
+    DWORD code = 1;
+    WaitForSingleObject(process.hProcess, INFINITE);
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return box((int32_t) code);
+#else
+    char **values = calloc((size_t) words->size + 1, sizeof(char *));
+    if (values == NULL) fail("Out of memory");
+    for (int64_t i = 0; i < words->size; i++) {
+        String *word = string(element(words, i));
+        values[i] = strndup(word->p, (size_t) word->length);
+    }
+    /* the pipe closes by itself when the program starts, and brings a byte when it does not */
+    int ends[2], status = 0;
+    pid_t child = -1;
+    if (pipe(ends) == 0) {
+        fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+        child = fork();
+        if (child == 0) {
+            execvp(values[0], values);
+            (void) !write(ends[1], "x", 1);
+            _exit(127);
+        }
+        close(ends[1]);
+        char failed;
+        if (child > 0) {
+            ssize_t got = read(ends[0], &failed, 1);
+            waitpid(child, &status, 0);
+            if (got > 0) child = -1;
+        }
+        close(ends[0]);
+    }
+    for (int64_t i = 0; i < words->size; i++) free(values[i]);
+    free(values);
+    return box(child < 0 ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status));
+#endif
+}
+static V nat_system_env(V name) {
+    if (!allow_run) fail("The environment is off; build with --allow-run");
+#ifdef _WIN32
+    wchar_t *key = wide(string(name), NULL);
+    DWORD room = GetEnvironmentVariableW(key, NULL, 0);
+    if (room == 0) return text("");
+    wchar_t *value = calloc(room + 1, sizeof(wchar_t));
+    if (value == NULL) fail("Out of memory");
+    DWORD length = GetEnvironmentVariableW(key, value, room);
+    V result = &narrow(value, (int) length)->h;
+    free(value);
+    return result;
+#else
+    const char *value = getenv(new_string(string(name)->p, S(name)->length, -1)->p);
+    return text(value == NULL ? "" : value);
+#endif
+}
+static V nat_system_program(void) {
+#ifdef _WIN32
+    static wchar_t path[32768];
+    return &narrow(path, (int) GetModuleFileNameW(NULL, path, 32768))->h;
+#else
+    static char path[4096];
+    ssize_t length = readlink("/proc/self/exe", path, sizeof path - 1);
+    return text(length > 0 ? (path[length] = 0, path) : arguments[0]);
+#endif
+}
+static V nat_system_exit(V code) {
+    flush();
+    fflush(stderr);
+    _Exit(I(code));
 }
 
 __attribute__((noinline)) static void run(void) {

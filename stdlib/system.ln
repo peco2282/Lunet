@@ -1,0 +1,13 @@
+// ほかのプログラムの実行と環境。run と env は --allow-run を付けて実行するときだけ使えます。
+
+/** プログラムを実行して、終わるまで待ちます。先頭がプログラム、残りが引数で、答えは終了コード。始められなければ -1 */
+native fn run(command: Array<String>): Int = "system.run"
+
+/** 環境変数。なければ空の文字列 */
+native fn env(name: String): String = "system.env"
+
+/** 実行ファイル自身の場所。実行ファイルでなければ空の文字列 */
+native fn programPath(): String = "system.program"
+
+/** すぐに終わります。code は終了コード */
+native fn exit(code: Int): Bool = "system.exit"

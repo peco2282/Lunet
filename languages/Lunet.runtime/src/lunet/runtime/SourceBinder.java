@@ -1784,7 +1784,14 @@ final class SourceBinder {
         if (!assignable(expected, actual)) {
             throw error(node, subject + " must be " + name(expected) + ", not " + name(actual));
         }
+        if (actual == null && emptyArray(node) && expected != null && !Set.of("ArrayType", "AnyType", "TypeParameterType", "IntersectionType")
+                .contains(strip(expected).kind())) {
+            throw error(node, subject + " must be " + name(expected) + ", not an empty array");
+        }
     }
+
+    /** Its type is not known, but it is certainly an array. */
+    private static boolean emptyArray(Node node) { return "ArrayLiteral".equals(node.kind()) && node.children("elements").isEmpty(); }
 
     private void requireKind(SourceNode node, String kind, String label, String subject, Environment env) {
         Node actual = expression(node, scalar(kind), env);
@@ -1792,6 +1799,7 @@ final class SourceBinder {
         if (actual != null && !kind.equals(actual.kind())) {
             throw error(node, subject + " must be " + label + ", not " + name(actual));
         }
+        if (actual == null && emptyArray(node)) throw error(node, subject + " must be " + label + ", not an empty array");
     }
 
     private static Node scalar(String kind) {

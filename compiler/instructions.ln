@@ -1,0 +1,2953 @@
+// 型検査まで済んだ構文木を命令列に変換します。Java版（VmCompiler）と同じ命令になります。
+// 式の型は、型検査がノードの type に残したものを使います
+import "node.ln"
+import "types.ln"
+import "inference.ln"
+import "program.ln"
+import "natives.ln"
+import "lexer.ln"
+import "../stdlib/map.ln"
+
+val inlineKinds = [Kind.ArrayMap, Kind.ArrayFilter, Kind.ArrayAny, Kind.ArrayAll, Kind.ArrayFind, Kind.ArrayFold,
+    Kind.ResultMap, Kind.ResultMapError, Kind.ResultFlatMap]
+val leavingKinds = [Kind.BreakStatement, Kind.ContinueStatement, Kind.ReturnStatement, Kind.TryExpression,
+    Kind.YieldStatement, Kind.DeferStatement]
+val callKinds = [Kind.FunctionCall, Kind.GenericFunctionCall, Kind.PipelineCall, Kind.FunctionValueCall,
+    Kind.SafeFunctionValueCall, Kind.MethodCall, Kind.SafeMethodCall]
+val referenceKinds = [Kind.FunctionReference, Kind.MethodReference, Kind.SafeMethodReference, Kind.UnboundMethodReference]
+val literalKinds = [Kind.IntLiteral, Kind.DoubleLiteral, Kind.StringLiteral, Kind.BoolLiteral, Kind.NullLiteral, Kind.UnitLiteral]
+/** 型の中の型 */
+val typeRoles = [Role.ElementType, Role.BaseType, Role.TypeArguments, Role.ParameterTypes, Role.ReturnType]
+/** 構文木のまま計算していた操作で、専用の命令がないもの */
+val siteKinds = [Kind.ArrayNumeric, Kind.StringTrim, Kind.StringLowercase, Kind.StringUppercase, Kind.StringChars,
+    Kind.StringRemovePrefix, Kind.StringRemoveSuffix, Kind.StringRepeat, Kind.StringSplit, Kind.ArrayJoin, Kind.ArrayReverse,
+    Kind.ArraySlice, Kind.ArrayTranspose, Kind.ArrayFlatten, Kind.ArrayReshape, Kind.ArrayAggregate, Kind.ArraySelect,
+    Kind.ArrayColumn, Kind.ArrayIndexOf, Kind.ArrayDistinct, Kind.ArraySorted, Kind.MaskNot]
+val typeNodeKinds = [Kind.IntType, Kind.StringType, Kind.BoolType, Kind.AnyType, Kind.IntRangeType, Kind.TaskType,
+    Kind.NothingType, Kind.DoubleType, Kind.UnitType, Kind.ArrayType, Kind.ResultType, Kind.FunctionType, Kind.NullableType,
+    Kind.IntersectionType, Kind.TypeParameterType, Kind.RecordType, Kind.EnumType, Kind.ClassType, Kind.InterfaceType]
+
+/** 宣言や変数について、変換の間だけ覚えておくこと */
+class Info(var assigned: Bool, var shared: Bool, var unsafe: Bool, var cell: Bool, var updated: Bool, var matrix: Bool,
+        var instantiated: Bool, var number: Int, var type: ObjectType?, var global: Slot?, var slots: Array<Slot>,
+        // 型引数の並びごとの、関数と呼び名の番号。区別しないなら、鍵は空の文字列だけです
+        var functions: Map<String, Int>, var selectors: Map<String, Int>, var instances: Map<String, ObjectType>) {
+}
+
+/** 値のある場所。raw は、桁あふれか負のゼロかをまだ調べていない Double で、signed は負のゼロもありうることを示します */
+class Operand(val kind: Int, val register: Int, val variable: Bool, val raw: Bool, var signed: Bool) {
+}
+
+/** 変数の場所。at はレジスタかグローバル変数の番号です */
+class Slot(val body: Int, val kind: Int, val at: Int, val cell: Bool, val global: Bool,
+        // この変数だけが配列を見ていることを記録するレジスタと、行についての印。なければ -1
+        var owned: Int, var mark: Int) {
+}
+
+class Label(var at: Int, var uses: Array<Int>) {
+}
+
+class Loop(val next: Label, val end: Label, val deferred: Int) {
+}
+
+/** ほかの関数の中に書き込んだ関数で、return と `?` が行く先。result がなければ、抜けられない場所です */
+class Exit(val result: Operand?, val end: Label, val deferred: Int) {
+}
+
+/** yield の行く先。配列を作っているところか、taskScope の外です */
+class Yield(val builder: Operand?, val scope: Exit?, val first: Operand?) {
+}
+
+/** 後で実行するブロック。body がなければ taskScope で、中のタスクを待ちます */
+class Deferred(val body: Node?, val first: Operand?, var gaps: Array<Int>, var opened: Int) {
+}
+
+/** 配列か、start から end の前までの数 */
+class Sequence(val array: Operand?, val start: Operand, val end: Operand, val kind: Int) {
+}
+
+/** map などに渡した関数。lambda なら、その場に書き込みます */
+class Applied(val lambda: Node?, val value: Operand?, val result: Int) {
+}
+
+/** メソッドが呼ばれるかもしれない型。seen は、もう見た呼び出しの数です */
+class Receiver(val type: ObjectType, val slots: Bindings, val bindings: Bindings, val single: Node?, val body: Int,
+        var seen: Int, var answers: Map<Int, Int>) {
+}
+
+/** 呼び出しが求めるもの。answer があれば、受け手の型ごとにここで関数を作ります */
+class Message(val selector: Int, val slot: Node, val bindings: Bindings, val answer: ((Receiver) -> Int)?) {
+}
+
+fn the(node: Node, role: Role): Node = node.child(role) ?: node
+
+fn aim(node: Node): Node = node.target ?: node
+
+fn textOf(node: Node): String = node.value ?: ""
+
+fn signOf(node: Node): String = node.operator ?: ""
+
+/** I Int、B Bool、D Double、R その他、? 分からない */
+fn kindOf(type: Node?): Int {
+    if type == null { return '?' }
+    val kind = type.kind
+    return kind == Kind.IntType ? 'I' : kind == Kind.BoolType ? 'B' : kind == Kind.DoubleType ? 'D' : 'R'
+}
+
+fn storedKind(type: Node?): Int {
+    val kind = kindOf(type)
+    return kind == '?' ? 'R' : kind
+}
+
+fn bank(kind: Int): Int = kind == 'B' ? 'I' : kind
+
+fn hasType(node: Node, kind: Kind): Bool {
+    val type = node.type
+    return type != null && type.kind == kind
+}
+
+fn isArrayValue(node: Node): Bool = hasType(node, Kind.ArrayType)
+
+/** 配列の要素の種類。配列でなければ ? */
+fn elementOf(node: Node): Int {
+    val type = node.type
+    return type != null && type.kind == Kind.ArrayType ? kindOf(type.child(Role.ElementType)) : '?'
+}
+
+fn kindsOf(declarations: Array<Node>): Array<Int> = declarations.map((each) => storedKind(each.child(Role.TypeAnnotation)))
+
+fn anyKinds(count: Int): Array<Int> = (0 ..< count).map((i) => 'R')
+
+fn sameKinds(first: Array<Int>, second: Array<Int>): Bool {
+    if first.length != second.length { return false }
+    for i in 0 ..< first.length { if first[i] != second[i] { return false } }
+    return true
+}
+
+fn assigns(node: Node): Bool = node.kind == Kind.AssignmentStatement || node.kind == Kind.NullCoalescingAssignment
+
+/** 自分か中のどれかが条件に合うか */
+fn mentions(node: Node, condition: (Node) -> Bool): Bool {
+    if condition(node) { return true }
+    for group in node.groups {
+        for child in group.nodes { if mentions(child, condition) { return true } }
+    }
+    return false
+}
+
+/** 中で変数に代入するか */
+fn mentionsAssignment(node: Node): Bool {
+    if assigns(node) { return true }
+    for group in node.groups {
+        for child in group.nodes { if mentionsAssignment(child) { return true } }
+    }
+    return false
+}
+
+fn runsCode(node: Node): Bool {
+    if referenceKinds.contains(node.kind) { return true }
+    if !callKinds.contains(node.kind) { return false }
+    val target = node.target
+    return target == null || target.kind != Kind.NativeFunctionDeclaration
+}
+
+/** 式を計算すると、まわりの関数から抜けることがあるか。ラムダの中からは抜けられません */
+fn leaves(node: Node): Bool {
+    val kind = node.kind
+    if kind == Kind.TryExpression || kind == Kind.ReturnStatement { return true }
+    if kind == Kind.LambdaBody || kind == Kind.AsyncExpression { return false }
+    for group in node.groups {
+        for child in group.nodes { if leaves(child) { return true } }
+    }
+    return false
+}
+
+fn declaresFunction(node: Node): Bool {
+    if node.kind != Kind.FunctionDeclaration && node.kind != Kind.MethodDeclaration { return false }
+    val parent = node.parent
+    return parent == null || parent.kind != Kind.ResultMatchExpression
+}
+
+/** 書いたその場で使うラムダは、まわりの関数の一部になります */
+fn inlined(lambda: Node): Bool {
+    val parent = lambda.parent
+    if parent == null || lambda.kind != Kind.FunctionLambdaExpression || parent.child(Role.Function) != lambda { return false }
+    return inlineKinds.contains(parent.kind) ||
+        (parent.kind == Kind.ArrayExtra && (parent.operator == "count" || parent.operator == "reduce"))
+}
+
+/** 使う変数を写して持つ、別の関数になるか */
+fn apart(node: Node): Bool {
+    if node.kind == Kind.AsyncExpression { return true }
+    val parent = node.parent
+    return node.kind == Kind.LambdaBody && parent != null && !inlined(parent)
+}
+
+/** `x = x.updated(…)` か `x = x.append(…)` の形か */
+fn selfUpdate(assignment: Node, kind: Kind): Bool {
+    if assignment.kind != Kind.AssignmentStatement || assignment.operator != null { return false }
+    val value = the(assignment, Role.Value)
+    val array = the(value, Role.Array)
+    return value.kind == kind && array.kind == Kind.VariableReference && array.target == the(assignment, Role.Target).target
+}
+
+fn sameIndex(left: Node, right: Node): Bool {
+    if left.kind != right.kind { return false }
+    return (left.kind == Kind.VariableReference && left.target == right.target) ||
+        (left.kind == Kind.IntLiteral && left.value == right.value)
+}
+
+/** `x[i]` の行を、`x[i][j]` のように見るだけか */
+fn glances(row: Node, parent: Node?): Bool {
+    if parent == null { return false }
+    if parent.kind == Kind.ArrayLength || parent.kind == Kind.ArrayReduction { return true }
+    return parent.kind == Kind.ArrayAccess && the(parent, Role.Array) == row && hasType(the(parent, Role.Index), Kind.IntType)
+}
+
+/** 変数を通して見る型によって、メンバーの型が変わりうるか */
+fn varies(owner: Node, type: Node?): Bool {
+    if type == null { return false }
+    val target = type.target
+    if type.kind == Kind.TypeParameterType && target != null {
+        return owner.children(Role.TypeParameters).contains(target) && variance(target) != 0
+    }
+    for role in typeRoles {
+        for child in type.children(role) { if varies(owner, child) { return true } }
+    }
+    return false
+}
+
+fn typeKindOf(declaration: Node): Kind {
+    if declaration.kind == Kind.RecordDeclaration { return Kind.RecordType }
+    if declaration.kind == Kind.EnumDeclaration { return Kind.EnumType }
+    return isInterface(declaration) ? Kind.InterfaceType : Kind.ClassType
+}
+
+fn newLabel(): Label = Label(-1, [])
+
+/** 変数のレジスタ */
+fn held(kind: Int, register: Int): Operand = Operand(kind, register, true, false, false)
+
+/** 変換できない理由。Wrong はプログラムの誤り、Uncovered は命令列で表せないことです */
+enum Refusal { Wrong(message: String), Uncovered(message: String) }
+
+/** 命令列。変換できなければその理由 */
+fn compileProgram(files: Array<Node>): Result<Program, Refusal> {
+    var nodes: Array<Node> = []
+    for file in files { nodes = collected(file, null, nodes) }
+    for file in files {
+        for statement in file.children(Role.Statements) {
+            val problem = if statement.kind == Kind.NativeFunctionDeclaration then nativeProblem(statement) else null as String?
+            if problem != null { return Failure(Refusal.Wrong(problem)) }
+        }
+    }
+    val constants = importedConstants(files, nodes)?
+    val first = compiled(files[0], nodes, constants, false)
+    if !first.needsTypes { return first.outcome() }
+    // 型引数を実行中に調べるところがあれば、型引数ごとに別の関数と型を作ります
+    for node in nodes { node.note = 0 }
+    return (compiled(files[0], nodes, constants, true)).outcome()
+}
+
+fn collected(node: Node, parent: Node?, before: Array<Node>): Array<Node> {
+    node.parent = parent
+    var nodes = before.append(node)
+    for group in node.groups {
+        for child in group.nodes { nodes = collected(child, node, nodes) }
+    }
+    return nodes
+}
+
+/** import 先の宣言が使う、import 先のファイル直下の val。import される側を先に計算します */
+fn importedConstants(files: Array<Node>, nodes: Array<Node>): Result<Array<Node>, Refusal> {
+    val declaring = [Kind.FunctionDeclaration, Kind.NativeFunctionDeclaration, Kind.RecordDeclaration, Kind.EnumDeclaration,
+        Kind.ClassDeclaration, Kind.AbstractClassDeclaration, Kind.InterfaceDeclaration, Kind.FunctionalInterfaceDeclaration]
+    var pending: Array<Node> = []
+    for i in 1 ..< files.length {
+        for statement in files[i].children(Role.Statements) {
+            // val が使うものは、その val が要るときだけ要ります
+            if declaring.contains(statement.kind) { pending = topVariables(statement, files[i], pending) }
+        }
+    }
+    var needed: Array<Node> = []
+    while pending.length > 0 {
+        val variable = pending[pending.length - 1]
+        pending = pending[0 ..< pending.length - 1]
+        if needed.contains(variable) { continue }
+        needed = needed.append(variable)
+        if variable.kind != Kind.VariableDeclaration {
+            return Failure(Refusal.Wrong("Imported declarations cannot use a top-level var: " + (variable.name ?: "")))
+        }
+        val file = variable.parent
+        if file != null { pending = topVariables(variable, file, pending) }
+    }
+    val order = Order([], [])
+    if needed.length > 0 { order.visit(files[0], needed) }
+    return Success(order.constants)
+}
+
+class Order(var seen: Array<Node>, var constants: Array<Node>) {
+    fn visit(file: Node, needed: Array<Node>) {
+        if this.seen.contains(file) { return }
+        this.seen = this.seen.append(file)
+        val statements = file.children(Role.Statements)
+        for statement in statements {
+            val target = statement.target
+            if statement.kind == Kind.ImportDeclaration && target != null { this.visit(target, needed) }
+        }
+        for statement in statements { if needed.contains(statement) { this.constants = this.constants.append(statement) } }
+    }
+}
+
+/** 使っている、ファイル直下の変数 */
+fn topVariables(node: Node, file: Node, before: Array<Node>): Array<Node> {
+    var found = before
+    val target = node.target
+    if target != null && target.parent == file && node.kind != Kind.ImportDeclaration &&
+        (target.kind == Kind.VariableDeclaration || target.kind == Kind.MutableVariableDeclaration) {
+        found = found.append(target)
+    }
+    for group in node.groups {
+        for child in group.nodes { found = topVariables(child, file, found) }
+    }
+    return found
+}
+
+fn compiled(root: Node, nodes: Array<Node>, constants: Array<Node>, typed: Bool): Compiler {
+    val compiler = Compiler(newProgram(), typed, nodes, [newInfo()], emptyMap<String, Int>(), emptyMap<Double, Int>(),
+        emptyMap<String, Int>(), [], 0, 0, false, null, false, [], [], emptyMap<String, Node>())
+    compiler.analyze(constants.concat(root.children(Role.Statements)))
+    compiler.main(root, constants)
+    do {
+        while compiler.started < compiler.pending.length && compiler.failure == null {
+            val next = compiler.pending[compiler.started]
+            compiler.started += 1
+            next()
+        }
+    } while compiler.failure == null && compiler.answer()
+    if compiler.failure == null { compiler.finishTypes() }
+    return compiler
+}
+
+fn newInfo(): Info =
+    Info(false, false, false, false, false, false, false, -1, null, null, [], emptyMap<String, Int>(), emptyMap<String, Int>(),
+        emptyMap<String, ObjectType>())
+
+/**
+ * 変換の途中で共有するもの。pending は、まだ変換していない関数の本体で、トップレベルの後に変換します。
+ * typed なら、型引数の並びごとに関数と型を作ります。failure は最初の失敗で、その後の結果は使いません。
+ */
+class Compiler(val program: Program, val typed: Bool, val nodes: Array<Node>, var infos: Array<Info>,
+        val strings: Map<String, Int>, val numbers: Map<Double, Int>, val bridges: Map<String, Int>,
+        var pending: Array<() -> Unit>, var started: Int, var declared: Int, var polls: Bool,
+        var failure: String?, var needsTypes: Bool,
+        var receivers: Array<Receiver>, var messages: Array<Message>, val wanted: Map<String, Node>) {
+
+    fn outcome(): Result<Program, Refusal> {
+        val failure = this.failure
+        return if failure == null then Success(this.program) else Failure(Refusal.Uncovered(failure))
+    }
+
+    fn unsupported(message: String) { if this.failure == null { this.failure = message } }
+
+    /** 型引数を区別して、初めからやり直します */
+    fn needTypes() {
+        if this.failure == null {
+            this.failure = "type arguments"
+            this.needsTypes = true
+        }
+    }
+
+    fn info(node: Node): Info {
+        if node.note == 0 {
+            node.note = this.infos.length
+            this.infos = this.infos.append(newInfo())
+        }
+        return this.infos[node.note]
+    }
+
+    // ---- 型引数 ----
+
+    /** 型の計算。誤りは変換の失敗にします */
+    fn typing(outcome: Result<Node, SourceError>): Node {
+        match outcome {
+            Success(type) => return type
+            Failure(error) => this.unsupported("type arguments here (" + error.message + ")")
+        }
+        return nullableAny()
+    }
+
+    fn bindingsFrom(outcome: Result<Bindings, SourceError>): Bindings {
+        match outcome {
+            Success(bindings) => return bindings
+            Failure(error) => this.unsupported("type arguments here (" + error.message + ")")
+        }
+        return noBindings()
+    }
+
+    /** メソッドを値として見たときの型 */
+    fn methodSignature(method: Node, bindings: Bindings): Node {
+        val scope = binding(null, bindings)
+        val types = method.children(Role.Params).map((each) => this.typing(resolve(the(each, Role.TypeAnnotation), scope, 0)))
+        return this.close(functionType(types, this.typing(resolve(the(method, Role.ReturnType), scope, 0))), scope)
+    }
+
+    fn close(type: Node, scope: Scope): Node {
+        val result = this.typing(resolve(type, scope, 0))
+        match requireClosed(result, 0) {
+            Failure(error) => this.unsupported("type arguments here (" + error.message + ")")
+            else => {}
+        }
+        return result
+    }
+
+    /** 同じ型なら同じになる文字列 */
+    fn text(type: Node): String = this.textUpTo(type, 0)
+
+    fn textUpTo(type: Node, before: Int): String {
+        // いつまでも大きくなる型引数で自分を呼ぶ関数には、終わりがありません
+        if before > 1000 {
+            this.unsupported("type arguments that grow without end")
+            return ""
+        }
+        var result = kindText(type.kind)
+        val target = type.target
+        if target != null { result = result + "#" + this.declaration(target).toString() }
+        for role in typeRoles {
+            val children = type.children(role)
+            if children.length == 0 { continue }
+            result = result + "("
+            for child in children { result = result + this.textUpTo(child, before + result.length()) + "," }
+            result = result + ")"
+        }
+        return result
+    }
+
+    /** 宣言から見える型引数 */
+    fn key(declaration: Node, bindings: Bindings): String {
+        if !this.typed { return "" }
+        var result = ""
+        var at: Node? = declaration
+        while at != null {
+            for parameter in at.children(Role.TypeParameters) {
+                val actual = bindings.find(parameter)
+                if actual == null { this.unsupported("an unknown type argument") }
+                else { result = result + this.text(actual) + ";" }
+            }
+            at = at.parent
+        }
+        if this.program.functions.length > 50_000 { this.unsupported("so many combinations of type arguments") }
+        return result
+    }
+
+    /** ものを作るときの型。型引数の並びごとに、共通の型の下に作ります */
+    fn instance(declaration: Node, arguments: Array<Node>): ObjectType {
+        if !this.typed { return this.type(declaration, true) }
+        val entry = declaration.kind == Kind.EnumEntry
+        val owner = if entry then declaration.parent ?: declaration else declaration
+        val self = instantiated(typeKindOf(owner), owner, arguments)
+        val common = this.type(declaration, false)
+        val made = this.info(declaration).instances
+        val key = this.text(self)
+        val known = made.get(key)
+        if known != null { return known }
+        var type = common
+        if arguments.length > 0 {
+            type = this.newType(common.sort, common.name, common.fields)
+            type.parent = common.id
+            type.tag = common.tag
+            type.belongs = common.belongs
+        }
+        made.put(key, type)
+        type.self = self
+        if !entry {
+            this.receivers = this.receivers.append(Receiver(type, this.slotsOf(declaration),
+                this.bindingsFrom(typeBindings(declaration, arguments)), null, -1, 0, emptyMap<Int, Int>()))
+        }
+        return type
+    }
+
+    /** 上書きの元のメソッドと、呼ばれるメソッドの対応 */
+    fn slotsOf(declaration: Node): Bindings {
+        val result = noBindings()
+        for method in methods(declaration).unwrapOr([]) { result.put(slot(method).unwrapOr(method), method) }
+        return result
+    }
+
+    /** 呼ばれるかもしれないメソッドを変換します。することがなければ false */
+    fn answer(): Bool {
+        var i = 0
+        while i < this.receivers.length {
+            val receiver = this.receivers[i]
+            while receiver.seen < this.messages.length && this.failure == null {
+                val message = this.messages[receiver.seen]
+                receiver.seen += 1
+                val self = receiver.type.self
+                val method = receiver.slots.find(message.slot)
+                if method == null && (self == null || self.target != message.slot) { continue }
+                val answer = message.answer
+                if answer != null { receiver.answers.put(message.selector, answer(receiver)) }
+                else if message.slot == receiver.single { receiver.answers.put(message.selector, receiver.body) }
+                else if method != null && concrete(method) {
+                    val bindings = noBindings()
+                    bindings.putAll(receiver.bindings)
+                    bindings.putAll(message.bindings)
+                    receiver.answers.put(message.selector, this.implementation(message.selector, method, bindings))
+                }
+            }
+            i += 1
+        }
+        return this.started < this.pending.length || this.receivers.any((each) => each.seen < this.messages.length)
+    }
+
+    fn finishTypes() {
+        for receiver in this.receivers {
+            var methods: Array<Int> = []
+            for selector in receiver.answers.keys.sorted() {
+                methods = methods.append(selector).append(receiver.answers.get(selector) ?: 0)
+            }
+            receiver.type.methods = methods
+        }
+        for type in this.program.types {
+            val self = type.self
+            if self == null { continue }
+            for wanted in this.wanted.values() {
+                match subtype(self, wanted) {
+                    Success(yes) => if yes { type.belongs = type.belongs.append(this.declaration(wanted)) }
+                    Failure(error) => this.unsupported("type arguments here (" + error.message + ")")
+                }
+            }
+        }
+    }
+
+    // ---- 先に全体を見る ----
+
+    fn analyze(main: Array<Node>) {
+        var starts = false
+        var stops = false
+        for node in this.nodes {
+            if node.kind == Kind.AsyncExpression { starts = true }
+            else if node.kind == Kind.CancelStatement || node.kind == Kind.TaskScopeExpression { stops = true }
+            else if assigns(node) {
+                val info = this.info(aim(the(node, Role.Target)))
+                info.assigned = true
+                if selfUpdate(node, Kind.ArrayUpdated) { info.updated = true }
+            }
+        }
+        this.polls = starts && stops
+        for node in this.nodes {
+            if node.kind == Kind.AssignmentStatement && this.rowUpdate(node) { this.info(aim(the(node, Role.Target))).matrix = true }
+            if node.kind != Kind.VariableReference { continue }
+            val declaration = aim(node)
+            val home = declaration.parent
+            var crossed = false
+            var at = node.parent
+            while at != null && at != home {
+                if declaresFunction(at) {
+                    if home != null && home.kind == Kind.File { this.info(declaration).shared = true }
+                    break
+                }
+                if apart(at) { crossed = true }
+                at = at.parent
+            }
+            if crossed && this.info(declaration).assigned { this.info(declaration).cell = true }
+        }
+        for info in this.infos { if info.shared { info.cell = false } }
+        // 変数の初期化より前に動く関数は、それに気づく必要があります
+        var calls = false
+        for statement in main {
+            if !calls && !declaresFunction(statement) { calls = mentions(statement, (each) => runsCode(each)) }
+            if calls && this.info(statement).shared { this.info(statement).unsafe = true }
+        }
+    }
+
+    /** 行列の変数の、ある行の数を1つ変えるだけの代入か */
+    fn rowUpdate(assignment: Node): Bool {
+        if !selfUpdate(assignment, Kind.ArrayUpdated) { return false }
+        val outer = the(assignment, Role.Value)
+        val inner = the(outer, Role.Value)
+        val declaration = aim(the(assignment, Role.Target))
+        if inner.kind != Kind.ArrayUpdated || the(inner, Role.Array).kind != Kind.ArrayAccess { return false }
+        val row = the(inner, Role.Array)
+        val array = the(row, Role.Array)
+        if array.kind != Kind.VariableReference || array.target != declaration { return false }
+        val kind = elementOf(row)
+        return (kind == 'I' || kind == 'D') && sameIndex(the(outer, Role.Index), the(row, Role.Index)) &&
+            !mentionsAssignment(outer) && !this.leaks(the(inner, Role.Index), declaration, false) &&
+            !this.leaks(the(inner, Role.Value), declaration, false)
+    }
+
+    /** 計算しても、失敗も何かの変化もないか */
+    fn quiet(node: Node): Bool =
+        literalKinds.contains(node.kind) || (node.kind == Kind.VariableReference && !this.info(aim(node)).unsafe)
+
+    /** 決して負にならない Int か */
+    fn nonNegative(node: Node, depth: Int): Bool {
+        if depth > 16 { return false }
+        val kind = node.kind
+        if kind == Kind.IntLiteral || kind == Kind.ArrayLength || kind == Kind.StringLength { return true }
+        if kind == Kind.BinaryExpression {
+            if node.operator == "%" { return this.nonNegative(the(node, Role.Left), depth + 1) }
+            return node.operator != "-" && kindOf(node.type) == 'I' && this.nonNegative(the(node, Role.Left), depth + 1) &&
+                this.nonNegative(the(node, Role.Right), depth + 1)
+        }
+        if kind != Kind.VariableReference { return false }
+        val declaration = aim(node)
+        if this.info(declaration).assigned { return false }
+        val value = declaration.child(Role.Value)
+        if declaration.kind == Kind.VariableDeclaration && value != null {
+            return kindOf(value.type) == 'I' && this.nonNegative(value, depth + 1)
+        }
+        val parent = declaration.parent
+        if parent == null || parent.kind != Kind.ForStatement || parent.child(Role.Variable) != declaration { return false }
+        val range = the(parent, Role.Iterable)
+        return range.kind == Kind.RangeExpression && this.nonNegative(the(range, Role.Start), depth + 1)
+    }
+
+    /** ループが毎回書き換え、ほかでは要素を読むだけの配列の変数。最初に1度写せば、後はその場で書き換えられます */
+    fn exclusive(loop: Node): Array<Node> {
+        var result: Array<Node> = []
+        for statement in the(loop, Role.Body).children(Role.Statements) {
+            if selfUpdate(statement, Kind.ArrayUpdated) {
+                val declaration = aim(the(statement, Role.Target))
+                val kind = elementOf(the(the(statement, Role.Value), Role.Array))
+                if (kind == 'I' || kind == 'D') && !result.contains(declaration) && !this.leaks(loop, declaration, false) {
+                    result = result.append(declaration)
+                }
+            }
+            if mentions(statement, (each) => leavingKinds.contains(each.kind)) { break }
+        }
+        return result
+    }
+
+    /** 中の何かが配列そのものを見るか、変数に別の配列を入れるか */
+    fn leaks(node: Node, declaration: Node, outside: Bool): Bool {
+        val away = outside || apart(node)
+        if node.kind == Kind.VariableReference && node.target == declaration {
+            val parent = node.parent
+            if away || parent == null { return true }
+            val kind = parent.kind
+            if kind == Kind.ArrayLength || kind == Kind.ArrayReduction { return false }
+            if kind == Kind.ArrayAccess {
+                val index = the(parent, Role.Index)
+                return index == node || !hasType(index, Kind.IntType) || mentionsAssignment(index) ||
+                    ((parent.type == null || kindOf(parent.type) == 'R') && !glances(parent, parent.parent))
+            }
+            if kind == Kind.ArrayUpdated {
+                val assignment = parent.parent
+                return the(parent, Role.Array) != node || assignment == null || !selfUpdate(assignment, Kind.ArrayUpdated) ||
+                    the(assignment, Role.Value) != parent || mentionsAssignment(parent)
+            }
+            return parent.child(Role.Target) != node || !selfUpdate(parent, Kind.ArrayUpdated)
+        }
+        for group in node.groups {
+            for child in group.nodes { if this.leaks(child, declaration, away) { return true } }
+        }
+        return false
+    }
+
+    // ---- 型と定数 ----
+
+    fn string(text: String): Int {
+        val known = this.strings.get(text)
+        if known != null { return known }
+        this.strings.put(text, this.program.strings.length)
+        this.program.strings = this.program.strings.append(text)
+        return this.program.strings.length - 1
+    }
+
+    fn number(value: Double): Int {
+        val known = this.numbers.get(value)
+        if known != null { return known }
+        this.numbers.put(value, this.program.numbers.length)
+        this.program.numbers = this.program.numbers.append(value)
+        return this.program.numbers.length - 1
+    }
+
+    /** 宣言の番号 */
+    fn declaration(node: Node): Int {
+        val info = this.info(node)
+        if info.number < 0 {
+            info.number = this.declared
+            this.declared += 1
+        }
+        return info.number
+    }
+
+    fn nativeFunction(symbol: String): Int {
+        val at = this.program.natives.indexOf(symbol)
+        if at >= 0 { return at }
+        this.program.natives = this.program.natives.append(symbol)
+        return this.program.natives.length - 1
+    }
+
+    fn newType(sort: Sort, name: String, fields: Array<Int>): ObjectType {
+        val type = ObjectType(this.program.types.length, sort, name, -1, fields, 0, [], [], -1, 0, null)
+        this.program.types = this.program.types.append(type)
+        return type
+    }
+
+    /** record、class、列挙子の型。create なら、メソッドも変換します */
+    fn type(declaration: Node, create: Bool): ObjectType {
+        val info = this.info(declaration)
+        val found = info.type
+        val type = if found == null then this.declaredType(declaration) else found
+        info.type = type
+        if create && declaration.kind != Kind.EnumEntry && !info.instantiated {
+            info.instantiated = true
+            type.methods = this.methodsOf(this.slotsOf(declaration), null, -1)
+        }
+        return type
+    }
+
+    fn declaredType(declaration: Node): ObjectType {
+        val name = declaration.name ?: ""
+        if declaration.kind == Kind.EnumEntry {
+            val owner = declaration.parent ?: declaration
+            val type = this.newType(Sort.Enum, (owner.name ?: "") + "." + name, kindsOf(declaration.children(Role.Fields)))
+            type.tag = owner.children(Role.Entries).indexOf(declaration)
+            type.belongs = [this.declaration(owner)]
+            return type
+        }
+        val parent = declaration.child(Role.SuperType)
+        val above = if parent == null then -1 else this.type(aim(parent), false).id
+        val type = this.newType(declaration.kind == Kind.RecordDeclaration ? Sort.Record : Sort.Class, name,
+            kindsOf(fields(declaration).unwrapOr([])))
+        type.parent = above
+        type.belongs = lineage(declaration).unwrapOr([]).concat(interfaces(declaration).unwrapOr([]))
+            .map((each) => this.declaration(each))
+        return type
+    }
+
+    /** 呼び名と関数の番号の並び。single はラムダの本体が答えます */
+    fn methodsOf(slots: Bindings, single: Node?, body: Int): Array<Int> {
+        var result: Array<Int> = []
+        for slot in slots.keys.sortedBy((each) => each.name ?: "") {
+            val selector = this.selector(slot, noBindings())
+            val method = slots.find(slot) ?: slot
+            if slot == single { result = result.append(selector).append(body) }
+            else if concrete(method) {
+                result = result.append(selector).append(this.implementation(selector, method, noBindings()))
+            }
+        }
+        return result
+    }
+
+    /** bindings は、メソッド自身の型引数です */
+    fn selector(method: Node, bindings: Bindings): Int {
+        val slot = slot(method).unwrapOr(method)
+        var key = ""
+        if this.typed {
+            for parameter in slot.children(Role.TypeParameters) {
+                val actual = bindings.find(parameter)
+                if actual != null { key = key + this.text(actual) + ";" }
+            }
+        }
+        val made = this.info(slot).selectors
+        val known = made.get(key)
+        if known != null { return known }
+        val selector = this.message(slot.name ?: "", kindsOf(slot.children(Role.Params)), storedKind(slot.child(Role.ReturnType)),
+            slot, bindings, null)
+        made.put(key, selector)
+        return selector
+    }
+
+    fn message(name: String, params: Array<Int>, result: Int, slot: Node, bindings: Bindings, answer: ((Receiver) -> Int)?): Int {
+        val number = this.program.selectors.length
+        this.program.selectors = this.program.selectors.append(Selector(name, params, result))
+        this.messages = this.messages.append(Message(number, slot, bindings, answer))
+        return number
+    }
+
+    /** メソッドの関数。呼び名と種類が違うなら、間に変換をはさみます */
+    fn implementation(selector: Int, method: Node, bindings: Bindings): Int {
+        val wanted = this.program.selectors[selector]
+        val number = this.function(method, bindings)
+        val function = this.program.functions[number]
+        if sameKinds(function.params, ['R'].concat(wanted.params)) && function.result == wanted.result { return number }
+        val key = $"${selector}:${number}"
+        val known = this.bridges.get(key)
+        if known != null { return known }
+        val bridge = this.body(method, method.name ?: "", ['R'].concat(wanted.params), wanted.result, binding(null, bindings))
+        this.bridges.put(key, bridge.number)
+        var arguments: Array<Operand> = []
+        for i in 0 ..< bridge.parameters.length {
+            arguments = arguments.append(bridge.coerce(bridge.parameters[i], function.params[i]))
+        }
+        bridge.leave(bridge.call(Op.CALL, number, function.result, arguments))
+        return bridge.finish()
+    }
+
+    /** 宣言の関数。本体は後で変換します */
+    fn function(declaration: Node, bindings: Bindings): Int {
+        val made = this.info(declaration).functions
+        val key = this.key(declaration, bindings)
+        val known = made.get(key)
+        if known != null { return known }
+        val method = declaration.kind == Kind.MethodDeclaration
+        val parameters = declaration.children(Role.Params)
+        val kinds = kindsOf(parameters)
+        val body = this.body(declaration, declaration.name ?: "", if method then ['R'].concat(kinds) else kinds,
+            storedKind(declaration.child(Role.ReturnType)), binding(null, bindings))
+        made.put(key, body.number)
+        this.pending = this.pending.append(() => {
+            if method { body.self = body.parameters[0] }
+            for i in 0 ..< parameters.length { body.bind(parameters[i], body.parameters[i + (method ? 1 : 0)]) }
+            body.run(declaration)
+            body.finish()
+        })
+        return body.number
+    }
+
+    /** 既定値が使う、ほかの引数 */
+    fn usedBy(parameter: Node): Array<Node> {
+        val value = the(parameter, Role.DefaultValue)
+        val function = parameter.parent ?: parameter
+        return function.children(Role.Params).filter((each) =>
+            mentions(value, (node) => node.kind == Kind.VariableReference && node.target == each))
+    }
+
+    /** 既定値は、要る呼び出しごとに、使う引数を渡して計算します */
+    fn defaultValue(parameter: Node, bindings: Bindings): Int {
+        val made = this.info(parameter).functions
+        val key = this.key(parameter, bindings)
+        val known = made.get(key)
+        if known != null { return known }
+        val value = the(parameter, Role.DefaultValue)
+        val used = this.usedBy(parameter)
+        val annotation = parameter.child(Role.TypeAnnotation)
+        val body = this.body(value, "default of " + (parameter.name ?: "null"), kindsOf(used), storedKind(annotation),
+            binding(null, bindings))
+        made.put(key, body.number)
+        this.pending = this.pending.append(() => {
+            for i in 0 ..< used.length { body.bind(used[i], body.parameters[i]) }
+            body.expect(value, annotation, body.scope)
+            body.leave(body.expression(value))
+            body.finish()
+        })
+        return body.number
+    }
+
+    fn main(root: Node, constants: Array<Node>) {
+        val body = this.body(root, "main", [], 'R', binding(null, noBindings()))
+        // import 先の定数は、ファイルごとに1つの関数にします
+        var from = 0
+        while from < constants.length {
+            val file = constants[from].parent ?: root
+            var to = from
+            while to < constants.length && constants[to].parent == file { to += 1 }
+            val first = this.body(file, "main", [], 'R', binding(null, noBindings()))
+            first.statements(constants[from ..< to], 0)
+            first.current = file
+            first.leave(first.rt("unit", []))
+            body.call(Op.CALL, first.finish(), 'R', [])
+            from = to
+        }
+        body.statements(root.children(Role.Statements), 0)
+        body.current = root
+        body.leave(body.rt("unit", []))
+        body.finish()
+    }
+
+    /** 新しい関数。place は、誤りの場所を示すためのノードです */
+    fn body(place: Node, name: String, params: Array<Int>, result: Int, around: Scope?): Body {
+        val code = Code(name, "", "", params, result, 0, 0, 0, [], [], [])
+        val number = this.program.functions.length
+        this.program.functions = this.program.functions.append(code)
+        var at: Node? = place
+        while at != null {
+            if at.kind == Kind.FunctionDeclaration && declaresFunction(at) {
+                code.around = (at.name ?: "") + (code.around == "" ? "" : " > ") + code.around
+            }
+            if at.kind == Kind.File { code.file = at.value ?: "" }
+            at = at.parent
+        }
+        val expected = noBindings()
+        val body = Body(this, code, number, [], [], [], [], [], 0, 0, 0, null, place, place.kind == Kind.File, 0, 0,
+            [], [], [], null, [], [], -1, -1, -1, '?', expecting(around, expected), expected)
+        for kind in params { body.parameters = body.parameters.append(held(kind, body.allocate(kind))) }
+        return body
+    }
+}
+
+/**
+ * 1つの関数の命令を書いているところ。patches は、最後に書き直す（位置, 値）の並びです。
+ * last で始まるものは、最後の命令の結果で、その後の移動を省くのに使います。
+ */
+class Body(val compiler: Compiler, val function: Code, val number: Int, var parameters: Array<Operand>,
+        var code: Array<Int>, var positions: Array<Int>, var handlers: Array<Int>, var patches: Array<Int>,
+        var ints: Int, var doubles: Int, var refs: Int,
+        var self: Operand?, var current: Node, val topLevel: Bool, var line: Int, var column: Int,
+        var loops: Array<Loop>, var deferred: Array<Deferred>, var yields: Array<Yield>, var exit: Exit?,
+        // まわりのループがその場で書き換える配列の変数と、これから始まるループのもの
+        var owners: Array<Node>, var entering: Array<Node>,
+        var lastEnd: Int, var lastAt: Int, var lastRegister: Int, var lastBank: Int,
+        // 関数の型引数と、中の関数値に求められている型
+        val scope: Scope, val expected: Bindings) {
+
+    fn finish(): Int {
+        // ここには来ませんが、来ない命令の飛び先になることがあります
+        this.emit(Op.FAIL, [this.compiler.string("Function completed without return: " + this.function.name)])
+        var code = this.code
+        for i in 0 ..< this.patches.length / 2 { code = code.updated(this.patches[2 * i], this.patches[2 * i + 1]) }
+        this.function.code = code
+        this.function.positions = this.positions
+        this.function.handlers = this.handlers
+        return this.number
+    }
+
+    /** 関数やメソッドの本体 */
+    fn run(declaration: Node) {
+        if this.compiler.polls { this.rt("poll", []) }
+        val value = declaration.child(declaration.kind == Kind.AsyncExpression ? Role.Operand : Role.ExpressionBody)
+        if value != null { this.leave(this.expression(value)) } else { this.block(the(declaration, Role.Body)) }
+    }
+
+    fn unsupported(message: String): Operand {
+        this.compiler.unsupported(message)
+        return held('R', 0)
+    }
+
+    // ---- 型引数 ----
+
+    fn close(type: Node): Node = this.compiler.close(type, this.scope)
+
+    /** 式の型。この関数の型引数を当てはめます */
+    fn closed(expression: Node): Node {
+        val known = expression.type
+        return this.close(if known != null then known else this.compiler.typing(inferred(expression, this.scope, 0)))
+    }
+
+    /** 受け手の class、record、interface の型 */
+    fn receiver(expression: Node): Node {
+        val type = this.closed(expression)
+        return strip(type) ?: type
+    }
+
+    fn bindings(type: Node): Bindings =
+        this.compiler.bindingsFrom(typeBindings(aim(type), type.children(Role.TypeArguments)))
+
+    /** 関数値を置く場所の型を覚えます。関数値の型は、これで決まります */
+    fn expect(expression: Node?, type: Node?, at: Scope) {
+        if !this.compiler.typed || type == null || expression == null { return }
+        val kind = expression.kind
+        if kind == Kind.FunctionLambdaExpression || kind == Kind.MethodReference || kind == Kind.SafeMethodReference ||
+            kind == Kind.UnboundMethodReference {
+            this.expected.put(expression, this.compiler.close(type, at))
+        }
+    }
+
+    fn expectAll(expressions: Array<Node?>, declarations: Array<Node>, bindings: Bindings) {
+        if !this.compiler.typed { return }
+        val at = binding(null, bindings)
+        for i in 0 ..< expressions.length { this.expect(expressions[i], declarations[i].child(Role.TypeAnnotation), at) }
+    }
+
+    fn bind(parameter: Node, operand: Operand) { this.keep(parameter, operand.kind, operand.register, false) }
+
+    fn keep(declaration: Node, kind: Int, at: Int, cell: Bool): Slot {
+        val slot = Slot(this.number, kind, at, cell, false, -1, -1)
+        val info = this.compiler.info(declaration)
+        for i in 0 ..< info.slots.length {
+            if info.slots[i].body == this.number {
+                info.slots = info.slots.updated(i, slot)
+                return slot
+            }
+        }
+        info.slots = info.slots.append(slot)
+        return slot
+    }
+
+    // ---- レジスタと命令 ----
+
+    fn allocate(kind: Int): Int {
+        if kind == 'I' || kind == 'B' {
+            this.ints += 1
+            if this.ints > this.function.ints { this.function.ints = this.ints }
+            return this.ints - 1
+        }
+        if kind == 'D' {
+            this.doubles += 1
+            if this.doubles > this.function.doubles { this.function.doubles = this.doubles }
+            return this.doubles - 1
+        }
+        this.refs += 1
+        if this.refs > this.function.refs { this.function.refs = this.refs }
+        return this.refs - 1
+    }
+
+    fn temporary(kind: Int): Operand = Operand(kind, this.allocate(kind), false, false, false)
+
+    fn place() {
+        var node: Node? = this.current
+        var level = 0
+        while node != null && node.line == 0 && level < 256 {
+            node = node.parent
+            level += 1
+        }
+        if node == null { return }
+        if node.line == this.line && node.column == this.column { return }
+        this.line = node.line
+        this.column = node.column
+        this.positions = this.positions.append(this.code.length).append(this.line).append(this.column)
+    }
+
+    fn emit(op: Op, operands: Array<Int>) {
+        this.place()
+        this.code = this.code.append(numberOf(op))
+        for operand in operands { this.code = this.code.append(operand) }
+        this.lastEnd = -1
+    }
+
+    /** 最初のオペランドに結果を書く命令 */
+    fn produce(op: Op, kind: Int, operands: Array<Int>): Operand {
+        val result = this.temporary(kind)
+        this.place()
+        this.code = this.code.append(numberOf(op))
+        this.result(result)
+        for operand in operands { this.code = this.code.append(operand) }
+        this.lastEnd = this.code.length
+        return result
+    }
+
+    /** 結果のレジスタを書きます */
+    fn result(operand: Operand) {
+        this.lastBank = bank(operand.kind)
+        this.lastAt = this.code.length
+        this.lastRegister = operand.register
+        this.code = this.code.append(operand.register)
+    }
+
+    fn jump(op: Op, target: Label, operands: Array<Int>) {
+        this.emit(op, operands)
+        target.uses = target.uses.append(this.code.length)
+        this.code = this.code.append(target.at)
+    }
+
+    fn jumpTo(target: Label) { this.jump(Op.JMP, target, []) }
+
+    fn mark(label: Label) {
+        label.at = this.code.length
+        this.lastEnd = -1
+        for use in label.uses { this.patches = this.patches.append(use).append(label.at) }
+    }
+
+    /** オペランドが対象で決まる命令 */
+    fn call(op: Op, item: Int, kind: Int, arguments: Array<Operand>): Operand {
+        val answer = if kind == 'V' then held('V', 0) else this.temporary(kind)
+        this.place()
+        this.code = this.code.append(numberOf(op)).append(item)
+        if kind != 'V' { this.result(answer) }
+        for argument in arguments { this.code = this.code.append(argument.register) }
+        this.lastEnd = if kind == 'V' then -1 else this.code.length
+        return answer
+    }
+
+    /** 実行時の関数の呼び出し */
+    fn rt(name: String, arguments: Array<Operand>): Operand {
+        val helper = helperNumber(name)
+        val params = paramsOf(helper)
+        var given = arguments
+        for i in 0 ..< arguments.length {
+            if arguments[i].raw { given = given.updated(i, this.checked(arguments[i])) }
+            if i >= params.length || bank(params[i]) != bank(arguments[i].kind) { this.unsupported("the operands of " + name) }
+        }
+        return this.call(Op.RT, helper, resultKind(helper), given)
+    }
+
+    fn constant(value: Int): Operand = this.produce(Op.ICONST, 'I', [value])
+
+    fn text(value: String): Operand = this.produce(Op.STR, 'R', [this.compiler.string(value)])
+
+    fn failWith(message: String) { this.emit(Op.FAIL, [this.compiler.string(message)]) }
+
+    fn move(target: Operand, from: Operand) {
+        val value = this.checked(from)
+        if bank(target.kind) != bank(value.kind) { this.unsupported("a move between kinds of registers") }
+        if target.register == value.register { return }
+        if !value.variable && this.lastEnd == this.code.length && this.lastBank == bank(value.kind) &&
+            this.lastRegister == value.register {
+            this.patches = this.patches.append(this.lastAt).append(target.register)
+            this.lastEnd = -1
+            return
+        }
+        val kind = bank(target.kind)
+        this.emit(kind == 'I' ? Op.IMOV : kind == 'D' ? Op.DMOV : Op.RMOV, [target.register, value.register])
+    }
+
+    fn checked(value: Operand): Operand =
+        value.raw ? this.produce(value.signed ? Op.DCHK : Op.DFIN, 'D', [value.register]) : value
+
+    /** 変数ではないレジスタに入れた、同じ値 */
+    fn copy(value: Operand): Operand {
+        if !value.variable { return value }
+        val result = this.temporary(value.kind)
+        this.move(result, value)
+        return result
+    }
+
+    fn coerce(value: Operand, kind: Int): Operand {
+        if kind == '?' || kind == value.kind { return this.checked(value) }
+        if kind == 'R' {
+            if value.kind == 'I' { return this.rt("boxInt", [value]) }
+            if value.kind == 'B' { return this.rt("boxBool", [value]) }
+            return this.rt("boxDouble", [Operand('D', value.register, value.variable, false, false)])
+        }
+        if value.kind != 'R' { return this.unsupported("a value whose type is not clear") }
+        return this.rt(kind == 'I' ? "unboxInt" : kind == 'B' ? "unboxBool" : "unboxDouble", [value])
+    }
+
+    fn boxed(value: Operand): Operand = this.coerce(value, 'R')
+
+    /** 途中で使ったレジスタを忘れるための印 */
+    fn top(): Array<Int> = [this.ints, this.doubles, this.refs]
+
+    fn reset(top: Array<Int>) {
+        this.ints = top[0]
+        this.doubles = top[1]
+        this.refs = top[2]
+    }
+
+    // ---- 変数 ----
+
+    /** この関数の中だけの場所 */
+    fn local(declaration: Node): Slot? {
+        val slots = this.compiler.info(declaration).slots
+        var i = slots.length - 1
+        while i >= 0 {
+            if slots[i].body == this.number { return slots[i] }
+            i -= 1
+        }
+        return null
+    }
+
+    fn slotOf(declaration: Node): Slot {
+        val local = this.local(declaration)
+        if local != null { return local }
+        val global = this.compiler.info(declaration).global
+        if global != null { return global }
+        this.unsupported("the variable " + (declaration.name ?: "null") + " here")
+        return Slot(this.number, 'R', 0, false, false, -1, -1)
+    }
+
+    /** 最初の値を入れて、変数を作ります。値に使ったレジスタは空きます */
+    fn define(declaration: Node, first: Operand, wanted: Int, before: Array<Int>) {
+        val value = this.coerce(first, wanted == '?' ? first.kind : wanted)
+        val kind = value.kind
+        val info = this.compiler.info(declaration)
+        val watched = kind == 'R' && info.updated && !info.cell
+        val name = declaration.name ?: ""
+        if info.shared {
+            val slot = Slot(-1, kind, this.globalNamed(name, kind), false, true, -1, -1)
+            if watched {
+                slot.owned = this.globalNamed(name, 'I')
+                this.emit(Op.GPUT, [slot.owned, this.constant(0).register])
+            }
+            info.global = slot
+            this.emit(Op.GPUT, [slot.at, value.register])
+            this.reset(before)
+            return
+        }
+        if info.cell {
+            val cell = this.rt("cell", [])
+            this.setCell(cell, value)
+            this.reset(before)
+            val variable = this.temporary('R')
+            this.move(variable, cell)
+            this.keep(declaration, kind, variable.register, true)
+            return
+        }
+        this.reset(before)
+        val variable = this.temporary(kind)
+        this.move(variable, value)
+        val slot = this.keep(declaration, kind, variable.register, false)
+        if watched {
+            slot.owned = this.allocate('I')
+            this.emit(Op.ICONST, [slot.owned, 0])
+            if info.matrix { slot.mark = this.allocate('R') }
+        }
+    }
+
+    fn globalNamed(name: String, kind: Int): Int {
+        val program = this.compiler.program
+        program.globals = program.globals.append(kind)
+        program.globalNames = program.globalNames.append(name)
+        return program.globals.length - 1
+    }
+
+    fn cellValue(cell: Operand, kind: Int): Operand {
+        if kind == 'I' { return this.rt("cellInt", [cell]) }
+        if kind == 'B' { return Operand('B', this.rt("cellInt", [cell]).register, false, false, false) }
+        return this.rt(kind == 'D' ? "cellDouble" : "cellValue", [cell])
+    }
+
+    fn setCell(cell: Operand, value: Operand) {
+        val kind = bank(value.kind)
+        this.rt(kind == 'I' ? "setCellInt" : kind == 'D' ? "setCellDouble" : "setCellValue", [cell, value])
+    }
+
+    /** 変数を読みます。borrowed なら、配列を見るだけです */
+    fn read(declaration: Node, borrowed: Bool): Operand {
+        val slot = this.slotOf(declaration)
+        if !borrowed { this.own(slot, 0) }
+        if slot.global {
+            if this.compiler.info(declaration).unsafe && !this.topLevel { this.emit(Op.GCHK, [slot.at]) }
+            return this.call(Op.GGET, slot.at, slot.kind, [])
+        }
+        val register = held(slot.cell ? 'R' : slot.kind, slot.at)
+        return if slot.cell then this.cellValue(register, slot.kind) else register
+    }
+
+    fn write(slot: Slot, given: Operand) {
+        val value = this.coerce(given, slot.kind)
+        if slot.global { this.emit(Op.GPUT, [slot.at, value.register]) }
+        else if slot.cell { this.setCell(held('R', slot.at), value) }
+        else { this.move(held(slot.kind, slot.at), value) }
+    }
+
+    /** この変数だけが配列を見ているかを記録します */
+    fn own(slot: Slot, owned: Int) {
+        if slot.owned < 0 { return }
+        if slot.global { this.emit(Op.GPUT, [slot.owned, this.constant(owned).register]) }
+        else { this.emit(Op.ICONST, [slot.owned, owned]) }
+    }
+
+    // ---- 文 ----
+
+    fn block(block: Node) {
+        val top = this.top()
+        this.statements(block.children(Role.Statements), 0)
+        this.reset(top)
+    }
+
+    fn statements(statements: Array<Node>, from: Int) {
+        for i in from ..< statements.length {
+            val statement = statements[i]
+            if statement.kind == Kind.DeferStatement {
+                this.protect(Deferred(the(statement, Role.Body), null, [], 0), () => this.statements(statements, i + 1))
+                return
+            }
+            this.statement(statement)
+        }
+    }
+
+    fn statement(node: Node) {
+        val outer = this.current
+        this.current = node
+        val top = this.top()
+        val keeps = node.kind == Kind.VariableDeclaration || node.kind == Kind.MutableVariableDeclaration
+        if keeps {
+            this.define(node, this.expression(the(node, Role.Value)), kindOf(node.child(Role.TypeAnnotation)), top)
+        } else { this.execute(node) }
+        if !keeps { this.reset(top) }
+        this.current = outer
+    }
+
+    fn execute(node: Node) {
+        match node.kind {
+            ImportDeclaration => return
+            FunctionDeclaration => return
+            NativeFunctionDeclaration => return
+            RecordDeclaration => return
+            EnumDeclaration => return
+            ClassDeclaration => return
+            AbstractClassDeclaration => return
+            InterfaceDeclaration => return
+            FunctionalInterfaceDeclaration => return
+            AssignmentStatement => this.assign(node)
+            NullCoalescingAssignment => {
+                val declaration = aim(the(node, Role.Target))
+                val slot = this.slotOf(declaration)
+                val end = newLabel()
+                if slot.kind == 'R' { this.jump(Op.JNN, end, [this.read(declaration, true).register]) }
+                else { this.jumpTo(end) }
+                this.write(slot, this.present(this.expression(the(node, Role.Value)), "??= fallback must be non-null"))
+                this.own(slot, 0)
+                this.mark(end)
+            }
+            FieldAssignment => this.assignField(node)
+            NullCoalescingFieldAssignment => this.assignField(node)
+            Block => this.block(node)
+            ReturnStatement => this.leave(this.expression(the(node, Role.Value)))
+            ExpressionStatement => this.expression(the(node, Role.Value))
+            CancelStatement => this.rt("cancel", [this.boxed(this.expression(the(node, Role.Operand)))])
+            PrintStatement => this.emit(Op.PRINT, [this.boxed(this.expression(the(node, Role.Value))).register])
+            AssertStatement => {
+                val fine = newLabel()
+                this.condition(the(node, Role.Condition), true, fine)
+                this.failWith("Assertion failed")
+                this.mark(fine)
+            }
+            BreakStatement => this.leaveLoop(true)
+            ContinueStatement => this.leaveLoop(false)
+            YieldStatement => this.yieldValue(the(node, Role.Value))
+            IfStatement => {
+                val otherwise = newLabel()
+                val end = newLabel()
+                this.condition(the(node, Role.Condition), false, otherwise)
+                this.block(the(node, Role.Body))
+                val rest = node.child(Role.ElseBody)
+                if rest == null { this.mark(otherwise) }
+                else {
+                    this.jumpTo(end)
+                    this.mark(otherwise)
+                    this.block(rest)
+                    this.mark(end)
+                }
+            }
+            WhenStatement => {
+                val end = newLabel()
+                for branch in node.children(Role.Branches) {
+                    val next = newLabel()
+                    this.condition(the(branch, Role.Condition), false, next)
+                    this.block(the(branch, Role.Body))
+                    this.jumpTo(end)
+                    this.mark(next)
+                }
+                this.block(the(node, Role.ElseBody))
+                this.mark(end)
+            }
+            MatchStatement => { if node.ofResult { this.matchResultStatement(node) } else { this.matchEnum(node) } }
+            WhileStatement => {
+                // 条件は最後に置き、1回ごとの飛びを1つにします
+                val body = newLabel()
+                val next = newLabel()
+                val end = newLabel()
+                val arrays = this.enterable(node)
+                if arrays.length == 0 { this.jumpTo(next) }
+                else {
+                    this.condition(the(node, Role.Condition), false, end)
+                    this.enter(arrays)
+                }
+                this.mark(body)
+                this.loop(the(node, Role.Body), next, end)
+                this.mark(next)
+                this.condition(the(node, Role.Condition), true, body)
+                this.mark(end)
+                this.owners = this.owners.filter((each) => !arrays.contains(each))
+            }
+            DoWhileStatement => {
+                val body = newLabel()
+                val next = newLabel()
+                val end = newLabel()
+                this.mark(body)
+                this.loop(the(node, Role.Body), next, end)
+                this.mark(next)
+                this.condition(the(node, Role.Condition), true, body)
+                this.mark(end)
+            }
+            ForStatement => {
+                val variable = the(node, Role.Variable)
+                val end = newLabel()
+                val arrays = this.enterable(node)
+                val items = this.sequence(the(node, Role.Iterable))
+                this.entering = arrays
+                this.each(items, kindOf(variable.child(Role.TypeAnnotation)), 0, end, (item, next) => {
+                    if this.compiler.info(variable).cell { this.define(variable, item, item.kind, this.top()) }
+                    else { this.bind(variable, item) }
+                    this.loop(the(node, Role.Body), next, end)
+                })
+                this.mark(end)
+                this.owners = this.owners.filter((each) => !arrays.contains(each))
+            }
+            else => this.unsupported(kindText(node.kind).split("Statement").join("").lowercase())
+        }
+    }
+
+    fn leaveLoop(breaks: Bool) {
+        if this.loops.length == 0 {
+            this.failWith(this.forbidden() ? "Control flow cannot escape defer" : "Loop control outside loop")
+            return
+        }
+        val loop = this.loops[this.loops.length - 1]
+        this.unwind(loop.deferred)
+        this.jumpTo(breaks ? loop.end : loop.next)
+        this.unwound(loop.deferred)
+    }
+
+    fn forbidden(): Bool {
+        val exit = this.exit
+        return exit != null && exit.result == null
+    }
+
+    fn yieldValue(node: Node) {
+        if this.yields.length == 0 {
+            this.unsupported("this yield")
+            return
+        }
+        val yielded = this.yields[this.yields.length - 1]
+        val value = this.expression(node)
+        val builder = yielded.builder
+        if builder != null {
+            this.addTo(builder, value)
+            return
+        }
+        val scope = yielded.scope
+        val first = yielded.first
+        if scope == null || first == null { return }
+        val result = scope.result
+        if result == null { return }
+        val copied = this.copy(this.coerce(value, result.kind))
+        this.unwind(scope.deferred)
+        this.move(result, copied)
+        this.rt("joinTasks", [first, this.constant(0)])
+        this.jumpTo(scope.end)
+        this.unwound(scope.deferred)
+    }
+
+    /** このループが初めてその場で書き換える変数 */
+    fn enterable(loop: Node): Array<Node> {
+        if this.deferred.length > 0 { return [] }
+        return this.compiler.exclusive(loop).filter((each) => {
+            val slot = this.local(each)
+            return slot != null && slot.owned >= 0 && !slot.cell && !slot.global && !this.owners.contains(each)
+        })
+    }
+
+    fn enter(arrays: Array<Node>) {
+        for each in arrays {
+            val slot = this.slotOf(each)
+            this.write(slot, this.rt("own", [this.read(each, true), held('I', slot.owned)]))
+            this.own(slot, 1)
+        }
+        this.owners = this.owners.concat(arrays)
+    }
+
+    fn loop(body: Node, next: Label, end: Label) {
+        if this.compiler.polls { this.rt("poll", []) }
+        val outer = this.loops
+        this.loops = outer.append(Loop(next, end, this.deferred.length))
+        this.block(body)
+        this.loops = outer
+    }
+
+    /** null なら、message で止まります */
+    fn present(value: Operand, message: String): Operand {
+        if value.kind != 'R' { return value }
+        val fine = newLabel()
+        this.jump(Op.JNN, fine, [value.register])
+        this.failWith(message)
+        this.mark(fine)
+        return value
+    }
+
+    fn assign(node: Node) {
+        val declaration = aim(the(node, Role.Target))
+        val value = the(node, Role.Value)
+        val slot = this.slotOf(declaration)
+        val operator = node.operator
+        if operator != null {
+            val read = this.read(declaration, false)
+            val before = if mentionsAssignment(value) then this.copy(read) else read
+            this.write(slot, this.compound(node, before, operator))
+            this.own(slot, 0)
+            return
+        }
+        // 途中で配列を入れ替えるものがあってはいけません
+        val append = selfUpdate(node, Kind.ArrayAppend)
+        if (append || selfUpdate(node, Kind.ArrayUpdated)) && slot.kind == 'R' && !slot.cell && !mentionsAssignment(value) &&
+            !(slot.global && mentions(value, (each) => runsCode(each))) {
+            this.current = value
+            if append {
+                // 長くした配列は、元の配列と同じだけ、ほかから見えません
+                val element = this.boxed(this.expression(the(value, Role.Value)))
+                this.write(slot, this.rt("append", [this.read(declaration, true), element]))
+            } else { this.update(node, declaration, slot, value) }
+            return
+        }
+        this.write(slot, this.expression(value))
+        this.own(slot, 0)
+    }
+
+    /** `x = x.updated(i, v)` */
+    fn update(node: Node, declaration: Node, slot: Slot, value: Node) {
+        val index = this.coerce(this.expression(the(value, Role.Index)), 'I')
+        val flag = held('I', slot.owned)
+        val changed = the(value, Role.Value)
+        if slot.mark >= 0 && this.compiler.rowUpdate(node) {
+            this.rt("checkIndex", [this.read(declaration, true), index])
+            val column = this.coerce(this.expression(the(changed, Role.Index)), 'I')
+            this.current = changed
+            val last = the(changed, Role.Value)
+            if !this.compiler.quiet(last) {
+                this.rt("checkIndex", [this.rt("get", [this.read(declaration, true), index]), column])
+            }
+            val number = this.coerce(this.expression(last), elementOf(the(changed, Role.Array)))
+            val known = newLabel()
+            this.jump(Op.JT, known, [slot.owned])
+            this.write(slot, this.rt("own", [this.read(declaration, true), flag]))
+            this.freshMark(slot)
+            this.own(slot, 1)
+            this.mark(known)
+            val row = this.rt("ownRow", [this.read(declaration, true), index, held('R', slot.mark)])
+            this.rt(number.kind == 'I' ? "setInt" : "setDouble", [row, column, number])
+            this.current = node
+            return
+        }
+        if !this.compiler.quiet(changed) { this.rt("checkIndex", [this.read(declaration, true), index]) }
+        var element = this.element(value)
+        if this.owners.contains(declaration) {
+            element = this.coerce(element, elementOf(the(value, Role.Array)))
+            this.rt(element.kind == 'I' ? "setInt" : "setDouble", [this.read(declaration, true), index, element])
+            this.current = node
+            return
+        }
+        val array = this.read(declaration, true)
+        if slot.mark >= 0 {
+            val known = newLabel()
+            this.jump(Op.JT, known, [slot.owned])
+            this.freshMark(slot)
+            this.mark(known)
+        }
+        val owned = if slot.owned < 0 then this.constant(0)
+            else if slot.global then this.call(Op.GGET, slot.owned, 'I', []) else flag
+        this.write(slot, this.rt(this.updater(element.kind), [array, index, element, owned]))
+        this.own(slot, 1)
+    }
+
+    /** 前に付けた印の行は、もう自分だけのものとは限りません */
+    fn freshMark(slot: Slot) { this.move(held('R', slot.mark), this.rt("cell", [])) }
+
+    /** updated の新しい要素。数の配列なら、数のままです */
+    fn element(update: Node): Operand {
+        val value = this.expression(the(update, Role.Value))
+        return value.kind == 'B' ? this.boxed(value) : value
+    }
+
+    fn updater(kind: Int): String = kind == 'I' ? "updateInt" : kind == 'D' ? "updateDouble" : "update"
+
+    /** `before op= value` */
+    fn compound(node: Node, before: Operand, operator: String): Operand {
+        val value = this.value(the(node, Role.Value))
+        val sign = operator[0]
+        // 配列か、型が型引数なので箱に入った数
+        if before.kind == 'R' || value.kind == 'R' {
+            return this.rt("combine", [this.boxed(before), this.boxed(value), this.constant(signNumber(sign))])
+        }
+        return this.arithmetic(before, value, sign)
+    }
+
+    fn assignField(node: Node) {
+        val field = aim(node)
+        val value = the(node, Role.Value)
+        val given = this.expression(the(node, Role.Receiver))
+        val declaring = field.parent ?: field
+        val owner = this.compiler.type(declaring, false)
+        val index = fields(declaring).unwrapOr([]).indexOf(field)
+        val receiver = if mentionsAssignment(value) then this.copy(given) else given
+        val end = newLabel()
+        val operator = node.operator
+        var result = given
+        if node.kind == Kind.NullCoalescingFieldAssignment {
+            val before = this.field(receiver, owner, index)
+            if before.kind == 'R' { this.jump(Op.JNN, end, [before.register]) } else { this.jumpTo(end) }
+            result = this.present(this.expression(value), "??= fallback must be non-null")
+        } else if operator != null { result = this.compound(node, this.field(receiver, owner, index), operator) }
+        else { result = this.expression(value) }
+        this.emit(Op.PUTF, [owner.id, index, receiver.register, this.coerce(result, owner.fields[index]).register])
+        this.mark(end)
+    }
+
+    fn field(receiver: Operand, owner: ObjectType, index: Int): Operand {
+        val result = this.temporary(owner.fields[index])
+        this.place()
+        this.code = this.code.append(numberOf(Op.GETF)).append(owner.id).append(index)
+        this.result(result)
+        this.code = this.code.append(receiver.register)
+        this.lastEnd = this.code.length
+        return result
+    }
+
+    // ---- 抜ける ----
+
+    /** 後で実行するブロックを実行してから、値を返します */
+    fn leave(given: Operand) {
+        if this.forbidden() {
+            this.failWith("Control flow cannot escape defer")
+            return
+        }
+        val exit = this.exit
+        val result = if exit == null then null as Operand? else exit.result
+        val depth = if exit == null then 0 else exit.deferred
+        var value = this.coerce(given, if result == null then this.function.result else result.kind)
+        // 後で実行するブロックが、変数をまだ変えるかもしれません
+        if this.deferred.length > depth { value = this.copy(value) }
+        this.unwind(depth)
+        if exit == null || result == null { this.emit(Op.RET, [value.register]) }
+        else {
+            this.move(result, value)
+            this.jumpTo(exit.end)
+        }
+        this.unwound(depth)
+    }
+
+    /** depth の深さまでの、後で実行するブロック */
+    fn unwind(depth: Int) {
+        val all = this.deferred
+        var i = all.length - 1
+        while i >= depth {
+            val entry = all[i]
+            entry.opened = this.code.length
+            this.deferred = all[0 ..< i]
+            this.cleanup(entry)
+            i -= 1
+        }
+        this.deferred = all
+    }
+
+    fn unwound(depth: Int) {
+        var i = this.deferred.length - 1
+        while i >= depth {
+            val entry = this.deferred[i]
+            entry.gaps = entry.gaps.append(entry.opened).append(this.code.length)
+            i -= 1
+        }
+    }
+
+    fn cleanup(entry: Deferred) {
+        val body = entry.body
+        val first = entry.first
+        if body == null {
+            if first != null { this.rt("joinTasks", [first, this.constant(1)]) }
+            return
+        }
+        if this.compiler.polls { this.rt("quiet", [this.constant(1)]) }
+        val exit = this.exit
+        val loops = this.loops
+        val yields = this.yields
+        this.exit = Exit(null, newLabel(), 0)
+        this.loops = []
+        this.yields = []
+        this.block(body)
+        if this.compiler.polls { this.rt("quiet", [this.constant(-1)]) }
+        this.exit = exit
+        this.loops = loops
+        this.yields = yields
+    }
+
+    /** rest がどう終わっても、後に entry を実行します */
+    fn protect(entry: Deferred, rest: () -> Unit) {
+        val start = this.code.length
+        val outer = this.deferred
+        this.deferred = outer.append(entry)
+        rest()
+        val end = this.code.length
+        this.deferred = outer
+        this.cleanup(entry)
+        val done = newLabel()
+        this.jumpTo(done)
+
+        val error = this.temporary('R')
+        val handler = this.code.length
+        this.lastEnd = -1
+        var used = false
+        val gaps = entry.gaps.append(end)
+        entry.gaps = gaps
+        var from = start
+        for i in 0 ..< (gaps.length + 1) / 2 {
+            if gaps[2 * i] > from {
+                this.handle(from, gaps[2 * i], handler, error)
+                used = true
+            }
+            if 2 * i + 1 < gaps.length { from = gaps[2 * i + 1] }
+        }
+        if used {
+            val inner = this.code.length
+            this.cleanup(entry)
+            val innerEnd = this.code.length
+            this.emit(Op.THROW, [error.register])
+            // 後始末の中の誤りは、最初の誤りを隠しません
+            if innerEnd > inner {
+                this.handle(inner, innerEnd, this.code.length, this.temporary('R'))
+                this.emit(Op.THROW, [error.register])
+            }
+        }
+        this.mark(done)
+    }
+
+    fn handle(from: Int, to: Int, handler: Int, error: Operand) {
+        this.handlers = this.handlers.append(from).append(to).append(handler).append(error.register)
+    }
+
+    // ---- 配列と範囲をたどる ----
+
+    fn sequence(node: Node): Sequence {
+        val none = held('I', 0)
+        if node.kind == Kind.ArrayExtra && node.operator == "toArray" {
+            val range = this.sequence(the(node, Role.Array))
+            if range.array == null { return range }
+        }
+        if node.kind == Kind.RangeExpression {
+            val bounds = this.expressions([the(node, Role.Start), the(node, Role.End)])
+            val start = this.copy(this.coerce(bounds[0], 'I'))
+            return Sequence(null, start, this.copy(this.coerce(bounds[1], 'I')), 'I')
+        }
+        if hasType(node, Kind.IntRangeType) {
+            val range = this.expression(node)
+            val start = this.rt("rangeStart", [range])
+            return Sequence(null, start, this.rt("rangeEnd", [range]), 'I')
+        }
+        val type = node.type
+        if (type != null && type.kind != Kind.ArrayType) || (type == null && node.kind != Kind.StringChars) {
+            this.unsupported("walking over a value of unknown type")
+        }
+        // 変数に別の配列が入っても、初めの配列をたどり続けます
+        val kind = if type == null then 'R' else kindOf(type.child(Role.ElementType))
+        return Sequence(this.copy(this.expression(node)), none, none, kind)
+    }
+
+    fn size(sequence: Sequence): Operand {
+        val array = sequence.array
+        return if array != null then this.rt("length", [array]) else this.rt("rangeSize", [sequence.start, sequence.end])
+    }
+
+    fn item(sequence: Sequence, array: Operand, index: Operand, kind: Int): Operand {
+        val found = sequence.kind == '?' ? kind : sequence.kind
+        val name = found == 'I' ? "getInt" : found == 'B' ? "getBool" : found == 'D' ? "getDouble" : "get"
+        return this.coerce(this.rt(name, [array, index]), kind)
+    }
+
+    /** 要素ごとに round を実行します。round は、要素と、次の回の始まりを受け取ります */
+    fn each(sequence: Sequence, kind: Int, first: Int, end: Label, round: (Operand, Label) -> Unit) {
+        val array = sequence.array
+        val index = this.temporary('I')
+        if array == null {
+            this.move(index, sequence.start)
+            if first > 0 { this.emit(Op.IINC, [index.register]) }
+        } else { this.emit(Op.ICONST, [index.register, first]) }
+        val limit = if array == null then sequence.end else this.rt("length", [array])
+        val body = newLabel()
+        val next = newLabel()
+        val test = newLabel()
+        if this.entering.length == 0 { this.jumpTo(test) }
+        else {
+            this.jump(Op.JGE, end, [index.register, limit.register])
+            val arrays = this.entering
+            this.entering = []
+            this.enter(arrays)
+        }
+        this.mark(body)
+        val top = this.top()
+        // 数えるレジスタは回の終わりにだけ変わるので、そのまま要素として使えます
+        round(if array == null then this.coerce(held('I', index.register), kind) else this.item(sequence, array, index, kind), next)
+        this.reset(top)
+        this.mark(next)
+        this.emit(Op.IINC, [index.register])
+        this.mark(test)
+        this.jump(Op.JLT, body, [index.register, limit.register])
+    }
+
+    // ---- 条件 ----
+
+    /** 条件が wanted なら target へ飛び、そうでなければ次へ進みます */
+    fn condition(node: Node, wanted: Bool, target: Label) {
+        val outer = this.current
+        this.current = node
+        val top = this.top()
+        if node.kind == Kind.LogicalNotExpression { this.condition(the(node, Role.Operand), !wanted, target) }
+        else if node.kind == Kind.LogicalBinaryExpression {
+            // `a && b` は a が偽なら、`a || b` は a が真なら、そこで決まります
+            val decisive = node.operator == "||"
+            if wanted == decisive {
+                this.condition(the(node, Role.Left), wanted, target)
+                this.condition(the(node, Role.Right), wanted, target)
+            } else {
+                val skip = newLabel()
+                this.condition(the(node, Role.Left), decisive, skip)
+                this.condition(the(node, Role.Right), wanted, target)
+                this.mark(skip)
+            }
+        } else if node.kind == Kind.NullCheckExpression {
+            val value = this.expression(the(node, Role.Operand))
+            val absent = (node.operator == "==") == wanted
+            if value.kind == 'R' { this.jump(absent ? Op.JNULL : Op.JNN, target, [value.register]) }
+            else if !absent { this.jumpTo(target) }
+        } else if node.kind == Kind.ComparisonExpression {
+            if node.has(Role.ResultType) { this.unsupported("an array as a condition") }
+            else { this.comparison(node, wanted, target) }
+        } else {
+            val value = this.coerce(this.expression(node), 'B')
+            this.current = node
+            this.jump(wanted ? Op.JT : Op.JF, target, [value.register])
+        }
+        this.reset(top)
+        this.current = outer
+    }
+
+    /** 比べる Double。負のゼロは、比べるときには区別しません */
+    fn compared(node: Node): Operand {
+        val value = this.value(node)
+        value.signed = false
+        return this.located(node, value)
+    }
+
+    fn comparison(node: Node, wanted: Bool, target: Label) {
+        val first = the(node, Role.Left)
+        val second = the(node, Role.Right)
+        var left = held('R', 0)
+        var right = left
+        if kindOf(first.type) == 'D' && kindOf(second.type) == 'D' {
+            left = this.compared(first)
+            if left.variable && mentionsAssignment(second) { left = this.copy(left) }
+            right = this.compared(second)
+        } else {
+            val sides = this.expressions([first, second])
+            left = sides[0]
+            right = sides[1]
+        }
+        val operator = signOf(node)
+        if left.kind == 'R' || right.kind == 'R' {
+            if operator == "==" || operator == "!=" {
+                val one = this.boxed(left)
+                val equal = this.rt("equal", [one, this.boxed(right)])
+                this.jump((operator == "==") == wanted ? Op.JT : Op.JF, target, [equal.register])
+                return
+            }
+            if left.kind == right.kind {
+                left = this.rt("order", [left, right])
+                right = this.constant(0)
+            } else if left.kind == 'R' { left = this.coerce(left, right.kind) }
+            else { right = this.coerce(right, left.kind) }
+        }
+        val real = left.kind == 'D'
+        val sign = if wanted then operator else opposite(operator)
+        this.jump(if sign == "==" then (real ? Op.DJEQ : Op.JEQ)
+            else if sign == "!=" then (real ? Op.DJNE : Op.JNE)
+            else if sign == "<" then (real ? Op.DJLT : Op.JLT)
+            else if sign == "<=" then (real ? Op.DJLE : Op.JLE)
+            else if sign == ">" then (real ? Op.DJGT : Op.JGT)
+            else (real ? Op.DJGE : Op.JGE), target, [left.register, right.register])
+    }
+
+    // ---- 式 ----
+
+    /** 順に計算した値。後の式が変える変数は、写しておきます */
+    fn expressions(nodes: Array<Node>): Array<Operand> {
+        var result: Array<Operand> = []
+        for i in 0 ..< nodes.length {
+            val value = this.expression(nodes[i])
+            val changes = value.variable && nodes[i + 1 ..< nodes.length].any((each) => mentionsAssignment(each))
+            result = result.append(if changes then this.copy(value) else value)
+        }
+        return result
+    }
+
+    fn expression(node: Node): Operand = this.located(node, this.value(node))
+
+    fn located(node: Node, value: Operand): Operand {
+        if !value.raw { return value }
+        val outer = this.current
+        this.current = node
+        val result = this.checked(value)
+        this.current = outer
+        return result
+    }
+
+    /** 見るだけの配列 */
+    fn borrowed(node: Node, rest: Node?): Operand {
+        if node.kind != Kind.VariableReference { return this.expression(node) }
+        if rest != null && mentionsAssignment(rest) { return this.copy(this.expression(node)) }
+        return this.read(aim(node), true)
+    }
+
+    fn value(node: Node): Operand {
+        val outer = this.current
+        this.current = node
+        var result = this.evaluate(node)
+        // generic な宣言が渡す値は箱に入っています。条件式は、枝ごとに済ませています
+        val kind = kindOf(node.type)
+        if result.kind == 'R' && kind != '?' && kind != 'R' && node.kind != Kind.ConditionalExpression &&
+            node.kind != Kind.IfExpression { result = this.coerce(result, kind) }
+        this.current = outer
+        return result
+    }
+
+    /** 計算した値を result に入れ、使ったレジスタを忘れます */
+    fn branch(result: Operand, branch: () -> Operand) {
+        val top = this.top()
+        this.move(result, this.coerce(branch(), result.kind))
+        this.reset(top)
+    }
+
+    fn truth(node: Node): Operand {
+        val result = this.temporary('B')
+        val end = newLabel()
+        this.emit(Op.ICONST, [result.register, 0])
+        this.condition(node, false, end)
+        this.emit(Op.ICONST, [result.register, 1])
+        this.mark(end)
+        return result
+    }
+
+    fn sides(node: Node): Array<Operand> = this.expressions([the(node, Role.Left), the(node, Role.Right)])
+
+    fn operand(node: Node): Operand = this.expression(the(node, Role.Operand))
+
+    fn evaluate(node: Node): Operand {
+        match node.kind {
+            IntLiteral => return this.constant(textOf(node).toInt())
+            BoolLiteral => return this.produce(Op.ICONST, 'B', [node.value == "true" ? 1 : 0])
+            DoubleLiteral => return this.produce(Op.DCONST, 'D', [this.compiler.number(textOf(node).toDouble())])
+            StringLiteral => return this.text(textOf(node))
+            UnitLiteral => return this.produce(Op.UNIT, 'R', [])
+            NullLiteral => return this.produce(Op.NULL, 'R', [])
+            VariableReference => return this.read(aim(node), false)
+            ThisExpression => return this.self ?: this.unsupported("this here")
+            LogicalNotExpression => return this.truth(node)
+            LogicalBinaryExpression => return this.truth(node)
+            NullCheckExpression => return this.truth(node)
+            ComparisonExpression =>
+                return if node.has(Role.ResultType) then this.elementwise(node, signOf(node)) else this.truth(node)
+            MaskExpression => {
+                if isArrayValue(the(node, Role.Left)) || isArrayValue(the(node, Role.Right)) {
+                    return this.elementwise(node, signOf(node))
+                }
+                val sides = this.sides(node)
+                val left = this.coerce(sides[0], 'B')
+                return this.rt(node.operator == "&" ? "bothTrue" : "eitherTrue", [left, this.coerce(sides[1], 'B')])
+            }
+            BinaryExpression => return this.binary(node, signOf(node))
+            NegateExpression => {
+                val operand = this.value(the(node, Role.Operand))
+                if operand.kind == 'I' { return this.rt("negate", [operand]) }
+                if operand.kind == 'D' { return this.raw(this.produce(Op.DNEG, 'D', [operand.register]), true) }
+                return this.site(node, [Role.Operand], [this.boxed(operand)])
+            }
+            StringConcatenation => {
+                val sides = this.sides(node)
+                val left = this.boxed(sides[0])
+                return this.rt("concat", [left, this.boxed(sides[1])])
+            }
+            StringTemplate => return this.template(node)
+            ToStringExpression => {
+                val value = this.operand(node)
+                val kind = value.kind
+                return this.rt(kind == 'I' ? "showInt" : kind == 'B' ? "showBool" : kind == 'D' ? "showDouble" : "show", [value])
+            }
+            NumberOperation => return this.numberOperation(node)
+            IntAbsolute => return this.rt("absInt", [this.coerce(this.operand(node), 'I')])
+            IntSign => return this.rt("signInt", [this.coerce(this.operand(node), 'I')])
+            StringLength => return this.rt("textLength", [this.boxed(this.operand(node))])
+            StringIsBlank => return this.rt("isBlank", [this.boxed(this.operand(node))])
+            StringStartsWith => return this.textTest(node, "startsWith")
+            StringEndsWith => return this.textTest(node, "endsWith")
+            StringContains => return this.textTest(node, "containsText")
+            RangeExpression => {
+                val bounds = this.expressions([the(node, Role.Start), the(node, Role.End)])
+                val start = this.coerce(bounds[0], 'I')
+                return this.rt("range", [start, this.coerce(bounds[1], 'I')])
+            }
+            InExpression => return this.membership(node)
+            ConditionalExpression => return this.conditional(node)
+            IfExpression => return this.conditional(node)
+            ElvisExpression => return this.elvis(node)
+            TypeTestExpression => {
+                val value = this.boxed(this.operand(node))
+                return this.produce(Op.IS, 'B', [value.register, this.test(the(node, Role.Type))])
+            }
+            CheckedCastExpression => return this.cast(node)
+            ArrayLiteral => return this.arrayLiteral(node)
+            ArrayAccess => return this.access(node)
+            ArrayLength => return this.rt("length", [this.borrowed(the(node, Role.Array), null)])
+            ArrayAppend => {
+                val values = this.expressions([the(node, Role.Array), the(node, Role.Value)])
+                return this.rt("append", [values[0], this.boxed(values[1])])
+            }
+            ArrayConcat => return this.rt("join", this.expressions([the(node, Role.Array), the(node, Role.Other)]))
+            ArrayUpdated => {
+                val last = the(node, Role.Value)
+                val values = this.expressions([the(node, Role.Array), the(node, Role.Index)])
+                val array = this.copyIf(values[0], last)
+                val index = this.copyIf(this.coerce(values[1], 'I'), last)
+                if !this.compiler.quiet(last) { this.rt("checkIndex", [array, index]) }
+                val element = this.element(node)
+                return this.rt(this.updater(element.kind), [array, index, element, this.constant(0)])
+            }
+            ArrayReduction => {
+                val array = this.borrowed(the(node, Role.Array), null)
+                val name = node.operator
+                return this.rt((node.element == Kind.DoubleType ? "doubles" : "ints") +
+                    (name == "sum" ? "Sum" : name == "min" ? "Min" : "Max"), [array])
+            }
+            ArrayMap => return this.walk(node, node.kind)
+            ArrayFilter => return this.walk(node, node.kind)
+            ArrayAny => return this.walk(node, node.kind)
+            ArrayAll => return this.walk(node, node.kind)
+            ArrayFind => return this.walk(node, node.kind)
+            ArrayFold => return this.walk(node, node.kind)
+            ArrayExtra => {
+                if node.has(Role.Function) && (node.operator == "count" || node.operator == "reduce") {
+                    return this.walk(node, node.kind)
+                }
+                return this.siteOf(node)
+            }
+            FunctionCall => return this.callFunction(node)
+            PipelineCall => return this.callFunction(node)
+            GenericFunctionCall => return this.callFunction(node)
+            FunctionValueCall => return this.callValue(this.expression(the(node, Role.Function)), node)
+            SafeFunctionValueCall => {
+                val function = this.expression(the(node, Role.Function))
+                return this.unlessNull(function, () => this.callValue(function, node))
+            }
+            MethodCall => return this.callMethod(node, this.expression(the(node, Role.Receiver)))
+            SafeMethodCall => {
+                val receiver = this.expression(the(node, Role.Receiver))
+                return this.unlessNull(receiver, () => this.callMethod(node, receiver))
+            }
+            RecordFieldAccess => return this.fieldOf(node, this.expression(the(node, Role.Receiver)))
+            SafeFieldAccess => {
+                val receiver = this.expression(the(node, Role.Receiver))
+                return this.unlessNull(receiver, () => this.fieldOf(node, receiver))
+            }
+            RecordConstruction => return this.construction(node)
+            ClassConstruction => return this.construction(node)
+            RecordUpdateExpression => return this.updateRecord(node)
+            EnumValue => return this.enumValue(node)
+            EnumMatch => return this.matchEnum(node)
+            ResultMatchExpression => return this.matchResult(node)
+            SuccessExpression => return this.rt("success", [this.boxed(this.expression(the(node, Role.Value)))])
+            FailureExpression => return this.rt("failure", [this.boxed(this.expression(the(node, Role.Value)))])
+            TryExpression => {
+                val result = this.copy(this.operand(node))
+                val fine = newLabel()
+                val succeeded = this.rt("succeeded", [result])
+                this.jump(Op.JT, fine, [succeeded.register])
+                this.leave(result)
+                this.mark(fine)
+                return this.rt("payload", [result])
+            }
+            ResultMap => return this.transformResult(node)
+            ResultMapError => return this.transformResult(node)
+            ResultFlatMap => return this.transformResult(node)
+            ResultUnwrapOr => {
+                val result = this.temporary(storedKind(node.type))
+                val operand = this.copy(this.operand(node))
+                val failed = newLabel()
+                val end = newLabel()
+                val succeeded = this.rt("succeeded", [operand])
+                this.jump(Op.JF, failed, [succeeded.register])
+                this.branch(result, () => this.rt("payload", [operand]))
+                this.jumpTo(end)
+                this.mark(failed)
+                this.branch(result, () => this.expression(the(node, Role.Value)))
+                this.mark(end)
+                return result
+            }
+            CollectExpression => {
+                val builder = this.rt("builder", [this.constant(0)])
+                val outer = this.yields
+                this.yields = outer.append(Yield(builder, null, null))
+                this.block(the(node, Role.Body))
+                this.yields = outer
+                return this.rt("built", [builder])
+            }
+            TaskScopeExpression => {
+                val result = this.temporary(kindOf(node.child(Role.ResultType)))
+                val first = this.rt("taskCount", [])
+                val end = newLabel()
+                val outer = this.yields
+                this.yields = outer.append(Yield(null, Exit(result, end, this.deferred.length + 1), first))
+                this.protect(Deferred(null, first, [], 0), () => {
+                    this.block(the(node, Role.Body))
+                    this.failWith("taskScope completed without yield")
+                })
+                this.yields = outer
+                this.mark(end)
+                return result
+            }
+            // 引数のないラムダと同じ形で、別のスレッドが、使うものの写しを渡して呼びます
+            AsyncExpression => return this.rt("start",
+                [this.closure(this.compiler.newType(Sort.Function, "", []), node, [], 'R')])
+            AwaitExpression => {
+                val type = the(node, Role.ResultType)
+                val value = this.rt("await", [this.boxed(this.operand(node))])
+                this.check(value, type)
+                return this.coerce(value, kindOf(type))
+            }
+            FunctionLambdaExpression => return this.lambda(node)
+            LambdaExpression => return this.interfaceLambda(node)
+            FunctionReference => return this.functionReference(node)
+            MethodReference => return this.methodReference(node)
+            SafeMethodReference => return this.methodReference(node)
+            UnboundMethodReference => return this.methodReference(node)
+            else => { if siteKinds.contains(node.kind) { return this.siteOf(node) } }
+        }
+        return this.unsupported(kindText(node.kind).split("Expression").join("").lowercase())
+    }
+
+    fn raw(value: Operand, signed: Bool): Operand = Operand(value.kind, value.register, value.variable, true, signed)
+
+    fn textTest(node: Node, name: String): Operand {
+        val sides = this.sides(node)
+        val left = this.boxed(sides[0])
+        return this.rt(name, [left, this.boxed(sides[1])])
+    }
+
+    fn binary(node: Node, operator: String): Operand {
+        val left = the(node, Role.Left)
+        val right = the(node, Role.Right)
+        if isArrayValue(left) || isArrayValue(right) { return this.elementwise(node, operator) }
+        var first = this.value(left)
+        if first.variable && mentionsAssignment(right) { first = this.copy(first) }
+        val second = this.value(right)
+        // 型が分からなければ、どちらも配列かもしれません
+        if first.kind == 'R' || second.kind == 'R' {
+            val one = this.boxed(first)
+            return this.site(node, [Role.Left, Role.Right], [one, this.boxed(second)])
+        }
+        return this.arithmetic(first, second, operator)
+    }
+
+    /** 箱に入っていない2つの数の計算 */
+    fn arithmetic(left: Operand, given: Operand, operator: String): Operand {
+        if left.kind == 'D' && given.kind == 'D' {
+            val right = if operator == "/" || operator == "%" then this.checked(given) else given
+            // 和が負のゼロになるのは両方がそうであるときだけで、2乗は決してなりません
+            val signed = if operator == "+" then left.signed && right.signed
+                else if operator == "-" then left.signed
+                else if operator == "*" then left.register != right.register else true
+            val op = operator == "+" ? Op.DADD : operator == "-" ? Op.DSUB : operator == "*" ? Op.DMUL :
+                operator == "/" ? Op.DDIV : Op.DREM
+            return this.raw(this.produce(op, 'D', [left.register, right.register]), signed)
+        }
+        if left.kind != 'I' || given.kind != 'I' { return this.unsupported("arithmetic on values of different types") }
+        val op = operator == "+" ? Op.IADD : operator == "-" ? Op.ISUB : operator == "*" ? Op.IMUL :
+            operator == "/" ? Op.IDIV : Op.IREM
+        return this.produce(op, 'I', [left.register, given.register])
+    }
+
+    fn elementwise(node: Node, operator: String): Operand {
+        val sides = this.sides(node)
+        val free = (fresh(the(node, Role.Left)) ? 1 : 0) + (fresh(the(node, Role.Right)) ? 2 : 0)
+        val left = this.boxed(sides[0])
+        val right = this.boxed(sides[1])
+        val sign = this.constant(signNumber(operator))
+        if free == 0 { return this.rt("elementwise", [left, right, sign]) }
+        return this.rt("elementwiseReusing", [left, right, sign, this.constant(free)])
+    }
+
+    fn template(node: Node): Operand {
+        val buffer = this.rt("buffer", [])
+        for part in node.children(Role.Parts) {
+            val top = this.top()
+            val text = part.value
+            if part.kind != Kind.TemplateText {
+                val value = this.expression(the(part, Role.Expression))
+                val kind = value.kind
+                this.rt(kind == 'I' ? "addTextInt" : kind == 'B' ? "addTextBool" : kind == 'D' ? "addTextDouble" : "addText",
+                    [buffer, value])
+            } else if text != null { this.rt("addText", [buffer, this.text(text)]) }
+            this.reset(top)
+        }
+        return this.rt("bufferText", [buffer])
+    }
+
+    fn conditional(node: Node): Operand {
+        val first = the(node, Role.TrueValue)
+        val second = the(node, Role.FalseValue)
+        val result = this.temporary(kindOf(first.type) == kindOf(second.type) ? storedKind(first.type) : 'R')
+        val otherwise = newLabel()
+        val end = newLabel()
+        this.condition(the(node, Role.Condition), false, otherwise)
+        this.branch(result, () => this.expression(first))
+        this.jumpTo(end)
+        this.mark(otherwise)
+        this.branch(result, () => this.expression(second))
+        this.mark(end)
+        return result
+    }
+
+    fn elvis(node: Node): Operand {
+        val result = this.temporary(storedKind(node.type))
+        val left = this.expression(the(node, Role.Left))
+        val absent = newLabel()
+        val end = newLabel()
+        if left.kind == 'R' { this.jump(Op.JNULL, absent, [left.register]) }
+        this.branch(result, () => left)
+        if left.kind == 'R' {
+            this.jumpTo(end)
+            this.mark(absent)
+            this.branch(result, () => this.present(this.expression(the(node, Role.Right)), "Elvis fallback must be non-null"))
+            this.mark(end)
+        }
+        return result
+    }
+
+    fn arrayLiteral(node: Node): Operand {
+        val elements = node.children(Role.Elements)
+        val builder = this.rt("builder", [this.constant(elements.length)])
+        val array = node.type
+        val kind = if array == null then '?' else kindOf(array.child(Role.ElementType))
+        for element in elements {
+            val top = this.top()
+            this.addTo(builder, this.coerce(this.expression(element), kind == '?' ? 'R' : kind))
+            this.reset(top)
+        }
+        return this.rt(kind == '?' && elements.length > 1 ? "builtAlike" : "built", [builder])
+    }
+
+    fn numberOperation(node: Node): Operand {
+        val value = this.operand(node)
+        val operation = signOf(node)
+        if value.kind == 'R' { return this.site(node, [Role.Operand], [value]) }
+        if value.kind == 'I' {
+            if operation == "toDouble" { return this.produce(Op.I2D, 'D', [value.register]) }
+            if operation == "abs" { return this.rt("absInt", [value]) }
+            return this.unsupported(operation + " of an Int")
+        }
+        return this.rt(operation == "abs" ? "absDouble" : operation, [value])
+    }
+
+    fn membership(node: Node): Operand {
+        val container = the(node, Role.Right)
+        if container.kind == Kind.RangeExpression {
+            val parts = this.expressions([the(node, Role.Left), the(container, Role.Start), the(container, Role.End)])
+            val item = this.coerce(parts[0], 'I')
+            val start = this.coerce(parts[1], 'I')
+            return this.rt("within", [item, start, this.coerce(parts[2], 'I')])
+        }
+        // 探すときに配列の中に索引を残すことがあり、その場での書き換えはそれを直しません
+        val item = this.boxed(this.copyIf(this.expression(the(node, Role.Left)), container))
+        return this.rt("contains", [item, this.expression(container)])
+    }
+
+    fn access(node: Node): Operand {
+        val array = the(node, Role.Array)
+        val index = the(node, Role.Index)
+        val source = if isArrayValue(array) then this.borrowed(array, index) else this.copyIf(this.expression(array), index)
+        val element = elementOf(array)
+        if (element == 'I' || element == 'D') && index.kind == Kind.BinaryExpression && kindOf(index.type) == 'I' &&
+            !mentionsAssignment(index) {
+            val left = the(index, Role.Left)
+            val right = the(index, Role.Right)
+            val name = element == 'I' ? "getIntAt" : "getDoubleAt"
+            if index.operator == "-" && right.kind == Kind.IntLiteral && textOf(right).toInt() < 2_000_000_000 {
+                val base = this.factor(left)
+                return this.rt(name, [source, base, this.constant(-textOf(right).toInt())])
+            }
+            if index.operator == "+" && (this.compiler.nonNegative(right, 0) || this.compiler.nonNegative(left, 0)) {
+                val base = this.factor(left)
+                val offset = this.factor(right)
+                return this.rt(name, if this.compiler.nonNegative(right, 0) then [source, base, offset] else [source, offset, base])
+            }
+        }
+        val position = this.expression(index)
+        if hasType(array, Kind.StringType) && position.kind == 'I' { return this.rt("character", [source, position]) }
+        if element == 'R' && array.kind == Kind.VariableReference && this.slotOf(aim(array)).mark >= 0 &&
+            !glances(node, node.parent) { this.own(this.slotOf(aim(array)), 0) }
+        if !isArrayValue(array) || position.kind != 'I' {
+            // 配列全体の切り出しは、その配列そのものです
+            if array.kind == Kind.VariableReference { this.own(this.slotOf(aim(array)), 0) }
+            return this.rt("at", [source, this.boxed(position)])
+        }
+        return this.rt(element == 'I' ? "getInt" : element == 'B' ? "getBool" : element == 'D' ? "getDouble" : "get", [source, position])
+    }
+
+    /** 位置の一部。掛け算は桁あふれしません */
+    fn factor(node: Node): Operand {
+        if node.kind != Kind.BinaryExpression || node.operator != "*" { return this.coerce(this.expression(node), 'I') }
+        val sides = this.sides(node)
+        val outer = this.current
+        this.current = node
+        val left = this.coerce(sides[0], 'I')
+        val result = this.rt("product", [left, this.coerce(sides[1], 'I')])
+        this.current = outer
+        return result
+    }
+
+    fn copyIf(value: Operand, later: Node): Operand = mentionsAssignment(later) ? this.copy(value) : value
+
+    fn addTo(builder: Operand, value: Operand) {
+        val kind = value.kind
+        this.rt(kind == 'I' ? "addInt" : kind == 'B' ? "addBool" : kind == 'D' ? "addDouble" : "addValue", [builder, value])
+    }
+
+    /** 専用の命令のない操作。型以外の子を順に計算して渡します */
+    fn siteOf(node: Node): Operand {
+        var roles: Array<Role> = []
+        var operands: Array<Node> = []
+        for group in node.groups {
+            for child in group.nodes {
+                if !typeNodeKinds.contains(child.kind) {
+                    roles = roles.append(group.role)
+                    operands = operands.append(child)
+                }
+            }
+        }
+        return this.site(node, roles, this.expressions(operands).map((each) => this.boxed(each)))
+    }
+
+    fn site(node: Node, roles: Array<Role>, operands: Array<Operand>): Operand {
+        val program = this.compiler.program
+        program.sites = program.sites.append(Site(node, roles))
+        return this.produce(Op.EVAL, 'R', [program.sites.length - 1, operands.length].concat(operands.map((each) => each.register)))
+    }
+
+    // ---- 要素に関数を使う ----
+
+    fn applied(function: Node): Applied {
+        val type = function.type
+        val result = if type != null && type.kind == Kind.FunctionType then storedKind(type.child(Role.ReturnType)) else 'R'
+        return if inlined(function) then Applied(function, null, result)
+            else Applied(null, this.copy(this.expression(function)), result)
+    }
+
+    /** 関数が引数を受け取る種類 */
+    fn taken(function: Applied, parameter: Int): Int {
+        val lambda = function.lambda
+        return if lambda == null then 'R' else kindOf((the(lambda, Role.Implementation).children(Role.Params))[parameter].type)
+    }
+
+    fn apply(function: Applied, arguments: Array<Operand>): Operand {
+        val lambda = function.lambda
+        val value = function.value
+        if lambda == null {
+            if value == null { return this.unsupported("a missing function") }
+            return this.coerce(this.callWith(value, arguments), function.result)
+        }
+        val implementation = the(lambda, Role.Implementation)
+        val parameters = implementation.children(Role.Params)
+        for i in 0 ..< arguments.length { this.bind(parameters[i], this.coerce(arguments[i], kindOf(parameters[i].type))) }
+        return this.inside(implementation, function.result)
+    }
+
+    /** 関数の値を呼びます */
+    fn callWith(function: Operand, arguments: Array<Operand>): Operand {
+        val registers = arguments.map((each) => this.boxed(each).register)
+        return this.produce(Op.CALLC, 'R', [function.register, arguments.length].concat(registers))
+    }
+
+    /** その場に書き込む本体の値。return は、その本体だけを抜けます */
+    fn inside(implementation: Node, kind: Int): Operand {
+        val expression = implementation.child(Role.ExpressionBody)
+        if expression != null && !leaves(expression) { return this.coerce(this.expression(expression), kind) }
+        val exit = this.exit
+        val loops = this.loops
+        val result = this.temporary(kind)
+        val end = newLabel()
+        this.exit = Exit(result, end, this.deferred.length)
+        this.loops = []
+        val top = this.top()
+        if expression != null { this.leave(this.expression(expression)) } else { this.block(the(implementation, Role.Body)) }
+        this.reset(top)
+        this.mark(end)
+        this.exit = exit
+        this.loops = loops
+        return result
+    }
+
+    fn walk(node: Node, kind: Kind): Operand {
+        val name = if kind == Kind.ArrayExtra then node.operator else null
+        val initial = node.child(Role.Initial)
+        val answer = if kind == Kind.ArrayAny || kind == Kind.ArrayAll then this.temporary('B')
+            else if name == "count" then this.temporary('I')
+            else if kind == Kind.ArrayFind then this.temporary('R')
+            else if initial != null then this.temporary(storedKind(initial.type))
+            else if name == "reduce" then this.temporary(storedKind(node.type)) else held('R', 0)
+        val items = this.sequence(the(node, Role.Array))
+        if initial != null { this.branch(answer, () => this.expression(initial)) }
+        val function = this.applied(the(node, Role.Function))
+        val end = newLabel()
+        if kind == Kind.ArrayMap || kind == Kind.ArrayFilter {
+            val maps = kind == Kind.ArrayMap
+            val builder = this.rt("builder", [if maps then this.size(items) else this.constant(0)])
+            this.each(items, maps ? this.taken(function, 0) : items.kind, 0, end, (item, next) => {
+                if maps { this.addTo(builder, this.apply(function, [item])) }
+                else {
+                    this.unless(function, item, next)
+                    this.addTo(builder, item)
+                }
+            })
+            this.mark(end)
+            return this.rt("built", [builder])
+        }
+        if kind == Kind.ArrayAny || kind == Kind.ArrayAll {
+            val all = kind == Kind.ArrayAll
+            this.emit(Op.ICONST, [answer.register, all ? 1 : 0])
+            this.each(items, this.taken(function, 0), 0, end, (item, next) => {
+                val value = this.coerce(this.apply(function, [item]), 'B')
+                this.jump(all ? Op.JT : Op.JF, next, [value.register])
+                this.emit(Op.ICONST, [answer.register, all ? 0 : 1])
+                this.jumpTo(end)
+            })
+        } else if name == "count" {
+            this.emit(Op.ICONST, [answer.register, 0])
+            this.each(items, this.taken(function, 0), 0, end, (item, next) => {
+                this.unless(function, item, next)
+                this.emit(Op.IINC, [answer.register])
+            })
+        } else if kind == Kind.ArrayFind {
+            this.emit(Op.NULL, [answer.register])
+            this.each(items, items.kind, 0, end, (item, next) => {
+                this.unless(function, item, next)
+                this.move(answer, this.boxed(item))
+                this.jumpTo(end)
+            })
+        } else {
+            if kind != Kind.ArrayFold {
+                val some = newLabel()
+                val size = this.size(items)
+                this.jump(Op.JT, some, [size.register])
+                this.failWith("reduce of an empty array")
+                this.mark(some)
+                val array = items.array
+                this.branch(answer, () =>
+                    if array == null then items.start else this.item(items, array, this.constant(0), items.kind))
+            }
+            this.each(items, this.taken(function, 1), kind == Kind.ArrayFold ? 0 : 1, end, (item, next) => {
+                this.move(answer, this.coerce(this.apply(function, [held(answer.kind, answer.register), item]), answer.kind))
+            })
+        }
+        this.mark(end)
+        return answer
+    }
+
+    /** 関数の答えが偽なら、next へ飛びます */
+    fn unless(function: Applied, item: Operand, next: Label) {
+        val value = this.coerce(this.apply(function, [item]), 'B')
+        this.jump(Op.JF, next, [value.register])
+    }
+
+    // ---- 呼び出し ----
+
+    fn callFunction(node: Node): Operand {
+        val function = aim(node)
+        val parameters = function.children(Role.Params)
+        val given = this.inOrder(node, parameters)
+        val bindings = if !this.compiler.typed || !function.has(Role.TypeParameters) then noBindings()
+            else this.compiler.bindingsFrom(callArguments(node, noBindings(), this.scope, 0))
+        this.expectAll(given, parameters, bindings)
+        // 計算の順は、引数の宣言の順です
+        var arguments: Array<Operand> = []
+        for i in 0 ..< given.length {
+            val kind = storedKind(parameters[i].child(Role.TypeAnnotation))
+            val written = given[i]
+            if written == null {
+                val ready = arguments
+                val used = this.compiler.usedBy(parameters[i]).map((each) => ready[parameters.indexOf(each)])
+                arguments = arguments.append(this.call(Op.CALL, this.compiler.defaultValue(parameters[i], bindings), kind, used))
+                continue
+            }
+            var value = this.coerce(this.expression(written), kind)
+            var later = i + 1
+            while later < given.length && value.variable {
+                val other = given[later]
+                if other != null && mentionsAssignment(other) { value = this.copy(value) }
+                later += 1
+            }
+            arguments = arguments.append(value)
+        }
+        if function.kind == Kind.NativeFunctionDeclaration { return this.callNative(function, arguments) }
+        val result = storedKind(function.child(Role.ReturnType))
+        return this.call(Op.CALL, this.compiler.function(function, bindings), result, arguments)
+    }
+
+    /** 宣言の順に並べた引数。省いたものは null */
+    fn inOrder(node: Node, parameters: Array<Node>): Array<Node?> {
+        val arguments = node.children(Role.Arguments)
+        var result: Array<Node?> = []
+        for i in 0 ..< parameters.length {
+            val named = arguments.find((each) => each.kind == Kind.NamedArgument && each.target == parameters[i])
+            if named != null { result = result.append(named.child(Role.Value)) }
+            else if i < arguments.length && arguments[i].kind != Kind.NamedArgument { result = result.append(arguments[i]) }
+            else { result = result.append(null) }
+        }
+        return result
+    }
+
+    fn callNative(function: Node, arguments: Array<Operand>): Operand {
+        val symbol = textOf(function)
+        if symbol == "math.max" { return this.rt("maxInt", arguments) }
+        if symbol == "math.min" { return this.rt("minInt", arguments) }
+        val number = this.compiler.nativeFunction(symbol)
+        val registers = arguments.map((each) => this.boxed(each).register)
+        return this.coerce(this.produce(Op.NATIVE, 'R', [number, arguments.length].concat(registers)),
+            storedKind(function.child(Role.ReturnType)))
+    }
+
+    fn callValue(function: Operand, node: Node): Operand {
+        val given = node.children(Role.Arguments)
+        if this.compiler.typed {
+            val types = this.receiver(the(node, Role.Function)).children(Role.ParameterTypes)
+            for i in 0 ..< given.length { if i < types.length { this.expect(given[i], types[i], this.scope) } }
+        }
+        return this.callWith(function, this.expressions(given))
+    }
+
+    fn callMethod(node: Node, given: Operand): Operand {
+        val written = node.children(Role.Arguments)
+        val receiver = if written.any((each) => mentionsAssignment(each)) then this.copy(given) else given
+        val method = aim(node)
+        var own = noBindings()
+        if this.compiler.typed {
+            val all = noBindings()
+            all.putAll(this.bindings(this.receiver(the(node, Role.Receiver))))
+            if method.has(Role.TypeParameters) {
+                own = this.compiler.bindingsFrom(callArguments(node, all, this.scope, 0))
+                all.putAll(own)
+            }
+            this.expectAll(written.map((each) => each as Node?), method.children(Role.Params), all)
+        }
+        val number = this.compiler.selector(method, own)
+        val selector = this.compiler.program.selectors[number]
+        val values = this.expressions(written)
+        var arguments = [receiver]
+        for i in 0 ..< values.length { arguments = arguments.append(this.coerce(values[i], selector.params[i])) }
+        return this.call(Op.CALLV, number, selector.result, arguments)
+    }
+
+    fn fieldOf(node: Node, receiver: Operand): Operand {
+        val field = aim(node)
+        val owner = field.parent ?: field
+        val type = this.compiler.type(owner, false)
+        return this.field(receiver, type, fields(owner).unwrapOr([]).indexOf(field))
+    }
+
+    /** value が null なら null、そうでなければ rest の値 */
+    fn unlessNull(value: Operand, rest: () -> Operand): Operand {
+        if value.kind != 'R' { return this.boxed(rest()) }
+        val result = this.temporary('R')
+        val end = newLabel()
+        this.emit(Op.NULL, [result.register])
+        this.jump(Op.JNULL, end, [value.register])
+        this.branch(result, rest)
+        this.mark(end)
+        return result
+    }
+
+    fn create(type: ObjectType, values: Array<Operand>): Operand {
+        var fields: Array<Operand> = []
+        for i in 0 ..< values.length { fields = fields.append(this.coerce(values[i], type.fields[i])) }
+        return this.call(Op.NEW, type.id, 'R', fields)
+    }
+
+    fn construction(node: Node): Operand {
+        val type = the(node, Role.Type)
+        val declaration = aim(type)
+        val values = node.children(Role.Arguments)
+        var arguments: Array<Node> = []
+        if this.compiler.typed && declaration.has(Role.TypeParameters) {
+            val resolved = this.compiler.typing(resolve(type, this.scope, 0))
+            val whole = this.close(this.compiler.typing(constructionType(node, resolved, this.scope)))
+            arguments = whole.children(Role.TypeArguments)
+            this.expectAll(values.map((each) => each as Node?), fields(declaration).unwrapOr([]), this.bindings(whole))
+        }
+        val made = this.compiler.instance(declaration, arguments)
+        return this.create(made, this.expressions(values))
+    }
+
+    fn enumValue(node: Node): Operand {
+        val values = node.children(Role.Arguments)
+        var arguments: Array<Node> = []
+        if this.compiler.typed {
+            val whole = this.close(the(node, Role.Type))
+            arguments = whole.children(Role.TypeArguments)
+            this.expectAll(values.map((each) => each as Node?), aim(node).children(Role.Fields), this.bindings(whole))
+        }
+        val type = this.compiler.instance(aim(node), arguments)
+        if type.fields.length == 0 { return this.produce(Op.SINGLE, 'R', [type.id]) }
+        return this.create(type, this.expressions(values))
+    }
+
+    fn updateRecord(node: Node): Operand {
+        val source = the(node, Role.Receiver)
+        val given = this.expression(source)
+        val declaration = aim(source.type ?: source)
+        val updates = node.children(Role.Updates)
+        val original = if updates.any((each) => mentionsAssignment(each)) then this.copy(given) else given
+        val typed = this.compiler.typed
+        // 型引数がここから見えるより狭いことがあるなら、record 自身が写しを作ります
+        if !typed && updates.any((each) => varies(declaration, aim(each).child(Role.TypeAnnotation))) { this.compiler.needTypes() }
+        val varying = typed && declaration.children(Role.TypeParameters).any((each) => variance(each) != 0)
+        val type = if varying then this.compiler.type(declaration, false)
+            else this.compiler.instance(declaration, if typed then this.receiver(source).children(Role.TypeArguments) else [])
+        val declared = declaration.children(Role.Fields)
+        val values = this.expressions(updates.map((each) => the(each, Role.Value)))
+        var fields: Array<Operand> = []
+        for i in 0 ..< type.fields.length {
+            val at = updates.map((each) => declared.indexOf(aim(each))).indexOf(i)
+            fields = fields.append(if at >= 0 then values[at] else this.field(original, type, i))
+        }
+        if !varying { return this.create(type, fields) }
+        var all = [original]
+        for i in 0 ..< fields.length { all = all.append(this.coerce(fields[i], type.fields[i])) }
+        val copy = this.compiler.message("with", type.fields, 'R', declaration, noBindings(), (receiver) => {
+            val body = this.compiler.body(node, "with", ['R'].concat(type.fields), 'R', binding(null, receiver.bindings))
+            for update in updates {
+                val wanted = aim(update).child(Role.TypeAnnotation)
+                if wanted != null && varies(declaration, wanted) {
+                    body.check(body.parameters[1 + declared.indexOf(aim(update))], wanted)
+                }
+            }
+            body.leave(body.call(Op.NEW, receiver.type.id, 'R', body.parameters[1 ..< body.parameters.length]))
+            return body.finish()
+        })
+        return this.call(Op.CALLV, copy, 'R', all)
+    }
+
+    // ---- match ----
+
+    /** 文の match も扱います。文なら、結果は使いません */
+    fn matchEnum(node: Node): Operand {
+        val statement = node.kind == Kind.MatchStatement
+        val type = node.child(Role.Type)
+        val result = if statement then held('R', 0) else this.temporary(storedKind(type))
+        val subject = this.copy(this.expression(the(node, Role.Subject)))
+        val tag = this.produce(Op.TAG, 'I', [subject.register])
+        val end = newLabel()
+        val cases = node.children(Role.Cases)
+        val otherwise = node.child(Role.ElseValue)
+        val rest = node.child(Role.ElseBody)
+        for i in 0 ..< cases.length {
+            val matchCase = cases[i]
+            val entry = this.compiler.type(aim(matchCase), false)
+            val next = newLabel()
+            val top = this.top()
+            // すべての列挙子があるなら、最後のケースは調べる必要がありません
+            if i < cases.length - 1 || otherwise != null || rest != null {
+                val wanted = this.constant(entry.tag)
+                this.jump(Op.JNE, next, [tag.register, wanted.register])
+            }
+            val bindings = matchCase.children(Role.Bindings)
+            for k in 0 ..< bindings.length {
+                this.bind(bindings[k], this.coerce(this.field(subject, entry, k), kindOf(bindings[k].child(Role.TypeAnnotation))))
+            }
+            if statement { this.block(the(matchCase, Role.Body)) }
+            else {
+                val value = the(matchCase, Role.Value)
+                this.expect(value, type, this.scope)
+                this.branch(result, () => this.expression(value))
+            }
+            this.reset(top)
+            this.jumpTo(end)
+            this.mark(next)
+        }
+        if rest != null { this.block(rest) }
+        if otherwise != null {
+            this.expect(otherwise, type, this.scope)
+            this.branch(result, () => this.expression(otherwise))
+        }
+        this.mark(end)
+        return result
+    }
+
+    fn matchResultStatement(node: Node) {
+        val subject = this.copy(this.expression(the(node, Role.Subject)))
+        val failed = newLabel()
+        val end = newLabel()
+        val succeeded = this.rt("succeeded", [subject])
+        this.jump(Op.JF, failed, [succeeded.register])
+        for name in ["Success", "Failure"] {
+            val found = node.children(Role.Cases).find((each) => each.name == name)
+            val top = this.top()
+            if found == null { this.block(the(node, Role.ElseBody)) }
+            else {
+                for binding in found.children(Role.Bindings) {
+                    this.bind(binding, this.coerce(this.rt("payload", [subject]), kindOf(binding.child(Role.TypeAnnotation))))
+                }
+                this.block(the(found, Role.Body))
+            }
+            this.reset(top)
+            if name == "Success" {
+                this.jumpTo(end)
+                this.mark(failed)
+            }
+        }
+        this.mark(end)
+    }
+
+    fn matchResult(node: Node): Operand {
+        val result = this.temporary(storedKind(node.child(Role.ResultType)))
+        val subject = this.copy(this.expression(the(node, Role.Value)))
+        val failed = newLabel()
+        val end = newLabel()
+        val succeeded = this.rt("succeeded", [subject])
+        this.jump(Op.JF, failed, [succeeded.register])
+        for role in [Role.SuccessHandler, Role.FailureHandler] {
+            val handler = the(node, role)
+            val parameter = the(handler, Role.Params)
+            this.branch(result, () => {
+                this.bind(parameter, this.coerce(this.rt("payload", [subject]), kindOf(parameter.child(Role.TypeAnnotation))))
+                return this.inside(handler, result.kind)
+            })
+            if role == Role.SuccessHandler {
+                this.jumpTo(end)
+                this.mark(failed)
+            }
+        }
+        this.mark(end)
+        return result
+    }
+
+    fn transformResult(node: Node): Operand {
+        val result = this.temporary('R')
+        val operand = this.copy(this.operand(node))
+        val function = this.applied(the(node, Role.Function))
+        val onSuccess = node.kind != Kind.ResultMapError
+        val end = newLabel()
+        this.move(result, held('R', operand.register))
+        val succeeded = this.rt("succeeded", [operand])
+        this.jump(onSuccess ? Op.JF : Op.JT, end, [succeeded.register])
+        this.branch(result, () => {
+            val answer = this.boxed(this.apply(function, [this.rt("payload", [operand])]))
+            return if node.kind == Kind.ResultFlatMap then answer else this.rt(onSuccess ? "success" : "failure", [answer])
+        })
+        this.mark(end)
+        return result
+    }
+
+    // ---- 実行中に調べる型 ----
+
+    /** 調べなくても合うと分かっているか */
+    fn certain(operand: Node, type: Node): Bool {
+        val known = operand.type
+        if known == null { return false }
+        if this.compiler.typed {
+            match subtype(this.closed(operand), this.close(type)) {
+                Success(yes) => return yes
+                Failure(error) => this.compiler.unsupported("type arguments here (" + error.message + ")")
+            }
+            return false
+        }
+        if mentionsTypeParameter(type) || mentionsTypeParameter(known) { return sameType(known, type) }
+        return subtype(known, type).unwrapOr(false)
+    }
+
+    fn test(type: Node): Int = this.testNumber(this.describe(if this.compiler.typed then this.close(type) else type))
+
+    fn testNumber(test: Test): Int {
+        val program = this.compiler.program
+        val at = program.tests.indexOf(test)
+        if at >= 0 { return at }
+        program.tests = program.tests.append(test)
+        return program.tests.length - 1
+    }
+
+    fn describe(type: Node): Test {
+        match type.kind {
+            IntType => return Test('I', 0, null)
+            DoubleType => return Test('D', 0, null)
+            BoolType => return Test('B', 0, null)
+            StringType => return Test('S', 0, null)
+            UnitType => return Test('U', 0, null)
+            IntRangeType => return Test('G', 0, null)
+            AnyType => return Test('*', 0, null)
+            TaskType => return Test('T', 0, null)
+            ResultType => {
+                val sides = type.children(Role.TypeArguments)
+                val failure = this.test(if sides.length == 0 then nullableAny() else sides[1])
+                return Test('E', failure, this.describe(if sides.length == 0 then nullableAny() else sides[0]))
+            }
+            ArrayType => return Test('A', 0, this.describe(the(type, Role.ElementType)))
+            NullableType => return Test('?', 0, this.describe(the(type, Role.BaseType)))
+            RecordType => return this.nominal(type)
+            ClassType => return this.nominal(type)
+            InterfaceType => return this.nominal(type)
+            EnumType => return this.nominal(type)
+            FunctionType => return this.withArguments(type)
+            NothingType => return this.withArguments(type)
+            TypeParameterType => return this.withArguments(type)
+            else => this.unsupported("a check for " + kindText(type.kind).split("Type").join("") + " while running")
+        }
+        return Test('*', 0, null)
+    }
+
+    fn nominal(type: Node): Test =
+        type.has(Role.TypeArguments) ? this.withArguments(type) : Test('N', this.compiler.declaration(aim(type)), null)
+
+    /** ものの型がすべて分かる最後に、どの型が当てはまるかを決めます */
+    fn withArguments(type: Node): Test {
+        if !this.compiler.typed {
+            this.compiler.needTypes()
+            return Test('*', 0, null)
+        }
+        val key = this.compiler.text(type)
+        val known = this.compiler.wanted.get(key)
+        if known == null { this.compiler.wanted.put(key, type) }
+        return Test('N', this.compiler.declaration(known ?: type), null)
+    }
+
+    fn cast(node: Node): Operand {
+        val type = the(node, Role.Type)
+        val value = this.operand(node)
+        if this.certain(the(node, Role.Operand), type) { return kindOf(type) == 'R' ? this.boxed(value) : value }
+        val boxed = this.boxed(value)
+        this.check(boxed, type)
+        return this.coerce(boxed, kindOf(type))
+    }
+
+    fn check(value: Operand, type: Node) {
+        val fine = newLabel()
+        val yes = this.produce(Op.IS, 'B', [value.register, this.test(type)])
+        this.jump(Op.JT, fine, [yes.register])
+        this.failWith("Type mismatch: expected " + kindText((if this.compiler.typed then this.close(type) else type).kind))
+        this.mark(fine)
+    }
+
+    // ---- 関数の値 ----
+
+    /** 本体が使う、まわりの変数。順番は決まっています */
+    fn captured(node: Node, implementation: Node, before: Array<Node>): Array<Node> {
+        var result = before
+        if node.kind == Kind.VariableReference {
+            val declaration = aim(node)
+            val info = this.compiler.info(declaration)
+            if info.global == null && !info.shared && !result.contains(declaration) {
+                var at: Node? = declaration
+                while at != null && at != implementation { at = at.parent }
+                if at == null { result = result.append(declaration) }
+            }
+        }
+        for group in node.groups {
+            for child in group.nodes { result = this.captured(child, implementation, result) }
+        }
+        return result
+    }
+
+    /** ラムダのもの。フィールドは使う変数で、this を使うなら最後に入ります */
+    fn closure(type: ObjectType, implementation: Node, params: Array<Int>, result: Int): Operand {
+        val captured = this.captured(implementation, implementation, [])
+        val usesThis = mentions(implementation, (node) => node.kind == Kind.ThisExpression)
+        var values: Array<Operand> = []
+        for declaration in captured {
+            val slot = this.slotOf(declaration)
+            this.own(slot, 0)
+            values = values.append(held(slot.cell ? 'R' : slot.kind, slot.at))
+        }
+        if usesThis { values = values.append(this.self ?: this.unsupported("this here")) }
+        type.fields = values.map((each) => each.kind)
+        val body = this.compiler.body(implementation, this.function.name, ['R'].concat(params), result, this.scope)
+        for i in 0 ..< captured.length {
+            val slot = this.slotOf(captured[i])
+            val value = body.field(body.parameters[0], type, i)
+            body.keep(captured[i], slot.kind, value.register, slot.cell)
+        }
+        if usesThis { body.self = body.field(body.parameters[0], type, captured.length) }
+        val parameters = implementation.children(Role.Params)
+        for i in 0 ..< parameters.length {
+            body.bind(parameters[i], body.coerce(body.parameters[i + 1], kindOf(parameters[i].type)))
+        }
+        body.run(implementation)
+        type.body = body.finish()
+        return if values.length == 0 then this.produce(Op.SINGLE, 'R', [type.id]) else this.call(Op.NEW, type.id, 'R', values)
+    }
+
+    fn lambda(node: Node): Operand {
+        val implementation = the(node, Role.Implementation)
+        val type = this.compiler.newType(Sort.Function, "", [])
+        type.arity = implementation.children(Role.Params).length
+        if this.compiler.typed {
+            match lambdaType(node, this.scope, 0) {
+                Success(signature) => type.self = this.close(signature)
+                Failure(error) => type.self = this.closed(node)
+            }
+        }
+        return this.closure(type, implementation, anyKinds(type.arity), 'R')
+    }
+
+    fn interfaceLambda(node: Node): Operand {
+        val written = the(node, Role.Type)
+        val contract = aim(written)
+        val single = onlyMethod(contract).unwrapOr(contract)
+        val number = this.compiler.selector(single, noBindings())
+        val selector = this.compiler.program.selectors[number]
+        val type = this.compiler.newType(Sort.Lambda, contract.name ?: "", [])
+        type.belongs = [this.compiler.declaration(contract)]
+        val result = this.closure(type, the(node, Role.Implementation), selector.params, selector.result)
+        val slots = this.compiler.slotsOf(contract)
+        if this.compiler.typed {
+            val self = this.close(written)
+            type.self = self
+            this.compiler.receivers = this.compiler.receivers.append(
+                Receiver(type, slots, this.bindings(self), single, type.body, 0, emptyMap<Int, Int>()))
+        } else { type.methods = this.compiler.methodsOf(slots, single, type.body) }
+        type.body = -1
+        return result
+    }
+
+    fn functionReference(node: Node): Operand {
+        val target = aim(node)
+        val type = this.compiler.newType(Sort.Function, "", [])
+        val parameters = target.children(Role.Params)
+        type.arity = parameters.length
+        if this.compiler.typed { type.self = this.compiler.typing(functionReferenceType(target)) }
+        val body = this.compiler.body(node, target.name ?: "", anyKinds(type.arity + 1), 'R', this.scope)
+        var arguments: Array<Operand> = []
+        for i in 0 ..< parameters.length {
+            arguments = arguments.append(body.coerce(body.parameters[i + 1], storedKind(parameters[i].child(Role.TypeAnnotation))))
+        }
+        body.leave(if target.kind == Kind.NativeFunctionDeclaration then body.callNative(target, arguments)
+            else body.call(Op.CALL, this.compiler.function(target, noBindings()), storedKind(target.child(Role.ReturnType)), arguments))
+        type.body = body.finish()
+        return this.produce(Op.SINGLE, 'R', [type.id])
+    }
+
+    fn methodReference(node: Node): Operand {
+        val bound = node.kind != Kind.UnboundMethodReference
+        val method = aim(node)
+        val owner = method.parent ?: method
+        if !this.compiler.typed {
+            val type = this.referenceType(node, this.compiler.selector(method, noBindings()), bound, null)
+            return if bound then this.boundTo(node, type) else this.produce(Op.SINGLE, 'R', [type.id])
+        }
+        val type = if bound then this.receiver(the(node, Role.Receiver)) else this.close(the(node, Role.Type))
+        val all = noBindings()
+        all.putAll(this.bindings(type))
+        val own = this.compiler.bindingsFrom(referenceArguments(node, all, this.scope, bound ? 0 : 1, 0))
+        all.putAll(own)
+        val selector = this.compiler.selector(method, own)
+        val signature = this.compiler.methodSignature(method, all)
+        if !bound {
+            val whole = functionType([type].concat(signature.children(Role.ParameterTypes)), signature.child(Role.ReturnType))
+            return this.produce(Op.SINGLE, 'R', [this.referenceType(node, selector, false, whole).id])
+        }
+        if !varies(owner, method.child(Role.ReturnType)) &&
+            !method.children(Role.Params).any((each) => varies(owner, each.child(Role.TypeAnnotation))) {
+            return this.boundTo(node, this.referenceType(node, selector, true, signature))
+        }
+        // 関数の型がものによって違うので、もの自身が作ります
+        val here = this.scope
+        val maker = this.compiler.message(method.name ?: "", [], 'R', slot(method).unwrapOr(method), noBindings(), (receiver) => {
+            val found = noBindings()
+            found.putAll(receiver.bindings)
+            found.putAll(own)
+            val body = this.compiler.body(node, method.name ?: "", ['R'], 'R', here)
+            val made = body.referenceType(node, selector, true, this.compiler.methodSignature(method, found))
+            body.leave(body.call(Op.NEW, made.id, 'R', [body.parameters[0]]))
+            return body.finish()
+        })
+        val receiver = this.boxed(this.expression(the(node, Role.Receiver)))
+        if node.kind != Kind.SafeMethodReference { return this.call(Op.CALLV, maker, 'R', [receiver]) }
+        return this.unlessNull(receiver, () => this.call(Op.CALLV, maker, 'R', [receiver]))
+    }
+
+    fn boundTo(node: Node, type: ObjectType): Operand {
+        val receiver = this.boxed(this.expression(the(node, Role.Receiver)))
+        if node.kind != Kind.SafeMethodReference { return this.call(Op.NEW, type.id, 'R', [receiver]) }
+        return this.unlessNull(receiver, () => this.call(Op.NEW, type.id, 'R', [receiver]))
+    }
+
+    /** フィールドか最初の引数のメソッドを呼ぶ関数値の型 */
+    fn referenceType(node: Node, selector: Int, bound: Bool, signature: Node?): ObjectType {
+        val wanted = this.compiler.program.selectors[selector]
+        val type = this.compiler.newType(Sort.Function, "", if bound then ['R'] else [])
+        type.arity = wanted.params.length + (bound ? 0 : 1)
+        if this.compiler.typed { type.self = signature }
+        val body = this.compiler.body(node, wanted.name, anyKinds(type.arity + 1), 'R', this.scope)
+        var arguments = [if bound then body.field(body.parameters[0], type, 0) else body.parameters[1]]
+        for i in 0 ..< wanted.params.length {
+            arguments = arguments.append(body.coerce(body.parameters[i + (bound ? 1 : 2)], wanted.params[i]))
+        }
+        body.leave(body.call(Op.CALLV, selector, wanted.result, arguments))
+        type.body = body.finish()
+        return type
+    }
+}
+
+/** 逆の条件 */
+fn opposite(operator: String): String = operator == "==" ? "!=" : operator == "!=" ? "==" : operator == "<" ? ">=" :
+    operator == "<=" ? ">" : operator == ">" ? "<=" : "<"
+
+/** この式だけが見る、新しい配列を作るか */
+fn fresh(node: Node): Bool =
+    isArrayValue(node) && (node.kind == Kind.ArrayMap || (node.kind == Kind.BinaryExpression && node.operator != "%"))

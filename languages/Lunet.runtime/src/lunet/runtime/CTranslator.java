@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 import lunet.runtime.VmProgram.Function;
@@ -41,16 +42,18 @@ public final class CTranslator {
     private CTranslator(VmProgram program) { this.program = program; }
 
     /** The whole program in C. */
-    public static String translate(VmProgram program, boolean files) {
-        return new CTranslator(program).translate(files);
+    public static String translate(VmProgram program, boolean files) { return translate(program, files, false); }
+
+    public static String translate(VmProgram program, boolean files, boolean runs) {
+        return new CTranslator(program).translated(files, runs);
     }
 
     /**
      * Builds an executable with the C compiler that LUNET_CC names, or else the first one found.
      * Compiling may take its time; what counts is how fast the result is.
      */
-    public static void build(VmProgram program, boolean files, boolean portable, Path target) {
-        String source = translate(program, files);
+    public static void build(VmProgram program, boolean files, boolean runs, boolean portable, Path target) {
+        String source = translate(program, files, runs);
         String chosen = System.getenv("LUNET_CC");
         List<List<String>> compilers = chosen != null && !chosen.isBlank() ? List.of(List.of(chosen.trim().split("\\s+")))
                 : List.of(List.of("clang"), List.of("gcc"), List.of("cc"), List.of("zig", "cc"));
@@ -109,7 +112,7 @@ public final class CTranslator {
         }
     }
 
-    private String translate(boolean files) {
+    private String translated(boolean files, boolean runs) {
         boolean tasks = program.tasks();
         for (int i = 0; i < program.strings.size(); i++) {
             String text = program.strings.get(i);
@@ -158,7 +161,8 @@ public final class CTranslator {
         for (int i = 0; i < program.tests.size(); i++) line("static int is" + i + "(V v) { return " + test(program.tests.get(i), "v", 0) + "; }");
         dispatchers();
         for (int i = 0; i < program.functions.size(); i++) new Body(i).write();
-        line("__attribute__((noinline)) static void program(void) { " + (files ? "allow_files = 1; " : "") + "f0(); }");
+        line("__attribute__((noinline)) static void program(void) { " + (files ? "allow_files = 1; " : "")
+                + (runs ? "allow_run = 1; " : "") + "f0(); }");
         line("static const char *const PLACES[] = {");
         for (String place : places.keySet()) line(quoted(place) + ",");
         line("\"\"};");
@@ -469,7 +473,7 @@ public final class CTranslator {
          * and there is no object. Registers that are moved into each other are treated alike. The value is the type.
          */
         private Map<Integer, Type> apart() {
-            Map<Integer, Type> types = new HashMap<>();
+            Map<Integer, Type> types = new TreeMap<>();
             if (f.handlers.length > 0) return types;
             Set<Integer> whole = new java.util.HashSet<>();
             int params = (int) f.params.chars().filter(kind -> bank((char) kind).equals("r")).count();
@@ -685,7 +689,7 @@ public final class CTranslator {
     }
 
     private static String integer(int value) { return value == Integer.MIN_VALUE ? "INT32_MIN" : Integer.toString(value); }
-    private static String number(double value) { return Double.toHexString(value); }
+    private static String number(double value) { return Double.toString(value); }
 
     /** The functions lunet.c has, for a check that none is missing. */
     public static List<String> missing() {

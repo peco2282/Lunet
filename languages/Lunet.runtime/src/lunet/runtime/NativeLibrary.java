@@ -324,11 +324,51 @@ public final class NativeLibrary {
                                 return new Value.BoolValue(false);
                             }
                         }),
+                file(allowed, "io.deleteFile", List.of(STRING), BOOL, a -> {
+                    Path path = Path.of(s(a, 0));
+                    if (!Files.isRegularFile(path)) throw new RuntimeError("deleteFile failed: " + s(a, 0));
+                    Files.delete(path);
+                    return new Value.BoolValue(true);
+                }),
                 file(allowed, "io.listFiles", List.of(STRING), STRINGS, a -> {
                     try (var entries = Files.list(Path.of(s(a, 0)))) {
                         return new Value.ArrayValue(entries.map(p -> p.getFileName().toString()).sorted()
                                 .limit(10_000).map(NativeLibrary::text).toList());
                     }
+                }));
+    }
+
+    /**
+     * A copy that knows the functions for other programs, the environment and the end of the process.
+     * Those that reach outside fail when called unless {@code allowed}.
+     */
+    public NativeLibrary withPrograms(boolean allowed) {
+        return with(
+                function("system.run", List.of(STRINGS), INT, a -> {
+                    if (!allowed) throw new RuntimeError("Running programs is off; run with --allow-run");
+                    List<String> command = ((Value.ArrayValue) a.get(0)).values().stream()
+                            .map(each -> ((Value.StringValue) each).value()).toList();
+                    if (command.isEmpty()) throw new RuntimeError("run needs a program");
+                    System.out.flush();
+                    try {
+                        return integer(new ProcessBuilder(command).inheritIO().start().waitFor());
+                    } catch (IOException missing) {
+                        return integer(-1);
+                    } catch (InterruptedException stopped) {
+                        Thread.currentThread().interrupt();
+                        throw new RuntimeError("Interrupted while running " + command.get(0));
+                    }
+                }),
+                function("system.env", List.of(STRING), STRING, a -> {
+                    if (!allowed) throw new RuntimeError("The environment is off; run with --allow-run");
+                    String value = System.getenv(s(a, 0));
+                    return text(value == null ? "" : value);
+                }),
+                function("system.program", List.of(), STRING, a -> text("")),
+                function("system.exit", List.of(INT), BOOL, a -> {
+                    System.out.flush();
+                    System.exit(i(a, 0));
+                    return new Value.BoolValue(true);
                 }));
     }
 

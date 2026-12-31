@@ -15,6 +15,7 @@ public final class Main {
                    lunet <saved-model.mps> [File-name=main]
             Options:
               --allow-files    let the program read and write files
+              --allow-run      let the program run other programs and read the environment
               --check          report errors without running
               --vm             compile to instructions and machine code first, for speed;
                                there is no step limit then
@@ -32,7 +33,7 @@ public final class Main {
     private Main() {}
 
     public static void main(String[] args) {
-        boolean check = false, files = false, time = false, vm = false, translate = true, list = false;
+        boolean check = false, files = false, runs = false, time = false, vm = false, translate = true, list = false;
         // enough for numeric work; an endless loop still stops
         int maxSteps = 500_000_000;
         int at = 0;
@@ -54,6 +55,7 @@ public final class Main {
                 case "--emit-c" -> csource = ++at < args.length ? args[at] : usageError() + "";
                 case "--portable" -> portable = true;
                 case "--allow-files" -> files = true;
+                case "--allow-run" -> runs = true;
                 case "--max-steps" -> maxSteps = ++at < args.length ? positive(args[at]) : usageError();
                 case "--version" -> {
                     System.out.println("lunet " + VERSION);
@@ -80,7 +82,7 @@ public final class Main {
                 long started = System.nanoTime();
                 VmProgram program = null;
                 Node file = null;
-                NativeLibrary natives = NativeLibrary.standard().withFiles(files).withConsole(console(),
+                NativeLibrary natives = NativeLibrary.standard().withFiles(files).withPrograms(runs).withConsole(console(),
                         Arrays.asList(args).subList(at + 1, args.length));
                 if (compiled && VmProgram.recognizes(path)) program = VmProgram.read(path);
                 else {
@@ -98,8 +100,8 @@ public final class Main {
                 if (toC) {
                     if (program == null) throw new RuntimeError("Cannot translate to C: " + path.getFileName() + " holds a syntax tree");
                     try {
-                        if (csource != null) java.nio.file.Files.writeString(Path.of(csource), CTranslator.translate(program, files));
-                        if (executable != null) CTranslator.build(program, files, portable, Path.of(executable));
+                        if (csource != null) java.nio.file.Files.writeString(Path.of(csource), CTranslator.translate(program, files, runs));
+                        if (executable != null) CTranslator.build(program, files, runs, portable, Path.of(executable));
                     } catch (VmCompiler.Unsupported reason) {
                         throw new RuntimeError("Cannot translate to C: " + reason.getMessage());
                     } catch (java.io.IOException error) {

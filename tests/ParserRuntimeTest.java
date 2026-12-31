@@ -299,7 +299,7 @@ public final class ParserRuntimeTest {
     }
 
     static NativeLibrary natives(List<String> arguments) {
-        return NativeLibrary.standard().withFiles(true).withConsole(new BufferedReader(new StringReader("")), arguments);
+        return NativeLibrary.standard().withFiles(true).withPrograms(true).withConsole(new BufferedReader(new StringReader("")), arguments);
     }
 
     /** What compiler/tree.ln should print for a file, from the parser in Java. */

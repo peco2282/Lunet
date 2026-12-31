@@ -52,11 +52,12 @@ class Children(val role: Role, var nodes: Array<Node>) {
  * value はリテラルの値、native fn の対象、File のファイル名、operator は演算子か、組み込みの操作の名前です。
  * parent から下は、型検査が書きます。type は式の型で、実行するまで分からなければ null、assignments は変数への代入です。
  * rank は配列の次元、element は配列の要素、textOrder は文字列の大小の比較、ofResult は Result の match を示します。
+ * note は、命令列への変換が覚えておくことの番号です。
  */
 class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, var value: String?, var operator: String?,
         var target: Node?, var groups: Array<Children>, var broadcast: Bool, var safe: Bool, var called: Bool, var overrides: Bool,
         var parent: Node?, var type: Node?, var assignments: Array<Node>, var rank: Int, var element: Kind?,
-        var textOrder: Bool, var ofResult: Bool) {
+        var textOrder: Bool, var ofResult: Bool, var note: Int) {
 
     /** その役割の子すべて。なければ空 */
     fn children(role: Role): Array<Node> {
@@ -113,7 +114,7 @@ class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, va
 
 fn nodeAt(kind: Kind, line: Int, column: Int): Node =
     Node(kind, line, column, null, null, null, null, [], false, false, false, false,
-        null, null, [], 0, null, false, false)
+        null, null, [], 0, null, false, false, 0)
 
 /** 比べたり見たりするための表示。子は1段深く、参照は `-> 種類 名前 行:列` で示します */
 fn printTree(node: Node) {

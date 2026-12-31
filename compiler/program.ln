@@ -1,0 +1,178 @@
+// 命令列に変換したプログラム。命令は、型ごとのレジスタ（I: Int と Bool、D: Double、R: その他）を使います。
+// Java版の VmProgram と同じ形で、仕様は docs/BYTECODE.md です。種類は文字の番号（'I' など）で表します
+import "node.ln"
+import "../stdlib/map.ln"
+import "../stdlib/text.ln"
+
+enum Op {
+    ICONST, DCONST, STR, NULL, UNIT,
+    IMOV, DMOV, RMOV,
+    IADD, ISUB, IMUL, IDIV, IREM, IINC,
+    DADD, DSUB, DMUL, DDIV, DREM, DNEG, DCHK, DFIN, I2D,
+    JMP, JEQ, JNE, JLT, JLE, JGT, JGE,
+    DJEQ, DJNE, DJLT, DJLE, DJGT, DJGE,
+    JT, JF, JNULL, JNN,
+    CALL, CALLV, CALLC, NEW, SINGLE, GETF, PUTF, TAG,
+    GGET, GPUT, GCHK, RT, NATIVE, EVAL, PRINT, IS,
+    RET, FAIL, THROW
+}
+
+val operations = [
+    Op.ICONST, Op.DCONST, Op.STR, Op.NULL, Op.UNIT,
+    Op.IMOV, Op.DMOV, Op.RMOV,
+    Op.IADD, Op.ISUB, Op.IMUL, Op.IDIV, Op.IREM, Op.IINC,
+    Op.DADD, Op.DSUB, Op.DMUL, Op.DDIV, Op.DREM, Op.DNEG, Op.DCHK, Op.DFIN, Op.I2D,
+    Op.JMP, Op.JEQ, Op.JNE, Op.JLT, Op.JLE, Op.JGT, Op.JGE,
+    Op.DJEQ, Op.DJNE, Op.DJLT, Op.DJLE, Op.DJGT, Op.DJGE,
+    Op.JT, Op.JF, Op.JNULL, Op.JNN,
+    Op.CALL, Op.CALLV, Op.CALLC, Op.NEW, Op.SINGLE, Op.GETF, Op.PUTF, Op.TAG,
+    Op.GGET, Op.GPUT, Op.GCHK, Op.RT, Op.NATIVE, Op.EVAL, Op.PRINT, Op.IS,
+    Op.RET, Op.FAIL, Op.THROW]
+
+/** オペランドの並び。大文字の I D R は書き込むレジスタ、小文字は読むレジスタ、t は飛び先、n は個数とその数のレジスタ、* は対象しだい */
+val formats = [
+    "Ik", "Dc", "Rs", "R", "R",
+    "Ii", "Dd", "Rr",
+    "Iii", "Iii", "Iii", "Iii", "Iii", "I",
+    "Ddd", "Ddd", "Ddd", "Ddd", "Ddd", "Dd", "Dd", "Dd", "Di",
+    "t", "iit", "iit", "iit", "iit", "iit", "iit",
+    "ddt", "ddt", "ddt", "ddt", "ddt", "ddt",
+    "it", "it", "rt", "rt",
+    "f*", "v*", "Rrn", "y*", "Ry", "yk*", "yk*", "Ir",
+    "g*", "g*", "g", "h*", "Rxn", "Rqn", "r", "Irp",
+    "*", "s", "r"].map((format) => codes(format))
+
+/** 実行時の関数の、名前、引数、結果。番号は並び順です */
+val helperTable = ("absDouble D D, absInt I I, absent R B, addBool RI V, addDouble RD V, addInt RI V, addText RR V, " +
+    "addTextBool RI V, addTextDouble RD V, addTextInt RI V, addValue RR V, append RR R, at RR R, await R R, bothTrue II B, " +
+    "bounded D D, boxBool I R, boxDouble D R, boxInt I R, buffer - R, bufferText R R, builder I R, built R R, builtAlike R R, " +
+    "cancel R V, ceil D I, cell - R, cellDouble R D, cellInt R I, cellValue R R, character RI R, checkIndex RI V, " +
+    "combine RRI R, concat RR R, contains RR B, containsText RR B, cos D D, divide II I, divideDouble DD D, doublesMax R D, " +
+    "doublesMin R D, doublesSum R D, eitherTrue II B, elementwise RRI R, elementwiseReusing RRII R, endsWith RR B, " +
+    "equal RR B, exp D D, failure R R, finite D D, floor D I, get RI R, getBool RI B, getDouble RI D, getDoubleAt RII D, " +
+    "getInt RI I, getIntAt RII I, intsMax R I, intsMin R I, intsSum R I, isBlank R B, join RR R, joinTasks II V, length R I, " +
+    "log D D, maxInt II I, minInt II I, negate I I, nothing - R, order RR I, own RI R, ownRow RIR R, payload R R, poll - V, " +
+    "pow DD D, product II I, quiet I V, range II R, rangeEnd R I, rangeSize II I, rangeStart R I, remainder II I, " +
+    "remainderDouble DD D, round D I, setCellDouble RD V, setCellInt RI V, setCellValue RR V, setDouble RID V, setInt RII V, " +
+    "show R R, showBool I R, showDouble D R, showInt I R, signInt I I, sin D D, sqrt D D, start R R, startsWith RR B, " +
+    "succeeded R B, success R R, taskCount - I, textLength R I, toInt D I, unboxBool R B, unboxDouble R D, unboxInt R I, " +
+    "unit - R, update RIRI R, updateDouble RIDI R, updateInt RIII R, within III B").split(", ").map((each) => each.split(" "))
+val helperNames = helperTable.map((each) => each[0])
+val helperParams = helperTable.map((each) => if each[1] == "-" then [] as Array<Int> else codes(each[1]))
+val helperResults = helperTable.map((each) => (codes(each[2]))[0])
+
+val signs = ["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "&", "|"]
+
+fn numberOf(op: Op): Int = operations.indexOf(op)
+
+fn operation(number: Int): Op = operations[number]
+
+fn formatOf(number: Int): Array<Int> = formats[number]
+
+fn helperNumber(name: String): Int = helperNames.indexOf(name)
+
+fn helperName(number: Int): String = helperNames[number]
+
+fn paramsOf(helper: Int): Array<Int> = helperParams[helper]
+
+fn resultKind(helper: Int): Int = helperResults[helper]
+
+fn signNumber(sign: String): Int = signs.indexOf(sign)
+
+/** 1つの関数。positions は（命令の位置, 行, 列）、handlers は（始め, 終わり, 飛び先, 誤りを入れるレジスタ）の並びです */
+class Code(var name: String, var file: String, var around: String, var params: Array<Int>, var result: Int,
+        var ints: Int, var doubles: Int, var refs: Int,
+        var code: Array<Int>, var positions: Array<Int>, var handlers: Array<Int>) {
+}
+
+enum Sort { Record, Class, Enum, Lambda, Function }
+
+/** NEW が作るもの。belongs は属する宣言の番号、methods は（呼び名の番号, 関数の番号）の並びです */
+class ObjectType(val id: Int, val sort: Sort, val name: String, var parent: Int, var fields: Array<Int>, var tag: Int,
+        var belongs: Array<Int>, var methods: Array<Int>, var body: Int, var arity: Int,
+        // 型引数を区別するときの、型引数の付いた型
+        var self: Node?) {
+    /** 等しいかを比べるときの番号。型引数の違いは見ません */
+    fn identity(): Int =
+        (this.sort == Sort.Record || this.sort == Sort.Enum) && this.parent >= 0 ? this.parent : this.id
+
+    fn method(selector: Int): Int {
+        for i in 0 ..< this.methods.length / 2 {
+            if this.methods[2 * i] == selector { return this.methods[2 * i + 1] }
+        }
+        return -1
+    }
+}
+
+record Selector(name: String, params: Array<Int>, result: Int)
+
+/** 実行時に調べる型。種類は I D B S U G(範囲) *(何でも) N(宣言) A(配列) ?(null か) T(タスク) E(Result) */
+record Test(kind: Int, declaration: Int, inner: Test?)
+
+/** 名前で呼び分ける組み込みの操作。operands は（役割, 渡す値の番号）で、doubles は結果の要素が Double かどうかです */
+class Site(val node: Node, val roles: Array<Role>) {
+}
+
+class Program(var strings: Array<String>, var numbers: Array<Double>, var functions: Array<Code>, var types: Array<ObjectType>,
+        var selectors: Array<Selector>, var natives: Array<String>, var tests: Array<Test>, var sites: Array<Site>,
+        // グローバル変数の種類と名前
+        var globals: Array<Int>, var globalNames: Array<String>) {
+
+    /** `*` の表すレジスタの種類。書き込むものは大文字です */
+    fn registers(op: Op, code: Array<Int>, pc: Int, within: Code): Array<Int> {
+        match op {
+            CALL => {
+                val called = this.functions[code[pc + 1]]
+                return [called.result].concat(called.params + 32)
+            }
+            CALLV => {
+                val selector = this.selectors[code[pc + 1]]
+                return [selector.result, 'r'].concat(selector.params + 32)
+            }
+            NEW => return ['R'].concat(this.types[code[pc + 1]].fields + 32)
+            GETF => return [this.types[code[pc + 1]].fields[code[pc + 2]], 'r']
+            PUTF => return ['r', this.types[code[pc + 1]].fields[code[pc + 2]] + 32]
+            GGET => return [this.globals[code[pc + 1]]]
+            GPUT => return [this.globals[code[pc + 1]] + 32]
+            RT => {
+                val params = paramsOf(code[pc + 1]) + 32
+                val result = resultKind(code[pc + 1])
+                return if result == 'V' then params else [result].concat(params)
+            }
+            RET => return [within.result + 32]
+            else => return []
+        }
+        return []
+    }
+
+    /** どれかの実行時の関数を使っているか */
+    fn calls(names: Array<String>): Bool {
+        val wanted = names.map((name) => helperNumber(name))
+        val helper = numberOf(Op.RT)
+        for function in this.functions {
+            var pc = 0
+            while pc < function.code.length {
+                if function.code[pc] == helper && wanted.contains(function.code[pc + 1]) { return true }
+                pc = this.next(function, pc)
+            }
+        }
+        return false
+    }
+
+    /** 次の命令の位置 */
+    fn next(function: Code, pc: Int): Int {
+        val code = function.code
+        var at = pc + 1
+        for operand in formatOf(code[pc]) {
+            if operand == '*' { at += this.registers(operation(code[pc]), code, pc, function).length }
+            else if operand == 'n' { at += 1 + code[at] }
+            else { at += 1 }
+        }
+        return at
+    }
+
+    /** タスクのスレッドが要るか */
+    fn tasks(): Bool = this.calls(["start", "await", "cancel", "taskCount", "joinTasks", "poll", "quiet"])
+}
+
+fn newProgram(): Program = Program([], [], [], [], [], [], [], [], [], [])
