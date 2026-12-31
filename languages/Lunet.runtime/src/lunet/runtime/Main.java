@@ -9,12 +9,13 @@ import java.util.Arrays;
 public final class Main {
     static final String VERSION = "0.1.0";
     private static final String USAGE = """
-            Usage: lunet [options] <source.ln> [arguments...]
+            Usage: lunet [options] <source.ln | program.lnc> [arguments...]
+                   lunet --build <program.lnc> <source.ln>
                    lunet <saved-model.mps> [File-name=main]
             Options:
               --allow-files    let the program read and write files
               --check          report errors without running
-              --max-steps <n>  execution step limit (default 100000)
+              --max-steps <n>  execution step limit (default 500000000)
               --version        print the version
               --help           print this help""";
 
@@ -22,12 +23,15 @@ public final class Main {
 
     public static void main(String[] args) {
         boolean check = false, files = false;
-        int maxSteps = 100_000;
+        // enough for numeric work; an endless loop still stops
+        int maxSteps = 500_000_000;
         int at = 0;
+        String build = null;
         // options come before the file; everything after it belongs to the program
         while (at < args.length && args[at].startsWith("--")) {
             switch (args[at]) {
                 case "--check" -> check = true;
+                case "--build" -> build = ++at < args.length ? args[at] : usageError() + "";
                 case "--allow-files" -> files = true;
                 case "--max-steps" -> maxSteps = ++at < args.length ? positive(args[at]) : usageError();
                 case "--version" -> {
@@ -42,11 +46,17 @@ public final class Main {
             }
             at++;
         }
-        if (at >= args.length || !args[at].endsWith(".ln") && (at > 0 || args.length > 2)) usageError();
+        if (at >= args.length) usageError();
+        boolean source = args[at].endsWith(".ln"), compiled = args[at].endsWith(".lnc");
+        if (!source && !compiled && (at > 0 || args.length > 2)) usageError();
+        // building takes one source file and runs nothing
+        if (build != null && (!source || !build.endsWith(".lnc") || check || at + 1 != args.length)) usageError();
         try {
-            if (args[at].endsWith(".ln")) {
-                Node file = SourceParser.load(Path.of(args[at]));
-                if (check) return;
+            if (source || compiled) {
+                Path path = Path.of(args[at]);
+                Node file = source ? SourceParser.load(path) : CompiledProgram.read(path);
+                if (build != null) CompiledProgram.write(file, Path.of(build));
+                if (check || build != null) return;
                 // A source program shows only what it prints.
                 new Interpreter(maxSteps, Interpreter.MAX_DEPTH).withNatives(NativeLibrary.standard().withFiles(files).withConsole(console(),
                         Arrays.asList(args).subList(at + 1, args.length))).executeFile(file);

@@ -311,7 +311,7 @@ final class TypeInference {
         return switch (expression.kind()) {
             case "MaskExpression", "MaskNot" -> expression.child("resultType");
             case "StringChars" -> wrapper("ArrayType", "elementType", scalar("StringType"));
-            case "ArrayFlatten", "ArrayReshape", "ArrayAggregate", "ArraySelect" -> expression.child("resultType");
+            case "ArrayFlatten", "ArrayReshape", "ArrayAggregate", "ArraySelect", "ArrayColumn" -> expression.child("resultType");
             case "IntLiteral" -> scalar("IntType");
             case "StringLiteral", "StringTemplate" -> scalar("StringType");
             case "DoubleLiteral" -> scalar("DoubleType");

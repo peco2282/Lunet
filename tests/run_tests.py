@@ -43,7 +43,16 @@ def main():
             elif result.returncode != 0 or not expected.exists() or result.stdout != expected.read_text(encoding="utf-8"):
                 failures.append(source.name)
                 print(result.stdout + result.stderr)
-    total = len(tests) + len(list((ROOT / "examples").glob("*.ln")))
+                continue
+            # .lnc に変換してから実行しても、同じ出力になることを確かめる
+            program = str(Path(output) / (source.stem + ".lnc"))
+            built = run([*java, "lunet.runtime.Main", "--build", program, f"examples/{source.name}"])
+            compiled_result = run([*java, "-Dnative.encoding=UTF-8", "lunet.runtime.Main", program, *arguments],
+                                  input=stdin)
+            if built.returncode != 0 or compiled_result.returncode != 0 or compiled_result.stdout != result.stdout:
+                failures.append(source.name + " (lnc)")
+                print(built.stderr + compiled_result.stdout + compiled_result.stderr)
+    total = len(tests) + 2 * len(list((ROOT / "examples").glob("*.ln")))
     print(f"{total - len(failures)}/{total} passed" + (f"; failed: {', '.join(failures)}" if failures else ""))
     return 1 if failures else 0
 

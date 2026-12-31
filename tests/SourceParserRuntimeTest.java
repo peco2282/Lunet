@@ -99,6 +99,7 @@ public final class SourceParserRuntimeTest {
         arrays();
         shapes();
         slicesAndMath();
+        statistics();
 
         // what remains for the run itself
         fails("val a = 1 / 0", "Division by zero");
@@ -175,6 +176,20 @@ public final class SourceParserRuntimeTest {
         fails("val a = [[1]].sum(2)", "Axis must be 0 or 1");
         fails("val a = [1].select([1])", "Mask of select must be Array<Bool>");
         fails("val a = [[\"x\"]].sum()", "needs an array of Int or Double");
+    }
+
+    private static void statistics() {
+        value("[[1, 2], [3, 4]].column(1)", "[2, 4]");
+        value("[4, 1, 3, 2].median()", "2.5");
+        value("[5.0, 1.0, 3.0].median()", "3.0");
+        value("[2, 4, 4, 4, 5, 5, 7, 9].variance()", "4.0");
+        value("[2, 4, 4, 4, 5, 5, 7, 9].std()", "2.0");
+        value("[[1, 2], [3, 6]].variance(0)", "[1.0, 4.0]");
+        value("[[1, 2, 9], [3, 6, 4]].median(1)", "[2.0, 4.0]");
+        fails("print([[1], [2]].column(1))", "out of bounds");
+        fails("print([1].column(0))", "needs a matrix");
+        fails("val a: Array<Int> = []\nprint(a.std())", "empty array");
+        fails("print([\"a\"].median())", "median");
     }
 
     private static void slicesAndMath() {

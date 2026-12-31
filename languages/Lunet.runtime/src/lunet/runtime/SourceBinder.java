@@ -606,12 +606,15 @@ final class SourceBinder {
         return resultType(node, result);
     }
 
+    private static final Set<String> AGGREGATES = Set.of("sum", "min", "max", "mean", "variance", "std", "median");
+    private static final Set<String> STATISTICS = Set.of("mean", "variance", "std", "median");
+
     /** The array members whose result type depends on the shape of the array. */
     private Node shaped(SourceNode node, SourceNode receiver, Node type, Environment env) {
         String name = node.property("name");
         List<Node> values = node.children("arguments");
         if (node.property("call") == null) throw error(node, "Call '" + name + "' with ()");
-        boolean aggregate = Set.of("sum", "min", "max", "mean").contains(name);
+        boolean aggregate = AGGREGATES.contains(name);
         int arity = name.equals("reshape") ? 2 : name.equals("flatten") ? 0
                 : aggregate ? Math.min(values.size(), 1) : 1;
         if (values.size() != arity) throw error(node, argumentCount(name, arity, values.size()));
@@ -627,7 +630,7 @@ final class SourceBinder {
             numericElement(node, type, name);
             node.kind = "ArrayAggregate";
             node.with("operation", name).with("element", element.kind());
-            result = name.equals("mean") ? new SourceNode("DoubleType") : element;
+            result = STATISTICS.contains(name) ? new SourceNode("DoubleType") : element;
             if (arity == 1) {
                 if (depth != 2) throw error(node, name + " takes an axis only for a matrix, not " + name(type));
                 node.add("value", values.get(0));
@@ -635,6 +638,13 @@ final class SourceBinder {
                         "Axis of " + name);
                 result = nested(result, 1);
             }
+        } else if (name.equals("column")) {
+            if (depth != 2) throw error(node, "column needs a matrix, not " + name(type));
+            node.kind = "ArrayColumn";
+            node.add("value", values.get(0));
+            require(values.get(0), scalar("IntType"), expression((SourceNode) values.get(0), scalar("IntType"), env),
+                    "Index of column");
+            result = nested(element, 1);
         } else if (name.equals("flatten")) {
             node.kind = "ArrayFlatten";
             result = nested(element, 1);
@@ -1288,8 +1298,8 @@ final class SourceBinder {
         int arguments = node.children("arguments").size();
         boolean called = node.property("call") != null;
         List<Node> values = node.children("arguments");
-        if (type.kind().equals("ArrayType") && (Set.of("flatten", "reshape", "select").contains(name)
-                || Set.of("sum", "min", "max", "mean").contains(name) && (arguments > 0 || rank(type) > 1))) {
+        if (type.kind().equals("ArrayType") && (Set.of("flatten", "reshape", "select", "column", "variance", "std",
+                "median").contains(name) || AGGREGATES.contains(name) && (arguments > 0 || rank(type) > 1))) {
             return shaped(node, receiver, type, env);
         }
         if (type.kind().equals("ArrayType") && MATH.contains(name)) return mathOnArray(node, receiver, type);

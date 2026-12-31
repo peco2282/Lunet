@@ -1,0 +1,24 @@
+import "../stdlib/std.ln"
+
+// CSV の形のデータを、列ごとに集計する
+val csv = "name,height,weight\nalice,160.0,52.0\nbob,175.0,70.0\ncarol,168.0,60.0\ndave,181.0,82.0"
+
+val rows = lines(csv.trim()).map((line) => line.split(","))
+val header = rows[0]
+val body = rows[1 ..< rows.length]
+val table = body.map((row) => row[1 ..< row.length].map((cell) => toDouble(cell)))
+
+for i in 0 ..< table[0].length {
+    val column = table.column(i)
+    print($"${header[i + 1]}: mean ${column.mean()}, std ${column.std()}, median ${column.median()}")
+}
+
+print(table.mean(0))
+print(table.variance(0))
+
+// 列どうしの計算: 身長と体重から BMI を出し、条件で名前を選ぶ
+val height = table.column(0) / 100.0
+val weight = table.column(1)
+val bmi = weight / (height * height)
+val names = body.map((row) => row[0])
+print(names.select(bmi > 22.0))

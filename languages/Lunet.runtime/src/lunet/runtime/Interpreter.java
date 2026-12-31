@@ -592,6 +592,7 @@ public final class Interpreter {
                 case "ArrayFlatten", "ArrayReshape" -> reshapeArray(node, env);
                 case "ArrayAggregate" -> aggregateArray(node, env);
                 case "ArraySelect" -> selectArray(node, env);
+                case "ArrayColumn" -> columnOfArray(node, env);
                 case "ArrayNumeric" -> arrayNumeric(node, env);
                 case "ArrayIndexOf" -> indexInArray(node, env);
                 case "ArrayMap", "ArrayFilter" -> transformArray(node, env);
@@ -1951,13 +1952,14 @@ public final class Interpreter {
         if (values.isEmpty() && !"sum".equals(operation)) {
             throw new RuntimeError(operation + " of an empty array");
         }
-        if ("mean".equals(operation)) {
-            double total = 0;
-            for (Value value : values) {
+        if ("mean".equals(operation) || "variance".equals(operation) || "std".equals(operation)
+                || "median".equals(operation)) {
+            double[] numbers = new double[values.size()];
+            for (int i = 0; i < numbers.length; i++) {
                 tick();
-                total += doubles ? number(value) : integer(value);
+                numbers[i] = doubles ? number(values.get(i)) : integer(values.get(i));
             }
-            return new Value.DoubleValue(total / values.size());
+            return new Value.DoubleValue(statistic(numbers, operation));
         }
         Value result = "sum".equals(operation)
                 ? (doubles ? new Value.DoubleValue(0) : new Value.IntValue(0)) : values.get(0);
@@ -1969,6 +1971,36 @@ public final class Interpreter {
             }
         }
         return result;
+    }
+
+    /** Variance and standard deviation are of the whole population, as NumPy does by default. */
+    private static double statistic(double[] numbers, String operation) {
+        if ("median".equals(operation)) {
+            java.util.Arrays.sort(numbers);
+            int middle = numbers.length / 2;
+            return numbers.length % 2 == 1 ? numbers[middle] : numbers[middle - 1] / 2 + numbers[middle] / 2;
+        }
+        double total = 0;
+        for (double number : numbers) total += number;
+        double mean = total / numbers.length;
+        if ("mean".equals(operation)) return mean;
+        double squares = 0;
+        for (double number : numbers) squares += (number - mean) * (number - mean);
+        double variance = squares / numbers.length;
+        return "std".equals(operation) ? Math.sqrt(variance) : variance;
+    }
+
+    private Value columnOfArray(Node node, Environment env) {
+        List<Value> rows = array(evaluateExpression(node.child("array"), env)).values();
+        int column = integer(evaluateExpression(node.child("value"), env));
+        List<Value> result = new ArrayList<>(rows.size());
+        for (Value row : rows) {
+            tick();
+            List<Value> cells = array(row).values();
+            if (column < 0 || column >= cells.size()) throw new RuntimeError("Array index out of bounds: " + column);
+            result.add(cells.get(column));
+        }
+        return new Value.ArrayValue(result);
     }
 
     /** The elements where the mask, of the same shape, is true. */

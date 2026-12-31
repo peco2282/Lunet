@@ -1,0 +1,5 @@
+height: mean 171.0, std 7.842193570679061, median 171.5
+weight: mean 66.0, std 11.224972160321824, median 65.0
+[171.0, 66.0]
+[61.5, 126.0]
+[bob, dave]

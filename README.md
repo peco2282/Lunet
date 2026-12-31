@@ -52,8 +52,8 @@ print(prices.select(prices > prices.mean()))         // 平均より高い値
 | 分野 | 不足している点 |
 | --- | --- |
 | 汎用 | 辞書は線形探索で件数が多いと遅い |
-| 数値計算 | 列の直接の切り出し、3次元以上の軸指定、統計関数（分散など） |
-| 両方 | 配列は要素を1つずつオブジェクトで持つため、大きなデータは遅い。実行ステップの既定の上限（10万）は数値計算には小さく、`--max-steps`で増やす必要がある |
+| 数値計算 | 配列は最大10万要素。3次元以上の軸指定がない |
+| 両方 | 配列は要素を1つずつオブジェクトで持つため、大きなデータは遅い。実行は構文木を直接たどる方式 |
 
 数値計算の機能は`.ln`が先行しています。MPS版の配列演算は、左が`Array<Int>`の四則だけです。
 
@@ -464,6 +464,8 @@ for i in 0..<5 {
 
 ## テキストの .ln を実行する
 
+型検査まで済んだプログラムは、`lunet --build out.lnc main.ln`で独自形式の`.lnc`に書き出し、`lunet out.lnc`で実行できます（[テキスト構文](docs/TEXT_SYNTAX.md)）。中身は構文木で、命令列ではありません。
+
 ```powershell
 python languages/Lunet.runtime/run.py examples/hello.ln
 ```
@@ -506,7 +508,7 @@ python3 languages/Lunet.runtime/run.py languages/Lunet.sandbox/models/Lunet.sand
 - 整数は符号付き32bitで、四則演算のオーバーフローとゼロ除算はエラーです。除算は0方向への切り捨て（例：`-7 / 2 = -3`）です。
 - 関数は同じFile直下だけを事前登録し、前方・再帰呼び出しに対応します。単一式本体は`expressionBody`で表し、既存のBlock＋return形式も維持します。位置引数、Parameterへの参照を持つ`NamedArgument`、Parameterの`defaultValue`を扱います。引数式は呼び出し元で評価し、関数の環境はグローバル環境を親とします（呼び出し元のローカル変数は捕捉しません）。変数の可視性は宣言位置に従います。
 - private `ReturnSignal`はBlock・ifを越えて値を戻す内部制御です。実行時の個数・型不一致、未解決／スコープ外参照、関数外return、戻り値なしの終了などは`RuntimeError`です。全経路returnの静的保証はありません。
-- 既定上限は100,000実行ステップ、評価深度128です。`Interpreter(maxSteps, maxDepth)`で上限を変更できます。`Interpreter(Consumer<String>)`または`Interpreter(maxSteps, maxDepth, Consumer<String>)`で`print`の出力先を指定できます。上限は正の値かつ`maxDepth <= 10000`が必須です（`.ln`の実行は10,000を使います）。AST包含深度の上限128は固定です。
+- 既定上限は100,000実行ステップ、評価深度128です。`Interpreter(maxSteps, maxDepth)`で上限を変更できます。`Interpreter(Consumer<String>)`または`Interpreter(maxSteps, maxDepth, Consumer<String>)`で`print`の出力先を指定できます。上限は正の値かつ`maxDepth <= 10000`が必須です（`.ln`の実行は深さ10,000、ステップ5億を使います）。AST包含深度の上限128は固定です。
 - `SavedModel`はpersistence v9のLunetモデルのregistryを読み、ローカルの実ノードID参照を復元します。`resolve`の名前で参照を代用しません。別モデル参照、DOCTYPE／外部エンティティを拒否します。汎用MPSローダーではありません。
 - 保存時に省略されたBool値はMPSの既定値false、未設定のString値はこのローダーの規約として空文字にします。Int値の未設定・不正値は実行時エラーです。
 
