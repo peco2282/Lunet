@@ -2771,8 +2771,10 @@ public final class Interpreter {
     }
 
     private Value arrayAccess(Node node, Environment env) {
-        Value source = evaluateExpression(firstChild(node, "array", "operand"), env);
+        boolean late = "late".equals(node.property("operator"));
+        Value source = late ? null : evaluateExpression(firstChild(node, "array", "operand"), env);
         Value position = evaluateExpression(node.child("index"), env);
+        if (late) source = evaluateExpression(node.child("array"), env);
         if (position instanceof Value.RangeValue range) tick(Math.max(0, (long) range.end() - range.start()));
         return access(source, position);
     }
@@ -2988,6 +2990,15 @@ public final class Interpreter {
 
     /** Arrays stay immutable: each of these makes a new one. Only .ln programs have them. */
     private Value growArray(Node node, Environment env) {
+        if ("late".equals(node.property("operator"))) {
+            // written as a[i] = v
+            int index = integer(evaluateExpression(node.child("index"), env));
+            Value value = evaluateExpression(node.child("value"), env);
+            Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
+            if (index < 0 || index >= source.size()) throw new RuntimeError("Array index out of bounds: " + index);
+            tick(source.size());
+            return source.updated(index, value);
+        }
         Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
         if ("ArrayConcat".equals(node.kind())) {
             Value.ArrayValue other = array(evaluateExpression(node.child("other"), env));

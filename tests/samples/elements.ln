@@ -1,0 +1,80 @@
+// 配列の要素への代入
+var a = [1, 2, 3]
+val b = a
+a[0] = 10
+a[1] += 5
+a[2] *= a[0]
+a[2] %= 7
+print(a)
+print(b)
+var m = [[1, 2], [3, 4]]
+val m0 = m
+m[1][0] = 9
+m[0][1] += 100
+print(m)
+print(m0)
+var n = 0
+fn next(): Int { n += 1
+  return n }
+var c = [0, 0, 0, 0]
+c[next()] += next() * 10
+print(c)
+print(n)
+m[next() - 3][1] = 5
+print(m)
+class Box(var data: Array<Int>, var rows: Array<Array<Double>>) {
+  fn set(i: Int, v: Int) { this.data[i] = v }
+  fn bump(i: Int) { this.data[i] += 1
+    this.rows[i][i] -= 0.5 }
+}
+val box = Box([1, 2], [[1.0, 2.0], [3.0, 4.0]])
+val seen = box.data
+box.set(0, 5); box.bump(1); box.data[0] += 2
+fn get(): Box { print("get")
+  return box }
+get().data[1] *= 2
+print(box.data)
+print(box.rows)
+print(seen)
+var s = ["a", "b"]
+s[1] += "c"
+print(s)
+m[0] += 1
+print(m)
+var k = 0
+fn move(): Int { k = 1
+  return 7 }
+var d = [0, 0]
+d[k] = move()
+print(d)
+k = 0
+d[k] += move()
+print(d)
+for i in 0 ..< 2 { d[i] = i * i + 1 }
+print(d)
+var o: Array<Int>? = [1]
+if o != null { o[0] = 4
+  print(o[0]) }
+val f = () => { a[0] = 77
+  return a[0] }
+print(f())
+print(a)
+//> [10, 7, 2]
+//> [1, 2, 3]
+//> [[1, 102], [9, 4]]
+//> [[1, 2], [3, 4]]
+//> [0, 20, 0, 0]
+//> 2
+//> [[1, 5], [9, 4]]
+//> get
+//> [7, 6]
+//> [[1.0, 2.0], [3.0, 3.5]]
+//> [1, 2]
+//> [a, bc]
+//> [[2, 6], [9, 4]]
+//> [7, 0]
+//> [14, 0]
+//> [1, 2]
+//> 4
+//> 77
+//> [77, 7, 2]

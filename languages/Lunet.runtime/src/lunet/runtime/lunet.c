@@ -1131,6 +1131,30 @@ static V rt_ownRow(V matrix, int32_t index, V mark_) {
     rows[index] = &row->h;
     return &row->h;
 }
+/* The owner of arrays that only one field sees, and of rows that only such an array holds. */
+static Obj FIELD_ = {T_UNIT};
+COLD static V claimed(V v) {
+    Array *a = copy_of(array(v));
+    if (a->h.tag == T_ITEMS) {
+        for (int64_t i = 0; i < a->size; i++) {
+            V item = ITEMS(a)[i];
+            uint64_t kind = tag_of(item);
+            if ((kind == T_ITEMS || kind == T_INTS || kind == T_DOUBLES) && A(item)->owner == &FIELD_) A(item)->owner = NULL;
+        }
+    }
+    a->owner = &FIELD_;
+    return &a->h;
+}
+INLINE V rt_claim(V v) {
+    Array *a = array(v);
+    return LIKELY(a->owner == &FIELD_) ? v : claimed(v);
+}
+INLINE V rt_claimRow(V matrix, int32_t index) { return rt_ownRow(matrix, index, &FIELD_); }
+INLINE V rt_share(V v) {
+    uint64_t kind = tag_of(v);
+    if ((kind == T_ITEMS || kind == T_INTS || kind == T_DOUBLES) && UNLIKELY(A(v)->owner == &FIELD_)) A(v)->owner = NULL;
+    return v;
+}
 COLD __attribute__((noreturn)) static void no_target(V v, int32_t index, int at) {
     place = at;
     target(v, index);

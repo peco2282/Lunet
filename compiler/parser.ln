@@ -72,6 +72,53 @@ fn isCall(kind: Kind): Bool =
     kind == Kind.FunctionCall || kind == Kind.GenericFunctionCall || kind == Kind.PipelineCall ||
         kind == Kind.FunctionValueCall || kind == Kind.SafeFunctionValueCall
 
+/** 評価しても、変数を変えない式 */
+val calmKinds = [Kind.IntLiteral, Kind.DoubleLiteral, Kind.StringLiteral, Kind.BoolLiteral, Kind.VariableReference, Kind.ThisExpression,
+    Kind.Member, Kind.ArrayAccess, Kind.BinaryExpression, Kind.NegateExpression, Kind.ComparisonExpression, Kind.ConditionalExpression,
+    Kind.IfExpression]
+val calmRoles = [Role.Receiver, Role.Array, Role.Index, Role.Left, Role.Right, Role.Operand, Role.Condition, Role.TrueValue, Role.FalseValue]
+
+fn isCalm(node: Node): Bool =
+    !node.called && calmKinds.contains(node.kind) && calmRoles.all((role) => node.children(role).all((child) => isCalm(child)))
+
+fn innermostArray(node: Node): Node {
+    val array = node.child(Role.Array)
+    return if node.kind == Kind.ArrayAccess && array != null then innermostArray(array) else node
+}
+
+/** 2度評価しても、同じ結果になる式 */
+fn steady(node: Node, calm: Bool): Bool {
+    if node.kind == Kind.IntLiteral { return true }
+    if node.kind == Kind.BinaryExpression {
+        return node.children(Role.Left).concat(node.children(Role.Right)).all((side) => steady(side, calm))
+    }
+    val target = node.target
+    return node.kind == Kind.VariableReference && target != null && (calm || target.kind != Kind.MutableVariableDeclaration)
+}
+
+/** steady な式や this の、別のノード */
+fn again(node: Node): Node {
+    val result = nodeAt(node.kind, node.line, node.column).named(node.name).to(node.target)
+    result.value = node.value
+    result.operator = node.operator
+    result.broadcast = node.broadcast
+    for role in [Role.Left, Role.Right] {
+        for child in node.children(role) { result.add(role, again(child)) }
+    }
+    for type in node.children(Role.Type) {
+        val copy = nodeAt(type.kind, node.line, node.column).to(type.target)
+        for argument in type.children(Role.TypeArguments) {
+            copy.add(Role.TypeArguments, nodeAt(argument.kind, node.line, node.column).to(argument.target))
+        }
+        result.add(Role.Type, copy)
+    }
+    return result
+}
+
+/** 値をとっておく変数。プログラムからは使えない名前にします */
+fn keptNode(value: Node, number: Int): Node =
+    nodeAt(Kind.VariableDeclaration, value.line, value.column).named($"?${value.line}:${value.column}:${number}").add(Role.Value, value)
+
 fn isText(token: Token): Bool = token.kind == TokenKind.String || token.kind == TokenKind.Template
 
 /** ここの `?` が、条件式ではなく失敗の伝播か */
@@ -342,6 +389,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         if target.kind == Kind.Member && !target.called && receiver != null {
             result.kind = coalescing ? Kind.NullCoalescingFieldAssignment : Kind.FieldAssignment
             result.named(target.name).add(Role.Receiver, receiver)
+        } else if target.kind == Kind.ArrayAccess {
+            return this.elementAssignment(start, target, operator)
         } else {
             val variable = target.target
             if target.kind != Kind.VariableReference || variable == null { return fail(start, "This cannot be assigned to") }
@@ -356,6 +405,75 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             result.broadcast = true
         }
         return Success(result.add(Role.Value, this.expression()?))
+    }
+
+    /**
+     * `a[i] = v` は `a = a.updated(i, v)` に、`m[i][j] = v` は `m = m.updated(i, m[i].updated(j, v))` に直します。
+     * 2度使う値のうち、何かをするものや途中で変わるものは、前の変数にとっておきます。
+     */
+    fn elementAssignment(start: Token, target: Node, operator: Token): Result<Node, SourceError> {
+        var accesses: Array<Node> = []
+        var base = target
+        while base.kind == Kind.ArrayAccess {
+            base.operator = null
+            accesses = accesses.append(base)
+            base = base.child(Role.Array) ?: base
+        }
+        accesses = accesses.reversed()
+        val variable = base.target
+        val holder = base.child(Role.Receiver)
+        val field = base.kind == Kind.Member && !base.called && !base.safe
+        if operator.text == "??=" || !field && base.kind != Kind.VariableReference { return fail(start, "This cannot be assigned to") }
+        if !field && variable != null && variable.kind != Kind.MutableVariableDeclaration {
+            return fail(start, "Cannot assign to the elements of '" + start.text + "'; declare it with var")
+        }
+        var value = this.expression()?
+        var indexes = accesses.map((access) => access.child(Role.Index) ?: access)
+        val calm = isCalm(value) && indexes.all((index) => isCalm(index))
+        var before: Array<Node> = []
+        var receiver = if field && holder != null then holder else base
+        if field && receiver.kind != Kind.ThisExpression && !steady(receiver, calm) {
+            before = before.append(keptNode(receiver, 0))
+            receiver = nodeAt(Kind.VariableReference, receiver.line, receiver.column).to(before[0])
+        }
+        if accesses.length > 1 || operator.text != "=" {
+            for i, index in indexes {
+                if steady(index, calm) { continue }
+                val variable = keptNode(index, before.length)
+                before = before.append(variable)
+                indexes = indexes.updated(i, nodeAt(Kind.VariableReference, index.line, index.column).to(variable))
+            }
+        }
+        // 配列と、その中の行の、今の値
+        var rows: Array<Node> = []
+        for level in 0 .. accesses.length {
+            var row = if field then nodeAt(Kind.Member, base.line, base.column).named(base.name).add(Role.Receiver, again(receiver)) else again(base)
+            for i in 0 ..< level {
+                row = nodeAt(Kind.ArrayAccess, accesses[i].line, accesses[i].column).add(Role.Array, row).add(Role.Index, again(indexes[i]))
+            }
+            rows = rows.append(row)
+        }
+        if operator.text != "=" {
+            val result = node(Kind.BinaryExpression, operator)
+            result.operator = operator.text[0]
+            result.broadcast = true
+            value = result.add(Role.Left, rows[accesses.length]).add(Role.Right, value)
+        }
+        for i in accesses.length - 1 .. 0 step -1 {
+            val update = nodeAt(Kind.Member, accesses[i].line, accesses[i].column).named("updated")
+            update.called = true
+            // 配列は、それを変えるかもしれないものをすべて計算した後で見ます
+            update.operator = "late"
+            value = update.add(Role.Receiver, rows[i]).add(Role.Arguments, indexes[i]).add(Role.Arguments, value)
+        }
+        val result = node(Kind.AssignmentStatement, start)
+        if field {
+            result.kind = Kind.FieldAssignment
+            result.named(base.name).add(Role.Receiver, receiver)
+        } else { result.add(Role.Target, base) }
+        result.add(Role.Value, value)
+        if before.length == 0 { return Success(result) }
+        return Success(node(Kind.Block, start).addAll(Role.Statements, before).add(Role.Statements, result))
     }
 
     fn variable(kind: Kind): Result<Node, SourceError> {
@@ -979,7 +1097,10 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 val index = this.expression()?
                 this.parentheses -= 1
                 this.expect("]")?
-                result = node(Kind.ArrayAccess, token).add(Role.Array, result).add(Role.Index, index)
+                val access = node(Kind.ArrayAccess, token).add(Role.Array, result).add(Role.Index, index)
+                // 何かをする位置は、フィールドの配列より先に計算します
+                if !isCalm(index) && isCalm(result) && innermostArray(result).kind == Kind.Member { access.operator = "late" }
+                result = access
             } else if this.at("(") {
                 result = node(Kind.FunctionValueCall, token).add(Role.Function, result)
                 this.arguments(result, false)?

@@ -2210,3 +2210,60 @@ print(b.length + "a")
 //! mistakes-1.ln:3:31: Value of 'c' must be Int, not String
 //! mistakes-1.ln:5:5: Value of 'c' must be Int, not String
 //! mistakes-1.ln:6:9: Left side of + must be String, not Int
+//---
+val a = [1]
+a[0] = 2
+//! mistakes-1.ln:2:1: Cannot assign to the elements of 'a'; declare it with var
+//---
+var s = "abc"
+s[0] = "x"
+//! mistakes-1.ln:2:2: A String cannot be changed; make a new one
+//---
+var a = [1]
+a[0] = "x"
+//! mistakes-1.ln:2:8: Element of updated must be Int, not String
+//---
+var a = [1]
+a[0] += 1.5
+//! mistakes-1.ln:2:9: Right side of + must be Int, not Double
+//---
+var a = [1]
+a["x"] = 1
+//! mistakes-1.ln:2:3: Index of updated must be Int, not String
+//---
+var a = [1]
+a[0] ??= 1
+//! mistakes-1.ln:2:1: This cannot be assigned to
+//---
+fn f(a: Array<Int>) { a[0] = 1 }
+//! mistakes-1.ln:1:23: Cannot assign to the elements of 'a'; declare it with var
+//---
+var a = [1]
+a.sorted()[0] = 1
+//! mistakes-1.ln:2:1: This cannot be assigned to
+//---
+record R(xs: Array<Int>)
+val r = R([1])
+r.xs[0] = 2
+//! mistakes-1.ln:3:1: Only a var field of a class can be assigned
+//---
+var a = [1]
+a[0 ..< 1] = [2]
+//! mistakes-1.ln:2:5: Index of updated must be Int, not IntRange
+//---
+var a = 3
+a[0] = 2
+//! mistakes-1.ln:2:2: Int has no member 'updated'
+//---
+var a = [[1]]
+a[0] = 2
+//! mistakes-1.ln:2:8: Element of updated must be Array<Int>, not Int
+//---
+var a = [[1]]
+a[f()][0] %= 2
+fn f() = a.length
+//! Array index out of bounds
+//!   at mistakes-1.ln:2:2
+//---
+fn f() 1
+//! mistakes-1.ln:1:8: Expected ':' and a result type, or a block

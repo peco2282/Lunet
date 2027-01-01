@@ -1,0 +1,78 @@
+// フィールドの配列の要素への代入。ほかの変数から見える配列は変わりません
+class Box(var data: Array<Int>, var rows: Array<Array<Double>>, var names: Array<String>, var n: Int) {
+  fn set(i: Int, v: Int) { this.data[i] = v }
+  fn next(): Int { this.n += 1
+    this.data[0] = this.n * 100
+    return this.n }
+  fn all() = this.data
+  fn total() = this.data.sum()
+}
+val b = Box([1, 2, 3], [[1.0, 2.0], [3.0, 4.0]], ["a", "b"], 0)
+b.set(1, 20)
+val s1 = b.data
+b.set(1, 21); b.set(2, 31)
+val s2 = b.all()
+b.set(0, 11)
+print(s1); print(s2); print(b.data); print(b.total())
+b.data[b.next()] = b.next()
+print(b.data); print(b.n)
+print(b.data[b.next() - 3])
+val r0 = b.rows
+b.rows[0][1] = 9.0
+val r1 = b.rows[0]
+b.rows[0][0] = 8.0
+b.rows[1][1] += 0.5
+val r2 = b.rows
+b.rows[0][0] = 7.0
+b.rows[1] = [0.0, 0.0]
+b.rows[1][0] = 5.0
+print(r0); print(r1); print(r2); print(b.rows)
+for row in b.rows { b.rows[1][1] += 1.0
+  print(row) }
+for x in b.data { b.data[2] = 0
+  print(x) }
+b.names[0] += "z"
+val names = b.names
+b.names[1] = "q"
+print(names); print(b.names)
+print(3 in b.data); print(b.data.indexOf(0))
+b.data[1] = 3
+print(3 in b.data); print(b.data.indexOf(0))
+var g = [0, 0, 0]
+fn touch(v: Int): Int { g[2] += v
+  return v }
+g[0] = touch(5)
+g[touch(1)] = touch(2)
+val g2 = g
+g[0] += touch(3)
+print(g); print(g2)
+fn local() { var m = [[1, 2], [3, 4]]
+  val k = m
+  for i in 0 ..< 2 { for j in 0 ..< 2 { m[i][1 - j] += touch(1) * 10 } }
+  m[0 + 1][0] = 5
+  print(m); print(k)
+  m[5][0] = touch(1) }
+//> [1, 20, 3]
+//> [1, 21, 31]
+//> [11, 21, 31]
+//> 63
+//> [200, 2, 31]
+//> 2
+//> 300
+//> [[1.0, 2.0], [3.0, 4.0]]
+//> [1.0, 9.0]
+//> [[8.0, 9.0], [3.0, 4.5]]
+//> [[7.0, 9.0], [5.0, 0.0]]
+//> [7.0, 9.0]
+//> [5.0, 0.0]
+//> 300
+//> 2
+//> 31
+//> [az, b]
+//> [az, q]
+//> false
+//> 2
+//> true
+//> 2
+//> [8, 2, 11]
+//> [5, 2, 8]

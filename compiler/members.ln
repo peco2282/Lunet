@@ -294,6 +294,7 @@ fn stringMember(checker: Checker, node: Node, receiver: Node, scope: Scope): Res
     }
     val plain = stringNames.indexOf(name)
     val pair = pairNames.indexOf(name)
+    if name == "updated" { return wrong(node, "A String cannot be changed; make a new one") }
     if plain < 0 && pair < 0 { return wrong(node, "String has no member '" + name + "'") }
     if name != "length" { requireCalled(node)? }
     val values = node.children(Role.Arguments)

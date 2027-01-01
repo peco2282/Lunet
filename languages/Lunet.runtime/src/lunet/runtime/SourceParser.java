@@ -523,6 +523,7 @@ public final class SourceParser {
             }
             return result.add("value", expression());
         }
+        if (target.kind.equals("ArrayAccess")) return elementAssignment(start, target, operator);
         if (!target.kind.equals("VariableReference")) throw error(start, "This cannot be assigned to");
         if (!target.target.kind().equals("MutableVariableDeclaration")) {
             throw error(start, "Cannot assign to '" + start.text + "'; declare it with var");
@@ -533,6 +534,114 @@ public final class SourceParser {
             statement.with("operator", operator.text).with("broadcast", "true");
         }
         return statement.add("value", expression());
+    }
+
+    /**
+     * `a[i] = v` becomes `a = a.updated(i, v)`, and `m[i][j] = v` becomes `m = m.updated(i, m[i].updated(j, v))`.
+     * What is needed twice and might do something, or change, is kept in a variable before.
+     */
+    private SourceNode elementAssignment(Token start, SourceNode target, Token operator) {
+        List<SourceNode> accesses = new ArrayList<>(), before = new ArrayList<>();
+        SourceNode base = target;
+        for (; base.kind.equals("ArrayAccess"); base = base.node("array")) accesses.add(0, base);
+        for (SourceNode access : accesses) access.properties.remove("operator");
+        boolean field = base.kind.equals("Member") && !base.properties.containsKey("call") && !base.properties.containsKey("safe");
+        if (operator.is("??=") || !field && !base.kind.equals("VariableReference")) throw error(start, "This cannot be assigned to");
+        if (!field && !base.target.kind().equals("MutableVariableDeclaration")) {
+            throw error(start, "Cannot assign to the elements of '" + start.text + "'; declare it with var");
+        }
+        SourceNode value = expression();
+        boolean calm = calm(value);
+        for (SourceNode access : accesses) calm &= calm(access.node("index"));
+        SourceNode receiver = field ? base.node("receiver") : null;
+        if (field && !receiver.kind.equals("ThisExpression") && !steady(receiver, calm)) receiver = kept(receiver, before);
+        List<SourceNode> indexes = new ArrayList<>();
+        for (SourceNode access : accesses) {
+            SourceNode index = access.node("index");
+            boolean once = accesses.size() == 1 && operator.is("=");
+            indexes.add(once || steady(index, calm) ? index : kept(index, before));
+        }
+        // what the array and each row in it hold before
+        List<SourceNode> rows = new ArrayList<>();
+        for (int level = 0; level <= accesses.size(); level++) {
+            SourceNode row = field ? made("Member", base).with("name", base.property("name")).add("receiver", again(receiver)) : again(base);
+            for (int i = 0; i < level; i++) row = made("ArrayAccess", accesses.get(i)).add("array", row).add("index", again(indexes.get(i)));
+            rows.add(row);
+        }
+        if (!operator.is("=")) {
+            String sign = operator.text.substring(0, operator.text.length() - 1);
+            value = new SourceNode("BinaryExpression").at(operator).with("operator", sign).with("broadcast", "true")
+                    .add("left", rows.get(accesses.size())).add("right", value);
+        }
+        for (int i = accesses.size() - 1; i >= 0; i--) {
+            // the array is looked at last, after all that might change it
+            value = made("Member", accesses.get(i)).with("name", "updated").with("call", "true").with("operator", "late").add("receiver", rows.get(i))
+                    .add("arguments", indexes.get(i)).add("arguments", value);
+        }
+        SourceNode result = field
+                ? new SourceNode("FieldAssignment").at(start).with("name", base.property("name")).add("receiver", receiver)
+                : new SourceNode("AssignmentStatement").at(start).add("target", base);
+        result.add("value", value);
+        if (before.isEmpty()) return result;
+        SourceNode block = new SourceNode("Block").at(start);
+        for (SourceNode each : before) block.add("statements", each);
+        return block.add("statements", result);
+    }
+
+    /** A node that the parser adds, at the place of another. */
+    private static SourceNode made(String kind, SourceNode at) {
+        SourceNode result = new SourceNode(kind);
+        result.line = at.line;
+        result.column = at.column;
+        return result;
+    }
+
+    /** Keeps the value in a variable, whose name no program can use, and returns a reference to it. */
+    private static SourceNode kept(SourceNode value, List<SourceNode> before) {
+        SourceNode variable = made("VariableDeclaration", value).with("name", "?" + value.line + ":" + value.column + ":" + before.size());
+        before.add(variable.add("value", value));
+        return made("VariableReference", value).to(variable);
+    }
+
+    private static SourceNode innermost(SourceNode node) {
+        while (node.kind.equals("ArrayAccess")) node = node.node("array");
+        return node;
+    }
+
+    /** Evaluating it changes no variable. */
+    private static boolean calm(Node node) {
+        if (node.property("call") != null || !Set.of("IntLiteral", "DoubleLiteral", "StringLiteral", "BoolLiteral", "VariableReference",
+                "ThisExpression", "Member", "ArrayAccess", "BinaryExpression", "NegateExpression",
+                "ComparisonExpression", "ConditionalExpression", "IfExpression").contains(node.kind())) return false;
+        for (String role : List.of("receiver", "array", "index", "left", "right", "operand", "condition", "trueValue", "falseValue")) {
+            for (Node child : node.children(role)) if (!calm(child)) return false;
+        }
+        return true;
+    }
+
+    /** It may be evaluated twice, with the same result. */
+    private static boolean steady(Node node, boolean calm) {
+        return switch (node.kind()) {
+            case "IntLiteral" -> true;
+            case "VariableReference" -> calm || !node.target().kind().equals("MutableVariableDeclaration");
+            case "BinaryExpression" -> steady(node.child("left"), calm) && steady(node.child("right"), calm);
+            default -> false;
+        };
+    }
+
+    /** Another node for a steady value or `this`. */
+    private static SourceNode again(SourceNode node) {
+        SourceNode result = made(node.kind, node).to(node.target);
+        result.properties.putAll(node.properties);
+        for (String role : List.of("left", "right")) if (node.child(role) != null) result.add(role, again(node.node(role)));
+        if (node.child("type") != null) {
+            SourceNode type = made(node.node("type").kind, node).to(node.child("type").target());
+            for (Node argument : node.child("type").children("typeArguments")) {
+                type.add("typeArguments", made(argument.kind(), node).to(argument.target()));
+            }
+            result.add("type", type);
+        }
+        return result;
     }
 
     private SourceNode variable(String kind) {
@@ -1237,7 +1346,10 @@ public final class SourceParser {
                 SourceNode index = expression();
                 parentheses--;
                 expect("]");
-                result = new SourceNode("ArrayAccess").at(token).add("array", result).add("index", index);
+                SourceNode access = new SourceNode("ArrayAccess").at(token).add("array", result).add("index", index);
+                // an index that does something comes before the field that it looks into
+                if (!calm(index) && calm(result) && innermost(result).kind.equals("Member")) access.with("operator", "late");
+                result = access;
             } else if (token.kind == Kind.SYMBOL && token.is("(") && sameLine) {
                 SourceNode call = new SourceNode("FunctionValueCall").at(token).add("function", result);
                 arguments(call, null);

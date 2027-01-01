@@ -102,7 +102,7 @@ public final class CompilerRuntimeTest {
                 if (i < CASES.size() && texts[i].startsWith("error ") && !texts[i].contains("Imported declarations")) {
                     throw new AssertionError(CASES.get(i) + "\n" + texts[i]);
                 }
-                if (texts[i].startsWith("unsupported ")) refused++;
+                if (texts[i].startsWith("unsupported ")) { refused++; if (Boolean.getBoolean("show")) System.out.println(texts[i] + "\n" + sources.get(i)); }
                 expected.add("== " + names.get(i) + "\n" + texts[i]);
             }
             complete(used);

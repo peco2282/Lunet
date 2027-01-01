@@ -2316,6 +2316,7 @@ final class SourceBinder {
             };
             arity = 1;
         }
+        if (kind == null && owner.equals("StringType") && name.equals("updated")) throw error(node, "A String cannot be changed; make a new one");
         if (kind == null) throw error(node, name(type) + " has no member '" + name + "'");
         if (!called && !name.equals("length") && !name.equals("size")) throw error(node, "Call '" + name + "' with ()");
         if (arguments != arity) throw error(node, argumentCount(name, arity, arguments));

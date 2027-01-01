@@ -300,7 +300,8 @@ public final class VmRuntime {
     public static void checkIndex(Value value, int index) { target(value, index); }
 
     /** The row to change in place: a copy that is put into the matrix, unless it already is one made for this mark. */
-    public static Value ownRow(Value matrix, int index, Value mark) {
+    public static Value ownRow(Value matrix, int index, Value mark) { return ownRow(matrix, index, (Object) mark); }
+    private static Value ownRow(Value matrix, int index, Object mark) {
         Value[] rows = array(matrix).items;
         Value.ArrayValue row = array(rows[index]);
         if (row.owner == mark) return row;
@@ -308,6 +309,24 @@ public final class VmRuntime {
         row.owner = mark;
         rows[index] = row;
         return row;
+    }
+
+    /** The owner of arrays that only one field sees, and of rows that only such an array holds. */
+    private static final Object FIELD = new Object();
+    /** The array of a field, to change in place: a copy, unless it already is one that nothing else has seen. */
+    public static Value claim(Value value) {
+        Value.ArrayValue array = array(value);
+        if (array.owner == FIELD) return array;
+        array = array.copy();
+        if (array.items != null) for (Value item : array.items) if (item instanceof Value.ArrayValue row && row.owner == FIELD) row.owner = null;
+        array.owner = FIELD;
+        return array;
+    }
+    public static Value claimRow(Value matrix, int index) { return ownRow(matrix, index, FIELD); }
+    /** What is read from a field may be seen from elsewhere from now on. */
+    public static Value share(Value value) {
+        if (value instanceof Value.ArrayValue array && array.owner == FIELD) array.owner = null;
+        return value;
     }
 
     /** An array of numbers that a loop is going to change in place. */

@@ -191,8 +191,52 @@ fn selfUpdate(assignment: Node, kind: Kind): Bool {
     return value.kind == kind && array.kind == Kind.VariableReference && array.target == the(assignment, Role.Target).target
 }
 
+/** `a[i] = v` と書いた代入か。配列を最後に見ます */
+fn isLate(node: Node): Bool = node.operator == "late"
+
+/** `this.xs[i] = v` の形か。フィールドだけが見ている間は、その場で書き換えます */
+fn fieldUpdate(assignment: Node): Bool {
+    if assignment.kind != Kind.FieldAssignment || assignment.operator != null { return false }
+    val value = the(assignment, Role.Value)
+    return value.kind == Kind.ArrayUpdated && isLate(value) && ownField(the(value, Role.Array), assignment)
+}
+
+/** 代入先のフィールドを読むところか */
+fn ownField(node: Node, assignment: Node): Bool =
+    node.kind == Kind.RecordFieldAccess && node.target == assignment.target &&
+        sameIndex(the(node, Role.Receiver), the(assignment, Role.Receiver))
+
+/** 数についての `this.rows[i][j] = v` か */
+fn fieldRow(assignment: Node): Bool {
+    val outer = the(assignment, Role.Value)
+    val inner = the(outer, Role.Value)
+    if inner.kind != Kind.ArrayUpdated || !isLate(inner) || the(inner, Role.Array).kind != Kind.ArrayAccess { return false }
+    val row = the(inner, Role.Array)
+    val kind = elementOf(row)
+    return (kind == 'I' || kind == 'D') && ownField(the(row, Role.Array), assignment) &&
+        sameIndex(the(outer, Role.Index), the(row, Role.Index))
+}
+
+/** 何も呼ばず、何も代入しないか */
+fn still(node: Node): Bool = !mentions(node, (each) => assigns(each) || runsCode(each) || each.kind == Kind.FieldAssignment ||
+    each.kind == Kind.NullCoalescingFieldAssignment)
+
+/** その場で書き換えるフィールドの配列を、何かが変える前に見るだけか */
+fn passing(node: Node): Bool {
+    val parent = node.parent
+    if parent == null { return false }
+    if parent.kind == Kind.ArrayLength || parent.kind == Kind.ArrayReduction { return true }
+    return parent.kind == Kind.ArrayAccess && the(parent, Role.Array) == node && hasType(the(parent, Role.Index), Kind.IntType) &&
+        (isLate(parent) || still(the(parent, Role.Index)))
+}
+
 fn sameIndex(left: Node, right: Node): Bool {
     if left.kind != right.kind { return false }
+    if left.kind == Kind.ThisExpression { return true }
+    if left.kind == Kind.BinaryExpression {
+        return left.operator == right.operator && sameIndex(the(left, Role.Left), the(right, Role.Left)) &&
+            sameIndex(the(left, Role.Right), the(right, Role.Right))
+    }
     return (left.kind == Kind.VariableReference && left.target == right.target) ||
         (left.kind == Kind.IntLiteral && left.value == right.value)
 }
@@ -533,6 +577,7 @@ class Compiler(val program: Program, val typed: Bool, val nodes: Array<Node>, va
                 info.assigned = true
                 if selfUpdate(node, Kind.ArrayUpdated) { info.updated = true }
             }
+            if fieldUpdate(node) { this.info(aim(node)).updated = true }
         }
         this.polls = starts && stops
         for node in this.nodes {
@@ -1445,8 +1490,9 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
         }
         // 途中で配列を入れ替えるものがあってはいけません
         val append = selfUpdate(node, Kind.ArrayAppend)
-        if (append || selfUpdate(node, Kind.ArrayUpdated)) && slot.kind == 'R' && !slot.cell && !mentionsAssignment(value) &&
-            !(slot.global && mentions(value, (each) => runsCode(each))) {
+        val update = selfUpdate(node, Kind.ArrayUpdated)
+        if (append || update) && slot.kind == 'R' && !slot.cell && (update && isLate(value) || !mentionsAssignment(value) &&
+            !(slot.global && mentions(value, (each) => runsCode(each)))) {
             this.current = value
             if append {
                 // 長くした配列は、元の配列と同じだけ、ほかから見えません
@@ -1461,18 +1507,24 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
 
     /** `x = x.updated(i, v)` */
     fn update(node: Node, declaration: Node, slot: Slot, value: Node) {
-        val index = this.coerce(this.expression(the(value, Role.Index)), 'I')
-        val flag = held('I', slot.owned)
         val changed = the(value, Role.Value)
+        val late = isLate(value)
+        val index = this.copyIf(this.coerce(this.expression(the(value, Role.Index)), 'I'), changed)
+        val flag = held('I', slot.owned)
         if slot.mark >= 0 && this.compiler.rowUpdate(node) {
-            this.rt("checkIndex", [this.read(declaration, true), index])
+            if !late { this.rt("checkIndex", [this.read(declaration, true), index]) }
             val column = this.coerce(this.expression(the(changed, Role.Index)), 'I')
             this.current = changed
             val last = the(changed, Role.Value)
-            if !this.compiler.quiet(last) {
+            if !late && !this.compiler.quiet(last) {
                 this.rt("checkIndex", [this.rt("get", [this.read(declaration, true), index]), column])
             }
             val number = this.coerce(this.expression(last), elementOf(the(changed, Role.Array)))
+            if late {
+                this.current = the(changed, Role.Array)
+                this.rt("get", [this.read(declaration, true), index])
+                this.current = changed
+            }
             val known = newLabel()
             this.jump(Op.JT, known, [slot.owned])
             this.write(slot, this.rt("own", [this.read(declaration, true), flag]))
@@ -1484,7 +1536,7 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
             this.current = node
             return
         }
-        if !this.compiler.quiet(changed) { this.rt("checkIndex", [this.read(declaration, true), index]) }
+        if !late && !this.compiler.quiet(changed) { this.rt("checkIndex", [this.read(declaration, true), index]) }
         var element = this.element(value)
         if this.owners.contains(declaration) {
             element = this.coerce(element, elementOf(the(value, Role.Array)))
@@ -1535,6 +1587,29 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
         val owner = this.compiler.type(declaring, false)
         val index = fields(declaring).unwrapOr([]).indexOf(field)
         val receiver = if mentionsAssignment(value) then this.copy(given) else given
+        if fieldUpdate(node) {
+            val last = the(value, Role.Value)
+            val position = this.copyIf(this.coerce(this.expression(the(value, Role.Index)), 'I'), last)
+            var whole = given
+            if fieldRow(node) {
+                val column = this.copyIf(this.coerce(this.expression(the(last, Role.Index)), 'I'), the(last, Role.Value))
+                val number = this.coerce(this.expression(the(last, Role.Value)), elementOf(the(last, Role.Array)))
+                val before = this.field(receiver, owner, index)
+                this.current = the(last, Role.Array)
+                this.rt("get", [before, position])
+                this.current = last
+                whole = this.rt("claim", [before])
+                this.rt(number.kind == 'I' ? "setInt" : "setDouble", [this.rt("claimRow", [whole, position]), column, number])
+            } else {
+                val element = this.element(value)
+                this.current = value
+                val array = this.rt("claim", [this.field(receiver, owner, index)])
+                whole = this.rt(this.updater(element.kind), [array, position, element, this.constant(1)])
+            }
+            this.current = node
+            this.emit(Op.PUTF, [owner.id, index, receiver.register, whole.register])
+            return
+        }
         val end = newLabel()
         val operator = node.operator
         var result = given
@@ -1962,6 +2037,11 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
             ArrayConcat => return this.rt("join", this.expressions([the(node, Role.Array), the(node, Role.Other)]))
             ArrayUpdated => {
                 val last = the(node, Role.Value)
+                if isLate(node) {
+                    val index = this.copyIf(this.coerce(this.expression(the(node, Role.Index)), 'I'), last)
+                    val element = this.element(node)
+                    return this.rt(this.updater(element.kind), [this.expression(the(node, Role.Array)), index, element, this.constant(0)])
+                }
                 val values = this.expressions([the(node, Role.Array), the(node, Role.Index)])
                 val array = this.copyIf(values[0], last)
                 val index = this.copyIf(this.coerce(values[1], 'I'), last)
@@ -2233,9 +2313,11 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
     fn access(node: Node): Operand {
         val array = the(node, Role.Array)
         val index = the(node, Role.Index)
-        val source = if isArrayValue(array) then this.borrowed(array, index) else this.copyIf(this.expression(array), index)
+        val first = if isLate(node) then this.expression(index) else null
+        val source = if first != null then this.expression(array) else if isArrayValue(array) then this.borrowed(array, index)
+            else this.copyIf(this.expression(array), index)
         val element = elementOf(array)
-        if (element == 'I' || element == 'D') && index.kind == Kind.BinaryExpression && kindOf(index.type) == 'I' &&
+        if first == null && (element == 'I' || element == 'D') && index.kind == Kind.BinaryExpression && kindOf(index.type) == 'I' &&
             !mentionsAssignment(index) {
             val left = the(index, Role.Left)
             val right = the(index, Role.Right)
@@ -2250,7 +2332,7 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
                 return this.rt(name, if this.compiler.nonNegative(right, 0) then [source, base, offset] else [source, offset, base])
             }
         }
-        val position = this.expression(index)
+        val position = if first != null then first else this.expression(index)
         if hasType(array, Kind.StringType) && position.kind == 'I' { return this.rt("character", [source, position]) }
         if element == 'R' && array.kind == Kind.VariableReference && this.slotOf(aim(array)).mark >= 0 &&
             !glances(node, node.parent) { this.own(this.slotOf(aim(array)), 0) }
@@ -2259,7 +2341,17 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
             if array.kind == Kind.VariableReference { this.own(this.slotOf(aim(array)), 0) }
             return this.rt("at", [source, this.boxed(position)])
         }
-        return this.rt(element == 'I' ? "getInt" : element == 'B' ? "getBool" : element == 'D' ? "getDouble" : "get", [source, position])
+        val result = this.rt(element == 'I' ? "getInt" : element == 'B' ? "getBool" : element == 'D' ? "getDouble" : "get", [source, position])
+        return if element != 'I' && element != 'B' && element != 'D' && this.shares(array) && !glances(node, node.parent)
+            then this.rt("share", [result]) else result
+    }
+
+    /** 中の行を、その場で書き換えることのあるフィールドか */
+    fn shares(array: Node): Bool {
+        val type = array.type
+        if array.kind != Kind.RecordFieldAccess || type == null { return false }
+        val element = type.child(Role.ElementType)
+        return this.compiler.info(aim(array)).updated && element != null && element.kind == Kind.ArrayType
     }
 
     /** 位置の一部。掛け算は桁あふれしません */
@@ -2519,7 +2611,8 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
         val field = aim(node)
         val owner = field.parent ?: field
         val type = this.compiler.type(owner, false)
-        return this.field(receiver, type, fields(owner).unwrapOr([]).indexOf(field))
+        val result = this.field(receiver, type, fields(owner).unwrapOr([]).indexOf(field))
+        return if this.compiler.info(field).updated && !passing(node) then this.rt("share", [result]) else result
     }
 
     /** value が null なら null、そうでなければ rest の値 */

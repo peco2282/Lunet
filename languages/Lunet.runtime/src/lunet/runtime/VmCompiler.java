@@ -298,6 +298,7 @@ public final class VmCompiler {
                 if (selfUpdate(node, "ArrayUpdated")) updated.add(declaration);
                 if (rowUpdate(node)) matrices.add(declaration);
             }
+            if (fieldUpdate(node)) updated.add(node.target());
         }
         for (Node node : parents.keySet()) {
             if (!"VariableReference".equals(node.kind())) continue;
@@ -345,8 +346,54 @@ public final class VmCompiler {
                 && !leaks(inner.child("index"), declaration, false) && !leaks(inner.child("value"), declaration, false);
     }
 
+    /** `this.xs[i] = v`, which changes the array in place while only the field sees it. */
+    private static boolean fieldUpdate(Node assignment) {
+        if (!"FieldAssignment".equals(assignment.kind()) || assignment.property("operator") != null) return false;
+        Node value = assignment.child("value");
+        return late(value) && "ArrayUpdated".equals(value.kind()) && ownField(value.child("array"), assignment);
+    }
+
+    /** Whether the node reads the field that the assignment sets. */
+    private static boolean ownField(Node node, Node assignment) {
+        return "RecordFieldAccess".equals(node.kind()) && node.target() == assignment.target()
+                && same(node.child("receiver"), assignment.child("receiver"));
+    }
+
+    /** `this.rows[i][j] = v` for numbers. */
+    private boolean fieldRow(Node assignment) {
+        Node outer = assignment.child("value"), inner = outer.child("value");
+        if (!late(inner) || !"ArrayUpdated".equals(inner.kind()) || !"ArrayAccess".equals(inner.child("array").kind())) return false;
+        Node row = inner.child("array"), type = type(row);
+        char kind = is(type, "ArrayType") ? kind(type.child("elementType")) : '?';
+        return (kind == 'I' || kind == 'D') && ownField(row.child("array"), assignment) && same(outer.child("index"), row.child("index"));
+    }
+
+    private static boolean late(Node node) { return "late".equals(node.property("operator")); }
+
+    /** It calls nothing and assigns nothing. */
+    private static boolean still(Node node) {
+        return !mentions(node, each -> assigns(each) || runsCode(each) || each.kind().endsWith("FieldAssignment"));
+    }
+
+    /** Whether the array of a field that is changed in place is only looked at, before anything can change it. */
+    private boolean passing(Node node) {
+        Node parent = parents.get(node);
+        if (parent == null) return false;
+        return switch (parent.kind()) {
+            case "ArrayLength", "ArraySize", "ArrayReduction" -> true;
+            case "ArrayAccess" -> parent.child("array") == node && is(type(parent.child("index")), "IntType")
+                    && (late(parent) || still(parent.child("index")));
+            default -> false;
+        };
+    }
+
     private static boolean same(Node left, Node right) {
         if (!left.kind().equals(right.kind())) return false;
+        if ("ThisExpression".equals(left.kind())) return true;
+        if ("BinaryExpression".equals(left.kind())) {
+            return left.property("operator").equals(right.property("operator"))
+                    && same(left.child("left"), right.child("left")) && same(left.child("right"), right.child("right"));
+        }
         return "VariableReference".equals(left.kind()) && left.target() == right.target()
                 || "IntLiteral".equals(left.kind()) && left.property("value").equals(right.property("value"));
     }
@@ -1290,8 +1337,9 @@ public final class VmCompiler {
             }
             // nothing evaluated in between may replace the array
             boolean append = selfUpdate(node, "ArrayAppend"), update = selfUpdate(node, "ArrayUpdated");
+            boolean late = update && late(value);
             if ((append || update) && slot.kind == 'R' && !slot.cell
-                    && !mentions(value, slot.global ? each -> assigns(each) || runsCode(each) : VmCompiler::assigns)) {
+                    && (late || !mentions(value, slot.global ? each -> assigns(each) || runsCode(each) : VmCompiler::assigns))) {
                 current = value;
                 if (append) {
                     // a longer array is as private as the one it replaces
@@ -1299,15 +1347,20 @@ public final class VmCompiler {
                     write(slot, rt("append", read(declaration, true), element));
                     return;
                 }
-                Operand index = coerce(expression(value.child("index")), 'I');
+                Operand index = copyIf(coerce(expression(value.child("index")), 'I'), value.child("value"));
                 Operand flag = new Operand('I', slot.owned, true, false);
                 if (slot.mark >= 0 && rowUpdate(node)) {
-                    rt("checkIndex", read(declaration, true), index);
+                    if (!late) rt("checkIndex", read(declaration, true), index);
                     Node inner = value.child("value");
                     Operand column = coerce(expression(inner.child("index")), 'I');
                     current = inner;
-                    if (!quiet(inner.child("value"))) rt("checkIndex", rt("get", read(declaration, true), index), column);
+                    if (!late && !quiet(inner.child("value"))) rt("checkIndex", rt("get", read(declaration, true), index), column);
                     Operand number = coerce(expression(inner.child("value")), elementKind(inner.child("array")));
+                    if (late) {
+                        current = inner.child("array");
+                        rt("get", read(declaration, true), index);
+                        current = inner;
+                    }
                     Label known = new Label();
                     jump(Op.JT, known, slot.owned);
                     write(slot, rt("own", read(declaration, true), flag));
@@ -1319,7 +1372,7 @@ public final class VmCompiler {
                     current = node;
                     return;
                 }
-                if (!quiet(value.child("value"))) rt("checkIndex", read(declaration, true), index);
+                if (!late && !quiet(value.child("value"))) rt("checkIndex", read(declaration, true), index);
                 Operand element = element(value);
                 if (owners.contains(declaration)) {
                     element = coerce(element, elementKind(value.child("array")));
@@ -1376,6 +1429,27 @@ public final class VmCompiler {
             int index = ObjectSupport.fields(parents.get(field)).indexOf(field);
             char kind = owner.fields.charAt(index);
             if (mentions(value, VmCompiler::assigns)) receiver = copy(receiver);
+            if (fieldUpdate(node)) {
+                Node last = value.child("value"), inner = fieldRow(node) ? last : null;
+                Operand position = copyIf(coerce(expression(value.child("index")), 'I'), last), whole;
+                if (inner != null) {
+                    Operand column = copyIf(coerce(expression(inner.child("index")), 'I'), inner.child("value"));
+                    Operand number = coerce(expression(inner.child("value")), elementKind(inner.child("array")));
+                    Operand before = field(receiver, owner, index);
+                    current = inner.child("array");
+                    rt("get", before, position);
+                    current = inner;
+                    whole = rt("claim", before);
+                    rt(number.kind == 'I' ? "setInt" : "setDouble", rt("claimRow", whole, position), column, number);
+                } else {
+                    Operand element = element(value);
+                    current = value;
+                    whole = rt(updater(element.kind), rt("claim", field(receiver, owner, index)), position, element, constant(1));
+                }
+                current = node;
+                emit(Op.PUTF, owner.id, index, receiver.register, whole.register);
+                return;
+            }
             Label end = new Label();
             Operand result;
             if ("NullCoalescingFieldAssignment".equals(node.kind())) {
@@ -1897,6 +1971,11 @@ public final class VmCompiler {
                 }
                 case "ArrayUpdated" -> {
                     Node last = node.child("value");
+                    if (late(node)) {
+                        Operand index = copyIf(coerce(expression(node.child("index")), 'I'), last), element = element(node);
+                        Operand array = expression(node.child("array"));
+                        return rt(updater(element.kind), array, index, element, constant(0));
+                    }
                     List<Operand> values = expressions(List.of(node.child("array"), node.child("index")));
                     Operand array = copyIf(values.get(0), last), index = copyIf(coerce(values.get(1), 'I'), last);
                     if (!quiet(last)) rt("checkIndex", array, index);
@@ -2115,9 +2194,10 @@ public final class VmCompiler {
 
         private Operand access(Node node) {
             Node array = node.child(node.child("array") != null ? "array" : "operand"), index = node.child("index");
-            Operand source = isArray(array) ? borrowed(array, index) : copyIf(expression(array), index);
+            Operand first = late(node) ? expression(index) : null;
+            Operand source = first != null ? expression(array) : isArray(array) ? borrowed(array, index) : copyIf(expression(array), index);
             char element = isArray(array) ? kind(type(array).child("elementType")) : '?';
-            if ((element == 'I' || element == 'D') && "BinaryExpression".equals(index.kind()) && kind(type(index)) == 'I'
+            if (first == null && (element == 'I' || element == 'D') && "BinaryExpression".equals(index.kind()) && kind(type(index)) == 'I'
                     && !mentions(index, VmCompiler::assigns)) {
                 Node left = index.child("left"), right = index.child("right");
                 String name = element == 'I' ? "getIntAt" : "getDoubleAt";
@@ -2130,7 +2210,7 @@ public final class VmCompiler {
                     return nonNegative(right, 0) ? rt(name, source, base, offset) : rt(name, source, offset, base);
                 }
             }
-            Operand position = expression(index);
+            Operand position = first != null ? first : expression(index);
             if (is(type(array), "StringType") && position.kind == 'I') return rt("character", source, position);
             if (element == 'R' && "VariableReference".equals(array.kind()) && slot(array.target()).mark >= 0
                     && !glances(node, parents.get(node))) own(slot(array.target()), 0);
@@ -2143,8 +2223,15 @@ public final class VmCompiler {
                 case 'I' -> rt("getInt", source, position);
                 case 'B' -> rt("getBool", source, position);
                 case 'D' -> rt("getDouble", source, position);
-                default -> rt("get", source, position);
+                default -> shares(array) && !glances(node, parents.get(node)) ? rt("share", rt("get", source, position))
+                        : rt("get", source, position);
             };
+        }
+
+        /** Whether the array is a field whose rows may be changed in place. */
+        private boolean shares(Node array) {
+            return "RecordFieldAccess".equals(array.kind()) && updated.contains(array.target())
+                    && is(type(array).child("elementType"), "ArrayType");
         }
 
         /** Part of an index. */
@@ -2409,7 +2496,8 @@ public final class VmCompiler {
 
         private Operand field(Node node, Operand receiver) {
             Node owner = parents.get(node.target());
-            return field(receiver, type(owner, false), ObjectSupport.fields(owner).indexOf(node.target()));
+            Operand result = field(receiver, type(owner, false), ObjectSupport.fields(owner).indexOf(node.target()));
+            return updated.contains(node.target()) && !passing(node) ? rt("share", result) : result;
         }
 
         /** null when the value is null, and otherwise what the rest gives. */
