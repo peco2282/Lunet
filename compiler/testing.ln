@@ -2,6 +2,7 @@
 import "node.ln"
 import "program.ln"
 import "build.ln"
+import "machine.ln"
 import "../stdlib/files.ln"
 import "../stdlib/system.ln"
 
@@ -77,7 +78,8 @@ fn verdict(case: Case, code: Int, output: String, errors: String): String? {
     return code == (case.errors.length > 0 ? 1 : 0) ? null : $"ends with ${code}"
 }
 
-class Tests(val folder: String, val compiler: Array<String>, val leave: Leave, var failed: Int) {
+/** compiler があれば C にして、なければ命令列のまま動かします */
+class Tests(val folder: String, val compiler: Array<String>?, val leave: Leave, var failed: Int) {
     fn report(case: Case, problem: String?) {
         if problem == null { return }
         this.failed += 1
@@ -88,9 +90,9 @@ class Tests(val folder: String, val compiler: Array<String>, val leave: Leave, v
     fn translate(cases: Array<Case>): Array<Case> {
         var ready: Array<Case> = []
         for case in cases {
-            match programOf(case.path, case.text).flatMap((program) => cOf(program, this.leave)) {
-                Success(parts) => {
-                    writeLines($"${this.folder}/p${ready.length}.c", parts[0].append("#include \"lunet.c\"").concat(parts[1]))
+            match programOf(case.path, case.text).flatMap((program) => this.written(program)) {
+                Success(lines) => {
+                    writeLines($"${this.folder}/p${ready.length}" + (this.compiler == null ? "" : ".c"), lines)
                     ready = ready.append(case)
                 }
                 Failure(message) => this.report(case, verdict(case, 1, "", message))
@@ -99,10 +101,29 @@ class Tests(val folder: String, val compiler: Array<String>, val leave: Leave, v
         return ready
     }
 
+    fn written(program: Program): Result<Array<String>, String> {
+        if this.compiler == null { return instructionsOf(program, this.leave.files, this.leave.programs) }
+        return cOf(program, this.leave).map((parts) => parts[0].append("#include \"lunet.c\"").concat(parts[1]))
+    }
+
+    fn interpret(cases: Array<Case>) {
+        val names = (0 ..< cases.length).map((i) => $"${this.folder}/p${i}")
+        val results = outputs(names.map((name) => [programPath(), "--instructions", name]), seconds = patience)
+        for i, result in results {
+            this.report(cases[i], verdict(cases[i], result.code, result.text, result.errors))
+            deleteFile(names[i])
+        }
+    }
+
     fn execute(cases: Array<Case>) {
+        val compiler = this.compiler
+        if compiler == null {
+            this.interpret(cases)
+            return
+        }
         val names = collect as Array<String> { for i in 0 ..< cases.length { yield $"${this.folder}/p${i}" } }
         // 誤りのある所を通る小さいプログラムがほとんどなので、作る時間も考えた最適化にします
-        val built = outputs(names.map((name) => compileCommand(this.compiler, "-O1", true, name + ".c", name + ".exe")))
+        val built = outputs(names.map((name) => compileCommand(compiler, "-O1", true, name + ".c", name + ".exe")))
         val whole = names.filter((name) => fileExists(name + ".exe"))
         val results = outputs(whole.map((name) => [name + ".exe"]), seconds = patience)
         var at = 0
@@ -122,20 +143,20 @@ class Tests(val folder: String, val compiler: Array<String>, val leave: Leave, v
 fn usableCompiler(): Array<String>? = compilers().find((each) => output(each.append("--version")).code == 0)
 
 /** すべて期待どおりなら true */
-fn testAll(paths: Array<String>, leave: Leave, runtime: String): Result<Bool, String> {
-    val compiler = usableCompiler()
-    if compiler == null { return Failure(noCompiler()) }
+fn testAll(paths: Array<String>, leave: Leave, compiles: Bool, runtime: String): Result<Bool, String> {
+    val compiler = if compiles then usableCompiler() else null
+    if compiles && compiler == null { return Failure(noCompiler()) }
     val files = collect as Array<String> { for path in paths { for file in testFiles(path) { yield file } } }
     val missing = files.find((file) => !fileExists(file))
     if missing != null { return Failure("Cannot read source file: " + missing) }
     val cases = collect as Array<Case> { for file in files { for case in casesOf(file) { yield case } } }
     if cases.length == 0 { return Failure("No tests; a test has //> or //! lines, or is in a file named *_test.ln") }
     val tests = Tests(temporaryDirectory(), compiler, leave, 0)
-    writeLines(tests.folder + "/lunet.c", [readLibrary(runtime)])
+    if compiles { writeLines(tests.folder + "/lunet.c", [readLibrary(runtime)]) }
     for from in 0 .. (cases.length - 1) / batch {
         tests.execute(tests.translate(cases.drop(from * batch).take(batch)))
     }
-    deleteFile(tests.folder + "/lunet.c")
+    if compiles { deleteFile(tests.folder + "/lunet.c") }
     deleteDirectory(tests.folder)
     print($"${cases.length - tests.failed}/${cases.length} passed")
     return Success(tests.failed == 0)

@@ -1,9 +1,13 @@
 // Lunet の本体。.ln を C に変換し、C コンパイラで実行ファイルにして動かします。Java を使いません。
 // 作り方と使い方は docs/NATIVE.md です
+import "lexer.ln"
 import "node.ln"
 import "program.ln"
 import "build.ln"
+import "machine.ln"
 import "testing.ln"
+import "repl.ln"
+import "format.ln"
 import "../stdlib/io.ln"
 import "../stdlib/files.ln"
 import "../stdlib/system.ln"
@@ -12,22 +16,30 @@ import "../stdlib/text.ln"
 val version = "0.1.0"
 val usage = [
     "Usage: lunet [options] <source.ln> [arguments...]",
+    "       lunet [--allow-files] [--allow-run]      (type a program line by line)",
     "       lunet --test [options] <source.ln | folder>...",
-    "Builds the program with a C compiler (clang, gcc or the one LUNET_CC names), runs it and removes it.",
+    "Runs the program. --compile and --native need a C compiler (clang, gcc or the one LUNET_CC names).",
     "Options:",
     "  --allow-files    let the program read and write files",
     "  --allow-run      let the program run other programs and read the environment",
     "  --check          report errors without running",
+    "  --format         lay out the files anew; with --check, only name those that would change",
+    "  --compile        build the program with the C compiler first; then it starts later and runs faster",
     "  --native <file>  build an executable instead of running",
-    "  --portable       with --native: for any processor of this kind, not just this one",
+    "  --portable       with --compile or --native: for any processor of this kind, not just this one",
     "  --emit-c <file>  write the C source instead of running",
     "  --test           run the programs and compare what they print with their //> and //! lines",
+    "  --machine <file> with --native or --emit-c: add this machine.c, as lunet itself has it",
     "  --runtime <file> where lunet.c is; otherwise next to this program",
     "  --version        print the version",
     "  --help           print this help"]
 
 class Options(var output: String, var c: String, var checks: Bool, var tests: Bool, var portable: Bool, var files: Bool,
         var programs: Bool, var runtime: String, var words: Array<String>) {
+    var machine = ""
+    var compiles = false
+    var formats = false
+
     fn leave(): Leave = Leave(this.files, this.programs)
 }
 
@@ -44,9 +56,12 @@ fn misused() {
 fn optionsOf(words: Array<String>): Options {
     val options = Options("", "", false, false, false, false, false, "", [])
     var at = 0
+    if words.length > 0 && words[0] == "--instructions" { stop("This lunet was built without --machine; use --compile") }
     while at < words.length && words[at].startsWith("--") {
         val word = words[at]
         if word == "--check" { options.checks = true }
+        else if word == "--format" { options.formats = true }
+        else if word == "--compile" { options.compiles = true }
         else if word == "--test" { options.tests = true }
         else if word == "--portable" { options.portable = true }
         else if word == "--allow-files" { options.files = true }
@@ -57,17 +72,26 @@ fn optionsOf(words: Array<String>): Options {
         } else if word == "--help" {
             print(usage.join("\n"))
             exit(0)
-        } else if at + 1 < words.length && ["--native", "--emit-c", "--runtime"].contains(word) {
+        } else if at + 1 < words.length && ["--native", "--emit-c", "--runtime", "--machine"].contains(word) {
             at += 1
             if word == "--native" { options.output = words[at] }
             else if word == "--emit-c" { options.c = words[at] }
+            else if word == "--machine" { options.machine = words[at] }
             else { options.runtime = words[at] }
         } else { misused() }
         at += 1
     }
     options.words = words.drop(at)
     val builds = options.output != "" || options.c != ""
+    if options.words.length == 0 && !options.tests && !options.checks && !options.formats && !builds {
+        converse(options.leave())
+        exit(0)
+    }
     if options.words.length == 0 || !options.tests && !options.words[0].endsWith(".ln") { misused() }
+    if options.formats {
+        if options.tests || builds || options.words.any((each) => !each.endsWith(".ln")) { misused() }
+        return options
+    }
     if (options.checks || builds) && options.words.length > 1 || options.tests && (options.checks || builds) { misused() }
     return options
 }
@@ -93,7 +117,12 @@ fn checked(source: String): Program = match programOf(source) {
 
 /** 実行時ライブラリも含めた C */
 fn wholeC(options: Options): Array<String> = match cOf(checked(options.words[0]), options.leave()) {
-    Success(parts) => parts[0].append(readLibrary(runtimePath(options.runtime))).concat(parts[1])
+    Success(parts) => {
+        val machine = options.machine
+        val header = if machine == "" then parts[0] else machineHeader()
+        val last = if machine == "" then [] as Array<String> else [readLibrary(machine)]
+        yield header.append(readLibrary(runtimePath(options.runtime))).concat(parts[1]).concat(last)
+    }
     Failure(message) => {
         stop(message)
         yield []
@@ -121,7 +150,25 @@ fn withExtension(name: String): String {
     return windows() && !parts[parts.length - 1].contains(".") ? name + ".exe" : name
 }
 
+/** 命令列を書き出し、この lunet をもう1つ動かして読ませます */
+fn interprets(options: Options): Int {
+    val lines = match instructionsOf(checked(options.words[0]), options.files, options.programs) {
+        Success(lines) => lines
+        Failure(message) => {
+            stop("Cannot run: " + message)
+            yield [] as Array<String>
+        }
+    }
+    val folder = temporaryDirectory()
+    writeLines(folder + "/program", lines)
+    val code = run([programPath(), "--instructions", folder + "/program"].concat(options.words.drop(1)))
+    deleteFile(folder + "/program")
+    deleteDirectory(folder)
+    return code
+}
+
 fn runs(options: Options): Int {
+    if !options.compiles { return interprets(options) }
     val c = wholeC(options)
     val folder = temporaryDirectory()
     val target = folder + "/program.exe"
@@ -136,9 +183,32 @@ fn runs(options: Options): Int {
     return code
 }
 
+/** 整形します。--check なら、書き換えずに、変わるファイルの名前を出します。どれも整っていれば true */
+fn formats(options: Options): Bool {
+    var tidy = true
+    for path in options.words {
+        if !fileExists(path) { stop("Cannot read source file: " + path) }
+        val text = readFile(path)
+        match tokenize(text) {
+            Success => { }
+            Failure(error) => stop($"${path}:${error.line}:${error.column}: ${error.message}")
+        }
+        val unix = text.split("\r\n").join("\n")
+        val result = formatted(unix)
+        if !sameTokens(unix, result) { stop("Cannot format without changing the program: " + path) }
+        if result == unix { continue }
+        print(path)
+        tidy = false
+        // 改行の形は、元のままにします
+        if !options.checks { writeFile(path, text.contains("\r\n") ? result.split("\n").join("\r\n") : result) }
+    }
+    return tidy || !options.checks
+}
+
 val options = optionsOf(args())
+if options.formats { exit(formats(options) ? 0 : 1) }
 if options.tests {
-    match testAll(options.words, options.leave(), runtimePath(options.runtime)) {
+    match testAll(options.words, options.leave(), options.compiles, options.compiles ? runtimePath(options.runtime) : "") {
         Success(good) => exit(good ? 0 : 1)
         Failure(message) => stop(message)
     }

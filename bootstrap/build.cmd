@@ -15,6 +15,6 @@ echo 1/2 bootstrap/lunet.c
 copy /y languages\Lunet.runtime\src\lunet\runtime\lunet.c bin\ >nul
 copy /y stdlib\*.ln bin\stdlib\ >nul
 echo 2/2 compiler/lunet.ln
-bin\first.exe --allow-files --allow-run --native bin/lunet.exe compiler/lunet.ln || exit /b 1
+bin\first.exe --allow-files --allow-run --machine compiler/machine.c --native bin/lunet.exe compiler/lunet.ln || exit /b 1
 del bin\first.exe
 echo bin\lunet.exe

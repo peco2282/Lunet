@@ -577,7 +577,6 @@ val m = match [] { A => 1 }
 //! mistakes-1.ln:14:36: A Result match has one Success and one Failure case
 //! mistakes-1.ln:15:9: A Result match needs Success and Failure
 //! mistakes-1.ln:16:19: Success binds one value
-//! mistakes-1.ln:17:19: Success binds one value
 //! mistakes-1.ln:19:27: Value of Success must be String, not Int
 //! mistakes-1.ln:20:40: Case Success must be Int, not String
 //! mistakes-1.ln:21:53: Write the type of e

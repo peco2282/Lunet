@@ -1,0 +1,24 @@
+// 値を使わない match のケースは、名前を省けます
+fn half(n: Int): Result<Int, String> = if n % 2 == 0 then Success(n / 2) else Failure("odd")
+for n in [3, 4] {
+    val good = match half(n) { Success => true, Failure => false }
+    val text = match half(n) {
+        Success(h) => h.toString()
+        Failure => "none"
+    }
+    match half(n) {
+        Success => print("even")
+        Failure(e) => print(e)
+    }
+    print($"${n} ${good} ${text}")
+}
+fn kind(n: Int): String {
+    val h = match half(n) { Success(h) => h, Failure => return "odd" }
+    return if h > 1 then "big" else "small"
+}
+print([1, 2, 4].map { kind(it) })
+//> odd
+//> 3 false none
+//> even
+//> 4 true 2
+//> [odd, small, big]

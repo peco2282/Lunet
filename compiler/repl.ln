@@ -1,0 +1,182 @@
+// 対話実行。入力した文を覚えておき、次の入力のたびに、初めから動かし直します（前の出力は見せません）。
+// 命令列のまま動かすので、C コンパイラは要りません
+import "node.ln"
+import "lexer.ln"
+import "program.ln"
+import "build.ln"
+import "machine.ln"
+import "../stdlib/files.ln"
+import "../stdlib/io.ln"
+import "../stdlib/system.ln"
+import "../stdlib/text.ln"
+
+private val file = "input"
+private val help = "Type a statement, a declaration or a value. Everything typed before runs again each time, without its output.\n" +
+    "  :list   show what is remembered\n  :undo   forget the last one\n  :clear  forget everything\n  :quit   leave"
+private val declaring = ["val", "var", "fn", "record", "class", "enum", "interface", "typealias", "abstract", "fun", "tailrec", "private", "native"]
+
+/** 宣言の名前。宣言でなければ "" */
+private fn declaredName(tokens: Array<Token>): String {
+    var at = 0
+    while at + 1 < tokens.length && tokens[at].kind == TokenKind.Name && declaring.contains(tokens[at].text) { at++ }
+    if at == 0 || tokens[at].kind != TokenKind.Name { return "" }
+    // 拡張関数は、型の名前だけでは決まりません
+    if at + 1 < tokens.length && tokens[at + 1].text == "." { return "" }
+    return tokens[at].text
+}
+
+/** 括弧や複数行の文字列が閉じていないので、続きの行が要るか */
+private fn unfinished(text: String): Bool = match tokenize(text) {
+    Success(tokens) => {
+        var open = 0
+        for token in tokens {
+            if token.kind != TokenKind.Symbol { continue }
+            if ["(", "[", "{"].contains(token.text) { open++ }
+            if [")", "]", "}"].contains(token.text) { open-- }
+        }
+        // 最後の1つは、終わりを表します
+        val last = tokens.length < 2 ? "" : tokens[tokens.length - 2].text
+        yield open > 0 || tokens.length > 2 && ["=", "=>", ","].contains(last)
+    }
+    Failure(error) => text.split("\"\"\"").length % 2 == 0
+}
+
+/** 覚えている入力。name は宣言の名前か "" */
+record Entry(text: String, name: String)
+
+class Session(val folder: String, val leave: Leave) {
+    var entries: Array<Entry> = []
+    var imports: Array<String> = []
+    /** 前の出力と新しい出力の間に入れる行 */
+    val mark: String = fromCodes([1], 0, 1)
+
+    /** entries の後ろに、区切りと text を続けたもの */
+    fn source(entries: Array<Entry>, text: String): String =
+        imports.concat(entries.map { it.text }).append("print(\"" + mark + "\")").append(text).join("\n")
+
+    fn compiled(entries: Array<Entry>, text: String): Result<Program, String> = programOf(file, source(entries, text))
+
+    /** 誤りの行を、新しい入力の中での行にします */
+    fn placed(message: String, entries: Array<Entry>, added: Int = 0): String {
+        val before = source(entries, "").split("\n").length - 1 + added
+        return message.split("\n").map((line) => {
+            val parts = line.split(file + ":")
+            if parts.length < 2 { return line }
+            val rest = parts[1].split(":")
+            val number = (rest[0].toIntOrNull() ?: 0) - before
+            return parts[0] + (number > 0 ? number.toString() : "(earlier)") + ":" + rest.drop(1).join(":") +
+                parts.drop(2).map { file + ":" + it }.join("")
+        }).join("\n")
+    }
+
+    /** 動かして、新しい出力だけを見せます。最後まで動けば true */
+    fn run(program: Program, entries: Array<Entry>, added: Int = 0): Bool {
+        val lines = match instructionsOf(program, leave.files, leave.programs) {
+            Success(lines) => lines
+            Failure(message) => {
+                print(message)
+                return false
+            }
+        }
+        val path = folder + "/program"
+        writeLines(path, lines)
+        val result = output([programPath(), "--instructions", path])
+        deleteFile(path)
+        val parts = result.text.split("\r\n").join("\n").split(mark + "\n")
+        val shown = parts.length > 1 ? parts.drop(1).join(mark + "\n").removeSuffix("\n") : ""
+        if shown != "" { print(shown) }
+        if result.errors != "" { print(placed(result.errors.split("\r\n").join("\n").removeSuffix("\n").removePrefix("Lunet: "), entries, added)) }
+        return result.code == 0
+    }
+
+    fn enter(text: String) {
+        if text.startsWith("import ") {
+            imports = imports.append(text)
+            match compiled(entries, "") {
+                Success => { }
+                Failure(message) => {
+                    imports = imports.take(imports.length - 1)
+                    print(message)
+                }
+            }
+            return
+        }
+        val name = match tokenize(text) { Success(tokens) => declaredName(tokens), Failure => "" }
+        // 同じ名前を宣言し直すと、前のものと入れ替えます
+        val kept = if name == "" then entries else entries.filter { it.name != name }
+        var problem = ""
+        if name == "" {
+            match compiled(entries, "print(\n" + text + "\n)") {
+                Success(program) => {
+                    // 呼び出しは、何かを変えるかもしれないので覚えておきます。Unit なら、見せる値はありません
+                    val calls = match compiled(entries, text) { Success => true, Failure => false }
+                    val unit = calls && match compiled(entries, "val answer: Unit = (" + text + "\n)") { Success => true, Failure => false }
+                    if !unit {
+                        if this.run(program, entries, 1) && calls { entries = entries.append(Entry(text, "")) }
+                        return
+                    }
+                }
+                Failure(message) => { problem = placed(message, entries, 1) }
+            }
+        }
+        match compiled(kept, text) {
+            Success(program) => { if this.run(program, kept) { entries = kept.append(Entry(text, name)) } }
+            Failure(message) => {
+                if name != "" && kept.length < entries.length && replace(text, name) { return }
+                // 値なのに文として読んだときは、値としての誤りのほうが役に立ちます
+                print(problem != "" && message.contains("a value on its own is not one") ? problem : placed(message, kept))
+            }
+        }
+    }
+
+    /** 後の入力が使っている宣言は、同じ場所で入れ替えます */
+    fn replace(text: String, name: String): Bool {
+        val changed = entries.map { it.name == name ? Entry(text, name) : it }
+        return match compiled(changed, "") {
+            Success(program) => {
+                if this.run(program, changed) { entries = changed }
+                yield true
+            }
+            Failure => false
+        }
+    }
+
+    /** 続けるなら true */
+    fn command(text: String): Bool {
+        match text {
+            ":quit", ":q" => return false
+            ":list" => { for line in imports.concat(entries.map { it.text }) { print(line) } }
+            ":undo" => { entries = entries.take(entries.length - 1) }
+            ":clear" => {
+                entries = []
+                imports = []
+            }
+            else => print(help)
+        }
+        return true
+    }
+}
+
+fn converse(leave: Leave) {
+    val session = Session(temporaryDirectory(), leave)
+    print("Lunet. :help for help, :quit to leave")
+    var text = ""
+    while true {
+        write(text == "" ? "> " : ". ")
+        if !hasLine() { break }
+        val line = readLine()
+        // 空の行で、閉じていない入力を終えます
+        val ends = text != "" && line.trim() == ""
+        text = text == "" ? line : text + "\n" + line
+        if text.trim() == "" {
+            text = ""
+            continue
+        }
+        if !ends && unfinished(text) { continue }
+        val whole = text.trim()
+        text = ""
+        if whole.startsWith(":") { if !session.command(whole) { break } }
+        else { session.enter(whole) }
+    }
+    deleteDirectory(session.folder)
+}

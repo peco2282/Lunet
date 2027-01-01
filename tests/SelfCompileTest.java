@@ -70,22 +70,22 @@ public final class SelfCompileTest {
 
             // without leave
             Path closed = Files.writeString(folder.resolve("closed.ln"), "native fn run(command: Array<String>): Int = \"system.run\"\nprint(run([\"x\"]))");
-            expect(1, "Lunet: Running programs is off; build with --allow-run\n  at closed.ln:2:7\n", run(self, closed.toString()));
+            expect(1, "Lunet: Running programs is off; build with --allow-run\n  at closed.ln:2:7\n", run(self, "--compile", closed.toString()));
             expect(1, "Lunet: Running programs is off; run with --allow-run\n  at closed.ln:2:7\n", java("--vm", closed.toString()));
             expect(1, "Lunet: Running programs is off; run with --allow-run\n  at closed.ln:2:7\n", java(closed.toString()));
             Path leaving = Files.writeString(folder.resolve("leaving.ln"), "native fn exit(code: Int): Bool = \"system.exit\"\nnative fn run(command: Array<String>): Int = \"system.run\"\n"
                     + "print(run([\"no-such-program-here\"]))\nif true { defer { print(1) }\nexit(3) }");
             for (String mode : List.of("--vm", "--allow-run")) expect(3, "-1\n", java("--allow-run", mode, leaving.toString()));
-            expect(3, "-1\n", run(self, "--allow-run", leaving.toString()));
+            expect(3, "-1\n", run(self, "--compile", "--allow-run", leaving.toString()));
 
             // what it says about mistakes
             Path wrong = Files.writeString(folder.resolve("wrong.ln"), "val a: Int = true\nval b: String = 1");
             expect(1, "Lunet: wrong.ln:1:14: Value of 'a' must be Int, not Bool\nwrong.ln:2:17: Value of 'b' must be String, not Int\n", run(self, wrong.toString()));
             expect(1, "Lunet: wrong.ln:1:14: Value of 'a' must be Int, not Bool\nwrong.ln:2:17: Value of 'b' must be String, not Int\n", run(self, "--check", wrong.toString()));
             Path unknown = Files.writeString(folder.resolve("unknown.ln"), "native fn f(): Int = \"no.such\"\nprint(f())");
-            expect(1, "Lunet: Unknown native function: no.such\n", run(self, unknown.toString()));
+            expect(1, "Lunet: Unknown native function: no.such\n", run(self, "--compile", unknown.toString()));
             expect(0, "", run(self, "--check", source.toString()));
-            Result usage = run(self);
+            Result usage = run(self, "--check");
             if (usage.status != 2 || !usage.text.startsWith("Usage: lunet")) throw new AssertionError(usage.toString());
             for (String[] mixed : new String[][] {{"--test"}, {"--check", source.toString(), "x"}, {"--test", "--check", "x"}, {"--no-such", source.toString()}}) {
                 List<String> command = new ArrayList<>(List.of(self));
@@ -147,7 +147,7 @@ public final class SelfCompileTest {
             Path bad = Files.writeString(folder.resolve("bad.ln"), "import \"" + library + "/system.ln\"\nimport \"" + library + "/files.ln\"\n" + call);
             Result java = java("--allow-files", "--allow-run", bad.toString());
             if (java.status != 1) throw new AssertionError(call + "\n" + java.text);
-            expect(1, java.text, run(self, "--allow-files", "--allow-run", bad.toString()));
+            expect(1, java.text, run(self, "--compile", "--allow-files", "--allow-run", bad.toString()));
         }
     }
 
@@ -157,12 +157,12 @@ public final class SelfCompileTest {
                 + "//---\nprint(1)\nprint(1 / 0)\n//> 1\n//! Division by zero\n//!   at good.ln:2:9\n");
         Files.writeString(tests.resolve("helper.ln"), "fn twice(n: Int): Int = n * 2");
         Files.writeString(tests.resolve("only_test.ln"), "assert(1 + 1 == 2)\nprint(\"anything\")");
-        expect(0, "4/4 passed\n", run(self, "--test", tests.toString()));
+        expect(0, "4/4 passed\n", run(self, "--test", "--compile", tests.toString()));
         Path bad = Files.writeString(folder.resolve("bad.ln"), "print(1) //> 2\n//---\nassert(false)\n//---\nprint(1) //> 1\n//! never\n//---\nprint(1) //> 1\n//> 2\n");
         expect(1, "FAILED " + bad + ":1: line 1\n    expected: 2\n    actual:   1\nFAILED " + bad + ":3: ends with 1\n    Assertion failed\n      at bad.ln:1:1\nFAILED " + bad
-                + ":5: error line 1\n    expected: never\n    actual:   (nothing)\nFAILED " + bad + ":8: line 2\n    expected: 2\n    actual:   (nothing)\n0/4 passed\n", run(self, "--test", bad.toString()));
+                + ":5: error line 1\n    expected: never\n    actual:   (nothing)\nFAILED " + bad + ":8: line 2\n    expected: 2\n    actual:   (nothing)\n0/4 passed\n", run(self, "--test", "--compile", bad.toString()));
         Path none = Files.writeString(folder.resolve("nothing.ln"), "");
-        expect(1, "Lunet: No tests; a test has //> or //! lines, or is in a file named *_test.ln\n", run(self, "--test", none.toString()));
+        expect(1, "Lunet: No tests; a test has //> or //! lines, or is in a file named *_test.ln\n", run(self, "--test", "--compile", none.toString()));
     }
 
     private record Result(int status, String text) {}

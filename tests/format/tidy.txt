@@ -1,0 +1,26 @@
+fn f(a: Int, b: Int = 2): Int {
+    if a<b && b>0 { return -1 }
+    else if a == b { return a - b }
+    val s = """
+   keep
+     this
+  """.trim()
+    return a * -b + (a - b)
+}
+
+/**
+ * doc
+ */
+class C<T>(val x: T) {
+    fn get(): T = x
+}
+val xs = [1, 2,
+    3]
+val y = xs.map { it * 2 }
+    .filter((v) => v>2)
+match f(1, 2) {
+    1 => print("x")
+    else =>
+        print('a')
+}
+print(xs[.., 0] ?: 0) // tail

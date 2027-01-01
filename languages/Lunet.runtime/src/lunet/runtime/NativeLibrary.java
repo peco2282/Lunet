@@ -294,6 +294,11 @@ public final class NativeLibrary {
                     }
                 }),
                 function("io.readLine", List.of(), STRING, a -> text(readLine(input))),
+                function("io.write", List.of(STRING), BOOL, a -> {
+                    System.out.print(s(a, 0));
+                    System.out.flush();
+                    return new Value.BoolValue(true);
+                }),
                 function("io.writeError", List.of(STRING), BOOL, a -> {
                     System.out.flush();
                     System.err.println(s(a, 0));

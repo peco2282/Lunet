@@ -1,0 +1,258 @@
+// 整形。行の分け方は変えずに、字下げと、字の間の空白をそろえます。
+// 空白で意味の変わるところ（`?`、`[`、`(`、`<`、単項の `-` の前）は、書いてあるままにします
+import "lexer.ln"
+import "../stdlib/text.ln"
+
+private enum Sort { Word, Number, Text, Symbol, Comment }
+
+/** space は、同じ行の前の字との間の空白の数。line は行の番号で、0 から数えます */
+private record Piece(text: String, sort: Sort, line: Int, space: Int)
+
+private val symbols = ["..<", "**=", "??=", "...", "==", "!=", "<=", ">=", "&&", "||", "=>", "->", "+=", "-=", "*=", "/=", "%=",
+    "?.", "?:", "::", "|>", "..", "**", "++", "--"].map((each) => codes(each))
+
+/** いつも両側を空ける記号 */
+private val spaced = ["==", "!=", "<=", ">=", "&&", "||", "=>", "->", "=", "+=", "-=", "*=", "/=", "%=", "**=", "??=", "?:", "|>",
+    "..", "..<", "+", "*", "/", "%", "**"]
+/** 行の終わりか始まりにあれば、式が続いている記号 */
+private val joining = ["==", "!=", "<=", ">=", "&&", "||", "=", "+=", "-=", "*=", "/=", "%=", "**=", "??=", "?:", "|>", "..", "..<",
+    "+", "*", "/", "%", "**", "-", "?", ":", "."]
+private val openers = ["(", "[", "{"]
+private val closers = [")", "]", "}"]
+
+private fn isWord(c: Int): Bool = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c > 127
+
+private class Scanner(val code: Array<Int>) {
+    var at = 0
+
+    fn peek(ahead: Int = 0): Int = if at + ahead < code.length then code[at + ahead] else 0
+
+    fn sees(wanted: Array<Int>): Bool {
+        for i, c in wanted { if peek(i) != c { return false } }
+        return true
+    }
+
+    /** 文字列の終わりの後ろへ進みます。中の `${ … }` には、また文字列があるかもしれません */
+    fn skipText(template: Bool) {
+        val long = peek() == '"' && peek(1) == '"' && peek(2) == '"'
+        val quote = peek()
+        at += long ? 3 : 1
+        while at < code.length {
+            val c = peek()
+            if c == '\\' { at += 2 }
+            else if template && c == '$' && peek(1) == '{' {
+                at += 2
+                skipBraces()
+            } else if long && sees([quote, quote, quote]) {
+                at += 3
+                return
+            } else if !long && c == quote {
+                at += 1
+                return
+            } else { at += 1 }
+        }
+    }
+
+    fn skipBraces() {
+        var depth = 1
+        while at < code.length && depth > 0 {
+            val c = peek()
+            if c == '"' || c == '\'' { skipText(at > 0 && code[at - 1] == '$') }
+            else {
+                if c == '{' { depth++ }
+                if c == '}' { depth-- }
+                at += 1
+            }
+        }
+    }
+
+    fn pieces(): Array<Piece> {
+        var result: Array<Piece> = []
+        var line = 0
+        var space = 0
+        while at < code.length {
+            val c = peek()
+            if c == '\n' {
+                line += 1
+                space = 0
+                at += 1
+                continue
+            }
+            if c == ' ' || c == '\t' || c == '\r' || c == 65279 {
+                space += 1
+                at += 1
+                continue
+            }
+            val start = at
+            var sort = Sort.Symbol
+            if c == '/' && peek(1) == '/' {
+                sort = Sort.Comment
+                while at < code.length && peek() != '\n' { at += 1 }
+            } else if c == '/' && peek(1) == '*' {
+                sort = Sort.Comment
+                at += 2
+                while at < code.length && !(peek() == '*' && peek(1) == '/') { at += 1 }
+                at += 2
+            } else if c == '"' || c == '\'' || c == '$' && peek(1) == '"' {
+                sort = Sort.Text
+                if c == '$' { at += 1 }
+                skipText(c == '$')
+            } else if isWord(c) {
+                sort = if c >= '0' && c <= '9' then Sort.Number else Sort.Word
+                while isWord(peek()) { at += 1 }
+                // 小数。`1 .. 2` や `xs.0` ではなく、数字の続く点だけです
+                if sort == Sort.Number && peek() == '.' && peek(1) >= '0' && peek(1) <= '9' {
+                    at += 1
+                    while isWord(peek()) { at += 1 }
+                }
+                val hex = code[start] == '0' && start + 1 < at && (code[start + 1] == 'x' || code[start + 1] == 'X')
+                if !hex && sort == Sort.Number && (code[at - 1] == 'e' || code[at - 1] == 'E') && (peek() == '-' || peek() == '+') {
+                    at += 1
+                    while isWord(peek()) { at += 1 }
+                }
+            } else {
+                val long = symbols.find((each) => sees(each))
+                at += if long == null then 1 else long.length
+            }
+            val end = [at, code.length].min()
+            var text = fromCodes(code, start, end)
+            if sort == Sort.Comment { text = trimmedLines(text) }
+            result = result.append(Piece(text, sort, line, space))
+            line += (code[start ..< end]).count((each) => each == '\n')
+            space = 0
+        }
+        return result
+    }
+}
+
+private fn trimmedLines(text: String): String = text.split("\n").map((line) => ("|" + line).trim().drop(1)).join("\n")
+
+/** 値の終わりになる字か。次の `-` は、引き算です */
+private fn endsValue(piece: Piece): Bool =
+    if piece.sort == Sort.Symbol then closers.contains(piece.text) || piece.text == "?" && piece.space == 0
+    else !["return", "in", "is", "then", "else", "yield", "step", "match", "if", "while"].contains(piece.text)
+
+/** 同じ行の2つの字の間の空白。before は left の前の字 */
+private fn gap(before: Piece?, left: Piece, right: Piece): Int {
+    val kept = [right.space, 1].min()
+    if right.sort == Sort.Comment { return [right.space, 1].max() }
+    if left.sort == Sort.Comment { return kept }
+    val a = left.sort == Sort.Symbol ? left.text : ""
+    val b = right.sort == Sort.Symbol ? right.text : ""
+    if [",", ";", ")", "]"].contains(b) || a == "(" || a == "[" { return 0 }
+    if a == "," || a == ";" { return 1 }
+    if a == "{" && b == "}" { return kept }
+    if a == "{" || b == "}" || b == "{" { return 1 }
+    if [".", "?."].contains(b) || [".", "?.", "::"].contains(a) { return 0 }
+    // `operator fn +(…)` のように、記号が名前になっているところ
+    if before != null && before.text == "fn" || left.text == "fn" && b != "(" { return left.text == "fn" ? 1 : kept }
+    if spaced.contains(a) || spaced.contains(b) { return 1 }
+    if a == "-" { return before == null ? kept : endsValue(before) ? 1 : 0 }
+    if b == "-" && endsValue(left) { return 1 }
+    if a == ":" { return 1 }
+    return kept
+}
+
+/** 開いている括弧。中の行の字下げと、`{` かどうか */
+private record Level(indent: Int, brace: Bool)
+
+private fn isOpener(piece: Piece): Bool = piece.sort == Sort.Symbol && openers.contains(piece.text)
+private fn isCloser(piece: Piece): Bool = piece.sort == Sort.Symbol && closers.contains(piece.text)
+/** 前に空白のない `?` は、失敗を呼び出し元へ返す印なので、続きません */
+private fn joins(piece: Piece): Bool =
+    piece.sort == Sort.Symbol && joining.contains(piece.text) && (piece.text != "?" || piece.space > 0)
+private fn isLogic(piece: Piece): Bool = piece.sort == Sort.Symbol && (piece.text == "&&" || piece.text == "||")
+
+/** 前の行の式の続きか。previous は前の行の最後の字 */
+private fn continues(previous: Piece, first: Piece, next: Piece?): Bool {
+    if first.sort == Sort.Comment || previous.sort == Sort.Symbol && [";", ","].contains(previous.text) { return false }
+    if joins(previous) || previous.sort == Sort.Symbol && previous.text == "=>" { return true }
+    if first.sort == Sort.Word && first.text == "then" { return true }
+    if first.sort == Sort.Word && first.text == "else" { return previous.text != "}" && (next == null || next.text != "=>") }
+    return joins(first) && first.text != "-" || first.sort == Sort.Symbol && first.text == "?."
+}
+
+fn formatted(text: String): String {
+    val pieces = Scanner(codes(text.split("\r\n").join("\n"))).pieces()
+    var lines: Array<String> = []
+    var levels: Array<Level> = []
+    /** コメントでない、最後の字 */
+    var previous: Piece? = null
+    /** 前の行で開いた括弧が残っているか */
+    var opened = false
+    /** 前の行の終わり */
+    var ended = 0
+    /** 前の行の終わりにコメントがあるか。その下に並べたコメントは、位置を変えません */
+    var remarked = false
+    var at = 0
+    while at < pieces.length {
+        val first = pieces[at]
+        // 空の行は、続けて1つまで残します
+        if at > 0 && first.line > ended + 1 { lines = lines.append("") }
+        // 行の始めの閉じ括弧は、開いた行にそろえます
+        var depth = levels.length
+        var closing = at
+        while closing < pieces.length && pieces[closing].line == first.line && isCloser(pieces[closing]) && depth > 0 {
+            depth -= 1
+            closing += 1
+        }
+        val base = if depth < levels.length then levels[depth].indent - 4
+            else if depth == 0 then 0 else levels[depth - 1].indent
+        // 括弧の中では、もう字下げしてあるので、続きの行も同じところから始めます
+        val next = if at + 1 < pieces.length then pieces[at + 1] else null
+        val known = previous
+        val further = depth == levels.length && !opened && known != null && (depth == 0 || levels[depth - 1].brace) &&
+            continues(known, first, next)
+        // 条件が続く行で開いた `{` の中は、条件の始まりから数えます
+        val condition = further && known != null && (isLogic(known) || isLogic(first))
+        val usual = base + (further ? 4 : 0)
+        // 引数や条件の続きの行は、中の文と見分けやすいように、もう1段下げてあってもかまいません
+        val inside = condition || depth == levels.length && depth > 0 && !levels[depth - 1].brace
+        val beside = remarked && first.sort == Sort.Comment && first.space > base
+        val indent = if beside || inside && first.space == usual + 4 then first.space else usual
+        // 前の行で開いた括弧を閉じた後は、それを開いた行から数えます
+        var origin = indent
+        var lowest = levels.length
+        var line = ""
+        ended = first.line
+        val start = at
+        while at < pieces.length && pieces[at].line == ended {
+            val piece = pieces[at]
+            val shown = if piece.sort == Sort.Comment then aligned(piece.text, indent) else piece.text
+            line = at == start ? " ".repeat(indent) + shown
+                : line + " ".repeat(gap(at - 2 >= start ? pieces[at - 2] : null, pieces[at - 1], piece)) + shown
+            if isOpener(piece) {
+                levels = levels.append(Level((condition && piece.text == "{" ? base : origin) + 4, piece.text == "{"))
+            } else if isCloser(piece) && levels.length > 0 {
+                if levels.length <= lowest {
+                    origin = levels[levels.length - 1].indent - 4
+                    lowest = levels.length - 1
+                }
+                levels = levels.take(levels.length - 1)
+            }
+            if piece.sort != Sort.Comment { previous = piece }
+            ended += piece.text.split("\n").length - 1
+            at += 1
+        }
+        remarked = beside || at > start + 1 && pieces[at - 1].sort == Sort.Comment
+        opened = if first.sort == Sort.Comment then opened else levels.length > lowest
+        lines = lines.append(line)
+    }
+    return lines.length == 0 ? "" : lines.join("\n") + "\n"
+}
+
+/** 複数行のコメントの `*` を、初めの行にそろえます */
+private fn aligned(text: String, indent: Int): String =
+    text.split("\n").mapIndexed((i, line) => i > 0 && line.trim().startsWith("*") ? " ".repeat(indent + 1) + line.trim() : line).join("\n")
+
+/** 整形しても、字句が変わっていないか。変わるなら、整形の誤りなので書き換えません */
+fn sameTokens(first: String, second: String): Bool {
+    val a = match tokenize(first) { Success(tokens) => tokens, Failure => return false }
+    val b = match tokenize(second) { Success(tokens) => tokens, Failure => return false }
+    if a.length != b.length { return false }
+    for i in 0 ..< a.length {
+        if a[i].kind != b[i].kind || a[i].text != b[i].text || a[i].newline != b[i].newline { return false }
+        if ["?", "[", "(", "<", "{"].contains(a[i].text) && i > 0 && !["(", "[", "{", ","].contains(a[i - 1].text) && a[i].space != b[i].space && a[i].space { return false }
+    }
+    return true
+}

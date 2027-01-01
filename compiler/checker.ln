@@ -25,7 +25,6 @@ fn wrong(node: Node, message: String): Result<Nothing, SourceError> =
 fn argumentCount(name: String, expected: Int, actual: Int): String =
     $"Wrong argument count for '${name}': expected ${expected}, got ${actual}"
 
-
 /** 構文解析と型検査。先頭が path のファイルです。text があれば、path のファイルの代わりに使います */
 fn checkedProgram(path: String, text: String? = null): Result<Array<Node>, String> {
     val files = parseProgram(path, text)?
@@ -1176,6 +1175,8 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         var handlers: Array<Node> = []
         var waiting: Array<Node> = []
         for each in (if nameOf(cases[0]) == "Success" then cases else cases.reversed()) {
+            // 値を使わないケースは、名前を省けます
+            if !each.has(Role.Bindings) { attach(each, Role.Bindings, nodeAt(Kind.Parameter, each.line, each.column).named("?")) }
             val bindings = each.children(Role.Bindings)
             if bindings.length != 1 { return wrong(each, nameOf(each) + " binds one value") }
             this.resultBinding(each, bindings[0], type)?

@@ -84,7 +84,14 @@ typedef struct {
     /* the same number for all instantiations of a record or an enum entry */
     int32_t identity;
 } TypeInfo;
+#ifdef LUNET_MACHINE
+/* bin/lunet can also run an instruction list (compiler/machine.c), which brings types and places of its own. */
+static const TypeInfo HOST_TYPES[];
+static const TypeInfo *types_now = HOST_TYPES;
+#define TYPES types_now
+#else
 static const TypeInfo TYPES[];
+#endif
 
 static Obj NULL_ = {T_NULL}, UNIT_ = {T_UNIT}, TRUE_ = {T_BOOL}, FALSE_ = {T_BOOL};
 #define NOTHING (&NULL_)
@@ -120,7 +127,13 @@ typedef struct Frame {
 #define RESUME(frame) _longjmp((frame)->state, 1)
 #endif
 
+#ifdef LUNET_MACHINE
+static const char *const HOST_PLACES[];
+static const char *const *places_now = HOST_PLACES;
+#define PLACES places_now
+#else
 static const char *const PLACES[];
+#endif
 /* where the program is, set before anything outside the generated code that may fail */
 static LOCAL int place;
 static LOCAL Frame *frames;
@@ -2876,6 +2889,11 @@ static V nat_io_readLine(void) {
     return &new_string(b->p, b->length, -1)->h;
 }
 static V nat_io_args(void);
+static V nat_io_write(V part) {
+    String *s = string(part);
+    LOCKED(output_lock, (write_out(s->p, (size_t) s->length), flush_now()));
+    return &TRUE_;
+}
 static V nat_io_writeError(V message) {
     flush();
     String *s = string(message);
@@ -2885,7 +2903,12 @@ static V nat_io_writeError(V message) {
 }
 
 static int allow_files;
-static void file_access(void) { if (!allow_files) fail("File access is off; build with --allow-files"); }
+#ifdef LUNET_MACHINE
+#define LEAVE "run"
+#else
+#define LEAVE "build"
+#endif
+static void file_access(void) { if (!allow_files) fail("File access is off; " LEAVE " with --allow-files"); }
 COLD __attribute__((noreturn)) static void file_failed(const char *message, V path) { fail_with(message, S(path)); }
 /* Whether this can be the name of a file, as Java sees it. Windows itself would drop a space at the end of a name,
    and read `a:b` as a part of the file a. */
@@ -3524,7 +3547,7 @@ static int start_program(Array *words, Channel *files, Child *child) {
 static int32_t exit_code(int status) { return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status); }
 #endif
 static V nat_system_run(V command) {
-    if (!allow_run) fail("Running programs is off; build with --allow-run");
+    if (!allow_run) fail("Running programs is off; " LEAVE " with --allow-run");
     Array *words = command_of(command);
     flush();
     Child child;
@@ -3645,7 +3668,7 @@ static int processors(void) {
 }
 /* Runs the programs, `together` of them at a time, and gives the exit code, the output and the errors of each. */
 static V nat_system_capture(V commands, V inputs, V together, V seconds) {
-    if (!allow_run) fail("Running programs is off; build with --allow-run");
+    if (!allow_run) fail("Running programs is off; " LEAVE " with --allow-run");
     Array *all = array(commands), *given = array(inputs);
     if (given->size != 0 && given->size != all->size) fail("capture needs one input for each command");
     for (int64_t i = 0; i < all->size; i++) command_of(element(all, i));
@@ -3710,7 +3733,7 @@ static V nat_system_capture(V commands, V inputs, V together, V seconds) {
     return &results->h;
 }
 static V nat_system_env(V name) {
-    if (!allow_run) fail("The environment is off; build with --allow-run");
+    if (!allow_run) fail("The environment is off; " LEAVE " with --allow-run");
 #ifdef _WIN32
     wchar_t *key = wide(string(name), NULL);
     DWORD room = GetEnvironmentVariableW(key, NULL, 0);
@@ -3781,6 +3804,15 @@ int main(int count, char **values) {
     pthread_join(thread, NULL);
     return 0;
 }
+#endif
+
+#ifdef LUNET_MACHINE
+#undef TYPES
+#undef PLACES
+#define TYPES HOST_TYPES
+#define PLACES HOST_PLACES
+#define mark_globals host_globals
+#define program host_program
 #endif
 
 /* ---- the program ---- */

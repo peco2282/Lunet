@@ -2120,16 +2120,16 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     }
 
     fn callNamed(token: Token, function: Node): Result<Node, SourceError> {
-            val call = node(Kind.FunctionCall, token).to(function)
-            if this.at("<") {
-                this.typeArguments(call)?
-                call.kind = Kind.GenericFunctionCall
-            }
-            val lambda = this.lambdaFollows()
-            if !this.at("(") && !lambda { return fail(token, "Call '" + token.text + "' with (), or refer to it with ::") }
-            if !lambda { this.arguments(call, true)? }
-            if this.lambdaFollows() { call.add(Role.Arguments, this.trailingLambda()?) }
-            return Success(call)
+        val call = node(Kind.FunctionCall, token).to(function)
+        if this.at("<") {
+            this.typeArguments(call)?
+            call.kind = Kind.GenericFunctionCall
+        }
+        val lambda = this.lambdaFollows()
+        if !this.at("(") && !lambda { return fail(token, "Call '" + token.text + "' with (), or refer to it with ::") }
+        if !lambda { this.arguments(call, true)? }
+        if this.lambdaFollows() { call.add(Role.Arguments, this.trailingLambda()?) }
+        return Success(call)
     }
 
     /** 型の名前で始まる値。生成、列挙子、関数型インターフェースのラムダ */

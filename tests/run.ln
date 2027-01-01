@@ -21,7 +21,9 @@ fn report(name: String, good: Bool, told: String) {
     }
 }
 
-fn testing(folder: String): Array<String> = [lunet, "--test", "--runtime", runtime, folder]
+/** C にして調べるときは compiles */
+fn testing(folder: String, compiles: Bool): Array<String> =
+    [lunet, "--test", "--runtime", runtime].concat(compiles ? ["--compile"] : []).append(folder)
 
 fn saved(folder: String, result: Output) {
     report(folder + ": " + result.text.trim().split("\n").reversed()[0].trim(), result.code == 0, result.text + result.errors)
@@ -56,16 +58,51 @@ fn generations(first: String, folder: String) {
         written.map((each) => each.errors).join("") + "Run bootstrap/build again if the compiler changed")
 }
 
+/** 対話実行に入力を渡して、答えを比べます */
+fn conversation() {
+    val typed = ["val x = 5", "x + 1", "fn sq(n: Int) = n * n", "sq(x)", "x + \"a\"", "class C(var n: Int) {", "fn inc(): Int { n++", "return n }", "}",
+        "val c = C(1)", "c.inc()", "c.inc()", "c.n", "print(\"once\")", "1 / 0", "y", "val x = 7", "sq(x)", ":undo", ":list", ":quit"]
+    val wanted = ["Lunet. :help for help, :quit to leave", "6", "25", "1:1: Left side of + must be String, not Int", "2", "3", "3", "once",
+        "Division by zero", "  at 1:3", "1:1: Unknown variable: y", "49", "val x = 7", "fn sq(n: Int) = n * n", "sq(x)", "class C(var n: Int) {",
+        "fn inc(): Int { n++", "return n }", "}", "val c = C(1)", "c.inc()", "c.inc()", "print(\"once\")"]
+    val result = output([lunet], typed.join("\n") + "\n")
+    // 案内の `> ` と `. ` を除きます
+    val lines = plain(result.text).split("\n").map((line) => {
+        var rest = line
+        while rest.startsWith("> ") || rest.startsWith(". ") { rest = rest[2 ..< rest.length()] }
+        return rest
+    }).filter((line) => line != "")
+    report("conversation", result.code == 0 && lines.join("\n") == wanted.join("\n"), result.text + result.errors)
+}
+
+fn layout(folder: String) {
+    val sources = collect as Array<String> {
+        for each in ["compiler", "stdlib", "examples"] {
+            for name in listFiles(each) { if name.endsWith(".ln") { yield each + "/" + name } }
+        }
+    }
+    val tidy = output([lunet, "--format", "--check"].concat(sources))
+    report("layout of the sources", tidy.code == 0, tidy.text + tidy.errors)
+    val file = folder + "/untidy.ln"
+    writeFile(file, readFile("tests/format/untidy.txt"))
+    val result = output([lunet, "--format", file])
+    report("--format", result.code == 0 && plain(readFile(file)) == plain(readFile("tests/format/tidy.txt")), readFile(file) + result.errors)
+}
+
+// 命令列のまま動かすほうは、数秒で終わります
+for name in ["tests/conformance", "tests/samples"] { saved(name + " (interpreted)", output(testing(name, false))) }
 val folder = temporaryDirectory()
+conversation()
+layout(folder)
 val first = folder + "/first.exe"
 // 時間のかかるものを同時に動かします。1つ目のほかは、ほとんど CPU を1つしか使いません
-val slow = outputs([testing("tests/conformance"), bootstrap(first)])
+val slow = outputs([testing("tests/conformance", true), bootstrap(first)])
 saved("tests/conformance", slow[0])
 report("bootstrap/lunet.c", slow[1].code == 0, slow[1].errors)
 if slow[1].code == 0 { generations(first, folder) }
 for name in listFiles(folder) { deleteFile(folder + "/" + name) }
 deleteDirectory(folder)
 examples()
-saved("tests/samples", output(testing("tests/samples")))
+saved("tests/samples", output(testing("tests/samples", true)))
 print(failures == 0 ? "All passed" : $"${failures} failed")
 exit(failures == 0 ? 0 : 1)

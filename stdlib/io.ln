@@ -2,6 +2,8 @@
 
 native fn hasLine(): Bool = "io.hasLine"
 native fn readLine(): String = "io.readLine"
+/** 改行を付けずに書きます。入力を待つ前の案内に使います */
+native fn write(text: String): Bool = "io.write"
 /** 1行をエラー出力に書きます */
 native fn printError(message: String): Bool = "io.writeError"
 native fn args(): Array<String> = "io.args"

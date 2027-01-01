@@ -13,6 +13,6 @@ $compiler -std=gnu11 -O1 -ffp-contract=off -fno-math-errno -w bootstrap/lunet.c 
 cp languages/Lunet.runtime/src/lunet/runtime/lunet.c bin/
 cp stdlib/*.ln bin/stdlib/
 echo "2/2 compiler/lunet.ln"
-bin/first --allow-files --allow-run --native bin/lunet compiler/lunet.ln
+bin/first --allow-files --allow-run --machine compiler/machine.c --native bin/lunet compiler/lunet.ln
 rm bin/first
 echo "bin/lunet"

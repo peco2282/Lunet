@@ -1908,7 +1908,13 @@ final class SourceBinder {
         List<SourceNode> handlers = new ArrayList<>(), waiting = new ArrayList<>();
         for (String name : List.of("Success", "Failure")) {
             SourceNode matchCase = cases.get(name);
-            if (matchCase.children("bindings").size() != 1) throw error(matchCase, name + " binds one value");
+            if (matchCase.children("bindings").size() > 1) throw error(matchCase, name + " binds one value");
+            if (matchCase.child("bindings") == null) {
+                // the case does not use the value
+                SourceNode unused = made("Parameter", matchCase).with("name", "?");
+                matchCase.add("bindings", unused);
+                parents.put(unused, matchCase);
+            }
             SourceNode parameter = resultBinding(matchCase, type);
             SourceNode value = matchCase.node("value");
             SourceNode handler = new SourceNode("FunctionDeclaration").with("name", name);

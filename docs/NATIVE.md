@@ -124,18 +124,39 @@ LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 
 | 指定 | 動作 |
 | --- | --- |
-| （なし） | 一時フォルダに実行ファイルを作って動かし、終わったら消す。ソースの後ろはプログラムの引数 |
+| （なし） | すぐに動かす。Cコンパイラは要らない。ソースの後ろはプログラムの引数 |
+| ソースも書かない | [対話実行](TEXT_SYNTAX.md#対話実行) |
+| `--compile` | 一時フォルダに実行ファイルを作って動かし、終わったら消す |
+| `--format` | [整形](TEXT_SYNTAX.md#整形)する |
 | `--check` | エラーだけを調べる |
 | `--native <出力>` | 実行ファイルを作る |
 | `--emit-c <出力.c>` | Cのソースを書き出す |
 | `--test` | 期待する出力と比べる（[書き方](TEXT_SYNTAX.md#テスト)） |
 | `--portable` `--allow-files` `--allow-run` `--version` `--help` | Java版と同じ |
 | `--runtime <lunet.c>` | 実行時ライブラリの場所 |
+| `--machine <machine.c>` | `lunet`自身を作るときに、命令列を動かす部分を加える |
 
 - 実行時ライブラリの`lunet.c`は、実行ファイルと同じフォルダ、なければ作業フォルダの`languages/Lunet.runtime/src/lunet/runtime/`から読みます。
-- 構文木の実行、`--vm`、`.lnc`、`--max-steps`、`--time`はありません。実行にもCコンパイラが要ります。
-- 毎回Cコンパイラを通すので、小さいプログラムでも起動に0.5秒ほどかかります。何度も動かすものは`--native`で作っておきます。
+- 構文木の実行、`--vm`、`.lnc`、`--max-steps`、`--time`はありません。
+- そのまま動かすと、小さいプログラムは0.1秒ほどで始まります。長い計算は`--compile`か`--native`のほうが速く、`--compile`は始まるまでに0.5秒ほどかかります。
 - 自分自身（約9,000行）のコンパイルは約9秒で、そのほとんどがCコンパイラの時間です。
+
+### Cコンパイラを使わずに動かす
+
+`lunet`は、`.ln`を命令列（[BYTECODE.md](BYTECODE.md)）にして一時ファイルに書き、自分をもう1つ動かして読ませます。動かす部分は`compiler/machine.c`、書き出す部分は`compiler/machine.ln`です。演算、配列、文字列、ごみ集め、`async`は、実行ファイルと同じ`lunet.c`の関数を使うので、結果もエラーの位置も同じです。
+
+- レジスタは整数、小数、参照の3つに分かれています。命令は、次の命令の場所へ直接飛ぶ形で動きます。
+- 実行時の関数を呼ぶ命令は、`program.ln`の`helperTable`と`natives.ln`の`signatures`から作ります。どちらかに加えれば、こちらにも入ります。命令や、`c.ln`の`Writer.site`が書く関数を新しくしたら、`machine.c`にも加えます。
+- 動かす部分が入るのは`bin/lunet`だけです。`bootstrap/lunet.c`から作る1つ目の`lunet`では、`--compile`が要ります。
+- プログラムの`programPath()`は、そのまま動かしているときは`lunet`の場所です。
+
+速さの目安（このPCで2回ずつ。起動を含む）:
+
+| 内容 | そのまま | 実行ファイル |
+| --- | ---: | ---: |
+| `fib(37)`の再帰 | 1.45秒 | 0.22〜0.31秒 |
+| 小数の繰り返し2億回と、200万までのふるい | 1.27秒 | 0.50〜0.57秒 |
+| `Map<Int, Int>`へ100万件の追加と検索 | 0.34〜0.36秒 | 0.26〜0.32秒 |
 
 ### Javaを使わずに確かめる
 
@@ -147,7 +168,8 @@ LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 
 - `bootstrap/lunet.c`から作った`lunet`と`bin/lunet`が、今のコンパイラを1バイトも違わないCにすること。
 - `examples/`の出力が`tests/expected/`と同じこと。
-- `tests/samples/`と`tests/conformance/`が期待どおりに動くこと。
+- `tests/samples/`と`tests/conformance/`が、そのまま動かしても、Cにしても、期待どおりに動くこと。
+- 対話実行と整形の結果。`compiler/`、`stdlib/`、`examples/`が整形済みであること。
 
 `tests/conformance/`は、Javaのテストで使っているプログラム（正しいものと、間違いのあるもの）に、構文木で実行した結果を書き足したものです。手で直さず、Java版の結果から作り直します。`tests/ConformanceTest.java`は、保存したものが今の結果と同じかを調べ、`--update`を渡すと書き直します。import、入力、時間に頼るものや、実行の上限で終わるものは含みません。
 
@@ -185,7 +207,7 @@ Java版の時間には、JVMの起動と準備が含まれます。
 | 型検査 | `checker.ln`（メンバーは`members.ln`、型の規則は`types.ln`、推論は`inference.ln`、絞り込みは`narrowing.ln`） | `CheckerRuntimeTest` | `check.ln` |
 | 命令列 | `instructions.ln`（命令の表は`program.ln`、標準関数の型は`natives.ln`） | `CompilerRuntimeTest`（Cと一緒に比べる） | |
 | Cの出力 | `c.ln` | `CompilerRuntimeTest` | `emit.ln` |
-| コマンド | `lunet.ln`（Cコンパイラを呼ぶところは`build.ln`、`--test`は`testing.ln`） | `SelfCompileTest` | |
+| コマンド | `lunet.ln`（Cコンパイラを呼ぶところは`build.ln`、`--test`は`testing.ln`、対話実行は`repl.ln`、整形は`format.ln`） | `SelfCompileTest` | |
 
 - 比べる対象は、ほかのテストのプログラム、リポジトリの`.ln`、`tests/samples/`、ランダムに壊したり語を置き換えたりしたソースです。Java版のエラーの文、ノードの種類、命令、補助関数が、（`.ln`からは出ないものを除き）すべて比較に出ることも確かめます。
 - `SelfCompileTest`は、Java版が作った`lunet.ln`のCと、それをコンパイルした実行ファイルが作った`lunet.ln`のCが、1バイトも違わないことを確かめます。つまり、何世代作り直しても同じものになります。
@@ -203,7 +225,7 @@ Java版の時間には、JVMの起動と準備が含まれます。
 3. **自分自身でコンパイルする。** Windowsで済みです。
 4. **Java版なしで使えるようにする。** Windowsで済みです。作る（`bootstrap/`）、実行する、テストする（`--test`、`tests/run.ln`）ことが、Cコンパイラだけでできます。
 5. **Java版を手放す。** まだJava版が要るのは次の3つです。どれも要らないと決めたら消せますが、それまでは、文法の変更を2か所に書く手間が残ります。
-   - Cコンパイラのない環境での実行（構文木、`--vm`、`.lnc`）と、保存済みMPSモデルの実行。
+   - 保存済みMPSモデルと`.lnc`の実行、`--max-steps`。Cコンパイラのない環境での`.ln`の実行は、`bin/lunet`だけでできるようになりました。
    - `tests/conformance/`の期待する結果を作ること。手放した後は、新しい結果を手で書くか、確かめてから保存します。
    - 壊したソースを何千件も作って、2つの実装の結果を比べるテスト。片方だけになると、この見つけ方はできません。
 6. **（必要なら）Cコンパイラからも離れる。** 機械語を直接出すと、最適化も自分で持つことになります。速さを優先するなら、CコンパイラかLLVMを使い続けるほうが現実的です。

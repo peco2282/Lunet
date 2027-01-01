@@ -482,6 +482,7 @@ tailrec fn gcd(a: Int, b: Int): Int = if b == 0 then a else gcd(b, a % b)
 native fn hasLine(): Bool = "io.hasLine"        // まだ入力があるか
 native fn readLine(): String = "io.readLine"    // 1行読む（改行は含まない）
 native fn args(): Array<String> = "io.args"     // ファイル名の後ろに書いた引数
+native fn write(text: String): Bool = "io.write"                 // 改行を付けずに書く
 native fn printError(message: String): Bool = "io.writeError"   // 1行をエラー出力に書く
 ```
 
@@ -604,6 +605,38 @@ bin\lunet --test sums.ln
 - `--allow-files`と`--allow-run`は、テストするプログラムへの許可です。
 - 失敗があれば、場所と最初に違う行を表示して、終了コード1で終わります。
 
+## 対話実行
+
+Javaを使わない`lunet`（[作り方](NATIVE.md#javaを使わずに作る)）をソースなしで動かすと、1行ずつ試せます。
+
+```text
+> val xs = [1, 2, 3]
+> xs * 2
+[2, 4, 6]
+> fn sq(n: Int) = n * n
+> sq(7)
+49
+```
+
+- 値はそのまま見せます。文と宣言は覚えます。括弧が閉じていなければ、続きの行を待ちます（空の行で終わります）。
+- 同じ名前を宣言し直すと、前のものと入れ替えます。
+- `:list`は覚えているもの、`:undo`は最後の1つを忘れる、`:clear`はすべて忘れる、`:quit`は終わりです。
+- 入力のたびに、覚えているものを初めから動かし直します。時間のかかる計算、乱数、時刻、ファイルへの書き込みを覚えさせると、毎回もう一度動きます。エラーになった入力は覚えません。
+- 入力した行から標準入力は読めません。ファイルやほかのプログラムを使うときは、`lunet --allow-files --allow-run`で始めます。
+
+## 整形
+
+```powershell
+.\bin\lunet.exe --format examples/numbers.ln
+```
+
+ファイルを書き換えて、変わったものの名前を出します。いくつでも渡せます。`--check`も付けると、書き換えずに、整っていないものの名前だけを出します（あれば終了コードは1）。
+
+- 字下げ（4文字）、字の間の空白、続いた空の行をそろえます。行の分け方は変えません。
+- `<`と`>`、`?`と`[`と`(`の前の空白は、意味に関わるので、書いてあるままにします。
+- 引数や条件の続きの行は、もう1段深くても直しません。行末のコメントの下に並べたコメントも動かしません。
+- 字句に誤りのあるファイルは整形しません。
+
 ## ファイルを分ける
 
 ```
@@ -656,7 +689,7 @@ val m = Mapper<Int> { (x) => x * 3 }
 - `p.copy(y = 9)`は、一部のフィールドを変えたレコードを作ります（`with`と同じ結果）。
 - `typealias Table<T> = Array<Array<T>>`で、型に別の名前を付けられます。元の型と区別はしません。
 - 型パラメータには`out`、`in`、上限`T: A & B`を付けられます。上限が型パラメータなら（`<T: Named, U: T>`）、その上限のメンバーも使えます。
-- `match`は列挙子をすべて書くか、`else`が必要です。`Result`は`Success(v)`と`Failure(e)`で分けます。結果の型が決まらない場合は`match s as Int { … }`と書きます。
+- `match`は列挙子をすべて書くか、`else`が必要です。`Result`は`Success(v)`と`Failure(e)`で分けます。値を使わなければ`Success =>`のように名前を省けます。結果の型が決まらない場合は`match s as Int { … }`と書きます。
 
 ### 演算子
 

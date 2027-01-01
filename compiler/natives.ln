@@ -46,6 +46,7 @@ val signatures = [
     "io.hasLine(): Bool",
     "io.readLine(): String",
     "io.args(): Array<String>",
+    "io.write(String): Bool",
     "io.writeError(String): Bool",
     "io.readFile(String): String",
     "io.writeFile(String, String): Bool",

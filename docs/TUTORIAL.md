@@ -16,6 +16,12 @@ python languages/Lunet.runtime/build_cli.py
 .\languages\Lunet.runtime\dist\lunet.cmd hello.ln
 ```
 
+Javaの代わりに、Cコンパイラで[`bin/lunet`を作る](NATIVE.md#javaを使わずに作る)こともできます。作った後はCコンパイラも要りません。ソースを書かずに動かすと、1行ずつ試せます（[対話実行](TEXT_SYNTAX.md#対話実行)）。
+
+```powershell
+.\bin\lunet.exe hello.ln
+```
+
 ## 2. 値と型
 
 ```

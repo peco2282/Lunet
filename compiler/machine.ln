@@ -1,0 +1,110 @@
+// C コンパイラを使わない実行。命令列を文字で書き出し、lunet 自身に組み込んだ machine.c が読んで動かします。
+// 命令ごとの処理は machine.c に、実行時の関数を呼ぶところは下の machineHeader が作ります
+import "c.ln"
+import "natives.ln"
+import "node.ln"
+import "program.ln"
+import "../stdlib/map.ln"
+import "../stdlib/text.ln"
+
+private fn operationName(op: Op): String = op.toString().split(".").reversed()[0]
+
+/** 実行時の関数を1つ呼ぶところ。レジスタの番号は c[2] から、結果、引数の順です */
+private fn helperCase(number: Int): String {
+    val name = helperName(number)
+    val params = paramsOf(number)
+    val first = resultKind(number) == 'V' ? 2 : 3
+    var words: Array<String> = []
+    for i, kind in params { words = words.append($"${bankName(bankOf(kind))}[c[${first + i}]]") }
+    if placed.contains(name) { words = words.append("place") }
+    val result = first == 2 ? "" : bankName(bankOf(resultKind(number))) + "[c[2]] = "
+    return $"H_${name}: " + (safe.contains(name) ? "" : "HERE; ") + $"${result}rt_${name}(${words.join(", ")}); NEXT(${first + params.length});"
+}
+
+/** lunet.c の前に置く行。machine.c は、lunet.c とコンパイラの後に続きます */
+fn machineHeader(): Array<String> {
+    val names = operations.map((op) => operationName(op))
+    val symbols = signatures.map((each) => each.split("(")[0])
+    return ["#define LUNET_THREADS", "#define LUNET_POLLED polled", "#define LUNET_MACHINE", "static int polled;",
+        "#define OPERATIONS " + names.map((name) => $"OP_${name}, ").join(""),
+        "#define LABELS_OF_OPERATIONS " + names.map((name) => $"&&L_${name}, ").join(""),
+        "#define LABELS_OF_HELPERS " + helperNames.map((name) => "&&H_" + name).join(", "),
+        "#define HELPERS " + (0 ..< helperNames.length).map((i) => helperCase(i)).join(" "),
+        "#define NATIVES " + signatures.mapIndexed((i, each) =>
+            $"{\"${symbols[i]}\", ${parameterCount(each)}, (void *) nat_${symbols[i].split(".").join("_")}}, ").join("")]
+}
+
+private fn parameterCount(signature: String): Int =
+    if signature.contains("()") then 0 else signature.split("): ")[0].split(", ").length
+
+/** 長さの分かる文字列 */
+private fn word(text: String): String = $"${utf8(text).length}:${text}"
+
+private fn listed(numbers: Array<Int>): String = numbers.length == 0 ? "" : " " + numbers.join(" ")
+
+/** machine.c が読む形。順番は read_program と同じです */
+fn instructionsOf(program: Program, files: Bool, runs: Bool): Result<Array<String>, String> {
+    val writer = Writer(program, [], emptyMap<String, Int>(), null)
+    var lines = [$"${files ? 1 : 0} ${runs ? 1 : 0} ${program.calls(["poll"]) ? 1 : 0}", program.strings.length.toString()]
+    for text in program.strings { lines = lines.append($"${text.length()} ${word(text)}") }
+    lines = lines.append(program.numbers.length.toString())
+    for each in program.numbers { lines = lines.append(word(each.toString())) }
+    lines = lines.append(program.globals.length.toString())
+    for i, kind in program.globals { lines = lines.append($"${kind} ${word(program.globalNames[i])}") }
+    lines = lines.append(program.types.length.toString())
+    for type in program.types {
+        lines = lines.append($"${word(type.name)} ${sortNumber(type.sort)} ${type.tag} ${type.arity} ${type.body} " +
+            $"${type.identity()} ${word(kindsText(type.fields))}")
+    }
+    lines = lines.append(program.selectors.length.toString())
+    for number, selector in program.selectors {
+        var known: Array<Int> = []
+        for type in program.types {
+            val body = type.method(number)
+            if body >= 0 { known = known.append(type.id).append(body) }
+        }
+        lines = lines.append($"${selector.result} ${known.length / 2}" + listed(known))
+    }
+    lines = lines.append(program.tests.length.toString())
+    for test in program.tests { lines = lines.append(testWords(program, test)) }
+    lines = lines.append(program.sites.length.toString())
+    for site in program.sites {
+        // C に書く呼び出しを、名前と引数に分けます
+        val call = writer.site(site, site.roles.mapIndexed((i, role) => "$" + i.toString()))
+        val parts = call.split("(")
+        if parts.length == 2 {
+            lines = lines.append(([parts[0]].concat(parts[1].removeSuffix(")").split(", "))).map((each) => word(each)).join(" "))
+        }
+    }
+    lines = lines.append(program.natives.length.toString())
+    for name in program.natives { lines = lines.append(word(name)) }
+    lines = lines.append(program.functions.length.toString())
+    var starts: Array<String> = []
+    for number, function in program.functions {
+        val reader = FunctionWriter(writer, number, function, [], [], [], [], [], [], 0)
+        reader.read()
+        var changes: Array<Int> = []
+        var last = -1
+        for i, step in reader.steps {
+            if reader.places[i] != last { changes = changes.append(step.pc).append(reader.place(i)) }
+            last = reader.places[i]
+        }
+        lines = lines.append($"${function.result} " + word(function.params.map((kind) => bankName(bankOf(kind))).join("")) +
+            $" ${function.ints} ${function.doubles} ${function.refs} ${function.code.length}" + listed(function.code) +
+            $" ${changes.length / 2}" + listed(changes) + $" ${function.handlers.length / 4}" + listed(function.handlers))
+        starts = starts.append($"${reader.steps.length + 1}" + listed(reader.steps.map((step) => step.pc)) + " -1")
+    }
+    lines = lines.concat(starts).append(writer.places.size().toString())
+    for place in writer.places.keys { lines = lines.append(word(place)) }
+    val failure = writer.failure
+    return if failure == null then Success(lines) else Failure(failure)
+}
+
+/** 種類、失敗側の検査の番号、宣言に属する型の並び、内側があるかどうか */
+private fn testWords(program: Program, test: Test): String {
+    val types = if test.kind == 'N' then program.types.filter((type) => type.belongs.contains(test.declaration)).map((type) => type.id)
+        else [] as Array<Int>
+    val inner = test.inner
+    return $"${test.kind} ${test.declaration} ${types.length}" + listed(types) +
+        (inner == null ? " 0" : " 1 " + testWords(program, inner))
+}
