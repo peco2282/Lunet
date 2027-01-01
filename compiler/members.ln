@@ -170,6 +170,7 @@ fn fieldCall(checker: Checker, node: Node, receiver: Node, field: Node, scope: S
 fn methodCall(checker: Checker, node: Node, owner: Node, method: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
     node.kind = node.safe ? Kind.SafeMethodCall : Kind.MethodCall
     node.target = method
+    checker.resultOf(method, node)?
     val name = nameOf(method)
     val parameters = method.children(Role.Params)
     val arguments = node.children(Role.Arguments)

@@ -1586,3 +1586,84 @@ fn f(n: Int?): Array<Int> = collect as Array<Int> { if n == null { yield 1 }
   yield n + 1 }
 val z = match E.A { A => { val g = () => { yield 1 }
   yield 2 }, B => 3 }
+---
+for i in 0 ..< 5 step 0 { }
+for i in [1] step 2 { }
+for i in 0 ..< 5 step 1.5 { }
+for i, x in [] { }
+for i, x in 3 { }
+for i, x in 0 ..< "a" { print(x + "a") }
+for i: String, x in [1] { }
+for i, x: String in [1] { }
+for i, x in ["a"] { print(i + x) }
+val by = 2
+for i in 0 ..< 5 step by { print(i + "a") }
+for i in 0 ..< 5 step by step 2 { }
+---
+for i, i in [1] { }
+for i, x in [1, 2] { i = 3 }
+for i, in [1] { }
+for i in 0 ..< 3 step { }
+print(2 **)
+---
+print(2 ** 0.5)
+print("a" ** 2)
+print([1.0] ** [1])
+print(["a"] ** 2)
+print(1 ** [1.0])
+print([1, 2] ** 2.0)
+---
+fn f(n: Int) = if n == 0 then 1 else n * f(n - 1)
+---
+fn f(n: Int) = g(n)
+fn g(n: Int) = f(n)
+print(f(1))
+---
+fn a() = null
+fn c() = Success(1)
+fn b() = []
+print(b() + 1)
+---
+fn b() = []
+---
+fn c() = Success(1)
+---
+fn d(r: Result<Int, String>) = r? + 1
+fn e(x: Int?) = x ?: return 1
+---
+fn f(x: Int) = x + "a"
+print(f(1))
+val y = f(2) + 1
+val g = ::f
+print("a" * 2)
+---
+record R(x: Int) { fn f() = this.f() }
+---
+record R(x: Int) { fn f() = this.x + 1.5
+  fn g() = this.f() }
+print(R(1).f())
+---
+class B<out T>(val v: T) { fn f() = this.v
+  fn g() = (x: T) => 1
+  fn h() = (k: (T) -> Int) => 1 }
+---
+interface I { fn a(): Int }
+class C() implements I { override fn a() = 1 }
+record D(x: Int) { fn x2() = this.x * 2
+  fn x2() = 3 }
+---
+fn f(x: Int)
+fn g(x: Int) = { 1 }
+---
+val a = f()
+fn f() = a + 1
+val b = [1].map((x) => x + "a")
+fn g() = b.length
+print(g())
+---
+val b = [1].map((x) => x + 1)
+var c = b.length
+fn g() = [1].map((x) => { c = "a"
+  return x })
+c = "b"
+print(b.length + "a")

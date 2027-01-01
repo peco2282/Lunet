@@ -25,7 +25,7 @@ val operatorKinds = [Kind.LogicalBinaryExpression, Kind.LogicalBinaryExpression,
     Kind.ElvisExpression, Kind.RangeExpression, Kind.RangeExpression, Kind.BinaryExpression, Kind.BinaryExpression,
     Kind.StringConcatenation, Kind.BinaryExpression, Kind.BinaryExpression, Kind.BinaryExpression]
 /** 後ろに値が来ない記号。`x?` の後がこれなら、条件式ではなく失敗の伝播です */
-val tryEnds = [")", "]", "{", "}", ",", ";", ":", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
+val tryEnds = [")", "]", "{", "}", ",", ";", ":", ".", "?.", "+", "*", "**", "/", "%", "==", "!=", "<", "<=", ">", ">=",
     "&&", "||", "&", "|", "?:", "|>", "concat", "then", "else"]
 
 /** 改行の後でも前の行の続きになる演算子。文がこれで始まることはありません */
@@ -501,20 +501,40 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         return Success(statement.add(Role.Condition, this.expression()?))
     }
 
+    /** `for x in xs`、何回目かも受け取る `for i, x in xs`、`for i in a ..< b step s` */
     fn forStatement(): Result<Node, SourceError> {
         val keyword = this.advance()
-        val name = this.name()?
-        val variable = node(Kind.VariableDeclaration, name).named(name.text)
-        if this.accept(":") { variable.add(Role.TypeAnnotation, this.type()?) }
+        val first = this.name()?
+        var name = first
+        var variable = this.loopVariable(name)?
+        var index: Node? = null
+        if this.accept(",") {
+            index = variable
+            name = this.name()?
+            variable = this.loopVariable(name)?
+        }
         this.expectWord("in")?
         val statement = node(Kind.ForStatement, keyword).add(Role.Variable, variable).add(Role.Iterable, this.expression()?)
+        if index != null { statement.add(Role.Index, index) }
+        // `step` が言語の言葉になるのはここだけです
+        if this.at("step") {
+            this.advance()
+            statement.add(Role.Step, this.expression()?)
+        }
         this.openScope()
+        if index != null { this.declare(first, index)? }
         this.declare(name, variable)?
         this.loops += 1
         statement.add(Role.Body, this.block()?)
         this.loops -= 1
         this.closeScope()
         return Success(statement)
+    }
+
+    fn loopVariable(name: Token): Result<Node, SourceError> {
+        val variable = node(Kind.VariableDeclaration, name).named(name.text)
+        if this.accept(":") { variable.add(Role.TypeAnnotation, this.type()?) }
+        return Success(variable)
     }
 
     fn block(): Result<Node, SourceError> {
@@ -640,13 +660,13 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             if symbol.kind != TokenKind.String { return fail(symbol, "A native function names its symbol in quotes") }
             function.value = symbol.text
         } else {
-            // `: T`。省けるのは、何も返さずブロックを持つ関数だけです
+            // `: T`。何も返さずブロックを持つ関数と、型検査が型を決める `= 値` の関数では省けます
             val next = this.peek()
             if this.accept(":") {
                 function.add(Role.ReturnType, this.type()?)
             } else if next.reads("{") {
                 function.add(Role.ReturnType, node(Kind.UnitType, next))
-            } else {
+            } else if !next.reads("=") && !next.reads("=>") {
                 return fail(next, "Expected ':' and a result type, or a block")
             }
             this.body(function)?
@@ -738,7 +758,10 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             this.typeParameters(method)?
             this.openScope()
             this.parameters(method, Role.Params, false)?
-            method.add(Role.ReturnType, if this.accept(":") then this.type()? else node(Kind.UnitType, name))
+            if this.accept(":") { method.add(Role.ReturnType, this.type()?) }
+            else if overrides || isAbstract || (!this.at("=") && !this.at("=>")) {
+                method.add(Role.ReturnType, node(Kind.UnitType, name))
+            }
             val bodiless = !this.at("{") && !this.at("=") && !this.at("=>")
             if isAbstract || (bodiless && inInterface) {
                 if !bodiless { return fail(name, "An abstract method has no body") }
@@ -925,6 +948,15 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             result.add(Role.ResultType, this.type()?)
         } else {
             result = this.postfix(true)?
+            val power = this.peek()
+            if this.at("**") && this.sameLine(power) {
+                // 前の `-` より強く、右からまとまります
+                this.advance()
+                val base = result
+                result = node(Kind.BinaryExpression, power).add(Role.Left, base).add(Role.Right, this.unary()?)
+                result.operator = "**"
+                result.broadcast = true
+            }
         }
         this.nesting -= 1
         return Success(result)

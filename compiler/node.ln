@@ -40,7 +40,7 @@ enum Role {
     Arguments, Array, BaseType, Bindings, Body, Branches, Cases, Condition, DefaultValue, ElementType, Elements,
     ElseBody, ElseValue, End, Entries, Expression, ExpressionBody, FailureHandler, FalseValue, Fields, Function,
     Implementation, Index, Initial, Interfaces, Iterable, Left, Methods, Operand, Other, ParameterTypes, Params, Parts,
-    Receiver, ResultType, ReturnType, Right, Start, Statements, Subject, SuccessHandler, SuperType, Target, TrueValue,
+    Receiver, ResultType, ReturnType, Right, Start, Statements, Step, Subject, SuccessHandler, SuperType, Target, TrueValue,
     Type, TypeAnnotation, TypeArguments, TypeParameters, Updates, UpperBound, Value, Variable
 }
 
@@ -91,6 +91,8 @@ class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, va
         this.groups = this.groups.filter((group) => group.role != role)
         return this.add(role, child)
     }
+
+    fn remove(role: Role) { this.groups = this.groups.filter((group) => group.role != role) }
 
     fn addAll(role: Role, children: Array<Node>): Node {
         for child in children { this.add(role, child) }

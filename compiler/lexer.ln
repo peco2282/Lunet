@@ -14,7 +14,7 @@ record Token(kind: TokenKind, text: String, line: Int, column: Int, newline: Boo
 record SourceError(line: Int, column: Int, message: String)
 
 val symbols = codes("(){}[],:;=<>+-*/%!?.&|")
-val pairs = ["?.", "?:", "=>", "->", "|>", "::", "..", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%="]
+val pairs = ["?.", "?:", "=>", "->", "|>", "::", "..", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "**"]
 /** `\` の後の文字と、それが表す文字 */
 val escapes = codes("ntr\"\\$")
 val escaped = codes("\n\t\r\"\\$")

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -49,14 +50,24 @@ final class SourceBinder {
                         || "RecordDeclaration".equals(statement.kind())) declarations.add((SourceNode) statement);
             }
         }
+        for (SourceNode file : files) {
+            for (Node statement : file.children("statements")) binder.sources.put(statement, file.property("source"));
+        }
         // inside generic code a type parameter stands for itself
         binder.root.bindTypes(typeParameters);
         binder.declarations(declarations);
         // statements cannot be checked against broken declarations
         binder.stop();
         for (SourceNode file : files) {
+            for (Node statement : file.children("statements")) {
+                if (untyped(statement)) binder.infer((SourceNode) statement);
+            }
+        }
+        for (SourceNode file : files) {
             binder.file = file.property("source");
-            for (Node statement : file.children("statements")) binder.check((SourceNode) statement, binder.root);
+            for (Node statement : file.children("statements")) {
+                if (!variable(statement) || binder.inferred.add(statement)) binder.check((SourceNode) statement, binder.root);
+            }
         }
         binder.stop();
     }
@@ -83,11 +94,86 @@ final class SourceBinder {
             returnType = outerReturn;
             yieldType = outerYield;
             generic = outerGeneric;
-            // a type that could not be told is usually a consequence of an earlier mistake
-            String message = String.valueOf(problem.getMessage());
-            if (!errors.isEmpty() && (message.contains("Cannot tell") || message.contains("Nothing here tells"))) return;
-            report(file, problem);
+            mistake(problem);
         }
+    }
+
+    private void mistake(RuntimeError problem) {
+        // a type that could not be told is usually a consequence of an earlier mistake
+        String message = String.valueOf(problem.getMessage());
+        if (!errors.isEmpty() && (message.contains("Cannot tell") || message.contains("Nothing here tells"))) return;
+        report(file, problem);
+    }
+
+    // ---- result types that are not written ----
+
+    /** The file of each declaration. */
+    private final Map<Node, String> sources = new IdentityHashMap<>();
+    /**
+     * The functions whose bodies were checked, or are being checked, to find the type of their results, and the
+     * variables of files, which such a function may need before their turn comes.
+     */
+    private final Set<Node> inferred = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /** Whether the function being checked has no result type yet; `answers` tells a lambda in it apart. */
+    private boolean finding;
+
+    /** `fn f(x: Int) = x + 1`: the parser only accepts this for a function with a value as its body. */
+    private static boolean untyped(Node node) {
+        return Set.of("FunctionDeclaration", "MethodDeclaration").contains(node.kind()) && node.child("returnType") == null;
+    }
+
+    private static boolean variable(Node node) {
+        return Set.of("VariableDeclaration", "MutableVariableDeclaration").contains(node.kind());
+    }
+
+    /** Checks the function, which adds the type of its result, or a variable of a file. A mistake in it is reported here. */
+    private void infer(SourceNode function) {
+        if (!inferred.add(function)) return;
+        Node outerReturn = returnType, outerYield = yieldType;
+        boolean outerGeneric = generic, outerFinding = finding;
+        List<SourceNode> outerAnswers = answers, outerYielded = yielded;
+        String outerFile = file;
+        boolean method = function.kind.equals("MethodDeclaration");
+        Node owner = method ? parents.get(function) : function;
+        file = sources.get(owner);
+        generic = method && !owner.children("typeParameters").isEmpty();
+        finding = !variable(function);
+        answers = null;
+        yielded = null;
+        try {
+            if (finding) checkFunction(function, root);
+            else statement(function, root);
+        } catch (RuntimeError problem) {
+            mistake(problem);
+        }
+        returnType = outerReturn;
+        yieldType = outerYield;
+        generic = outerGeneric;
+        answers = outerAnswers;
+        yielded = outerYielded;
+        file = outerFile;
+        finding = outerFinding;
+    }
+
+    /** Checks a variable of a file before its turn if it does not say its type. */
+    private void valueOf(Node declaration) {
+        if (variable(declaration) && sources.containsKey(declaration) && declaration.child("typeAnnotation") == null) {
+            infer((SourceNode) declaration);
+        }
+    }
+
+    /** Finds the result type of the function that the node uses, or the type of the variable. */
+    private void resultOf(Node function, Node use) {
+        valueOf(function);
+        if (!untyped(function)) return;
+        boolean within = inferred.contains(function);
+        infer((SourceNode) function);
+        if (function.child("returnType") != null) return;
+        String name = "'" + function.property("name") + "'";
+        // after an earlier mistake nobody needs to hear that the type is not known
+        throw error(use, within && errors.isEmpty() ? "Write the result type of " + name + "; finding it needs the type itself"
+                : "Cannot tell the result type of " + name);
     }
 
     private void index(Node node, Node parent, int nesting, Map<Node, Node> typeParameters) {
@@ -115,6 +201,20 @@ final class SourceBinder {
                 report(parents.get(declaration).property("source"), problem);
             }
         }
+        // the rules for declarations do not depend on a result type that is not written, except for variance
+        List<SourceNode> open = new ArrayList<>();
+        for (SourceNode declaration : declarations) {
+            for (Node method : declaration.children("methods")) if (untyped(method)) open.add((SourceNode) method);
+        }
+        for (SourceNode method : open) method.add("returnType", new SourceNode("UnitType"));
+        validate(declarations);
+        for (SourceNode method : open) method.children.remove("returnType");
+        if (open.isEmpty() || !errors.isEmpty()) return;
+        for (SourceNode method : open) infer(method);
+        if (errors.isEmpty()) validate(declarations);
+    }
+
+    private void validate(List<SourceNode> declarations) {
         Set<Node> all = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         all.addAll(declarations);
         for (SourceNode declaration : declarations) {
@@ -185,7 +285,8 @@ final class SourceBinder {
             case "AssertStatement" -> condition(node.node("condition"), "assert", env);
             case "ReturnStatement" -> {
                 SourceNode value = node.node("value");
-                if (returnType == null && answers != null) answer(value, env);
+                if (finding && answers == null) throw error(node, "Write the result type of a function that uses return");
+                if (returnType == null) answer(value, env);
                 else require(value, returnType, expression(value, returnType, env), "Return value");
             }
             case "YieldStatement" -> {
@@ -293,6 +394,7 @@ final class SourceBinder {
 
     private Node propagated(SourceNode node, Node operand, Environment env) {
         if (operand != null && !"ResultType".equals(operand.kind())) throw error(node, "? needs a Result, not " + name(operand));
+        if (finding && answers == null) throw error(node, "Write the result type of a function that uses ?");
         if (returnType != null && !"ResultType".equals(returnType.kind())) {
             throw error(node, "? needs a function returning Result");
         }
@@ -422,7 +524,135 @@ final class SourceBinder {
         else require(value, type, expression(value, type, env), "Value of field '" + name + "'");
     }
 
+    /**
+     * `for i, x in xs` and `for i in a ..< b step s` become a loop that counts the rounds from 0. The values that it
+     * needs are kept in variables before it, whose name no program can use.
+     */
+    private void countedFor(SourceNode node, Environment env) {
+        SourceNode iterable = node.node("iterable"), index = node.node("index"), step = node.node("step");
+        SourceNode variable = node.node("variable"), body = node.node("body");
+        List<SourceNode> before = new ArrayList<>();
+        SourceNode count;
+        Function<SourceNode, SourceNode> item;
+        if (iterable.kind.equals("RangeExpression")) {
+            boolean closed = iterable.property("operator") != null;
+            requireKind(iterable.node("start"), "IntType", "Int", "Start of a range", env);
+            requireKind(iterable.node("end"), "IntType", "Int", "End of a range", env);
+            if (step != null) requireKind(step, "IntType", "Int", "step", env);
+            Integer size = step == null ? Integer.valueOf(1) : constant(step);
+            if (size != null && size == 0) throw error(step, "step must not be 0");
+            SourceNode at = step == null ? iterable : step;
+            SourceNode start = kept("?start", iterable.node("start"), before), end = kept("?end", iterable.node("end"), before);
+            SourceNode by = size == null ? kept("?step", step, before) : null;
+            Supplier<SourceNode> each = () -> by == null ? number(size, at) : use(by, at);
+            if (size != null) count = rounds(start, end, closed, size > 0, each, number(0, at), at);
+            else {
+                // dividing by the step finds out that it is 0
+                count = choice(binary("ComparisonExpression", ">", use(by, at), number(0, at), at),
+                        rounds(start, end, closed, true, each, number(0, at), at),
+                        rounds(start, end, closed, false, each, binary("BinaryExpression", "/", number(0, at), use(by, at), at), at), at);
+            }
+            item = round -> binary("BinaryExpression", "+", use(start, at),
+                    size != null && size == 1 ? round : binary("BinaryExpression", "*", round, each.get(), at), at);
+        } else {
+            if (step != null) throw error(iterable, "step needs a range such as 0 ..< n");
+            Node type = widen(expression(iterable, null, env));
+            if (type == null) throw error(iterable, "Cannot tell the type of this value; add a type annotation");
+            if (type.kind().equals("IntRangeType")) iterable = rangeAsArray(iterable, iterable);
+            else if (type.kind().equals("StringType")) iterable = characters(iterable);
+            else if (!isArray(type)) throw error(iterable, "for needs an array or a range, not " + name(type));
+            SourceNode all = kept("?items", iterable, before), at = iterable;
+            count = made("Member", at).with("name", "length");
+            place(count, "receiver", use(all, at));
+            item = round -> {
+                SourceNode result = made("ArrayAccess", at);
+                place(result, "array", use(all, at));
+                place(result, "index", round);
+                return result;
+            };
+        }
+        SourceNode round = index != null ? index : made("VariableDeclaration", variable).with("name", "?");
+        place(variable, "value", item.apply(use(round, variable)));
+        SourceNode range = made("RangeExpression", iterable), loop = made("ForStatement", node), inner = made("Block", body);
+        place(range, "start", number(0, iterable));
+        place(range, "end", count);
+        place(loop, "variable", round);
+        place(loop, "iterable", range);
+        place(inner, "statements", variable);
+        place(inner, "statements", body);
+        place(loop, "body", inner);
+        node.kind = "Block";
+        node.children.clear();
+        for (SourceNode each : before) place(node, "statements", each);
+        place(node, "statements", loop);
+        forStatement(loop, env);
+    }
+
+    /** How often a loop from start to end runs; `none` stands where it does not run at all. */
+    private SourceNode rounds(SourceNode start, SourceNode end, boolean closed, boolean up, Supplier<SourceNode> step,
+            SourceNode none, SourceNode at) {
+        SourceNode first = use(up ? start : end, at), last = use(up ? end : start, at);
+        SourceNode distance = binary("BinaryExpression", "-", use(end, at), use(start, at), at);
+        if (!closed) distance = binary("BinaryExpression", up ? "-" : "+", distance, number(1, at), at);
+        SourceNode more = binary("BinaryExpression", "/", distance, step.get(), at);
+        return choice(binary("ComparisonExpression", closed ? "<=" : "<", first, last, at),
+                binary("BinaryExpression", "+", more, number(1, at), at), none, at);
+    }
+
+    /** The value of a literal such as 2 or -2, or null. */
+    private static Integer constant(SourceNode node) {
+        if (node.kind.equals("IntLiteral")) return Integer.valueOf(node.property("value"));
+        SourceNode operand = node.kind.equals("NegateExpression") ? node.node("operand") : null;
+        return operand != null && operand.kind.equals("IntLiteral") ? Integer.valueOf(-Integer.parseInt(operand.property("value"))) : null;
+    }
+
+    /** A variable that keeps a value which is already checked. */
+    private SourceNode kept(String name, SourceNode value, List<SourceNode> before) {
+        SourceNode result = made("VariableDeclaration", value).with("name", name);
+        place(result, "value", value);
+        before.add(result);
+        return result;
+    }
+
+    private static SourceNode use(SourceNode variable, SourceNode at) {
+        return made("VariableReference", at).to(variable);
+    }
+
+    private SourceNode number(int value, SourceNode at) {
+        if (value >= 0) return made("IntLiteral", at).with("value", Integer.toString(value));
+        SourceNode result = made("NegateExpression", at).with("broadcast", "true");
+        place(result, "operand", number(-value, at));
+        return result;
+    }
+
+    private SourceNode binary(String kind, String operator, SourceNode left, SourceNode right, SourceNode at) {
+        SourceNode result = made(kind, at).with("operator", operator);
+        if (kind.equals("BinaryExpression")) result.with("broadcast", "true");
+        place(result, "left", left);
+        place(result, "right", right);
+        return result;
+    }
+
+    private SourceNode choice(SourceNode condition, SourceNode yes, SourceNode no, SourceNode at) {
+        SourceNode result = made("ConditionalExpression", at);
+        place(result, "condition", condition);
+        place(result, "trueValue", yes);
+        place(result, "falseValue", no);
+        return result;
+    }
+
+    /** `for c in text` walks the characters. */
+    private SourceNode characters(SourceNode text) {
+        SourceNode result = made("StringChars", text);
+        place(result, "operand", text);
+        return result;
+    }
+
     private void forStatement(SourceNode node, Environment env) {
+        if (node.child("index") != null || node.child("step") != null) {
+            countedFor(node, env);
+            return;
+        }
         SourceNode iterable = node.node("iterable");
         Node type = widen(expression(iterable, null, env));
         Node element = null;
@@ -430,15 +660,9 @@ final class SourceBinder {
             if ("ArrayType".equals(type.kind())) element = type.child("elementType");
             else if ("IntRangeType".equals(type.kind())) element = scalar("IntType");
             else if ("StringType".equals(type.kind())) {
-                // `for c in text` walks the characters
-                SourceNode text = node.node("iterable");
-                SourceNode chars = new SourceNode("StringChars");
-                chars.line = text.line;
-                chars.column = text.column;
-                chars.add("operand", text);
-                node.set("iterable", chars);
-                parents.put(text, chars);
-                parents.put(chars, node);
+                SourceNode characters = characters(iterable);
+                node.set("iterable", characters);
+                parents.put(characters, node);
                 element = scalar("StringType");
             }
             else throw error(iterable, "for needs an array or a range, not " + name(type));
@@ -455,6 +679,10 @@ final class SourceBinder {
     }
 
     private void function(SourceNode node, Environment env) {
+        if (!inferred.contains(node)) checkFunction(node, env);
+    }
+
+    private void checkFunction(SourceNode node, Environment env) {
         Node outerReturn = returnType, outerYield = yieldType;
         boolean outerGeneric = generic;
         generic |= !node.children("typeParameters").isEmpty();
@@ -469,7 +697,11 @@ final class SourceBinder {
         }
         SourceNode body = node.node("expressionBody");
         if (body != null) {
-            require(body, returnType, expression(body, returnType, env), "Body of '" + node.property("name") + "'");
+            Node type = expression(body, returnType, env);
+            if (returnType != null) require(body, returnType, type, "Body of '" + node.property("name") + "'");
+            else if (type == null || open(type)) {
+                throw error(node, "Cannot tell the result type of '" + node.property("name") + "'; write it after the parameters");
+            } else place(node, "returnType", SourceNode.copy(type));
         } else {
             block(node.node("body"), env);
             if (!returns(node.child("body"))) {
@@ -541,6 +773,7 @@ final class SourceBinder {
     }
 
     private Node completed(SourceNode node, Node expected, Environment env) {
+        if (node.target != null) resultOf(node.target, node);
         switch (node.kind) {
             case "Member" -> {
                 return member(node, expected, env);
@@ -756,6 +989,15 @@ final class SourceBinder {
             require(rightNode, scalar("StringType"), right, "Right side of +");
             return scalar("StringType");
         }
+        if ("**".equals(operator) && right != null && right.kind().equals("IntType") && isDouble(innermost(left))) {
+            // the only place where an Int becomes a Double by itself, since x ** 2 can mean nothing else
+            SourceNode number = made("NumberOperation", rightNode).with("operation", "toDouble");
+            place(number, "operand", rightNode);
+            node.set("right", number);
+            parents.put(number, node);
+            rightNode = number;
+            right = number.type = scalar("DoubleType");
+        }
         if (node.kind.equals("BinaryExpression") && (isArray(left) || isArray(right))) {
             if (isArray(left)) return elementwise(node, leftNode, left, rightNode, right, operator);
             // the single value is on the left; unknown, it may be an array of another shape
@@ -881,6 +1123,11 @@ final class SourceBinder {
         for (int i = rank(right); i > 0; i--) wanted = new SourceNode("ArrayType").add("elementType", wanted);
         require(rightNode, wanted, right, "Right side of " + operator);
         return rank(right) > rank(left) ? right : left;
+    }
+
+    private static Node innermost(Node type) {
+        while (isArray(type)) type = type.child("elementType");
+        return type;
     }
 
     private static int rank(Node type) {
@@ -1597,6 +1844,7 @@ final class SourceBinder {
             throw error(node, receiver.target().property("name") + " has no method '" + node.property("name") + "'");
         }
         node.target = method;
+        resultOf(method, node);
         Environment context = new Environment(env);
         if (expected != null) context.bindContextualTypes(Map.of(node, expected));
         return strict(node, () -> TypeInference.typeOf(node, context, parents, 0));
@@ -1778,6 +2026,7 @@ final class SourceBinder {
     private Node methodCall(SourceNode node, Node owner, Node method, boolean safe, Node expected, Environment env) {
         node.kind = safe ? "SafeMethodCall" : "MethodCall";
         node.target = method;
+        resultOf(method, node);
         List<Node> parameters = method.children("params"), arguments = node.children("arguments");
         String name = method.property("name");
         if (parameters.size() != arguments.size()) throw error(node, argumentCount(name, parameters.size(), arguments.size()));
@@ -2153,6 +2402,7 @@ final class SourceBinder {
     private Node declaredType(SourceNode declaration, Environment env) {
         Node annotation = declaration.child("typeAnnotation");
         if (annotation != null) return annotation;
+        valueOf(declaration);
         SourceNode value = declaration.node("value");
         return value == null ? null : typeOf(value, env);
     }

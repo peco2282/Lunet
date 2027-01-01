@@ -320,7 +320,7 @@ public final class SourceParserRuntimeTest {
         fails("val a = 1.x", "");
         fails("fn f() { return 1 }", "Return value must be Unit");
         fails("fn f(): Int { return }", "Return value must be Int");
-        fails("fn f() = 1", "Expected ':'");
+        fails("fn f() 1", "Expected ':'");
         fails("fn f() { }\nval a: Int = f()", "must be Int, not Unit");
     }
 
@@ -573,7 +573,7 @@ public final class SourceParserRuntimeTest {
         fails("val a: Integer = 1", "Line 1, column 8: Expected a type, but 'Integer' is not one");
         fails("val val = 1", "Line 1, column 5: Expected a name");
         fails("fn f(a) : Int = 1", "Line 1, column 7: Expected ':'");
-        fails("fn f() = 1", "Line 1, column 8: Expected ':' and a result type, or a block");
+        fails("fn f() 1", "Line 1, column 8: Expected ':' and a result type, or a block");
         fails("fn f(): Int {\n  fn g(): Int = 1\n}", "Line 2, column 3: Functions and types can only be declared at the top level");
         fails("fn f(): Int = 1\nval a = f", "Line 2, column 9: Call 'f' with ()");
         fails("var a = 1\na++", "Line 2, column 1: Expected a statement");

@@ -1,0 +1,162 @@
+// 刻み幅と番号のある for、べき乗、結果の型を書かない関数
+
+// ---- 刻み幅 ----
+fn said(name: String, n: Int): Int { print(name)
+  return n }
+fn walk(from: Int, to: Int, by: Int): String {
+  var out = ""
+  for i in from ..< to step by { out = out + $" ${i}" }
+  out = out + " /"
+  for i in from .. to step by { out = out + $" ${i}" }
+  return out
+}
+for i in 0 ..< 10 step 3 { print(i) } //> 0
+//> 3
+//> 6
+//> 9
+for i in 0 ..< 9 step 3 { print(i) } //> 0
+//> 3
+//> 6
+for i in 0 .. 9 step 3 { print(i) } //> 0
+//> 3
+//> 6
+//> 9
+for i in 10 .. 0 step -5 { print(i) } //> 10
+//> 5
+//> 0
+for i in 10 ..< 0 step -5 { print(i) } //> 10
+//> 5
+for i in 5 ..< 1 step 2 { print(i) }
+for i in 1 .. 5 step -1 { print(i) }
+// はじめの値、終わりの値、刻み幅の順に、1度ずつ求めます
+for i in said("low", 1) .. said("high", 5) step said("by", 2) { print(i) } //> low
+//> high
+//> by
+//> 1
+//> 3
+//> 5
+print(walk(0, 6, 2)) //>  0 2 4 / 0 2 4 6
+print(walk(6, 0, -3)) //>  6 3 / 6 3 0
+print(walk(3, 3, 2)) //>  / 3
+print(walk(3, 3, -2)) //>  / 3
+print(walk(0, 6, -1)) //>  /
+// 終わりの値を越えて数えないので、Int の端まで使えます
+for i in 2147483640 .. 2147483647 step 5 { print(i) } //> 2147483640
+//> 2147483645
+for i in 0 .. 6 step 2 { if i == 2 { continue }
+  if i == 6 { break }
+  print(i) } //> 0
+//> 4
+// step は、ここ以外ではふつうの名前です
+val step = 4
+for i in 0 ..< 9 step step { print(i * step) } //> 0
+//> 16
+//> 32
+
+// ---- 番号 ----
+val names = ["a", "b", "c"]
+for i, x in names { if i == 1 { continue }
+  print($"${i}${x}") } //> 0a
+//> 2c
+for i, c in "xy" { print($"${i}${c}") } //> 0x
+//> 1y
+for i, x in 10 .. 12 { print(i * x) } //> 0
+//> 11
+//> 24
+for i: Int, x: Int in 10 ..< 0 step -4 { print($"${i} ${x}") } //> 0 10
+//> 1 6
+//> 2 2
+val span = 3 ..< 5
+for i, x in span { print(i + x) } //> 3
+//> 5
+for i, row in [[1.5, 2.0], [3.0]] { for j, v in row { print($"${i}${j} ${v}") } } //> 00 1.5
+//> 01 2.0
+//> 10 3.0
+// 回る配列は、はじめの値のままです
+var ys = [1, 2, 3]
+for i, y in ys { ys = ys.updated(2 - i, 0)
+  print(y) } //> 1
+//> 2
+//> 3
+print(ys) //> [0, 0, 0]
+var later: Array<() -> Int> = []
+for i, x in [7, 9] { later = later.append(() => i + x) }
+for f in later { print(f()) } //> 7
+//> 10
+fn place<T>(xs: Array<T>, wanted: (T) -> Bool): Int { for i, x in xs { if wanted(x) { return i } }
+  return -1 }
+print(place(names, (x) => x == "c")) //> 2
+
+// ---- べき乗 ----
+print(2 ** 10) //> 1024
+print(-2 ** 2) //> -4
+print((-2) ** 31) //> -2147483648
+print(2 ** 3 ** 2) //> 512
+print(2 * 3 ** 2 + 1) //> 19
+print((-1) ** 2147483647) //> -1
+print(0 ** 0) //> 1
+print(4.0 ** 0.5) //> 2.0
+print(2.0 ** -1) //> 0.5
+print([1, 2, 3] ** 2) //> [1, 4, 9]
+print([1.0, 2.0, 3.0] ** 2) //> [1.0, 4.0, 9.0]
+print(2 ** [0, 1, 2]) //> [1, 2, 4]
+print([[1, 2], [3, 4]] ** [2, 3]) //> [[1, 8], [9, 64]]
+print(([1.0, 2.0] + 1.0) ** 2 + 1.0) //> [5.0, 10.0]
+print((if true then Success(3) else Failure("x")).map((n) => n ** 2)) //> Success(9)
+
+// ---- 結果の型 ----
+fn first(x: Int) = second(x) + 1
+fn second(x: Int) = x * 2
+fn same<T>(x: T) = x
+fn pair<T>(x: T) = [x, x]
+fn sign(n: Int) = if n > 0 then "plus" else null
+fn tell(s: String) = print2(s)
+fn print2(s: String) { print(s) }
+fn adder(n: Int) => (m: Int) => n + m
+fn whole(x: Int = third(3)) = x
+fn third(n: Int) = n + 100
+fn checked(x: Int) = if x > 0 then Success(x) else Failure("neg")
+fn doubled(xs: Array<Int>) = xs.map((x) => { return x * 2 })
+enum Side { Left(n: Int), Right }
+fn amount(side: Side) = match side { Left(n) => n, Right => 0 }
+record P(x: Double, y: Double) {
+  fn norm() = this.squares().sqrt()
+  fn squares() = this.x ** 2 + this.y ** 2
+  fn scaled(k: Double) = P(this.x * k, this.y * k)
+}
+class Box<T>(val v: T) { fn get() = this.v
+  fn into<R>(f: (T) -> R) = f(this.v) }
+interface Shape { fn area(): Double
+  fn twice() = this.area() * 2.0 }
+class Square(val s: Double) implements Shape { override fn area(): Double = this.s ** 2 }
+print(first(3)) //> 7
+print(same("q") + "r") //> qr
+print(pair(2)) //> [2, 2]
+print(sign(1) ?: "other") //> plus
+print(sign(0) ?: "other") //> other
+tell("hi") //> hi
+print(adder(1)(2)) //> 3
+print(whole() + whole(1)) //> 104
+print(checked(1)) //> Success(1)
+print(checked(-1)) //> Failure(neg)
+print(doubled([1, 2])) //> [2, 4]
+print(amount(Side.Left(4)) + amount(Side.Right)) //> 4
+print(P(3.0, 4.0).norm()) //> 5.0
+print(P(1.0, 2.0).scaled(2.0)) //> P(2.0, 4.0)
+print(Box(3).get() + Box(3).into((x) => x * 2)) //> 9
+print(Square(3.0).twice()) //> 18.0
+print([1, 2].map(::third)) //> [101, 102]
+// 関数が使うファイル直下の変数は、型を書いていなくてもかまいません
+val evens = [1, 2].map((x) => x * 2)
+var total = evens.sum()
+fn summed() = evens.length + total
+record Extra(n: Int) { fn all() = evens[0] + this.n + summed() }
+val later2 = after()
+val reals = evens.map((x) => x.toDouble())
+fn after() = summed() + 1
+fn realSum() = reals.sum()
+print(summed()) //> 8
+total = 7
+print(Extra(1).all()) //> 12
+print(later2) //> 9
+print(realSum()) //> 6.0

@@ -31,7 +31,7 @@ public final class CompilerRuntimeTest {
             "changing.ln", "var count = 0\nfn next(): Int { count += 1\nreturn count }",
             "deep.ln", "import \"shared.ln\"\nval more = scaled(3)\nfn deeper(a: Int): Int = scaled(a) + more");
     /** Runtime functions that the compiler in Java does not call either. */
-    private static final Set<String> UNUSED = Set.of("absent", "bounded", "divide", "divideDouble", "finite", "nothing", "pow", "remainder",
+    private static final Set<String> UNUSED = Set.of("absent", "bounded", "divide", "divideDouble", "finite", "nothing", "remainder",
             "remainderDouble");
     private static final List<String> CASES = List.of(
             "import \"shared.ln\"\nprint(scaled(4))\nprint(Pair(1, 2).swap())",

@@ -2096,3 +2096,117 @@ val z = match E.A { A => { val g = () => { yield 1 }
 //! mistakes-1.ln:3:9: Left side of + must be Int, not Int?
 //! mistakes-1.ln:4:44: yield is only allowed inside collect, taskScope or a block in a case of match
 //! mistakes-1.ln:4:36: Cannot infer block lambda return type; add a function type or annotation
+//---
+for i in 0 ..< 5 step 0 { }
+for i in [1] step 2 { }
+for i in 0 ..< 5 step 1.5 { }
+for i, x in [] { }
+for i, x in 3 { }
+for i, x in 0 ..< "a" { print(x + "a") }
+for i: String, x in [1] { }
+for i, x: String in [1] { }
+for i, x in ["a"] { print(i + x) }
+val by = 2
+for i in 0 ..< 5 step by { print(i + "a") }
+for i in 0 ..< 5 step by step 2 { }
+//! mistakes-1.ln:12:26: Expected '{'
+//---
+for i, i in [1] { }
+for i, x in [1, 2] { i = 3 }
+for i, in [1] { }
+for i in 0 ..< 3 step { }
+print(2 **)
+//! mistakes-1.ln:1:8: Duplicate variable name: i
+//! mistakes-1.ln:2:22: Cannot assign to 'i'; declare it with var
+//! mistakes-1.ln:3:8: Expected a name
+//! mistakes-1.ln:4:23: Expected a value
+//! mistakes-1.ln:5:11: Expected a value
+//---
+print(2 ** 0.5)
+print("a" ** 2)
+print([1.0] ** [1])
+print(["a"] ** 2)
+print(1 ** [1.0])
+print([1, 2] ** 2.0)
+//! mistakes-1.ln:1:12: Right side of ** must be Int, not Double
+//! mistakes-1.ln:2:7: Left side of ** must be Int, not String
+//! mistakes-1.ln:3:16: Right side of ** must be Array<Double>, not Array<Int>
+//! mistakes-1.ln:4:13: ** needs an array of Int or Double, not Array<String>
+//! mistakes-1.ln:5:7: Left side of ** must be Double, not Int
+//! mistakes-1.ln:6:17: Right side of ** must be Int, not Double
+//---
+fn f(n: Int) = if n == 0 then 1 else n * f(n - 1)
+//! mistakes-1.ln:1:42: Write the result type of 'f'; finding it needs the type itself
+//---
+fn f(n: Int) = g(n)
+fn g(n: Int) = f(n)
+print(f(1))
+//! mistakes-1.ln:2:16: Write the result type of 'f'; finding it needs the type itself
+//---
+fn a() = null
+fn c() = Success(1)
+fn b() = []
+print(b() + 1)
+//! mistakes-1.ln:1:10: Write the type of this null: null as T?
+//---
+fn b() = []
+//! mistakes-1.ln:1:4: Cannot tell the result type of 'b'; write it after the parameters
+//---
+fn c() = Success(1)
+//! mistakes-1.ln:1:4: Cannot tell the result type of 'c'; write it after the parameters
+//---
+fn d(r: Result<Int, String>) = r? + 1
+fn e(x: Int?) = x ?: return 1
+//! mistakes-1.ln:1:33: Write the result type of a function that uses ?
+//! mistakes-1.ln:2:22: Write the result type of a function that uses return
+//---
+fn f(x: Int) = x + "a"
+print(f(1))
+val y = f(2) + 1
+val g = ::f
+print("a" * 2)
+//! mistakes-1.ln:1:16: Left side of + must be String, not Int
+//! mistakes-1.ln:5:7: Left side of * must be Int, not String
+//---
+record R(x: Int) { fn f() = this.f() }
+//! mistakes-1.ln:1:34: Write the result type of 'f'; finding it needs the type itself
+//---
+record R(x: Int) { fn f() = this.x + 1.5
+  fn g() = this.f() }
+print(R(1).f())
+//! mistakes-1.ln:1:38: Right side of + must be Int, not Double
+//---
+class B<out T>(val v: T) { fn f() = this.v
+  fn g() = (x: T) => 1
+  fn h() = (k: (T) -> Int) => 1 }
+//! mistakes-1.ln:2:6: Cannot tell the result type of 'g'; write it after the parameters
+//---
+interface I { fn a(): Int }
+class C() implements I { override fn a() = 1 }
+record D(x: Int) { fn x2() = this.x * 2
+  fn x2() = 3 }
+//! mistakes-1.ln:2:7: Override signature mismatch
+//! mistakes-1.ln:3:8: Invalid or duplicate method
+//---
+fn f(x: Int)
+fn g(x: Int) = { 1 }
+//! mistakes-1.ln:2:1: Expected ':' and a result type, or a block
+//! mistakes-1.ln:2:16: Expected a value
+//---
+val a = f()
+fn f() = a + 1
+val b = [1].map((x) => x + "a")
+fn g() = b.length
+print(g())
+//! mistakes-1.ln:1:9: Write the result type of 'f'; finding it needs the type itself
+//! mistakes-1.ln:3:24: Left side of + must be String, not Int
+//---
+val b = [1].map((x) => x + 1)
+var c = b.length
+fn g() = [1].map((x) => { c = "a"
+  return x })
+c = "b"
+print(b.length + "a")
+//! mistakes-1.ln:3:31: Value of 'c' must be Int, not String
+//! mistakes-1.ln:5:5: Value of 'c' must be Int, not String
+//! mistakes-1.ln:6:9: Left side of + must be String, not Int

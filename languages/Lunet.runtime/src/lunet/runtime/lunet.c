@@ -1499,8 +1499,17 @@ static int rt_contains(V item, V container) {
 
 /* ---- array arithmetic ---- */
 
-enum { O_ADD, O_SUB, O_MUL, O_DIV, O_REM, O_EQ, O_NE, O_LT, O_LE, O_GT, O_GE, O_AND, O_OR };
+enum { O_ADD, O_SUB, O_MUL, O_DIV, O_REM, O_EQ, O_NE, O_LT, O_LE, O_GT, O_GE, O_AND, O_OR, O_POW };
 
+static int32_t rt_powInt(int32_t base, int32_t exponent) {
+    if (exponent < 0) fail("** on Ints needs an exponent of 0 or more");
+    // these never leave the range, however large the exponent is
+    if (base == 0 || base == 1) return exponent == 0 ? 1 : base;
+    if (base == -1) return exponent % 2 == 0 ? 1 : -1;
+    int32_t result = 1;
+    for (int32_t i = 0; i < exponent; i++) if (__builtin_mul_overflow(result, base, &result)) fail("Int overflow");
+    return result;
+}
 static int32_t int_operation(int32_t a, int32_t b, int operator_) {
     int32_t result;
     int wrong;
@@ -1537,6 +1546,8 @@ static V scalar_operation(V a, V b, int operator_) {
     if (operator_ == O_AND) { int x = rt_unboxBool(a), y = rt_unboxBool(b); return rt_boxBool(x & y); }
     if (operator_ == O_OR) { int x = rt_unboxBool(a), y = rt_unboxBool(b); return rt_boxBool(x | y); }
     if (operator_ == O_EQ || operator_ == O_NE) return rt_boxBool((operator_ == O_EQ) == rt_equal(a, b));
+    if (operator_ == O_POW) return tag_of(a) == T_DOUBLE ? rt_boxDouble(rt_pow(((Double *) a)->value, rt_unboxDouble(b)))
+            : box(rt_powInt(rt_unboxInt(a), rt_unboxInt(b)));
     if (tag_of(a) == T_DOUBLE) {
         double x = ((Double *) a)->value, y = rt_unboxDouble(b);
         if (operator_ >= O_LT) return rt_boxBool(holds(operator_, x < y, x == y));
@@ -1593,10 +1604,20 @@ static Array *vectors(V left, V right, int operator_, Array *room) {
     else if (other == T_DOUBLE && kind == T_DOUBLES) { db = ((Double *) right)->value; b = &db; }
     else if (other == kind) { b = A(right)->data; size_b = A(right)->size; }
     else return NULL;
-    if (operator_ >= O_AND) return NULL;
+    if (operator_ == O_AND || operator_ == O_OR) return NULL;
     int64_t n = size_a == size_b || size_b == 1 ? size_a : size_b;
     if (size_a != size_b && size_a != 1 && size_b != 1) fail("Array lengths differ: %d and %d", (int) size_a, (int) size_b);
     int step_a = size_a != 1, step_b = size_b != 1;
+    if (operator_ == O_POW && kind == T_INTS) {
+        Array *out = new_ints(n);
+        for (int64_t i = 0; i < n; i++) INTS(out)[i] = rt_powInt(((const int32_t *) a)[i * step_a], ((const int32_t *) b)[i * step_b]);
+        return out;
+    }
+    if (operator_ == O_POW) {
+        Array *out = new_doubles(n);
+        for (int64_t i = 0; i < n; i++) DOUBLES(out)[i] = rt_pow(((const double *) a)[i * step_a], ((const double *) b)[i * step_b]);
+        return out;
+    }
     if (operator_ >= O_EQ) {
         Array *out = new_items(n);
         V *to = ITEMS(out);

@@ -26,6 +26,7 @@ public final class VmRuntimeTest {
         control();
         inPlace();
         loops();
+        counting();
         matrices();
         text();
         closures();
@@ -125,6 +126,26 @@ public final class VmRuntimeTest {
         fails("val a = [1, 2]\nval low = -2147483647\nprint(a[low - 5])", "! Int overflow");
         same("val z = 0.0\nval n = z * -1.0\nprint(n)\nprint(z * -1.0 + z * -1.0)\nprint(z * -1.0 - z)\nprint(z - z)\nprint(-(z * -1.0 + 1.0) + 1.0)\nprint(z * -1.0 == z)\nprint(-z < z)\nprint(-4.0 % 2.0)\nprint((z * -1.0).toString())");
         same("val b = 1.0e200\nprint(b * b < 1.0)");
+    }
+
+    /** Loops with a step or a number, and powers; what they become must not disturb arrays that are changed in place. */
+    private static void counting() {
+        same("fn walk(a: Int, b: Int, s: Int): Array<Int> = collect as Array<Int> { for i in a ..< b step s { yield i }\n yield 99\n for i in a .. b step s { yield i } }\n"
+                + "for a in -3 .. 3 { for b in -3 .. 3 { for s in -4 .. 4 { if s != 0 { print(walk(a, b, s)) } } } }");
+        same("val s = 0\nfor i in 0 ..< 5 step s { print(i) }");
+        same("val s = 0\nfor i in 5 ..< 0 step s { print(i) }");
+        same("for i in -2147483647 .. 2147483647 step 1000000000 { print(i) }");
+        same("var a = [1, 2, 3]\na = a.updated(0, 5)\nfor i, v in a { a = a.updated(i, v * 10); a = a.updated(2, 0); print(v) }\nprint(a)");
+        same("var a = [0, 0, 0, 0]\nval b = a\nfor i in 0 ..< 4 step 2 { a = a.updated(i, a[i + 1] + i) }\nprint(a)\nprint(b)");
+        same("var a = [0, 0]\nfor i in 0 ..< 6 step 2 { a = a.updated(i, 1) }");
+        same("var a = [[1, 2], [3, 4]]\nfor i, row in a { for j, v in row { a = a.updated(i, a[i].updated(j, v + i + j)) } }\nprint(a)");
+        same("fn f(xs: Array<String>): String { for i, x in xs { if i == 1 { return x } }\n return \"none\" }\nprint(f([\"a\", \"b\"]))\nprint(f([]))");
+        same("var fs: Array<() -> Int> = []\nfor i in 0 ..< 5 step 2 { var n = i\n fs = fs.append(() => n * i)\n n += 1 }\nfor f in fs { print(f()) }");
+        same("for a in -3 .. 3 { for b in 0 .. 5 { print(a ** b) } }\nprint(3 ** 19)\nprint((-2) ** 31)");
+        for (String each : List.of("2 ** 31", "3 ** 20", "(-2) ** 32", "2 ** -1", "0 ** -1", "0.0 ** -1", "10.0 ** 309", "(-1.0) ** 0.5", "[1, 2] ** [1, 2, 3]",
+                "[2, 3] ** 31", "[2, 3] ** -1", "[1.0, 10.0] ** 400", "[0.0] ** -1", "[[2], [3]] ** [30, 31]")) same("val x = 1\nprint(" + each + ")");
+        same("print((-8.0) ** 3)\nprint((-0.0) ** 3)\nprint([-0.0, 2.0] ** 3)\nprint(([1.5, 2.5] * 2.0) ** ([1.0, 1.0] + 1.0))\nprint(([1, 2] + 1) ** ([1, 1] + 1))\nval e: Array<Int> = []\nprint(e ** 2)");
+        same("fn f(x: Any): Any = x\nfn g<T>(x: T) = [x]\nprint(g(2)[0] ** 3)\nprint(g([1.5])[0] ** 2)");
     }
 
     /** Changing one number in a matrix writes into the row only while nothing else can see that row. */

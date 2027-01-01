@@ -189,11 +189,13 @@ public final class ParserRuntimeTest {
     /** Every pair of operators, to compare which one binds tighter. */
     private static String pairs() {
         List<String> operators = List.of("||", "&&", "|", "&", "==", "!=", "<", "<=", ">", ">=", "in", "?:", "..", "..<", "+", "-", "concat",
-                "*", "/", "%");
+                "*", "/", "%", "**");
         StringBuilder result = new StringBuilder("fn f(a: Int): Int = a\nval x = [\n");
         for (String first : operators) {
             for (String second : operators) result.append("1 " + first + " 2 " + second + " 3,\n");
-            result.append("1 " + first + " 2 is Int ? 4 : 5,\n1 is Int " + first + " 2,\n1 " + first + " 2 |> f |> f,\n");
+            result.append("1 " + first + " 2 is Int ? 4 : 5,\n1 " + first + " 2 |> f |> f,\n");
+            // ** belongs to the value before it, so it cannot follow a type
+            if (!first.equals("**")) result.append("1 is Int " + first + " 2,\n");
             result.append("- 1 " + first + " ! 2 " + first + " f(1) as Int,\n");
         }
         return result.append("]").toString();

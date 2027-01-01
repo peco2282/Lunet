@@ -36,7 +36,7 @@ fn checkedProgram(path: String, text: String? = null): Result<Array<Node>, Strin
 /** import 先を先に調べ、使う側では宣言が完成しているようにします */
 fn checkFiles(files: Array<Node>): Result<Bool, String> {
     val root = Scope(null, noBindings(), noBindings(), true)
-    val checker = Checker(null, null, false, [], "", root, [], [], null, null)
+    val checker = Checker(null, null, false, [], "", root, [], [], null, null, [], false)
     var declarations: Array<Node> = []
     for file in files.reversed() {
         link(file, null, 0).mapError((error) => errorText(file.value ?: "", error))?
@@ -47,8 +47,17 @@ fn checkFiles(files: Array<Node>): Result<Bool, String> {
     checker.declarations(declarations)
     if checker.errors.length == 0 {
         for file in files.reversed() {
+            for statement in file.children(Role.Statements) { if untyped(statement) { checker.infer(statement) } }
+        }
+        for file in files.reversed() {
             checker.file = file.value ?: ""
-            for statement in file.children(Role.Statements) { checker.check(statement, root) }
+            for statement in file.children(Role.Statements) {
+                if !isVariable(statement) { checker.check(statement, root) }
+                else if !checker.examined.contains(statement) {
+                    checker.examined = checker.examined.append(statement)
+                    checker.check(statement, root)
+                }
+            }
         }
     }
     return if checker.errors.length == 0 then Success(true) else Failure(checker.errors.join("\n"))
@@ -67,6 +76,74 @@ fn link(node: Node, parent: Node?, depth: Int): Result<Bool, SourceError> {
         for child in group.nodes { link(child, node, depth + 1)? }
     }
     return Success(true)
+}
+
+/** `fn f(x: Int) = x + 1` のように、結果の型が書いていないか。構文解析は、本体が値の関数にだけ認めます */
+fn untyped(node: Node): Bool =
+    (node.kind == Kind.FunctionDeclaration || node.kind == Kind.MethodDeclaration) && !node.has(Role.ReturnType)
+
+fn isVariable(node: Node): Bool = node.kind == Kind.VariableDeclaration || node.kind == Kind.MutableVariableDeclaration
+
+/** 型検査が書き足す変数の参照 */
+fn use(variable: Node, at: Node): Node = nodeAt(Kind.VariableReference, at.line, at.column).to(variable)
+
+fn number(value: Int, at: Node): Node {
+    if value >= 0 { return nodeAt(Kind.IntLiteral, at.line, at.column).valued(value.toString()) }
+    val result = nodeAt(Kind.NegateExpression, at.line, at.column)
+    result.broadcast = true
+    attach(result, Role.Operand, number(-value, at))
+    return result
+}
+
+fn binaryNode(kind: Kind, operator: String, left: Node, right: Node, at: Node): Node {
+    val result = nodeAt(kind, at.line, at.column)
+    result.operator = operator
+    result.broadcast = kind == Kind.BinaryExpression
+    attach(result, Role.Left, left)
+    attach(result, Role.Right, right)
+    return result
+}
+
+fn choiceNode(condition: Node, yes: Node, no: Node, at: Node): Node {
+    val result = nodeAt(Kind.ConditionalExpression, at.line, at.column)
+    attach(result, Role.Condition, condition)
+    attach(result, Role.TrueValue, yes)
+    attach(result, Role.FalseValue, no)
+    return result
+}
+
+/** もう調べた値をとっておく変数。プログラムには書けない名前です */
+fn kept(name: String, value: Node): Node {
+    val result = nodeAt(Kind.VariableDeclaration, value.line, value.column).named(name)
+    attach(result, Role.Value, value)
+    return result
+}
+
+/** 2 や -2 のようなリテラルの値。ほかの式なら null */
+fn constant(node: Node): Int? {
+    if node.kind == Kind.IntLiteral { return (node.value ?: "").toIntOrNull() }
+    val operand = if node.kind == Kind.NegateExpression then node.child(Role.Operand) else null
+    if operand == null { return null }
+    val value = if operand.kind == Kind.IntLiteral then (operand.value ?: "").toIntOrNull() else null
+    return if value == null then null else -value
+}
+
+/** start から end までのループが回る数。1度も回らないところには none が入ります */
+fn rounds(start: Node, end: Node, closed: Bool, up: Bool, step: Node, none: Node, at: Node): Node {
+    val first = use(up ? start : end, at)
+    val last = use(up ? end : start, at)
+    var distance = binaryNode(Kind.BinaryExpression, "-", use(end, at), use(start, at), at)
+    if !closed { distance = binaryNode(Kind.BinaryExpression, up ? "-" : "+", distance, number(1, at), at) }
+    val more = binaryNode(Kind.BinaryExpression, "/", distance, step, at)
+    return choiceNode(binaryNode(Kind.ComparisonExpression, closed ? "<=" : "<", first, last, at),
+        binaryNode(Kind.BinaryExpression, "+", more, number(1, at), at), none, at)
+}
+
+/** 文字列を1文字ずつたどる配列 */
+fn charactersOf(text: Node): Node {
+    val result = nodeAt(Kind.StringChars, text.line, text.column)
+    attach(result, Role.Operand, text)
+    return result
 }
 
 /** 決して文の後ろに進まないか */
@@ -302,10 +379,12 @@ fn sideOf(type: Node, name: String): Node? {
  * owners と known は、宣言ごとの使えるメソッドの控えです。
  * answers は、結果の型が書いていないブロックのラムダで、これまでに返した値です。
  * yielded は、型の決まっていない match のケースのブロックで、これまでに yield した値です。
+ * examined は、結果の型を決めるために本体を調べた（調べている）関数です。その間は finding が true で、
+ * 中のラムダとは answers で区別します。その関数が先に使うことのある、ファイル直下の変数も入ります。
  */
 class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, var errors: Array<String>, var file: String,
         val root: Scope, var owners: Array<Node>, var known: Array<Array<Node>>, var answers: Array<Node>?,
-        var yielded: Array<Node>?) {
+        var yielded: Array<Node>?, var examined: Array<Node>, var finding: Bool) {
 
     // ---- 誤り ----
 
@@ -329,12 +408,69 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
                 this.generic = outerGeneric
                 this.answers = outerAnswers
                 this.yielded = outerYielded
-                // 型が分からないのは、たいてい前の誤りのせいです
-                val untold = error.message.contains("Cannot tell") || error.message.contains("Nothing here tells")
-                if this.errors.length > 0 && untold { return }
-                this.report(this.file, error)
+                this.mistake(error)
             }
         }
+    }
+
+    fn mistake(error: SourceError) {
+        // 型が分からないのは、たいてい前の誤りのせいです
+        val untold = error.message.contains("Cannot tell") || error.message.contains("Nothing here tells")
+        if this.errors.length == 0 || !untold { this.report(this.file, error) }
+    }
+
+    // ---- 書いていない結果の型 ----
+
+    /** 関数を調べて、結果の型を書き足します。ファイル直下の変数も、型を知るために先に調べます。中の誤りはここで報告します */
+    fn infer(function: Node) {
+        if this.examined.contains(function) { return }
+        this.examined = this.examined.append(function)
+        val outerReturn = this.returnType
+        val outerYield = this.yieldType
+        val outerGeneric = this.generic
+        val outerAnswers = this.answers
+        val outerYielded = this.yielded
+        val outerFile = this.file
+        val outerFinding = this.finding
+        val parent = function.parent
+        val owner = if function.kind == Kind.MethodDeclaration && parent != null then parent else function
+        this.file = fileOf(owner)
+        this.generic = owner != function && owner.has(Role.TypeParameters)
+        this.finding = !isVariable(function)
+        this.answers = null
+        this.yielded = null
+        match (if this.finding then this.checkFunction(function, this.root) else this.statement(function, this.root)) {
+            Success => {}
+            Failure(error) => this.mistake(error)
+        }
+        this.returnType = outerReturn
+        this.yieldType = outerYield
+        this.generic = outerGeneric
+        this.answers = outerAnswers
+        this.yielded = outerYielded
+        this.file = outerFile
+        this.finding = outerFinding
+    }
+
+    /** 型を書いていないファイル直下の変数を、順番が来る前に調べます */
+    fn valueOf(declaration: Node) {
+        val parent = declaration.parent
+        if !isVariable(declaration) || parent == null || declaration.has(Role.TypeAnnotation) { return }
+        if parent.kind == Kind.File { this.infer(declaration) }
+    }
+
+    /** node が使う関数の結果の型か、変数の型を決めておきます */
+    fn resultOf(function: Node, node: Node): Result<Bool, SourceError> {
+        this.valueOf(function)
+        if !untyped(function) { return Success(true) }
+        val within = this.examined.contains(function)
+        this.infer(function)
+        if !untyped(function) { return Success(true) }
+        val name = "'" + nameOf(function) + "'"
+        // 前に誤りがあれば、型が分からないことは伝えるまでもありません
+        return wrong(node, if within && this.errors.length == 0
+            then "Write the result type of " + name + "; finding it needs the type itself"
+            else "Cannot tell the result type of " + name)
     }
 
     /** 推論の決まりに反したら誤りにします。generic な宣言の中なら、分からないことにします */
@@ -357,6 +493,18 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
                 Failure(error) => this.report(fileOf(declaration), error)
             }
         }
+        // 宣言の決まりは、分散のほかは、書いていない結果の型によりません
+        var open: Array<Node> = []
+        for declaration in declarations { open = open.concat(declaration.children(Role.Methods).filter((each) => untyped(each))) }
+        for method in open { method.add(Role.ReturnType, simple(Kind.UnitType)) }
+        this.validate(declarations)
+        for method in open { method.remove(Role.ReturnType) }
+        if open.length == 0 || this.errors.length > 0 { return }
+        for method in open { this.infer(method) }
+        if this.errors.length == 0 { this.validate(declarations) }
+    }
+
+    fn validate(declarations: Array<Node>) {
         for declaration in declarations {
             match validateAll(declaration) {
                 Success => {}
@@ -426,6 +574,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if kind == Kind.AssertStatement { return this.condition(node, "assert", scope) }
         if kind == Kind.ReturnStatement {
             val answers = this.answers
+            if this.finding && answers == null { return wrong(node, "Write the result type of a function that uses return") }
             if this.returnType == null && answers != null {
                 val value = need(node, Role.Value)?
                 if !bareNull(value) { this.expression(value, null, scope)? }
@@ -577,6 +726,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     fn propagated(node: Node, operand: Node?, scope: Scope): Result<Node?, SourceError> {
         if operand != null && operand.kind != Kind.ResultType { return wrong(node, "? needs a Result, not " + typeText(operand)) }
         val result = this.returnType
+        if this.finding && this.answers == null { return wrong(node, "Write the result type of a function that uses ?") }
         if result != null && result.kind != Kind.ResultType { return wrong(node, "? needs a function returning Result") }
         return Success(this.typeAt(node, scope))
     }
@@ -640,7 +790,89 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         return this.assign(node, type, "Value of field '" + name + "'", scope)
     }
 
+    /**
+     * `for i, x in xs` と `for i in a ..< b step s` を、回数を0から数えるループに直します。
+     * 必要な値は、ループの前の変数にとっておきます。
+     */
+    fn countedFor(node: Node, scope: Scope): Result<Bool, SourceError> {
+        var iterable = need(node, Role.Iterable)?
+        val index = node.child(Role.Index)
+        val step = node.child(Role.Step)
+        val variable = need(node, Role.Variable)?
+        val body = need(node, Role.Body)?
+        val loop = nodeAt(Kind.ForStatement, node.line, node.column)
+        val round = if index != null then index else nodeAt(Kind.VariableDeclaration, variable.line, variable.column).named("?")
+        var before: Array<Node> = []
+        var count = iterable
+        var item = use(round, variable)
+        if iterable.kind == Kind.RangeExpression {
+            val closed = iterable.operator != null
+            val first = need(iterable, Role.Start)?
+            val last = need(iterable, Role.End)?
+            this.requireKind(first, Kind.IntType, "Int", "Start of a range", scope)?
+            this.requireKind(last, Kind.IntType, "Int", "End of a range", scope)?
+            if step != null { this.requireKind(step, Kind.IntType, "Int", "step", scope)? }
+            val at = if step == null then iterable else step
+            val size = if step == null then 1 else constant(step)
+            if size != null && size == 0 { return wrong(at, "step must not be 0") }
+            val start = kept("?start", first)
+            val end = kept("?end", last)
+            before = [start, end]
+            if size != null {
+                count = rounds(start, end, closed, size > 0, number(size, at), number(0, at), at)
+                if size != 1 { item = binaryNode(Kind.BinaryExpression, "*", item, number(size, at), at) }
+            } else {
+                val by = kept("?step", at)
+                before = before.append(by)
+                // 刻み幅が0なら、割り算で分かります
+                count = choiceNode(binaryNode(Kind.ComparisonExpression, ">", use(by, at), number(0, at), at),
+                    rounds(start, end, closed, true, use(by, at), number(0, at), at),
+                    rounds(start, end, closed, false, use(by, at),
+                        binaryNode(Kind.BinaryExpression, "/", number(0, at), use(by, at), at), at), at)
+                item = binaryNode(Kind.BinaryExpression, "*", item, use(by, at), at)
+            }
+            item = binaryNode(Kind.BinaryExpression, "+", use(start, at), item, at)
+        } else {
+            if step != null { return wrong(iterable, "step needs a range such as 0 ..< n") }
+            val type = widen(this.expression(iterable, null, scope)?)
+            if type == null { return wrong(iterable, "Cannot tell the type of this value; add a type annotation") }
+            if type.kind == Kind.IntRangeType {
+                val array = nodeAt(Kind.ArrayExtra, iterable.line, iterable.column)
+                array.operator = "toArray"
+                attach(array, Role.Array, iterable)
+                keepResult(array, arrayOf(simple(Kind.IntType)))
+                iterable = array
+            } else if type.kind == Kind.StringType { iterable = charactersOf(iterable) }
+            else if type.kind != Kind.ArrayType {
+                return wrong(iterable, "for needs an array or a range, not " + typeText(type))
+            }
+            val all = kept("?items", iterable)
+            before = [all]
+            count = nodeAt(Kind.Member, iterable.line, iterable.column).named("length")
+            attach(count, Role.Receiver, use(all, iterable))
+            val element = nodeAt(Kind.ArrayAccess, iterable.line, iterable.column)
+            attach(element, Role.Array, use(all, iterable))
+            attach(element, Role.Index, item)
+            item = element
+        }
+        attach(variable, Role.Value, item)
+        val range = nodeAt(Kind.RangeExpression, iterable.line, iterable.column)
+        attach(range, Role.Start, number(0, iterable))
+        attach(range, Role.End, count)
+        attach(loop, Role.Variable, round)
+        attach(loop, Role.Iterable, range)
+        val inner = nodeAt(Kind.Block, body.line, body.column)
+        attach(inner, Role.Statements, variable)
+        attach(inner, Role.Statements, body)
+        attach(loop, Role.Body, inner)
+        node.kind = Kind.Block
+        node.groups = []
+        for each in before.append(loop) { attach(node, Role.Statements, each) }
+        return this.forStatement(loop, scope)
+    }
+
     fn forStatement(node: Node, scope: Scope): Result<Bool, SourceError> {
+        if node.has(Role.Index) || node.has(Role.Step) { return this.countedFor(node, scope) }
         val iterable = need(node, Role.Iterable)?
         val type = widen(this.expression(iterable, null, scope)?)
         var element: Node? = null
@@ -649,8 +881,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             else if type.kind == Kind.IntRangeType { element = simple(Kind.IntType) }
             else if type.kind == Kind.StringType {
                 // 文字列は1文字ずつたどります
-                val characters = nodeAt(Kind.StringChars, iterable.line, iterable.column)
-                attach(characters, Role.Operand, iterable)
+                val characters = charactersOf(iterable)
                 node.replace(Role.Iterable, characters)
                 characters.parent = node
                 element = simple(Kind.StringType)
@@ -663,7 +894,10 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         return this.body(node, scope)
     }
 
-    fn function(node: Node, scope: Scope): Result<Bool, SourceError> {
+    fn function(node: Node, scope: Scope): Result<Bool, SourceError> =
+        if this.examined.contains(node) then Success(true) else this.checkFunction(node, scope)
+
+    fn checkFunction(node: Node, scope: Scope): Result<Bool, SourceError> {
         val outerReturn = this.returnType
         val outerYield = this.yieldType
         val outerGeneric = this.generic
@@ -677,7 +911,14 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             }
         }
         val value = node.child(Role.ExpressionBody)
-        if value != null { this.fitting(value, this.returnType, "Body of '" + nameOf(node) + "'", scope)? }
+        val declared = this.returnType
+        if value != null {
+            val type = this.expression(value, declared, scope)?
+            if declared != null { require(value, declared, type, "Body of '" + nameOf(node) + "'")? }
+            else if type == null || open(type) {
+                return wrong(node, "Cannot tell the result type of '" + nameOf(node) + "'; write it after the parameters")
+            } else { attach(node, Role.ReturnType, copyType(type)) }
+        }
         else {
             this.body(node, scope)?
             if !returns(node.child(Role.Body)) {
@@ -829,6 +1070,8 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
 
     fn completed(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
         val kind = node.kind
+        val used = node.target
+        if used != null { this.resultOf(used, node)? }
         if kind == Kind.Member { return member(this, node, expected, scope) }
         if kind == Kind.NullLiteral { return this.nullLiteral(node, expected) }
         if kind == Kind.ArrayLiteral { return this.arrayLiteral(node, expected, scope) }
@@ -978,9 +1221,9 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
 
     fn arithmetic(node: Node, scope: Scope): Result<Node?, SourceError> {
         val first = need(node, Role.Left)?
-        val second = need(node, Role.Right)?
+        var second = need(node, Role.Right)?
         val left = this.expression(first, null, scope)?
-        val right = this.expression(second, null, scope)?
+        var right = this.expression(second, null, scope)?
         val operator = node.operator ?: "+"
         if node.kind == Kind.StringConcatenation || (operator == "+" && (isString(left) || isString(right))) {
             val text = simple(Kind.StringType)
@@ -989,6 +1232,17 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             require(first, text, left, "Left side of +")?
             require(second, text, right, "Right side of +")?
             return Success(text)
+        }
+        if operator == "**" && right != null && right.kind == Kind.IntType && isDouble(innermost(left)) {
+            // Int がひとりでに Double になるのはここだけです。`x ** 2` の意味は、ほかにありません
+            val number = nodeAt(Kind.NumberOperation, second.line, second.column)
+            number.operator = "toDouble"
+            attach(number, Role.Operand, second)
+            node.replace(Role.Right, number)
+            number.parent = node
+            number.type = simple(Kind.DoubleType)
+            second = number
+            right = number.type
         }
         if isArray(left) { return elementwise(node, left, second, right, operator) }
         if isArray(right) {
@@ -1481,6 +1735,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val method = this.method(declaration, nameOf(node))?
         if method == null { return wrong(node, nameOf(declaration) + " has no method '" + nameOf(node) + "'") }
         node.target = method
+        this.resultOf(method, node)?
         val context = noBindings()
         if expected != null { context.put(node, expected) }
         return this.strict(node, typeOf(node, expecting(scope, context), 0))
@@ -1493,6 +1748,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val annotation = declaration.child(Role.TypeAnnotation)
         val value = declaration.child(Role.Value)
         if annotation != null || value == null { return annotation }
+        this.valueOf(declaration)
         return this.typeAt(value, scope)
     }
 

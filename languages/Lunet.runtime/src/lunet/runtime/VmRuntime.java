@@ -149,6 +149,7 @@ public final class VmRuntime {
     public static double sin(double value) { return Math.sin(value) + 0.0; }
     public static double cos(double value) { return Math.cos(value) + 0.0; }
     public static double pow(double base, double exponent) { return Interpreter.powerOf(base, exponent) + 0.0; }
+    public static int powInt(int base, int exponent) { return Interpreter.powerOf(base, exponent); }
     public static int toInt(double value) { return whole(value < 0 ? Math.ceil(value) : Math.floor(value)); }
     public static int floor(double value) { return whole(Math.floor(value)); }
     public static int ceil(double value) { return whole(Math.ceil(value)); }
@@ -396,7 +397,7 @@ public final class VmRuntime {
                 || value instanceof Value.ArrayValue array && array.items == null && array.size > 0;
     }
 
-    private static final String[] OPERATORS = {"+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "&", "|"};
+    private static final String[] OPERATORS = {"+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "&", "|", "**"};
     static int operator(String text) {
         for (int i = 0; i < OPERATORS.length; i++) if (OPERATORS[i].equals(text)) return i;
         throw new IllegalStateException("No operator " + text);

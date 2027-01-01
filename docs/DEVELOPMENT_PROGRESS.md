@@ -2,6 +2,17 @@
 
 更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
 
+## 刻み幅と番号のある`for`、べき乗、結果の型の省略（2027-01-01、`native-c`ブランチ）
+
+- `.ln`に4つの書き方を加えた。Java版とLunet版の両方で使え、書き方は[テキスト構文](TEXT_SYNTAX.md#繰り返しの刻み幅と番号)に書いた。
+  - `for i in a ..< b step s`（負の刻み幅で減っていく）と`for i, x in xs`。型検査が、回数を0から数える今までの`for`に直す。
+  - べき乗`a ** b`。数と配列に使える。`Double`の`Int`乗だけは、指数をひとりでに`Double`へ変換する。
+  - `fn f(x: Int) = x + 1`のように、本体が値の関数とメソッドの結果の型の省略。再帰、関数から抜ける`return`と`?`、`override`では書く必要がある。
+- 命令は増やしていない。実行時の関数`powInt`（`Int`のべき乗）と、配列の演算の種類`**`が増えた。
+- サンプルは`tests/samples/counting.ln`。`tests/conformance/`は737個になった。
+- 検証（Windows、clang 22）: `tests/run_tests.py`が75/75、Javaを使わない`tests/run.ln`もすべて成功。壊したソースを増やした比較は、型検査2,353件、Cの出力1,315件、構文解析1,295件で一致した（構文解析だけは、型検査の最後の直しの前に実行）。以前からのconformanceのプログラムの結果は、エラーでなくなった`fn f() = 1`のほかは変わっていない。
+- 未確認: LinuxとmacOSでの実行、MPS（文法は`.ln`だけに加えた。`Interpreter`は共用だが、変えたのは`**`の追加だけ）。
+
 ## Javaなしで作成・実行・テストする（2026-12-31、`native-c`ブランチ）
 
 - `bootstrap/build.cmd`（Linux・macOSは`build.sh`）で、Cコンパイラだけから`bin/lunet`を作れる。元になる`bootstrap/lunet.c`は、コンパイラを自分自身でCにしたもの（約2.3MB）。

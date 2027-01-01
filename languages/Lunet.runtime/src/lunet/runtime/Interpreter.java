@@ -1882,6 +1882,7 @@ public final class Interpreter {
                     if (right == 0) throw new RuntimeError("Remainder by zero");
                     yield left % right;
                 }
+                case "**" -> powerOf(left, right);
                 default -> throw new RuntimeError("Unknown arithmetic operator");
             });
         } catch (ArithmeticException error) {
@@ -1918,6 +1919,7 @@ public final class Interpreter {
             case "*" -> left * right;
             case "/" -> left / right;
             case "%" -> left % right;
+            case "**" -> powerOf(left, right);
             default -> throw new RuntimeError("Unknown arithmetic operator");
         });
     }
@@ -2012,6 +2014,7 @@ public final class Interpreter {
                     if (right == 0) throw new RuntimeError("Remainder by zero");
                     yield left % right;
                 }
+                case "**" -> powerOf(left, right);
                 default -> throw new RuntimeError("Unknown arithmetic operator");
             });
         } catch (ArithmeticException error) { throw new RuntimeError("Int overflow"); }
@@ -2381,6 +2384,17 @@ public final class Interpreter {
             return new Value.ArrayValue(items.values().stream().map(item -> power(item, exponent)).toList());
         }
         return new Value.DoubleValue(powerOf(number(base), exponent));
+    }
+
+    /** Throws ArithmeticException on overflow. */
+    static int powerOf(int base, int exponent) {
+        if (exponent < 0) throw new RuntimeError("** on Ints needs an exponent of 0 or more");
+        // these never leave the range, however large the exponent is
+        if (base == 0 || base == 1) return exponent == 0 ? 1 : base;
+        if (base == -1) return exponent % 2 == 0 ? 1 : -1;
+        int result = 1;
+        for (int i = 0; i < exponent; i++) result = Math.multiplyExact(result, base);
+        return result;
     }
 
     static double powerOf(double base, double exponent) {

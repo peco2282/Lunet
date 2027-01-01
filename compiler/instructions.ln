@@ -2116,6 +2116,9 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
 
     /** 箱に入っていない2つの数の計算 */
     fn arithmetic(left: Operand, given: Operand, operator: String): Operand {
+        if operator == "**" && left.kind == given.kind && left.kind != 'R' {
+            return this.rt(left.kind == 'D' ? "pow" : "powInt", [left, given])
+        }
         if left.kind == 'D' && given.kind == 'D' {
             val right = if operator == "/" || operator == "%" then this.checked(given) else given
             // 和が負のゼロになるのは両方がそうであるときだけで、2乗は決してなりません

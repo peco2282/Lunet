@@ -70,6 +70,8 @@ print(half(8))                                                      // Success(4
 val x = [1.0, 2.0, 3.0, 4.0]
 print(x * 2.0 + 1.0)                    // [3.0, 5.0, 7.0, 9.0]
 print(x.select(x > x.mean()))           // [3.0, 4.0]
+print(x ** 2)                           // [1.0, 4.0, 9.0, 16.0]
+for i, v in x { print(i + v.toInt()) }  // iは0からの番号。1 3 5 7を1行ずつ
 print(x.std().format(3))                // 1.118
 
 val table = [[1.0, 10.0], [2.0, 20.0]]

@@ -1,3 +1,214 @@
+val xs = ["a"]
+print(xs[1])
+//! Array index out of bounds
+//!   at programs-2.ln:2:9
+//---
+print("abc"[1])
+print("abc"[7])
+//> b
+//! String index out of bounds: 7
+//!   at programs-2.ln:2:12
+//---
+assert(1 + 1 == 3)
+//! Assertion failed
+//!   at programs-2.ln:1:1
+//---
+val x: Any = 3
+print(x is Int)
+print(x is String)
+print(x as String)
+//> true
+//> false
+//! Type mismatch: expected StringType
+//!   at programs-2.ln:4:9
+//---
+print([1, 2, 3].reduce((a, b) => a / (b - 2)))
+//! Division by zero
+//!   at programs-2.ln:1:36
+//---
+val xs: Array<Int> = []
+print(xs.max())
+//! Cannot reduce empty array with max
+//!   at programs-2.ln:2:10
+//---
+fn fib(n: Int): Int = n < 2 ? n : fib(n - 1) + fib(n - 2)
+val a = async fib(15)
+val b = async fib(16)
+print(await a as Int)
+print(await b as Int)
+print(await a as Int)
+print(a)
+//> 610
+//> 987
+//> 610
+//> <task>
+//---
+var g = 1
+fn up(): Int { g = g + 1
+return g }
+val t = async up() + up()
+g = 50
+print(await t as Int)
+print(g)
+print(up())
+//> 5
+//> 50
+//> 51
+//---
+var a = [1, 2, 3]
+val t = async a[0] + a.size()
+a = a.updated(0, 99)
+val u = async a.sum()
+a = a.updated(1, 7)
+print(await t as Int)
+print(await u as Int)
+print(a)
+//> 4
+//> 104
+//> [99, 7, 3]
+//---
+fn run(): Int {
+var a = [1, 2, 3]
+var n = 5
+val t = async a[0] * 100 + n
+a = a.updated(0, 9)
+n = n + 1
+val u = async a[0] * 100 + n
+for i in 0 ..< 3 { a = a.updated(i, i) }
+return (await t as Int) * 1000 + (await u as Int)
+}
+print(run())
+//> 105906
+//---
+var m = [[1, 2], [3, 4]]
+val t = async m[0][0] + m[1][1]
+m = m.updated(0, m[0].updated(0, 100))
+print(await t as Int)
+print(m)
+//> 5
+//> [[100, 2], [3, 4]]
+//---
+class C(var n: Int) { fn up(): Int { this.n = this.n + 1
+return this.n } }
+val c = C(1)
+val d = [c, c]
+val t = async d[0].up() + d[1].up() + c.up()
+print(await t as Int)
+print(c.n)
+//> 9
+//> 1
+//---
+class C(var n: Int) { fn later(): Int {
+val t = async this.n * 2
+this.n = 100
+return await t as Int } }
+print(C(4).later())
+//> 8
+//---
+var n = 1
+val up: () -> Int = () => { n = n + 1
+return n }
+val t = async up() + up()
+print(await t as Int)
+print(up())
+print(n)
+//> 5
+//> 2
+//> 2
+//---
+record P(x: Int, s: String?)
+val t = async P(3, null)
+val p = await t as P
+print(p)
+print(p == P(3, null))
+val u = async P(p.x + 1, "s")
+print(await u as P)
+//> P(3, null)
+//> true
+//> P(4, s)
+//---
+enum Shape { Dot, Box(w: Int, h: Int) }
+val t = async [Shape.Box(1, 2), Shape.Dot]
+for s in await t as Array<Shape> { print(match s { Dot => 0, Box(w, h) => w + h }) }
+//> 3
+//> 0
+//---
+val t = async [1.5, 2.5] * 2.0
+print((await t as Array<Double>).sum())
+val u = async "a" + "b"
+print(await u as String)
+val v = async 1 < 2
+print(await v as Bool)
+val w = async 1.0 / 8.0
+print(await w as Double)
+//> 8.0
+//> ab
+//> true
+//> 0.125
+//---
+var ts: Array<Task> = []
+for i in 0 ..< 10 { ts = ts.append(async i * i) }
+var sum = 0
+for t in ts { sum += await t as Int }
+print(sum)
+//> 285
+//---
+val t = async 2
+val u = async (await t as Int) + 1
+print(await u as Int)
+//> 3
+//---
+fn half(n: Int): Result<Int, String> = n % 2 == 0 ? Success(n / 2) : Failure("odd")
+val t = async half(5)
+print(await t as Result<Int, String>)
+val u = async half(8)
+print(await u as Result<Int, String>)
+//> Failure(odd)
+//> Success(4)
+//---
+fn bad(n: Int): Int = 1 / n
+val t = async bad(0)
+print(await t as Int)
+//! Division by zero
+//!   at programs-2.ln:1:25 in bad
+//---
+fn bad(n: Int): Int = 1 / n
+val t = async bad(0)
+print("on")
+//> on
+//! Division by zero
+//!   at programs-2.ln:1:25 in bad
+//---
+fn bad(n: Int): Int = 1 / n
+val t = async bad(1)
+val u = async bad(0)
+print(await t as Int)
+//> 1
+//! Division by zero
+//!   at programs-2.ln:1:25 in bad
+//---
+val t = async 1
+print(await t as String)
+//! Type mismatch: expected StringType
+//!   at programs-2.ln:2:7
+//---
+val x: Any = async 3
+print(await (x as Task) as Int)
+//> 3
+//---
+val x: Any = 3
+cancel x as Task
+//! Type mismatch: expected TaskType
+//!   at programs-2.ln:2:10
+//---
+fn f(): Int {
+val t = async 1
+return await t as Int }
+val t = async f()
+print(await t as Int)
+//! Nested async is not supported
+//!   at programs-2.ln:2:9 in f
+//---
 fn deep(n: Int): Int = deep(n + 1) + 1
 val t = async 1
 print(await t as Int)

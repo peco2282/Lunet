@@ -2045,6 +2045,9 @@ public final class VmCompiler {
 
         /** Arithmetic on two unboxed numbers. */
         private Operand arithmetic(Operand left, Operand right, String operator) {
+            if (operator.equals("**") && left.kind == right.kind && left.kind != 'R') {
+                return rt(left.kind == 'D' ? "pow" : "powInt", left, right);
+            }
             if (left.kind == 'D' && right.kind == 'D') {
                 boolean divides = operator.equals("/") || operator.equals("%");
                 if (divides) right = checked(right);

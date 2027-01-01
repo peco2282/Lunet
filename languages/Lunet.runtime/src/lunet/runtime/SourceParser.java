@@ -33,7 +33,7 @@ public final class SourceParser {
             "cancel", "yield", "collect", "taskScope", "this", "is", "as", "concat", "with");
     private static final Set<String> BUILT_IN_TYPES = Set.of("Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing",
             "Double", "Unit");
-    private static final List<String> SYMBOLS = List.of("??=", "..<", "?.", "?:", "=>", "->", "|>", "::", "..",
+    private static final List<String> SYMBOLS = List.of("??=", "..<", "**", "?.", "?:", "=>", "->", "|>", "::", "..",
             "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "(", ")", "{", "}", "[", "]", ",", ":",
             ";", "=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ".", "&", "|");
 
@@ -673,21 +673,40 @@ public final class SourceParser {
         return new SourceNode("DoWhileStatement").at(keyword).add("body", body).add("condition", expression());
     }
 
+    /** `for x in xs`, `for i, x in xs` with the number of the round, and `for i in a ..< b step s`. */
     private SourceNode forStatement() {
         Token keyword = advance();
-        Token name = name();
-        SourceNode variable = new SourceNode("VariableDeclaration").at(name).with("name", name.text);
-        if (accept(":")) variable.add("typeAnnotation", type());
+        Token name = name(), number = null;
+        SourceNode variable = loopVariable(name), index = null;
+        if (accept(",")) {
+            number = name;
+            index = variable;
+            name = name();
+            variable = loopVariable(name);
+        }
         if (!peek().is("in")) throw error(peek(), "Expected 'in'");
         advance();
         SourceNode statement = new SourceNode("ForStatement").at(keyword).add("variable", variable).add("iterable", expression());
+        if (index != null) statement.add("index", index);
+        // only here is `step` a word of the language
+        if (peek().is("step")) {
+            advance();
+            statement.add("step", expression());
+        }
         scopes.push(new HashMap<>());
+        if (index != null) declare(number, index);
         declare(name, variable);
         loops++;
         statement.add("body", block());
         loops--;
         scopes.pop();
         return statement;
+    }
+
+    private SourceNode loopVariable(Token name) {
+        SourceNode variable = new SourceNode("VariableDeclaration").at(name).with("name", name.text);
+        if (accept(":")) variable.add("typeAnnotation", type());
+        return variable;
     }
 
     private SourceNode block() {
@@ -826,21 +845,22 @@ public final class SourceParser {
         return function;
     }
 
-    /** `: T`, or Unit when the function returns nothing and so has a block. */
+    /** `: T`, or Unit when the function returns nothing and so has a block. The checker finds the type of `= value`. */
     private void returnType(SourceNode function) {
         if (accept(":")) {
             function.add("returnType", type());
             return;
         }
         Token next = peek();
+        if (next.is("=") || next.is("=>")) return;
         if (!next.is("{")) throw error(next, "Expected ':' and a result type, or a block");
         function.add("returnType", new SourceNode("UnitType").at(next));
     }
 
     /** A Unit function may simply reach the end of its block. */
     private static void returnNothing(SourceNode function) {
-        Node type = function.children("returnType").get(0), body = function.child("body");
-        if (!type.kind().equals("UnitType") || body == null) return;
+        Node type = function.child("returnType"), body = function.child("body");
+        if (type == null || !type.kind().equals("UnitType") || body == null) return;
         SourceNode block = (SourceNode) body;
         SourceNode end = new SourceNode("ReturnStatement");
         end.line = block.line;
@@ -915,7 +935,9 @@ public final class SourceParser {
             scopes.push(new HashMap<>());
             parameters(method, false);
             if (accept(":")) method.add("returnType", type());
-            else method.add("returnType", new SourceNode("UnitType").at(name));
+            else if (override || isAbstract || !peek().is("=") && !peek().is("=>")) {
+                method.add("returnType", new SourceNode("UnitType").at(name));
+            }
             boolean bodiless = !peek().is("{") && !peek().is("=") && !peek().is("=>");
             if (isAbstract || (bodiless && declaration.kind.endsWith("InterfaceDeclaration"))) {
                 if (!bodiless) throw error(name, "An abstract method has no body");
@@ -1186,7 +1208,16 @@ public final class SourceParser {
             SourceNode operand = postfix(false);
             expectWord("as");
             result = new SourceNode("AwaitExpression").at(token).add("operand", operand).add("resultType", type());
-        } else result = postfix(true);
+        } else {
+            result = postfix(true);
+            Token power = peek();
+            if (power.kind == Kind.SYMBOL && power.is("**") && (!power.newlineBefore || parentheses > 0)) {
+                // tighter than a minus before it, and grouped from the right
+                advance();
+                result = new SourceNode("BinaryExpression").at(power).add("left", result).add("right", unary())
+                        .with("operator", "**").with("broadcast", "true");
+            }
+        }
         nesting--;
         return result;
     }
@@ -1235,7 +1266,7 @@ public final class SourceParser {
     /** Whether `?` here propagates a failure rather than starting a conditional. */
     private static boolean endsTry(Token next) {
         return next.newlineBefore || next.kind == Kind.END
-                || next.kind != Kind.STRING && next.kind != Kind.TEMPLATE && Set.of(")", "]", "{", "}", ",", ";", ":", ".", "?.", "+", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
+                || next.kind != Kind.STRING && next.kind != Kind.TEMPLATE && Set.of(")", "]", "{", "}", ",", ";", ":", ".", "?.", "+", "*", "**", "/", "%", "==", "!=", "<", "<=", ">", ">=",
                 "&&", "||", "&", "|", "?:", "|>", "concat", "then", "else").contains(next.text);
     }
 

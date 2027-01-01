@@ -50,6 +50,11 @@ final class NumberArrays {
                     }
                     yield Value.ArrayValue.of(out);
                 }
+                case "**" -> {
+                    double[] out = new double[n];
+                    for (int i = 0; i < n; i++) out[i] = Interpreter.powerOf(a[i * stepA], b[i * stepB]) + 0.0;
+                    yield Value.ArrayValue.of(out);
+                }
                 case "==", "!=", "<", "<=", ">", ">=" -> {
                     Value[] out = new Value[n];
                     for (int i = 0; i < n; i++) out[i] = holds(operator, Double.compare(a[i * stepA], b[i * stepB]));
@@ -71,6 +76,15 @@ final class NumberArrays {
                         whole(out, first, stepA == 0 ? 0 : from, second, stepB == 0 ? 0 : from, from, Math.min(PIECE, n - from), operator);
                     }
                     return reuse ? room : Value.ArrayValue.of(out);
+                }
+                case "**" -> {
+                    int[] out = new int[n];
+                    try {
+                        for (int i = 0; i < n; i++) out[i] = Interpreter.powerOf(a[i * stepA], b[i * stepB]);
+                    } catch (ArithmeticException error) {
+                        throw new RuntimeError("Int overflow");
+                    }
+                    return Value.ArrayValue.of(out);
                 }
                 case "==", "!=", "<", "<=", ">", ">=" -> {
                     Value[] out = new Value[n];

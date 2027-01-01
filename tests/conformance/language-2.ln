@@ -83,7 +83,7 @@ val a: Integer = 1
 fn f(a) : Int = 1
 //! language-2.ln:1:7: Expected ':'
 //---
-fn f() = 1
+fn f() 1
 //! language-2.ln:1:8: Expected ':' and a result type, or a block
 //---
 fn f(): Int {
