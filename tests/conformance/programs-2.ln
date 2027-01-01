@@ -1152,3 +1152,108 @@ val n: Int? = null
 print(id(true ? n : 1) ?: 5)
 //> 8
 //> 5
+//---
+val a = [5, 6, 7, 6]
+print(a.contains(6))
+print(a.indexOf(6))
+print(a.indexOf(9))
+print((1 ..< 5).contains(5))
+//> true
+//> 1
+//> -1
+//> false
+//---
+val e: Array<String> = []
+print(e.contains("a"))
+print(e.indexOf("a"))
+val n: Array<Int?> = [1, null]
+print(n.indexOf(null))
+print(n.contains(null))
+//> false
+//> -1
+//> 1
+//> true
+//---
+record P(a: Int)
+val a = (0 ..< 50).map((i) => P(i))
+var found = 0
+for i in 0 ..< 100 { if a.contains(P(i)) { found += a.indexOf(P(i)) } }
+print(found)
+//> 1225
+//---
+var a = (0 ..< 20).toArray()
+for i in 0 ..< 20 { print(a.indexOf(i))
+ a[i] = -1 }
+print(a.contains(3))
+//> 0
+//> 1
+//> 2
+//> 3
+//> 4
+//> 5
+//> 6
+//> 7
+//> 8
+//> 9
+//> 10
+//> 11
+//> 12
+//> 13
+//> 14
+//> 15
+//> 16
+//> 17
+//> 18
+//> 19
+//> false
+//---
+var a = [1, 2, 3]
+val b = a
+a[0] = 9
+a[1] += 5
+print(a)
+print(b)
+a[3] = 1
+//> [9, 7, 3]
+//> [1, 2, 3]
+//! Array index out of bounds: 3
+//!   at programs-2.ln:7:2
+//---
+var m = [[1, 2], [3, 4]]
+val row = m[0]
+m[0][1] = 7
+for i in 0 ..< 2 { m[i][i] *= 10 }
+print(m)
+print(row)
+//> [[10, 7], [3, 40]]
+//> [1, 2]
+//---
+class C<T>(var held: Array<T> = []) {
+fn set(i: Int, v: T) { this.held[i] = v } }
+val c = C([1, 2])
+val before = c.held
+for i in 0 ..< 2 { c.set(i, 8) }
+print(c.held)
+print(before)
+val d = C([1.5, 2.5])
+d.set(1, 0.0)
+print(d.held)
+val e = C<Int?>([1, 2])
+e.set(0, null)
+print(e.held)
+c.set(2, 0)
+//> [8, 8]
+//> [1, 2]
+//> [1.5, 0.0]
+//> [null, 2]
+//! Array index out of bounds: 2
+//!   at programs-2.ln:2:33
+//---
+val a: Int? = null
+val b: Int? = 3
+print(a ?: b)
+print(a ?: a)
+print(a ?: a ?: 5)
+//> 3
+//> null
+//> 5

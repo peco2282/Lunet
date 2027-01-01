@@ -22,7 +22,7 @@ val typeRoles = [Role.ElementType, Role.BaseType, Role.TypeArguments, Role.Param
 val siteKinds = [Kind.ArrayNumeric, Kind.StringTrim, Kind.StringLowercase, Kind.StringUppercase, Kind.StringChars,
     Kind.StringRemovePrefix, Kind.StringRemoveSuffix, Kind.StringRepeat, Kind.StringSplit, Kind.ArrayJoin, Kind.ArrayReverse,
     Kind.ArraySlice, Kind.ArrayTranspose, Kind.ArrayFlatten, Kind.ArrayReshape, Kind.ArrayAggregate, Kind.ArraySelect,
-    Kind.ArrayColumn, Kind.ArrayIndexOf, Kind.ArrayDistinct, Kind.ArraySorted, Kind.MaskNot]
+    Kind.ArrayColumn, Kind.ArrayDistinct, Kind.ArraySorted, Kind.MaskNot]
 val typeNodeKinds = [Kind.IntType, Kind.StringType, Kind.BoolType, Kind.AnyType, Kind.IntRangeType, Kind.TaskType,
     Kind.NothingType, Kind.DoubleType, Kind.UnitType, Kind.ArrayType, Kind.ResultType, Kind.FunctionType, Kind.NullableType,
     Kind.IntersectionType, Kind.TypeParameterType, Kind.RecordType, Kind.EnumType, Kind.ClassType, Kind.InterfaceType]
@@ -2065,8 +2065,9 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
                 if node.has(Role.Function) && (node.operator == "count" || node.operator == "reduce") {
                     return this.walk(node, node.kind)
                 }
-                return this.siteOf(node)
+                return if node.operator == "contains" then this.search(node) else this.siteOf(node)
             }
+            ArrayIndexOf => return this.search(node)
             FunctionCall => return this.callFunction(node)
             PipelineCall => return this.callFunction(node)
             GenericFunctionCall => return this.callFunction(node)
@@ -2374,6 +2375,13 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
     }
 
     /** 専用の命令のない操作。型以外の子を順に計算して渡します */
+    /** `array.contains(item)` と `array.indexOf(item)` */
+    fn search(node: Node): Operand {
+        val values = node.groups.flatMap((group) => group.nodes).filter((each) => !typeNodeKinds.contains(each.kind))
+        val parts = this.expressions(values).map((each) => this.boxed(each))
+        return if node.kind == Kind.ArrayIndexOf then this.rt("position", parts) else this.rt("contains", [parts[1], parts[0]])
+    }
+
     fn siteOf(node: Node): Operand {
         var roles: Array<Role> = []
         var operands: Array<Node> = []

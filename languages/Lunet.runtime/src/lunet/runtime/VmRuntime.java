@@ -395,8 +395,12 @@ public final class VmRuntime {
     }
     public static Value update(Value value, int index, Value element, int owned) {
         Value.ArrayValue array = target(value, index);
-        if (owned != 0 && array.items != null) {
-            array.overwrite(index, element);
+        if (owned != 0) {
+            // in generic code the numbers of an array of numbers arrive boxed
+            if (array.items != null) array.overwrite(index, element);
+            else if (array.ints != null && element instanceof Value.IntValue number) array.overwrite(index, number.value());
+            else if (array.doubles != null && element instanceof Value.DoubleValue number) array.overwrite(index, number.value());
+            else return array.updated(index, element);
             return array;
         }
         return array.updated(index, element);
@@ -512,6 +516,8 @@ public final class VmRuntime {
         }
         return array.indexOf(item, VmRuntime::equal) >= 0;
     }
+    /** The first position of an equal element, or -1. */
+    public static int position(Value container, Value item) { return array(container).indexOf(item, VmRuntime::equal); }
     private static boolean scalar(Value value) {
         return value instanceof Value.IntValue || value instanceof Value.DoubleValue || value instanceof Value.StringValue
                 || value instanceof Value.BoolValue;

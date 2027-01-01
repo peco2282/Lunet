@@ -12,3 +12,12 @@ print(counts.has("c"))
 print(counts.get("zz"))
 counts.remove("b")
 print(counts.keys)
+
+// 1行で数える、組で回す、組から作る
+val lengths = Map<Int, Int>()
+for word in "to be or not to be that is".split(" ") { lengths.update(word.length(), 0, (n) => n + 1) }
+for (length, count) in lengths.entries() { print($"${length}文字: ${count}") }
+val ages = mapOf(["ann", "bob", "cid"].zip([31, 25, 40]))
+print(ages.getOrPut("dan", () => 18))
+print(ages.removeWhere((name, age) => age < 30))
+print(ages.keys)

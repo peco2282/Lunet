@@ -245,7 +245,6 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
             ArrayTranspose => return $"site_transpose(${array})"
             ArraySlice => return $"site_slice(${array}, ${given(site, operands, Role.Start)}, ${given(site, operands, Role.End)})"
             ArrayReverse => return $"site_reverse(${array})"
-            ArrayIndexOf => return $"site_indexOf(${array}, ${value})"
             ArrayDistinct => return $"site_distinct(${array})"
             ArraySorted => return $"site_sorted(${array})"
             ArrayJoin => return $"site_joinStrings(${left}, ${right})"
@@ -267,7 +266,7 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
                     return $"site_${operation}(${array})"
                 }
                 if operation == "product" { return $"site_product(${array}, ${doubles})" }
-                if ["pow", "format", "columns", "contains", "take", "drop", "join"].contains(operation) {
+                if ["pow", "format", "columns", "take", "drop", "join"].contains(operation) {
                     return $"site_${operation}(${array}, ${value})"
                 }
                 if operation == "count" { return $"site_count(${array}, ${rank})" }

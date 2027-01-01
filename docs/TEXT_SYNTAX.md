@@ -472,7 +472,7 @@ print(fromCodes(c, 1, 2))          // 漢（c[1 ..< 2] の文字列）
 
 - `stdlib/numeric.ln`: `linspace` `arange` `minimum` `maximum` `clip` `percentile` `covariance` `correlation` `standardize` `fitLine`（最小二乗の直線）、`solve`（連立方程式）`inverse` `det`、`randomUniform(seed, 個数)` `randomNormal(seed, 個数)`、`parseTable(CSVの文字列, 見出しの有無)`、`fail(文)`（エラーで止める）。分散などは要素数で割ります。実行例は`examples/numeric.ln`です。
 - `stdlib/plot.ln`: `lineChart(題, x, y)`と`scatterChart(題, x, y)`がSVGの文字列を返します。保存には`stdlib/files.ln`の`writeFile`と`--allow-files`を使います。実行例は`examples/plot.ln`です。
-- `stdlib/set.ln`: `emptySet<T>()`で`add` `has` `remove` `size`。`remove`だけは件数に比例します。実行例は`examples/set.ln`です。
+- `stdlib/set.ln`: `emptySet<T>()`か`setOf(配列)`で作り、`add` `addAll(配列)` `has` `remove` `size` `isEmpty`と、`union` `intersect` `minus`（新しい集合を返す）が使えます。要素は追加順の`items`。`remove`だけは件数に比例します。実行例は`examples/set.ln`です。
 - `stdlib/std.ln`の`millis()`は経過時間（ミリ秒）で、2回の差を使います。
 
 ## 辞書
@@ -489,7 +489,12 @@ counts.remove("a")
 print(counts.size())         // 0
 ```
 
-`keys`は追加順のキーの配列、`values()`は同じ順の値の配列です。検索・追加・上書きの速さは件数にほとんど依存しません。`remove`だけは件数に比例します。実行例は`examples/map.ln`です。
+`keys`は追加順のキーの配列、`values()`は同じ順の値の配列です。検索・追加・上書きの速さは件数にほとんど依存しません。`remove`だけは件数に比例するので、まとめて消すには`removeWhere`を使います。実行例は`examples/map.ln`です。
+
+- 作る: `Map<K, V>()`、`emptyMap<K, V>()`、`mapOf(組の配列)`（`mapOf(names.zip(ages))`）
+- 数える、まとめる: `update(キー, 最初の値, (今の値) => 新しい値)`、`getOrPut(キー, () => 値)`
+- 回す: `for (key, value) in map.entries() { … }`
+- ほか: `isEmpty()`、`removeWhere((key, value) => …)`、`clear()`
 
 ## ファイルの読み書き
 

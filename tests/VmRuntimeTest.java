@@ -41,8 +41,30 @@ public final class VmRuntimeTest {
         narrowing();
         matchStatements();
         inferred();
+        searches();
+        shorter();
         limits();
         System.out.println("VM: " + checks + " programs agree");
+    }
+
+    /** Ways of writing that are shortened to what there was before; the samples have the details. */
+    private static void shorter() throws Exception {
+        for (String name : java.util.List.of("values", "destructuring", "defaults", "extensions", "prelude", "prelude-shadowed")) {
+            same(java.nio.file.Files.readString(java.nio.file.Path.of("tests/samples/" + name + ".ln")));
+        }
+        same("var a = [1, 2, 3]\nval b = a\na[0] = 9\na[1] += 5\nprint(a)\nprint(b)\na[3] = 1");
+        same("var m = [[1, 2], [3, 4]]\nval row = m[0]\nm[0][1] = 7\nfor i in 0 ..< 2 { m[i][i] *= 10 }\nprint(m)\nprint(row)");
+        same("class C<T>(var held: Array<T> = []) {\nfn set(i: Int, v: T) { this.held[i] = v } }\nval c = C([1, 2])\nval before = c.held\n"
+                + "for i in 0 ..< 2 { c.set(i, 8) }\nprint(c.held)\nprint(before)\nval d = C([1.5, 2.5])\nd.set(1, 0.0)\nprint(d.held)\n"
+                + "val e = C<Int?>([1, 2])\ne.set(0, null)\nprint(e.held)\nc.set(2, 0)");
+        same("val a: Int? = null\nval b: Int? = 3\nprint(a ?: b)\nprint(a ?: a)\nprint(a ?: a ?: 5)");
+    }
+
+    private static void searches() {
+        same("val a = [5, 6, 7, 6]\nprint(a.contains(6))\nprint(a.indexOf(6))\nprint(a.indexOf(9))\nprint((1 ..< 5).contains(5))");
+        same("val e: Array<String> = []\nprint(e.contains(\"a\"))\nprint(e.indexOf(\"a\"))\nval n: Array<Int?> = [1, null]\nprint(n.indexOf(null))\nprint(n.contains(null))");
+        same("record P(a: Int)\nval a = (0 ..< 50).map((i) => P(i))\nvar found = 0\nfor i in 0 ..< 100 { if a.contains(P(i)) { found += a.indexOf(P(i)) } }\nprint(found)");
+        same("var a = (0 ..< 20).toArray()\nfor i in 0 ..< 20 { print(a.indexOf(i))\n a[i] = -1 }\nprint(a.contains(3))");
     }
 
     private static void numbers() {

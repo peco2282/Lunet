@@ -1,26 +1,53 @@
-// 重複のない集まり。順序は追加順で、検索は先頭から順に調べます
+// 重複のない集まり。順序は追加順です。検索と追加の速さは件数にほとんど依存しません。
 
-class Set<T>(var items: Array<T>) {
+class Set<T>(var items: Array<T> = []) {
     fn size(): Int = this.items.length
 
-    fn has(item: T): Bool = item in this.items
+    fn isEmpty(): Bool = this.items.length == 0
+
+    fn has(item: T): Bool = this.items.contains(item)
 
     /** 追加できたら true。すでにあれば何もしません */
     fn add(item: T): Bool {
-        if item in this.items { return false }
+        if this.items.contains(item) { return false }
         this.items = this.items.append(item)
         return true
     }
 
+    /** 配列の要素をすべて追加し、増えた数を返します */
+    fn addAll(items: Array<T>): Int {
+        val before = this.items.length
+        for item in items { this.add(item) }
+        return this.items.length - before
+    }
+
+    /** 1つの削除は件数に比例します。まとめて消すには `minus` を使います */
     fn remove(item: T): Bool {
-        if !(item in this.items) { return false }
-        this.items = collect as Array<T> {
-            for other in this.items {
-                if other != item { yield other }
-            }
-        }
+        val at = this.items.indexOf(item)
+        if at < 0 { return false }
+        this.items = this.items[0 ..< at].concat(this.items[at + 1 ..< this.items.length])
         return true
     }
+
+    /** どちらかにあるもの */
+    fn union(other: Set<T>): Set<T> {
+        val result = Set<T>(this.items)
+        result.addAll(other.items)
+        return result
+    }
+
+    /** 両方にあるもの */
+    fn intersect(other: Set<T>): Set<T> = Set<T>(this.items.filter((item) => other.has(item)))
+
+    /** こちらだけにあるもの */
+    fn minus(other: Set<T>): Set<T> = Set<T>(this.items.filter((item) => !other.has(item)))
 }
 
-fn emptySet<T>(): Set<T> = Set<T>([])
+fn emptySet<T>(): Set<T> = Set<T>()
+
+/** 配列から重複を除いて作ります */
+fn setOf<T>(items: Array<T>): Set<T> {
+    val result = Set<T>()
+    result.addAll(items)
+    return result
+}

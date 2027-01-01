@@ -1996,12 +1996,13 @@ public final class VmCompiler {
                     if (node.child("function") != null && Set.of("count", "reduce").contains(node.property("operation"))) {
                         return walk(node, node.property("operation"));
                     }
-                    return site(node);
+                    return "contains".equals(node.property("operation")) ? search(node) : site(node);
                 }
                 case "ArrayNumeric", "StringTrim", "StringLowercase", "StringUppercase", "StringChars", "StringRemovePrefix",
                         "StringRemoveSuffix", "StringRepeat", "StringSplit", "ArrayJoin", "ArrayReverse", "ArraySlice",
                         "ArrayTranspose", "ArrayFlatten", "ArrayReshape", "ArrayAggregate", "ArraySelect", "ArrayColumn",
-                        "ArrayIndexOf", "ArrayDistinct", "ArraySorted", "MaskNot" -> { return site(node); }
+                        "ArrayDistinct", "ArraySorted", "MaskNot" -> { return site(node); }
+                case "ArrayIndexOf" -> { return search(node); }
                 case "FunctionCall", "PipelineCall", "GenericFunctionCall" -> { return callFunction(node); }
                 case "FunctionValueCall", "SafeFunctionValueCall" -> {
                     Operand function = expression(node.child("function"));
@@ -2259,12 +2260,21 @@ public final class VmCompiler {
         }
 
         /** Leaves the operation to the tree interpreter, with the operands already evaluated. */
-        private Operand site(Node node) {
+        private Operand site(Node node) { return site(node, operands(node)); }
+
+        /** The values of all parts that are not types. */
+        private List<Operand> operands(Node node) {
             List<Node> operands = new ArrayList<>();
             for (List<Node> children : ((SourceNode) node).children.values()) {
                 for (Node child : children) if (!child.kind().endsWith("Type")) operands.add(child);
             }
-            return site(node, expressions(operands).stream().map(this::boxed).toList());
+            return expressions(operands).stream().map(this::boxed).toList();
+        }
+
+        /** `array.contains(item)` and `array.indexOf(item)`. */
+        private Operand search(Node node) {
+            List<Operand> parts = operands(node);
+            return "ArrayIndexOf".equals(node.kind()) ? rt("position", parts.get(0), parts.get(1)) : rt("contains", parts.get(1), parts.get(0));
         }
 
         private Operand site(Node node, List<Operand> operands) {

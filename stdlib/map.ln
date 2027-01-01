@@ -1,54 +1,83 @@
 // キーと値の対応表。順序は追加順です。検索・追加・上書きの速さは件数にほとんど依存しません。
 
-/** 値の入れ物。上書きのたびに配列を作り直さないために使います */
-class MapCell<V>(var value: V) {
-}
-
-class Map<K, V>(var keys: Array<K>, var cells: Array<MapCell<V>>) {
+class Map<K, V>(var keys: Array<K> = [], var held: Array<V> = []) {
     fn size(): Int = this.keys.length
+
+    fn isEmpty(): Bool = this.keys.length == 0
 
     fn has(key: K): Bool = this.keys.contains(key)
 
     fn position(key: K): Int = this.keys.indexOf(key)
 
     /** 値だけを追加順に並べた配列 */
-    fn values(): Array<V> = collect as Array<V> {
-        for cell in this.cells {
-            yield cell.value
-        }
-    }
+    fn values(): Array<V> = this.held
+
+    /** キーと値の組を追加順に並べた配列。`for (key, value) in map.entries()` と書けます */
+    fn entries(): Array<Pair<K, V>> = this.keys.zip(this.held)
 
     fn get(key: K): V? {
-        val at = this.position(key)
-        if at < 0 {
-            return null as V?
-        }
-        return this.cells[at].value
+        val at = this.keys.indexOf(key)
+        return if at < 0 then null else this.held[at]
     }
 
     fn put(key: K, value: V): Int {
-        val at = this.position(key)
+        val at = this.keys.indexOf(key)
         if at < 0 {
             this.keys = this.keys.append(key)
-            this.cells = this.cells.append(MapCell<V>(value))
-        } else {
-            val cell = this.cells[at]
-            cell.value = value
-        }
-        return this.size()
+            this.held = this.held.append(value)
+        } else { this.held[at] = value }
+        return this.keys.length
     }
 
-    /** 削除だけは件数に比例します */
+    /** あればその値を、なければ `make()` の結果を入れて返します */
+    fn getOrPut(key: K, make: () -> V): V {
+        val at = this.keys.indexOf(key)
+        if at >= 0 { return this.held[at] }
+        val value = make()
+        this.put(key, value)
+        return value
+    }
+
+    /** 今の値（なければ `first`）に `change` をした結果を入れて返します。数えるなら `update(key, 0, (n) => n + 1)` */
+    fn update(key: K, first: V, change: (V) -> V): V {
+        val at = this.keys.indexOf(key)
+        val value = change(if at < 0 then first else this.held[at])
+        this.put(key, value)
+        return value
+    }
+
+    /** 1つの削除は件数に比例します。まとめて消すには `removeWhere` を使います */
     fn remove(key: K): Bool {
-        val at = this.position(key)
-        if at < 0 {
-            return false
-        }
+        val at = this.keys.indexOf(key)
+        if at < 0 { return false }
         val size = this.keys.length
         this.keys = this.keys[0 ..< at].concat(this.keys[at + 1 ..< size])
-        this.cells = this.cells[0 ..< at].concat(this.cells[at + 1 ..< size])
+        this.held = this.held[0 ..< at].concat(this.held[at + 1 ..< size])
         return true
+    }
+
+    /** 条件に合う組をすべて消し、消した数を返します */
+    fn removeWhere(test: (K, V) -> Bool): Int {
+        val before = this.keys.length
+        val keys = this.keys
+        val held = this.held
+        val kept = (0 ..< before).filter((i) => !test(keys[i], held[i]))
+        this.keys = kept.map((i) => keys[i])
+        this.held = kept.map((i) => held[i])
+        return before - kept.length
+    }
+
+    fn clear() {
+        this.keys = []
+        this.held = []
     }
 }
 
-fn emptyMap<K, V>(): Map<K, V> = Map<K, V>([], [])
+fn emptyMap<K, V>(): Map<K, V> = Map<K, V>()
+
+/** 組の配列から作ります。同じキーは後の値が残ります */
+fn mapOf<K, V>(entries: Array<Pair<K, V>>): Map<K, V> {
+    val result = Map<K, V>()
+    for (key, value) in entries { result.put(key, value) }
+    return result
+}

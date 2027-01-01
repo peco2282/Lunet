@@ -1520,6 +1520,7 @@ static int rt_contains(V item, V container) {
     if (scalar(item) && scalar(first) && kind_of(item) != kind_of(first)) fail("Membership type mismatch");
     return position_of(a, item) >= 0;
 }
+static int32_t rt_position(V container, V item) { return (int32_t) position_of(array(container), item); }
 
 /* ---- array arithmetic ---- */
 
@@ -2084,7 +2085,6 @@ static V site_reverse(V v) {
     else for (int64_t i = 0; i < n; i++) ITEMS(out)[i] = ITEMS(a)[n - 1 - i];
     return &out->h;
 }
-static V site_indexOf(V v, V value) { return box((int32_t) position_of(array(v), value)); }
 static V site_distinct(V v) {
     Array *a = array(v);
     V out = &new_items(0)->h;
@@ -2158,7 +2158,6 @@ static V site_count(V v, int rank) {
     for (int64_t i = 0; i < a->size; i++) total += rt_unboxBool(element(a, i));
     return box(total);
 }
-static V site_contains(V v, V value) { return rt_boxBool(position_of(array(v), value) >= 0); }
 static V take_or_drop(V v, V count, int take) {
     Array *a = array(v);
     int64_t size = rt_unboxInt(count) < a->size ? rt_unboxInt(count) : a->size;
@@ -2557,7 +2556,7 @@ static V nat_array_mean(V v) {
     if (a->size == 0) fail("mean of an empty array");
     return box((int32_t) (wide_sum(a) / a->size));
 }
-static V nat_array_indexOf(V v, V value) { return site_indexOf(v, value); }
+static V nat_array_indexOf(V v, V value) { return box(rt_position(v, value)); }
 static int64_t clipped(V count, Array *a) { return I(count) < 0 ? 0 : I(count) > a->size ? a->size : I(count); }
 static V nat_array_take(V v, V count) { Array *a = int_array(v); return &part(a, 0, clipped(count, a))->h; }
 static V nat_array_drop(V v, V count) { Array *a = int_array(v); return &part(a, clipped(count, a), a->size)->h; }

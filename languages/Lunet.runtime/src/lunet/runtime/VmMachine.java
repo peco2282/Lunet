@@ -30,7 +30,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
 
     /** The runtime functions that loops call all the time go without reflection. */
     private enum Fast { getInt, getDouble, getBool, get, length, boxInt, boxDouble, boxBool, unboxInt, unboxDouble, unboxBool,
-        updateInt, updateDouble, update, append, addInt, addDouble, addValue, equal, concat, negate, sqrt }
+        updateInt, updateDouble, update, append, addInt, addDouble, addValue, equal, concat, contains, position, negate, sqrt }
 
     VmMachine(VmRuntime.Context context) {
         this.context = context;
@@ -361,6 +361,8 @@ final class VmMachine implements Runnable, VmTasks.Engine {
             case addValue -> VmRuntime.addValue(refs[a], refs[b]);
             case equal -> ints[a] = VmRuntime.equal(refs[b], refs[code[pc + 4]]) ? 1 : 0;
             case concat -> refs[a] = VmRuntime.concat(refs[b], refs[code[pc + 4]]);
+            case contains -> ints[a] = VmRuntime.contains(refs[b], refs[code[pc + 4]]) ? 1 : 0;
+            case position -> ints[a] = VmRuntime.position(refs[b], refs[code[pc + 4]]);
             case negate -> ints[a] = VmRuntime.negate(ints[b]);
             case sqrt -> doubles[a] = VmRuntime.sqrt(doubles[b]);
         }

@@ -298,7 +298,6 @@ public final class CTranslator {
             case "ArrayTranspose" -> "site_transpose(" + array + ")";
             case "ArraySlice" -> "site_slice(" + array + ", " + roles.get("start") + ", " + roles.get("end") + ")";
             case "ArrayReverse" -> "site_reverse(" + array + ")";
-            case "ArrayIndexOf" -> "site_indexOf(" + array + ", " + value + ")";
             case "ArrayDistinct" -> "site_distinct(" + array + ")";
             case "ArraySorted" -> "site_sorted(" + array + ")";
             case "ArrayJoin" -> "site_joinStrings(" + left + ", " + right + ")";
@@ -319,7 +318,7 @@ public final class CTranslator {
             case "ArrayExtra" -> switch (operation) {
                 case "toArray", "cumsum", "argmax", "argmin" -> "site_" + operation + "(" + array + ")";
                 case "product" -> "site_product(" + array + ", " + doubles + ")";
-                case "pow", "format", "columns", "contains", "take", "drop", "join" -> "site_" + operation + "(" + array + ", " + value + ")";
+                case "pow", "format", "columns", "take", "drop", "join" -> "site_" + operation + "(" + array + ", " + value + ")";
                 case "count" -> "site_count(" + array + ", " + rank + ")";
                 case "sortedBy" -> "site_sortedBy(" + array + ", " + roles.get("function") + ")";
                 case "indexOf" -> "site_find(" + array + ", " + value + ")";
