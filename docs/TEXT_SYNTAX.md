@@ -2,59 +2,56 @@
 
 `.ln`ファイルは、MPSを使わずに実行できます。MPS版のSandboxで使っている文法は、すべてテキストで書けます。意味は[言語仕様](LANGUAGE_SPEC.md)と同じで、ここでは書き方を説明します。
 
-```powershell
-python java/run.py examples/tour.ln
-```
-
-出力されるのは`print`の内容だけです。ソースファイルの文字コードはUTF-8です。
-
-`run.py`は毎回コンパイルします。何度も実行する場合は、一度だけjarを作ります。作った後の実行には、Java 17以降だけが必要です。
+最初に一度だけ、Cコンパイラ（clangなど）で`bin/lunet`を作ります。作った後の実行には、Cコンパイラは要りません。
 
 ```powershell
-python java/build_cli.py
+.\bootstrap\build.cmd
 ```
 
 ```powershell
-.\java\dist\lunet.cmd examples/tour.ln
+.\bin\lunet.exe examples/tour.ln
 ```
 
-Windows以外では`java/dist/lunet`を使います。ランタイムを変更した後は、作り直します。
+出力されるのは`print`の内容だけです。ソースファイルの文字コードはUTF-8です。LinuxとmacOSでは`sh bootstrap/build.sh`で作ります（実行は未確認）。
 
-ファイル名の**前**に次の指定を書けます。ファイル名より後ろは、プログラムの引数になります。
+照合用のJava版は、`python java/build_cli.py`で作り、`java\dist\lunet.cmd`で動かします（Java 17以降）。
+
+ファイル名の**前**に次の指定を書けます。ファイル名より後ろは、プログラムの引数になります。表の「Java版だけ」のほかは、`bin/lunet`で使えます。`bin/lunet`だけの指定は[一覧](NATIVE.md#使い方)にあります。
 
 | 指定 | 動作 |
 | --- | --- |
 | `--allow-files` | ファイルの読み書きを許可する |
 | `--allow-run` | ほかのプログラムの実行と、環境変数の読み取りを許可する |
 | `--check` | 実行せず、エラーだけを調べる |
-| `--max-steps <n>` | 実行ステップの上限を変える（指定がなければ5億。終わらないループは1分ほどで止まります） |
-| `--vm` | 命令列に変換し、機械語にして速く実行する。ステップの上限はない |
-| `--vm-interpret` | 命令列を1つずつ実行する（`--vm`の結果を確かめるとき用） |
+| `--max-steps <n>` | Java版だけ。実行ステップの上限を変える（指定がなければ5億。終わらないループは1分ほどで止まります） |
+| `--vm` | Java版だけ。命令列に変換し、機械語にして速く実行する。ステップの上限はない |
+| `--vm-interpret` | Java版だけ。命令列を1つずつ実行する（`--vm`の結果を確かめるとき用） |
 | `--list` | 実行せず、命令列を表示する |
 | `--build <出力.lnc>` | 型検査まで済ませて`.lnc`に書き出す（実行しない） |
-| `--native <出力>` | Cに変換し、Javaなしで動く実行ファイルを作る（試作。[Cへの変換](NATIVE.md)） |
+| `--native <出力>` | Cに変換し、単独で動く実行ファイルを作る（[Cへの変換](NATIVE.md)） |
 | `--emit-c <出力.c>` | 変換したCのソースを書き出す |
 | `--time` | 読み込みと実行にかかった秒数を、標準エラーに表示する |
 | `--version` / `--help` | 版と使い方を表示する |
 
-評価の深さは10,000まで（式の入れ子を含む。単純な再帰で約3,000回）で、変えられません。それより深い処理はループで書きます（`--vm`と`.lnc`では、より深い再帰もできます）。
+Java版で指定なしに動かすと、評価の深さは10,000まで（式の入れ子を含む。単純な再帰で約3,000回）で、変えられません。それより深い処理はループで書きます（`--vm`と`.lnc`では、より深い再帰もできます）。
 
 ## コンパイル済みのプログラム（.lnc）
 
-型検査まで済んだプログラムを、独自のバイナリ形式に書き出せます。実行時には構文解析と型検査をしません。`import`したファイルも1つにまとまります。
+型検査まで済んだプログラムを、命令列のファイルに書き出せます。実行時には構文解析と型検査をしません。`import`したファイルも1つにまとまります。
 
 ```powershell
-.\java\dist\lunet.cmd --build stats.lnc examples/stats.ln
+.\bin\lunet.exe --build stats.lnc examples/stats.ln
 ```
 
 ```powershell
-.\java\dist\lunet.cmd stats.lnc
+.\bin\lunet.exe stats.lnc
 ```
 
-- 中身は独自の命令列で、`--vm`と同じ速さで動きます。ステップの上限はありません。実行には`lunet`（Java）が必要です。仕組みと測定結果は[命令列とVM](BYTECODE.md)にあります。
-- まれに命令列に変換できないプログラムがあります（[変換できないもの](BYTECODE.md#変換できないもの)）。その場合は理由を表示し、構文木を保存します（速さは今までどおりです）。
-- ランタイムの版が変わると形式が合わなくなる場合があります。作り直してください。
-- 読み込み時に型を検査し直さないので、自分で作ったファイルだけを実行してください。ファイル操作に`--allow-files`が必要なのは同じです。
+- 動かす速さは、ソースから動かすときと同じです。実行には`lunet`が必要です。単独で動くものは`--native`で作ります。
+- `bin/lunet`とJava版では形式が違い、互いのファイルは動かせません。Java版の形式は[命令列とVM](BYTECODE.md#lncの形式)にあります。
+- まれに命令列に変換できないプログラムがあります（[変換できないもの](BYTECODE.md#変換できないもの)）。その場合は、理由を表示して止まります（Java版は構文木を保存します）。
+- 命令や標準関数の変わった別の版の`lunet`では、読まずに断ります。作り直してください。
+- 読み込み時に型を検査し直さないので、自分で作ったファイルだけを実行してください。ファイル操作に`--allow-files`が必要なのは同じで、実行するときに指定します。
 
 エディタでの補完や誤りの表示は[エディタで使う](EDITOR.md)にあります。
 
@@ -513,7 +510,7 @@ native fn printError(message: String): Bool = "io.writeError"   // 1行をエラ
 ```
 
 ```powershell
-python java/run.py examples/greet.ln Hi
+.\bin\lunet.exe examples/greet.ln Hi
 ```
 
 - 入力が終わった後に`readLine()`を呼ぶと、実行中のエラーになります。先に`hasLine()`を確認します。
@@ -582,7 +579,7 @@ print(counts.size())         // 0
 `stdlib/files.ln`に`readFile`、`writeFile`、`appendFile`、`fileExists`、`listFiles`、`deleteFile`、`createDirectory`（1段だけ作る。あれば何もしない）、`deleteDirectory`（空のフォルダだけ）、`temporaryDirectory`（新しい一時フォルダを作って場所を返す。消すのは自分で行う）があります。`--allow-files`を付けて実行したときだけ動き、付けないと呼び出した時点でエラーになります。付けた場合、プログラムは実行した人が触れるファイルをすべて読み書きできます。信頼できないプログラムには付けないでください。
 
 ```powershell
-python java/run.py --allow-files main.ln
+.\bin\lunet.exe --allow-files main.ln
 ```
 
 相対パスは、実行した場所が基準です。内容はUTF-8で、読めるのは約1MBまでです。
@@ -595,7 +592,7 @@ python java/run.py --allow-files main.ln
 | --- | --- |
 | `run(command: Array<String>): Int` | プログラムを実行して終わるまで待ち、終了コードを返す。先頭がプログラム、残りが引数。始められなければ`-1` |
 | `output(command, input = ""): Output` | 実行して、`Output(code, text, errors)`（終了コード、標準出力、エラー出力）を返す。`input`は標準入力に渡す |
-| `outputs(commands, inputs = [], together = 0, seconds = 0): Array<Output>` | いくつも同時に実行する。答えは`commands`の順。`together`は同時に動かす数（0ならCPUの半分、最大64）、`seconds`は1つの時間の上限（0なら無制限。過ぎると止めて`code`は`-2`） |
+| `outputs(commands, inputs = [], together = 0, seconds = 0): Array<Output>` | いくつも同時に実行する。答えは`commands`の順。`together`は同時に動かす数（0ならCPUの半分、最大64）、`seconds`は1つの時間の上限（0なら無制限。過ぎると止めて`code`は`-2`）。出力が1MBほどを超えたものは止めて、`code`は`-3` |
 | `env(name): String` | 環境変数。なければ空の文字列 |
 | `programPath(): String` | 実行ファイル自身の場所。`lunet`で実行しているときは空の文字列 |
 | `exit(code: Int)` | すぐに終わる |
@@ -629,6 +626,7 @@ bin\lunet --test sums.ln
 - フォルダを渡すと、直下の`.ln`のうち、期待の書いてあるものと、名前が`_test.ln`で終わるものを実行します。複数のファイルやフォルダも渡せます。
 - プログラムは入力なしで、CPUの半分の数まで同時に動きます。1つが60秒を超えたら失敗です。
 - `--allow-files`と`--allow-run`は、テストするプログラムへの許可です。
+- `--test --update`は、期待を今の結果に書き直します。行数が同じなら元の場所に、違えばプログラムの最後にまとめて書きます。間違った結果も書き込むので、差分を確かめてください。文字列の中の`//>`のように、書き直すとプログラムまで変わるものは、そのままにして失敗として伝えます。
 - 失敗があれば、場所と最初に違う行を表示して、終了コード1で終わります。
 
 ## 対話実行

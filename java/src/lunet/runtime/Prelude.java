@@ -1,12 +1,12 @@
 package lunet.runtime;
 
-/** The text of stdlib/prelude.ln; written by bootstrap/prelude.py. */
+/** The text of stdlib/prelude.ln; written by bootstrap/prelude.ln. */
 final class Prelude {
     private Prelude() { }
 
     static final String SOURCE = """
             // どのファイルでも、importせずに使える型と拡張関数。使った名前があるファイルにだけ読み込みます。
-            // 変えたら `python bootstrap/prelude.py` で、2つの実装に埋め込む写しを作り直します
+            // 変えたら `bin/lunet --allow-files bootstrap/prelude.ln` で、2つの実装に埋め込む写しを作り直します
 
             /** 2つの値の組。`val (a, b) = pair` で受け取れます */
             record Pair<A, B>(first: A, second: B)

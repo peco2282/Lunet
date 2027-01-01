@@ -1,0 +1,2 @@
+import "cycle2.ln"
+fn cycle(): Int = 1

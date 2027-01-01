@@ -1,0 +1,71 @@
+// lunet --list。命令列を人が読める形にします。書き方は docs/BYTECODE.md の命令の表と同じです
+import "../compiler/node.ln"
+import "../compiler/program.ln"
+import "../stdlib/text.ln"
+
+private fn letter(code: Int): String = fromCodes([code], 0, 1)
+
+/** 小文字にした種類。Bool は Int のレジスタにあります */
+private fn bank(kind: Int): String {
+    val small = kind < 'a' ? kind + 32 : kind
+    return letter(small == 'b' ? 'i' : small)
+}
+
+private fn operandText(program: Program, operand: Int, value: Int): String {
+    if "IiDdRr".contains(letter(operand)) { return letter(operand).lowercase() + value.toString() }
+    return match letter(operand) {
+        "s" => "\"" + program.strings[value] + "\""
+        "c" => program.numbers[value].toString()
+        "h" => helperName(value)
+        "f" => program.functions[value].name
+        "v" => program.selectors[value].name
+        "x" => program.natives[value]
+        "q" => kindText(program.sites[value].node.kind)
+        "t" => $"->${value}"
+        "k" => value.toString()
+        else => letter(operand) + value.toString()
+    }
+}
+
+private fn instruction(program: Program, function: Code, pc: Int): String {
+    val code = function.code
+    val op = operation(code[pc])
+    var words = [pc.toString().padStart(6) + "  " + op.toString().removePrefix("Op.").padEnd(7)]
+    var at = pc + 1
+    for operand in formatOf(code[pc]) {
+        if operand == '*' {
+            for kind in program.registers(op, code, pc, function) {
+                words = words.append(bank(kind) + code[at].toString())
+                at += 1
+            }
+        } else if operand == 'n' {
+            val count = code[at]
+            at += 1
+            for _ in 0 ..< count {
+                words = words.append("r" + code[at].toString())
+                at += 1
+            }
+        } else {
+            words = words.append(operandText(program, operand, code[at]))
+            at += 1
+        }
+    }
+    return words.join(" ")
+}
+
+private fn kindsOf(kinds: Array<Int>): String = kinds.map((kind) => letter(kind)).join("")
+
+fn listing(program: Program): Array<String> {
+    var lines: Array<String> = []
+    for type in program.types { lines = lines.append($"type ${type.id} ${type.name} fields=${kindsOf(type.fields)}") }
+    for number, function in program.functions {
+        lines = lines.append($"function ${number} ${function.name} (${kindsOf(function.params)}) -> ${letter(function.result)}" +
+            $"  I=${function.ints} D=${function.doubles} R=${function.refs}")
+        var pc = 0
+        while pc < function.code.length {
+            lines = lines.append(instruction(program, function, pc))
+            pc = program.next(function, pc)
+        }
+    }
+    return lines
+}

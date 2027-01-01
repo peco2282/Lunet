@@ -7,7 +7,7 @@
 - **本体はテキスト版`.ln`です。** MPS版は凍結して`legacy/mps/`に残し、新機能は`.ln`だけに追加します。依頼がない限りMPSモデルへ機能を追加しません。以下のMPSに関する指針と仕様は、MPSモデルを扱うときに適用します。
 - **開発の中心はLunetとCです（2027-01-01決定）。** コンパイラと道具はLunetで書き、C（`runtime/`）は実行時の土台だけにします。Java版（`java/`）は、Lunet版と結果を照合するために当面残します。
 - **数値計算を先に実用にします。** 汎用の言語を目指す方針は変えません。
-- **実行は当面インタプリタです。** 将来はインタプリタでもバイナリでも動くようにする構想で、独自の命令列とVMは`.ln`用に実装済みです（`--vm`と`--build`。[仕様](docs/BYTECODE.md)）。既定の実行は構文木のインタプリタのままです。`.ln`の構文や意味を変えたら`VmCompiler`も合わせ、`tests/VmRuntimeTest.java`に比較を加えます。命令や組み込みの操作を増やしたら、Cへの変換（`CTranslator`と`lunet.c`。[仕様](docs/NATIVE.md)）も合わせます。Lunetで書いたコンパイラ（`compiler/`）も同じ結果になるように直します（`tests/`の`Lexer`・`Parser`・`Checker`・`Compiler`・`SelfCompile`が比べます）。結果が変わったら`tests/conformance/`を`ConformanceTest --update`で作り直し、差分を確かめます。`bootstrap/lunet.c`は生成物で、`compiler/`、`tools/`、`cli/`が新しい文法を使うときだけ書き出し直します（[手順](docs/NATIVE.md#bootstraplunetcを新しくする)）。
+- **実行は当面インタプリタです。** 将来はインタプリタでもバイナリでも動くようにする構想で、独自の命令列とVMは`.ln`用に実装済みです（`--vm`と`--build`。[仕様](docs/BYTECODE.md)）。既定の実行は構文木のインタプリタのままです。`.ln`の構文や意味を変えたら`VmCompiler`も合わせ、`tests/VmRuntimeTest.java`に比較を加えます。命令や組み込みの操作を増やしたら、Cへの変換（`CTranslator`と`lunet.c`。[仕様](docs/NATIVE.md)）も合わせます。Lunetで書いたコンパイラ（`compiler/`）も同じ結果になるように直します（`tests/`の`Lexer`・`Parser`・`Checker`・`Compiler`・`SelfCompile`が比べます）。結果が変わったら`tests/conformance/`を`bin/lunet --test --update`で書き直し、差分を確かめます（[手順](docs/NATIVE.md#javaを使わずに確かめる)）。`bootstrap/lunet.c`は生成物で、`compiler/`、`tools/`、`cli/`が新しい文法を使うときだけ書き出し直します（[手順](docs/NATIVE.md#bootstraplunetcを新しくする)）。
 - **まず自分用です。** 公開とライセンスは後で判断します。
 
 ## 作業の基本
@@ -72,7 +72,7 @@
 6. 利用可能な環境でMPSのMake・モデル検査。不正例は通常のSandboxに残さないでください。
 7. 関数の前方・再帰参照、別File／入れ子除外、呼び出し個数・型不一致、論理式のBool制約、elseのスコープ隔離。
 
-JDK 17以降の`java`／`javac`とPython 3を用意し、プロジェクトルートで次を実行できます（PowerShell。Python 3のコマンド名は環境に合わせます）。Javaテストと`examples/`の実行は`python tests/run_tests.py`でまとめて行えます（個別の手順はREADMEの「検証状況と確認項目」）。
+JDK 17以降の`java`／`javac`とPython 3を用意し、プロジェクトルートで次を実行できます（PowerShell。Python 3のコマンド名は環境に合わせます）。`.ln`の変更は、まず`bin/lunet --allow-files --allow-run tests/run.ln`で確かめます。Javaテストと`examples/`の実行は`python tests/run_tests.py`でまとめて行えます（個別の手順はREADMEの「検証状況と確認項目」）。
 
 ```powershell
 python java/run.py legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps

@@ -1,0 +1,61 @@
+// コンパイラの誤りの説明が、どれも tests/conformance の期待に1度は現れることを調べます（--allow-files が必要）
+import "../compiler/lexer.ln"
+import "../stdlib/files.ln"
+
+/** 構文解析した木からは起きないものと、とても大きいファイルなどが要るもの */
+val unreachable = readFile("tests/unreachable.txt").split("\r\n").join("\n").split("\n").filter((line) => line != "" && !line.startsWith("#"))
+
+/** 文字列の、${ } の外の部分 */
+fn pieces(token: Token): Array<String> {
+    if token.kind == TokenKind.String { return [token.text] }
+    var result: Array<String> = []
+    var depth = 0
+    var piece = ""
+    var at = 0
+    while at < token.text.length() {
+        val letter = token.text[at]
+        if depth == 0 && token.text[at ..< token.text.length()].startsWith("$" concat "{") {
+            result = result.append(piece)
+            piece = ""
+            depth = 1
+            at += 2
+            continue
+        }
+        if depth > 0 {
+            if letter == "{" { depth += 1 }
+            if letter == "}" { depth -= 1 }
+        } else { piece = piece + letter }
+        at += 1
+    }
+    return result.append(piece)
+}
+
+fn plain(text: String): String = text.split("\r\n").join("\n")
+
+val told = collect as Array<String> {
+    for folder in ["tests/conformance", "tests/conformance/imports"] {
+        for name in listFiles(folder).filter((name) => name.endsWith(".ln")) {
+            for line in plain(readFile(folder + "/" + name)).split("\n") { if line.startsWith("//!") { yield line } }
+        }
+    }
+}
+val errors = told.distinct().join("\n")
+var missing = 0
+for name in ["lexer", "parser", "node", "checker", "types", "inference", "narrowing", "members", "tail"] {
+    val tokens = match tokenize(readFile("compiler/" + name + ".ln")) { Success(tokens) => tokens, Failure => [] as Array<Token> }
+    val messages = collect as Array<String> {
+        for token in tokens {
+            if token.kind == TokenKind.String || token.kind == TokenKind.Template { for piece in pieces(token) { yield piece.trim() } }
+        }
+    }
+    for message in messages.distinct() {
+        val known = unreachable.contains(message)
+        val found = errors.contains(message)
+        if message.contains(" ") && !known && !found {
+            print($"compiler/${name}.ln: ${message}")
+            missing += 1
+        }
+    }
+}
+for message in unreachable { if errors.contains(message) { print("no longer unreachable: " + message); missing += 1 } }
+print(missing == 0 ? "ok" : $"${missing} messages are not in tests/conformance")

@@ -1,0 +1,2 @@
+class Bad { override fn f(): Int = 1 }
+interface Shape { fn area(): Double }

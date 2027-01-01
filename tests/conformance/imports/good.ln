@@ -1,0 +1,3 @@
+val hidden = 2
+fn good(a: Int): Int = a * hidden
+record Good(a: Int)

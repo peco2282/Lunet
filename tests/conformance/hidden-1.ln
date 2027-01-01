@@ -1,0 +1,1604 @@
+var a = 1
+//---
+var a: Int? = null
+//---
+var a = [1, 2]
+var b = true
+var c = 1
+var d = "x"
+var e = 1.5
+var f = [1.0]
+f *= [2.0]
+f += 1.0
+//---
+record R(a: Int)
+class C(a: Int, var b: Int, var c: Int?)
+val r = R(1)
+val c = C(1, 2, null)
+c.c ??= 1
+c.c = null
+val d: C? = C(1, 2, 3)
+fn h(x: C?) { if x != null { x.b = 1 } }
+//---
+for i in "abc" { print(i) }
+//> a
+//> b
+//> c
+//---
+fn f(a: Int = "x"): Int = a
+fn g(a: Int = 1): Int = "x"
+fn h(a: Bool): Int { if a { return 1 } }
+fn i(a: Bool): Int { while true { if a { break } } }
+fn j(a: Bool): Int { while true { } }
+fn k(a: Bool): Int { if a { return 1 } else { return 2 } }
+fn m(): Int { when { true -> { return 1 } else -> { return 2 } } }
+fn n(): Int { do { return 1 } while true }
+fn o(): Int { for i in [1] { return i } }
+//! hidden-1.ln:1:15: Default of 'a' must be Int, not String
+//! hidden-1.ln:2:25: Body of 'g' must be Int, not String
+//! hidden-1.ln:3:4: Function 'h' may finish without return
+//! hidden-1.ln:4:4: Function 'i' may finish without return
+//! hidden-1.ln:9:4: Function 'o' may finish without return
+//---
+fn j(a: Bool): Int { while true { } }
+fn k(a: Bool): Int { if a { return 1 } else { return 2 } }
+fn m(): Int { when { true -> { return 1 } else -> { return 2 } } }
+fn n(): Int { do { return 1 } while true }
+//---
+print(!([1] > 0))
+print(-[1])
+print(-[1.5])
+print("x" in [1])
+print([1] in [[1]])
+print(1.5 in [1.5])
+//> [false]
+//> [-1]
+//> [-1.5]
+//! Membership type mismatch
+//!   at hidden-1.ln:4:11
+//---
+val a: Int? = 1
+print(1 ?: 2)
+val b: String? = null
+//> 1
+//---
+val a = [1]
+print(a[0 ..< 1])
+print("abc"[0])
+print("abc"[0 .. 1])
+print([[1]][0][0])
+val n: Array<Int>? = null
+//> [1]
+//> a
+//> ab
+//> 1
+//---
+val d = null as Int?
+val e: Any? = null
+val g: Array<Int?> = [null, 1]
+//---
+val d = [[1], ["x"]]
+val e = []
+val f: Array<Array<Int>> = [[]]
+val g = [[], [1]]
+val h = [Success(1), Failure("x")]
+//! Array elements have different types
+//!   at hidden-1.ln:1:9
+//---
+print([1] + [[1]])
+print([1.5] % 2.0)
+print([1] % 2)
+print(1 - [1])
+print(2.0 * [1.0])
+print([] + 1)
+print([] + [])
+print(1.5 % 1.0)
+print([5] % [2])
+//> [[2]]
+//> [1.5]
+//> [1]
+//> [0]
+//> [2.0]
+//> []
+//> []
+//> 0.5
+//> [1]
+//---
+val a = 1
+print([1.0].sqrt())
+print([1].abs())
+print([[1.0]].exp())
+print([1.0].floor())
+print((2.0).pow(2.0))
+print((2).min(3).max(4))
+print((2).toDouble())
+//> [1.0]
+//> [1]
+//> [[2.718281828459045]]
+//> [1]
+//> 4.0
+//> 4
+//> 2.0
+//---
+val m = [[1, 2], [3, 4]]
+print(m.sum(0))
+print(m.column(0))
+print(m.reshape(1))
+print(m.reshape(1, 4))
+print(m.flatten())
+print([].reshape(1, 1))
+print([].flatten())
+print(m.max(1))
+print(m.mean(0))
+print(["x"].reshape(1, 1))
+print([1, 2].reshape(2, 1).transpose())
+//! hidden-1.ln:7:10: Cannot tell the element type; add a type annotation
+//---
+val m = [[1, 2], [3, 4]]
+print(m.sum(0))
+print(m.column(0))
+print(m.reshape(1))
+print(m.reshape(1, 4))
+print(m.flatten())
+print([].flatten())
+print(m.max(1))
+print(m.mean(0))
+print(["x"].reshape(1, 1))
+print([1, 2].reshape(2, 1).transpose())
+//! hidden-1.ln:7:10: Cannot tell the element type; add a type annotation
+//---
+val m = [[1, 2], [3, 4]]
+print(m.sum(0))
+print(m.column(0))
+print(m.reshape(1))
+print(m.reshape(1, 4))
+print(m.flatten())
+print(m.max(1))
+print(m.mean(0))
+print(["x"].reshape(1, 1))
+print([1, 2].reshape(2, 1).transpose())
+//> [4, 6]
+//> [1, 3]
+//! Cannot reshape 4 elements to 1
+//!   at hidden-1.ln:4:9
+//---
+print([1] == [1])
+print([1] < [2])
+print(1 < [2])
+print(1 == null)
+print([1] < [[1]])
+print("a" == null)
+fn g(a: Int?, b: Int): Bool = a == b
+fn h(a: Array<Int>?): Bool = a == null
+fn i(a: (Int) -> Int, b: (Int) -> Int): Bool = a == b
+record R(a: Int)
+class C(a: Int)
+print(R(1) == R(1))
+print(C(1) == C(1))
+print([true] & [false])
+print([true] | true)
+//> [true]
+//> [true]
+//> [true]
+//> false
+//> [[false]]
+//> false
+//> true
+//> false
+//> [false]
+//> [true]
+//---
+val e = if true then 1 else null
+val f: Int? = if true then 1 else null
+val g = if true then null else 1
+val h = true ? null as Int? : 1
+val i = true ? 1 : null as Int?
+val j: Bool = 1 == 1 ? true : false
+//---
+fn f(a: Int, b: Int = 2): Int = a
+fn g<T>(a: T): T = a
+print(g<Int>(1))
+fn h<T>(): Int = 1
+print(h<Int>())
+fn i<T>(a: T, b: T): T = a
+print(i(1, "x"))
+print(i(1, 2))
+fn j<T: Any>(a: T): T = a
+print(j<Int?>(1))
+print(j(null as Int?))
+fn k<T: Int & Any>(a: T): Int = 1
+print(k("x"))
+fn l<T>(a: T?): Int = 1
+print(l(1))
+print(l(null as Int?))
+print(l<Int?>(1))
+//! hidden-1.ln:7:7: Conflicting inferred type arguments
+//! hidden-1.ln:10:7: Type argument violates non-null Any bound
+//! hidden-1.ln:11:7: Type argument violates non-null Any bound
+//! hidden-1.ln:13:7: Type argument violates upper bound
+//---
+fn f(a: Int, b: Int = 2): Int = a
+fn g<T>(a: T): T = a
+print(g<Int>(1))
+fn h<T>(): Int = 1
+print(h<Int>())
+fn i<T>(a: T, b: T): T = a
+print(i(1, 2))
+fn j<T: Any>(a: T): T = a
+fn k<T: Int & Any>(a: T): Int = 1
+fn l<T>(a: T?): Int = 1
+print(l(1))
+print(l(null as Int?))
+print(l<Int?>(1))
+//> 1
+//> 1
+//> 1
+//> 1
+//> 1
+//> 1
+//---
+abstract class A(a: Int) { fn f(): Int = 1 }
+val a = A(1)
+class C(a: Int)
+val b = C()
+val c = C("x")
+val d = C<Int>(1)
+val e = C(1, 2)
+record R(a: Int, b: String)
+val f = R(1, 2)
+val g = R(1)
+record G<T>(a: T)
+val h = G<Int, Int>(1)
+val i = G<Int>("x")
+val j = G(1)
+val k: G<String> = G(1)
+val l = G(null)
+//! hidden-1.ln:2:9: Cannot create an abstract class
+//! hidden-1.ln:4:9: Wrong argument count for 'C': expected 1, got 0
+//! hidden-1.ln:5:11: Field 'a' must be Int, not String
+//! hidden-1.ln:7:9: Wrong argument count for 'C': expected 1, got 2
+//! hidden-1.ln:9:14: Field 'b' must be String, not Int
+//! hidden-1.ln:10:9: Wrong argument count for 'R': expected 2, got 1
+//! hidden-1.ln:13:16: Field 'a' must be Int, not String
+//! hidden-1.ln:15:20: Value of 'k' must be G<String>, not G<Int>
+//! hidden-1.ln:16:11: Write the type of this null: null as T?
+//---
+enum E<T> { A(a: T); B }
+val c = E<Int>.A(1)
+val f: E<Int> = E.B
+enum F { A, B(x: Int, y: Int) }
+val j = F.A
+val l = F.A()
+//---
+enum F { A, B(x: Int, y: Int) }
+val a = F.A
+match a { B(x: Int, y) => {}; A => {} }
+match a { B => {}; else => {} }
+val f = match a as String { A => "x", else => "y" }
+val i = match a { A => 1, B(p, q) => p + q }
+//---
+val r: Result<Int, String> = Success(1)
+match r { Success(v) => {}; Failure(e) => {} }
+match r { Success => {}; else => {} }
+match Success(1) { Success(v) => {}; Failure(e: String) => {} }
+match Success(1) { Success(v) => {}; Failure => {} }
+val f = match r { Success => 1, Failure(e) => 1 }
+val g = match r { Success(v) => v, Failure(e) => e.length }
+val m = match [] { A => 1 }
+//! hidden-1.ln:8:9: Cannot tell what is matched; add a type annotation
+//---
+val r: Result<Int, String> = Success(1)
+match r { Success(v) => {}; Failure(e) => {} }
+match r { Success => {}; else => {} }
+match Success(1) { Success(v) => {}; Failure(e: String) => {} }
+match Success(1) { Success(v) => {}; Failure => {} }
+val f = match r { Success => 1, Failure(e) => 1 }
+val g = match r { Success(v) => v, Failure(e) => e.length }
+//---
+val g = (x: Int) => x
+val h = (x: Int) => { return 1 }
+val i = (x: Int): Int => { return 1 }
+val j: (Int) -> Unit = (x) => { print(x) }
+val k = function<(Int) -> Int> { (x) => x }
+//---
+fun interface F { fn run(a: Int): Int }
+val a = F { (a) => "x" }
+val b = F { (a, b) => 1 }
+val c = F { (a: String) => 1 }
+val d = F { (a) => a }
+val e = F { (a: Int): Int { return 1 } }
+val f = F { (a: Int): String { return "x" } }
+val g = F { (a) => { print(a) } }
+interface I { fn f(): Int; fn g(): Int }
+val h = I { () => 1 }
+class C(a: Int)
+//! hidden-1.ln:2:20: Lambda body must be Int, not String
+//! hidden-1.ln:3:9: Wrong argument count for 'F': expected 1, got 2
+//! hidden-1.ln:4:14: Lambda parameter must be String, not Int
+//! hidden-1.ln:8:13: Lambda may finish without return
+//! hidden-1.ln:10:9: Lambda requires functional interface
+//---
+val f = (x: Int) => x
+val g: ((Int) -> Int)? = f
+print(g?(1))
+val a = 1
+print([f][0](1))
+//> 1
+//> 1
+//---
+class C(var a: Int) { fn f(a: Int): Int = a
+fn g<T>(a: T): T = a
+fn h(): Int = 1 }
+val c = C(1)
+val n: C? = c
+val a = ::n.f
+val b = ::n?.f
+val d = ::c.zz
+val e = ::c.f
+val f = ::C.f
+val g = ::c.g
+val h = c.g<Int>
+val i = ::c.f<Int>
+val j = ::c.g<Int, Int>
+val k: (Int) -> Int = ::c.g
+val l: (Int, Int) -> Int = ::c.g
+val m = ::1.f
+val p: (C) -> Int = ::C.h
+val q: (String) -> Int = ::c.f
+val r = ::null.f
+val s = ::C.g
+val t = ::C.g<Int>
+val u: (C, Int) -> Int = ::C.g
+//! hidden-1.ln:6:9: The receiver may be null; use ::value?.method
+//! hidden-1.ln:8:9: C has no method 'zz'
+//! hidden-1.ln:11:9: Generic method references require explicit type arguments or an expected function type
+//! hidden-1.ln:12:11: Call 'g' with (), or refer to it with ::
+//! hidden-1.ln:13:9: Method has no type parameters
+//! hidden-1.ln:14:9: Method reference type argument count mismatch
+//! hidden-1.ln:16:28: Generic method references require explicit type arguments or an expected function type
+//! hidden-1.ln:19:26: Value of 'q' must be (String) -> Int, not (Int) -> Int
+//! hidden-1.ln:20:11: Write the type of this null: null as T?
+//! hidden-1.ln:21:9: Generic method references require explicit type arguments or an expected function type
+//---
+class C(var a: Int) { fn f(a: Int): Int = a
+fn g<T>(a: T): T = a
+fn h(): Int = 1 }
+val c = C(1)
+val n: C? = c
+val b = ::n?.f
+val e = ::c.f
+val f = ::C.f
+val k: (Int) -> Int = ::c.g
+val m = ::1.f
+val p: (C) -> Int = ::C.h
+val t = ::C.g<Int>
+val u: (C, Int) -> Int = ::C.g
+//! hidden-1.ln:10:9: Cannot tell which method this refers to
+//---
+class C(var a: Int) { fn f(a: Int): Int = a
+fn g<T>(a: T): T = a
+fn h(): Int = 1 }
+val c = C(1)
+val n: C? = c
+val b = ::n?.f
+val e = ::c.f
+val f = ::C.f
+val k: (Int) -> Int = ::c.g
+val p: (C) -> Int = ::C.h
+val t = ::C.g<Int>
+val u: (C, Int) -> Int = ::C.g
+//---
+val a: String? = "x"
+print(a?.length)
+print(1?.abs())
+class C(a: Int, f: (Int) -> Int) { fn m(): Int = 1
+fn g<T>(a: T): Int = 1 }
+val c = C(1, (x) => x)
+print(c.a)
+print(c.m())
+print(c?.a)
+print(c?.m())
+print(c.f(1))
+print(c.f())
+print(c.g("x"))
+print(c.g<Int>(1))
+val n: C? = c
+print(n?.a)
+print(n?.m())
+print(n?.f(1))
+print(n?.g(1))
+//> 1
+//> 1
+//> 1
+//> 1
+//> 1
+//> 1
+//> 1
+//! Function value argument count mismatch
+//!   at hidden-1.ln:12:9
+//---
+val a = [3, 1]
+print(a.zz)
+print(a.zz())
+print(a.length(1))
+print(a.length)
+print(a.map)
+print(a.map())
+print(a.map(1))
+print(a.map((x, y) => 1))
+print(a.map((x) => x.zz))
+print(a.filter((x) => x))
+print(a.filter((x) => x > 1))
+print(a.fold(0))
+print(a.fold(0, (s, x) => s + x))
+print(a.fold(0, (s, x) => "x"))
+print(a.reduce((x) => 1))
+print(a.reduce((x, y) => x))
+print(a.contains("x"))
+print(a.indexOf("x"))
+print(a.append("x"))
+print(a.append(1))
+print(a.join(1))
+print(a.join(","))
+print(["x"].join(1))
+print(["x"].join(","))
+print(a.sum)
+print(["x"].sum())
+print([true].count())
+print(a.count())
+print(a.count((x) => x > 0))
+print(a.count((x) => x))
+print(a.any((x) => x > 0))
+print(a.sortedBy((x) => -x))
+print(a.sortedBy((x) => "x"))
+print(a.sortedBy((x) => [x]))
+print(a.sorted())
+print(["x"].sorted())
+print([true].sorted())
+print(a.reversed(1))
+print(a.toDouble())
+print([1.0].toDouble())
+print([[1]].toDouble())
+print([1.0].toInt())
+print(a.mean())
+print([[1.0]].mean())
+print(a.dot([1, 2]))
+print(a.dot([1.0]))
+print([[1.0]].dot([[1.0]]))
+print([[[1.0]]].dot([1.0]))
+print(a.columns(0 ..< 1))
+print([[1]].columns(0 ..< 1))
+print([[1]].columns(1))
+print([[1]].columns)
+print([[1]].columns())
+print([[1]].columns([0]))
+print(a.first())
+print(a.take("x"))
+print(a.take(1))
+print(a.drop(1))
+print(a.slice(0, "x"))
+print(a.slice(0, 1))
+print(a.set("x", 1))
+print(a.set(0, "x"))
+print(a.set(0, 1))
+print(a.insert(0, 1))
+print(a.removeAt("x"))
+print(a.clip("x", 2))
+print(a.clip(1, 2))
+print(["x"].clip(1, 2))
+print(a.cumsum())
+print([[1]].cumsum())
+print([true].cumsum())
+print(a.std())
+print([1.0].std())
+print(a.variance())
+print(a.min())
+print([true].min())
+print(a.find((x) => x > 1))
+print(a.find((x) => 1))
+print(a.all((x) => 1))
+print(a.flatMap((x) => [x]))
+print(a.flatMap((x) => x))
+print(a.zip(["x"]))
+print(a.push(1))
+a.push("x")
+a.push(1)
+print(a.pop())
+//! hidden-1.ln:2:9: Array<Int> has no member 'zz'
+//! hidden-1.ln:3:9: Array<Int> has no member 'zz'
+//! hidden-1.ln:4:9: Wrong argument count for 'length': expected 0, got 1
+//! hidden-1.ln:6:9: Call 'map' with ()
+//! hidden-1.ln:7:9: Wrong argument count for 'map': expected 1, got 0
+//! hidden-1.ln:9:13: Wrong parameter count for this function type
+//! hidden-1.ln:10:22: Int has no member 'zz'
+//! hidden-1.ln:11:23: Lambda body must be Bool, not Int
+//! hidden-1.ln:13:9: Wrong argument count for 'fold': expected 2, got 1
+//! hidden-1.ln:15:27: Lambda body must be Int, not String
+//! hidden-1.ln:16:16: Wrong parameter count for this function type
+//! hidden-1.ln:18:18: Argument of contains must be Int, not String
+//! hidden-1.ln:19:17: Argument of indexOf must be Int, not String
+//! hidden-1.ln:20:16: Element of append must be Int, not String
+//! hidden-1.ln:22:14: Argument of join must be String, not Int
+//! hidden-1.ln:24:18: Argument of join must be String, not Int
+//! hidden-1.ln:26:9: Call 'sum' with ()
+//! hidden-1.ln:27:7: sum must be Array<Int>, not Array<String>
+//! hidden-1.ln:29:9: count() needs Bool elements; give a condition, or use length
+//! hidden-1.ln:31:22: Lambda body must be Bool, not Int
+//---
+val a = [3, 1]
+print(a.length)
+print(a.map(1))
+print(a.filter((x) => x > 1))
+print(a.fold(0, (s, x) => s + x))
+print(a.reduce((x, y) => x))
+print(a.append(1))
+print(a.join(","))
+print(["x"].join(","))
+print([true].count())
+print(a.count((x) => x > 0))
+print(a.any((x) => x > 0))
+print(a.sortedBy((x) => -x))
+print(a.sortedBy((x) => "x"))
+print(a.sortedBy((x) => [x]))
+print(a.sorted())
+print(["x"].sorted())
+print([true].sorted())
+print(a.reversed(1))
+print(a.toDouble())
+print([1.0].toDouble())
+print([[1]].toDouble())
+print([1.0].toInt())
+print(a.mean())
+print([[1.0]].mean())
+print(a.dot([1, 2]))
+print(a.dot([1.0]))
+print([[1.0]].dot([[1.0]]))
+print([[[1.0]]].dot([1.0]))
+print(a.columns(0 ..< 1))
+print([[1]].columns(0 ..< 1))
+print([[1]].columns(1))
+print([[1]].columns)
+print([[1]].columns())
+print([[1]].columns([0]))
+print(a.first())
+print(a.take("x"))
+print(a.take(1))
+print(a.drop(1))
+print(a.slice(0, "x"))
+print(a.slice(0, 1))
+print(a.set("x", 1))
+print(a.set(0, "x"))
+print(a.set(0, 1))
+print(a.insert(0, 1))
+print(a.removeAt("x"))
+print(a.clip("x", 2))
+print(a.clip(1, 2))
+print(["x"].clip(1, 2))
+print(a.cumsum())
+print([[1]].cumsum())
+print([true].cumsum())
+print(a.std())
+print([1.0].std())
+print(a.variance())
+print(a.min())
+print([true].min())
+print(a.find((x) => x > 1))
+print(a.find((x) => 1))
+print(a.all((x) => 1))
+print(a.flatMap((x) => [x]))
+print(a.flatMap((x) => x))
+print(a.zip(["x"]))
+print(a.push(1))
+a.push("x")
+a.push(1)
+print(a.pop())
+//! hidden-1.ln:15:9: sortedBy needs a key that can be ordered, not Array<Int>
+//! hidden-1.ln:18:14: sorted needs numbers or Strings, not Bool
+//! hidden-1.ln:19:9: Wrong argument count for 'reversed': expected 0, got 1
+//! hidden-1.ln:21:13: toDouble needs Int elements, not Array<Double>
+//! hidden-1.ln:27:14: Array element must be Int, not Double
+//! hidden-1.ln:29:17: dot needs vectors or matrices, not Array<Array<Array<Double>>>
+//! hidden-1.ln:30:9: columns needs a matrix, not Array<Int>
+//! hidden-1.ln:32:13: columns needs a range such as 0 ..< 2, not Int
+//! hidden-1.ln:33:13: Call 'columns' with ()
+//! hidden-1.ln:34:13: Wrong argument count for 'columns': expected 1, got 0
+//! hidden-1.ln:35:13: columns needs a range such as 0 ..< 2, not Array<Int>
+//! hidden-1.ln:37:14: Argument of take must be Int, not String
+//! hidden-1.ln:40:18: Bound of slice must be Int, not String
+//! hidden-1.ln:42:9: Array<Int> has no member 'set'
+//! hidden-1.ln:43:9: Array<Int> has no member 'set'
+//! hidden-1.ln:44:9: Array<Int> has no member 'set'
+//! hidden-1.ln:45:9: Array<Int> has no member 'insert'
+//! hidden-1.ln:46:9: Array<Int> has no member 'removeAt'
+//! hidden-1.ln:47:9: Array<Int> has no member 'clip'
+//! hidden-1.ln:48:9: Array<Int> has no member 'clip'
+//---
+val a = [3, 1]
+print(a.length)
+print(a.map(1))
+print(a.filter((x) => x > 1))
+print(a.fold(0, (s, x) => s + x))
+print(a.reduce((x, y) => x))
+print(a.append(1))
+print(a.join(","))
+print(["x"].join(","))
+print([true].count())
+print(a.count((x) => x > 0))
+print(a.any((x) => x > 0))
+print(a.sortedBy((x) => -x))
+print(a.sortedBy((x) => "x"))
+print(a.sorted())
+print(["x"].sorted())
+print(a.toDouble())
+print([[1]].toDouble())
+print([1.0].toInt())
+print(a.mean())
+print([[1.0]].mean())
+print(a.dot([1, 2]))
+print([[1.0]].dot([[1.0]]))
+print([[1]].columns(0 ..< 1))
+print(a.first())
+print(a.take(1))
+print(a.drop(1))
+print(a.slice(0, 1))
+print(["x"].clip(1, 2))
+print(a.cumsum())
+print([[1]].cumsum())
+print([true].cumsum())
+print(a.std())
+print([1.0].std())
+print(a.variance())
+print(a.min())
+print([true].min())
+print(a.find((x) => x > 1))
+print(a.find((x) => 1))
+print(a.all((x) => 1))
+print(a.flatMap((x) => [x]))
+print(a.flatMap((x) => x))
+print(a.zip(["x"]))
+print(a.push(1))
+a.push("x")
+a.push(1)
+print(a.pop())
+//! hidden-1.ln:29:13: Array<String> has no member 'clip'
+//! hidden-1.ln:31:13: cumsum needs a one-dimensional array of numbers, not Array<Array<Int>>
+//! hidden-1.ln:32:14: cumsum needs a one-dimensional array of numbers, not Array<Bool>
+//! hidden-1.ln:37:7: min must be Array<Int>, not Array<Bool>
+//! hidden-1.ln:39:21: Lambda body must be Bool, not Int
+//! hidden-1.ln:40:20: Lambda body must be Bool, not Int
+//! hidden-1.ln:42:9: Cannot infer type argument; provide explicit type arguments
+//! hidden-1.ln:44:9: Array<Int> has no member 'push'
+//! hidden-1.ln:45:3: Array<Int> has no member 'push'
+//! hidden-1.ln:46:3: Array<Int> has no member 'push'
+//! hidden-1.ln:47:9: Array<Int> has no member 'pop'
+//---
+val a = [3, 1]
+print(a.length)
+print(a.map(1))
+print(a.filter((x) => x > 1))
+print(a.fold(0, (s, x) => s + x))
+print(a.reduce((x, y) => x))
+print(a.append(1))
+print(a.join(","))
+print(["x"].join(","))
+print([true].count())
+print(a.count((x) => x > 0))
+print(a.any((x) => x > 0))
+print(a.sortedBy((x) => -x))
+print(a.sortedBy((x) => "x"))
+print(a.sorted())
+print(["x"].sorted())
+print(a.toDouble())
+print([[1]].toDouble())
+print([1.0].toInt())
+print(a.mean())
+print([[1.0]].mean())
+print(a.dot([1, 2]))
+print([[1.0]].dot([[1.0]]))
+print([[1]].columns(0 ..< 1))
+print(a.first())
+print(a.take(1))
+print(a.drop(1))
+print(a.slice(0, 1))
+print(a.cumsum())
+print(a.std())
+print([1.0].std())
+print(a.variance())
+print(a.min())
+print(a.find((x) => x > 1))
+print(a.flatMap((x) => [x]))
+print(a.zip(["x"]))
+//> 2
+//! Expected function value
+//!   at hidden-1.ln:3:9
+//---
+print([].sum())
+print([].contains(1))
+print([].sorted())
+print([].append(1))
+print([].length)
+//> 0
+//> false
+//> []
+//> [1]
+//> 0
+//---
+val s = "abc"
+print(s.length)
+print(s.length())
+print(s.contains("a"))
+print(s.split(","))
+print(s.trim())
+print(s.indexOf("a"))
+print(s.replace("a", "b"))
+print(s.toInt())
+print(s.toDouble())
+print(s.repeat(2))
+print(s.join("x"))
+//! hidden-1.ln:12:9: String has no member 'join'
+//---
+val s = "abc"
+print(s.length)
+print(s.length())
+print(s.contains("a"))
+print(s.split(","))
+print(s.trim())
+print(s.indexOf("a"))
+print(s.replace("a", "b"))
+print(s.toInt())
+print(s.toDouble())
+print(s.repeat(2))
+//> 3
+//> 3
+//> true
+//> [abc]
+//> abc
+//> 0
+//> bbc
+//! Not an Int: abc
+//!   at hidden-1.ln:9:9
+//---
+val r: Result<Int, String> = Success(1)
+print(r.map((x) => x + 1))
+print(r.map(1))
+print(r.map((x) => "x"))
+print(r.mapError((x) => 1))
+print(r.unwrapOr(1))
+print(Success(1).map((x) => x))
+print(Success(1).unwrapOr(2))
+print(Failure("x").unwrapOr(2))
+print(Success(1).mapError((x) => 1))
+//> Success(2)
+//! Expected function value
+//!   at hidden-1.ln:3:9
+//---
+record P<T>(a: T) { fn m<U>(b: U): T = this.a
+fn n(b: T): T = b }
+fn f<T>(a: T): T = a
+fn g<T>(a: P<T>): T = a.a
+fn h<T, U>(a: T, b: (T) -> U): U = b(a)
+fn i<T>(a: Array<T>): T = a[0]
+fn j<T>(a: (T) -> T): Int = 1
+fn k<T>(a: Result<T, T>): Int = 1
+print(f(P(1)))
+print(f(P(1).a))
+print(f(P(1).m("x")))
+print(f(P(1).n(1)))
+print(g(P("x")))
+print(h(1, (x) => x + 1))
+print(h(1, (x) => "x"))
+print(i([1]))
+print(j((x: Int) => x))
+print(k(Success(1)))
+print(f(true ? 1 : 2))
+print(f(1 ?: 2))
+print(f((null as Int?) ?: 2))
+print(f([1][0]))
+print(f([1, 2]))
+print(f([1].map((x) => x)))
+print(f((x: Int) => { return x }))
+print(f((x: Int): Int => { return x }))
+print(f("x"[0]))
+print(f($"a${1}"))
+print(f(-1))
+print(f(-[1]))
+print(f(!true))
+print(f(1 in [1]))
+print(f(0 ..< 2))
+print(f(Success(1)))
+print(f([1].find((x) => x > 0)))
+print(f([1].sum()))
+print(f([1] + 1))
+print(f([1] > 1))
+print(f([1].fold(0, (a, b) => a + b)))
+print(f([1] is Int))
+print(f("a" as Any))
+print(f(P(1) with { a = 2 }))
+print(f(async 1))
+print(f(collect as Array<Int> { yield 1 }))
+print(f(if true then 1 else 2))
+val n: P<Int>? = P(1)
+print(f(n?.a))
+print(f(n?.n(1)))
+print(f(n?.m(1)))
+print(f(n ?: P(2)))
+fn q(): Result<Int, String> = Success(f(k(Success(1))))
+fn r(a: Result<Int, String>): Result<Int, String> = Success(f(a?))
+print(f(n == null))
+print(f(Success(1).map((x) => x)))
+print(f(1.map))
+print(f(([1] > 0).select([1], [2])))
+//! hidden-1.ln:55:11: Int has no member 'map'
+//! hidden-1.ln:56:19: Wrong argument count for 'select': expected 1, got 2
+//---
+record P<T>(a: T) { fn m<U>(b: U): T = this.a
+fn n(b: T): T = b }
+fn f<T>(a: T): T = a
+fn g<T>(a: P<T>): T = a.a
+fn h<T, U>(a: T, b: (T) -> U): U = b(a)
+fn i<T>(a: Array<T>): T = a[0]
+fn j<T>(a: (T) -> T): Int = 1
+fn k<T>(a: Result<T, T>): Int = 1
+print(f(P(1)))
+print(f(P(1).a))
+print(f(P(1).m("x")))
+print(f(P(1).n(1)))
+print(g(P("x")))
+print(h(1, (x) => x + 1))
+print(h(1, (x) => "x"))
+print(i([1]))
+print(j((x: Int) => x))
+print(k(Success(1)))
+print(f(true ? 1 : 2))
+print(f(1 ?: 2))
+print(f((null as Int?) ?: 2))
+print(f([1][0]))
+print(f([1, 2]))
+print(f([1].map((x) => x)))
+print(f((x: Int) => { return x }))
+print(f((x: Int): Int => { return x }))
+print(f("x"[0]))
+print(f($"a${1}"))
+print(f(-1))
+print(f(-[1]))
+print(f(!true))
+print(f(1 in [1]))
+print(f(0 ..< 2))
+print(f(Success(1)))
+print(f([1].find((x) => x > 0)))
+print(f([1].sum()))
+print(f([1] + 1))
+print(f([1] > 1))
+print(f([1].fold(0, (a, b) => a + b)))
+print(f([1] is Int))
+print(f("a" as Any))
+print(f(P(1) with { a = 2 }))
+print(f(async 1))
+print(f(collect as Array<Int> { yield 1 }))
+print(f(if true then 1 else 2))
+val n: P<Int>? = P(1)
+print(f(n?.a))
+print(f(n?.n(1)))
+print(f(n?.m(1)))
+print(f(n ?: P(2)))
+fn q(): Result<Int, String> = Success(f(k(Success(1))))
+fn r(a: Result<Int, String>): Result<Int, String> = Success(f(a?))
+print(f(n == null))
+print(f(Success(1).map((x) => x)))
+//> P(1)
+//> 1
+//> 1
+//> 1
+//> x
+//> 2
+//> x
+//> 1
+//> 1
+//> 1
+//> 1
+//> 1
+//> 2
+//> 1
+//> [1, 2]
+//> [1]
+//> <function>
+//> <function>
+//> x
+//> a1
+//> -1
+//> [-1]
+//> false
+//> true
+//> 0..<2
+//> Success(1)
+//> 1
+//> 1
+//> [2]
+//> [false]
+//> 1
+//> false
+//> a
+//> P(2)
+//> <task>
+//> [1]
+//> 1
+//> 1
+//> 1
+//> 1
+//> P(1)
+//> false
+//> Success(1)
+//---
+interface I { fn a(): Int; fn b(x: Int): Int }
+class C implements I { override fn a(): Int = 1 }
+class D implements I { override fn a(): String = "x"; override fn b(x: Int): Int = 1 }
+class E implements I { override fn a(): Int = 1; override fn b(x: String): Int = 1 }
+class F { override fn a(): Int = 1 }
+class G extends H { }
+class H extends G { }
+class L { fn a(): Int = 1; fn a(): Int = 2 }
+class M(a: Int, a: Int) { }
+abstract class P { abstract fn a(): Int }
+class Q extends P { }
+class R { fn a(x: Int = 1): Int = x }
+abstract class S { abstract fn a<T>(): Int }
+class T extends L { fn a(): Int = 3 }
+interface U { fn a(): Int = 1 }
+interface V { fn a(): Int = 2 }
+class W implements U, V { }
+class X implements U, V { override fn a(): Int = 1 }
+fun interface Z { fn a(): Int; fn b(): Int }
+//! hidden-1.ln:5:23: Nothing to override: a
+//! hidden-1.ln:2:7: Unimplemented abstract method
+//! hidden-1.ln:3:7: Override signature mismatch
+//! hidden-1.ln:4:7: Override signature mismatch
+//! hidden-1.ln:6:7: Cyclic or too deep class inheritance
+//! hidden-1.ln:7:7: Cyclic or too deep class inheritance
+//! hidden-1.ln:8:7: Invalid or duplicate method
+//! hidden-1.ln:9:7: Invalid or duplicate field
+//! hidden-1.ln:11:7: Unimplemented abstract method
+//! hidden-1.ln:13:16: Generic methods cannot be abstract or override
+//! hidden-1.ln:14:7: Ambiguous method name; explicit override required
+//! hidden-1.ln:17:7: Ambiguous method name; explicit override required
+//! hidden-1.ln:18:7: Ambiguous method name; explicit override required
+//! hidden-1.ln:19:15: Functional interface requires one abstract method
+//---
+interface I { fn a(): Int; fn b(x: Int): Int }
+abstract class P { abstract fn a(): Int }
+class R { fn a(x: Int = 1): Int = x }
+interface U { fn a(): Int = 1 }
+interface V { fn a(): Int = 2 }
+//---
+interface I<T> { fn a(): T }
+class A implements I<Int>, I<String> { override fn a(): Int = 1 }
+class B implements J, K { override fn a(): Int = 1 }
+class C implements I { override fn a(): Int = 1 }
+class D implements I<Int, Int> { override fn a(): Int = 1 }
+class E<T> extends F<T> { }
+class F<T>(a: T) { }
+class L extends F<Int> { }
+class M implements J { override fn a(): Int = 1 }
+fn f<T>(a: I<T>): T = a.a()
+print(f(M()))
+val x: I<Int> = M()
+val y: I<String> = M()
+val z = M() is J
+//! hidden-1.ln:3:20: Expected a type, but 'J' is not one
+//! hidden-1.ln:9:20: Expected a type, but 'J' is not one
+//! hidden-1.ln:14:16: Expected a type, but 'J' is not one
+//---
+interface I<T> { fn a(): T }
+class A implements I<Int>, I<String> { override fn a(): Int = 1 }
+class C implements I { override fn a(): Int = 1 }
+class D implements I<Int, Int> { override fn a(): Int = 1 }
+class E<T> extends F<T> { }
+class F<T>(a: T) { }
+class L extends F<Int> { }
+fn f<T>(a: I<T>): T = a.a()
+print(f(M()))
+val x: I<Int> = M()
+val y: I<String> = M()
+//! hidden-1.ln:9:9: Unknown function: M
+//! hidden-1.ln:10:17: Unknown function: M
+//! hidden-1.ln:11:20: Unknown function: M
+//---
+interface I<T> { fn a(): T }
+class A implements I<Int>, I<String> { override fn a(): Int = 1 }
+class C implements I { override fn a(): Int = 1 }
+class D implements I<Int, Int> { override fn a(): Int = 1 }
+class E<T> extends F<T> { }
+class F<T>(a: T) { }
+class L extends F<Int> { }
+fn f<T>(a: I<T>): T = a.a()
+//! hidden-1.ln:2:7: Conflicting interface type arguments
+//! hidden-1.ln:3:7: Supertype argument count mismatch
+//! hidden-1.ln:4:7: Supertype argument count mismatch
+//---
+interface I<T> { fn a(): T }
+class E<T> extends F<T> { }
+class F<T>(a: T) { }
+class L extends F<Int> { }
+fn f<T>(a: I<T>): T = a.a()
+//---
+interface Out<out T> { fn a(): T }
+interface In<in T> { fn a(x: T): Int }
+fn f(a: Out<Int>): Out<Any> = a
+fn g(a: Out<Any>): Out<Int> = a
+fn h(a: In<Any>): In<Int> = a
+record R<out T>(a: T)
+fn i(a: R<Int>): R<Any> = a
+//! hidden-1.ln:4:31: Body of 'g' must be Out<Int>, not Out<Any>
+//---
+interface Out<out T> { fn a(): T }
+interface In<in T> { fn a(x: T): Int }
+fn f(a: Out<Int>): Out<Any> = a
+fn h(a: In<Any>): In<Int> = a
+record R<out T>(a: T)
+fn i(a: R<Int>): R<Any> = a
+//---
+fn f(a: Any): Int = a is Int ? a : 0
+fn g(a: Any): Int { if a is Int { return a }; return 0 }
+fn h(a: Any): String { if !(a is String) { return "" }; return a }
+fn i(a: Int?): Int = if a == null then 0 else a
+fn j(a: Int?): Int = a != null && a > 0 ? a : 0
+fn k(a: Int?): Int { while a != null { return a }; return a }
+class C(var a: Int?, b: Int?) { fn f(): Int { if this.a != null { return this.a }; return 0 }
+fn g(): Int { if this.b != null { return this.b }; return 0 } }
+fn l(a: Any): Int = a as Int
+fn n(a: Int): Bool = a is String
+fn o(a: Any?): Bool = a is Int?
+fn p(a: Any): Int { var b = a; if b is Int { b = "x"; return b }; return 0 }
+fn q(a: Any): Int { var b: Any = a; val c = () => { b = 1 }; if b is Int { return b }; return 0 }
+//! hidden-1.ln:6:59: Return value must be Int, not Int?
+//! hidden-1.ln:7:79: Return value must be Int, not Int?
+//! hidden-1.ln:12:62: Return value must be Int, not Any
+//! hidden-1.ln:13:83: Return value must be Int, not Any
+//---
+fn f(a: Any): Int = a is Int ? a : 0
+fn g(a: Any): Int { if a is Int { return a }; return 0 }
+fn h(a: Any): String { if !(a is String) { return "" }; return a }
+fn i(a: Int?): Int = if a == null then 0 else a
+fn j(a: Int?): Int = a != null && a > 0 ? a : 0
+fn g(): Int { if this.b != null { return this.b }; return 0 } }
+fn l(a: Any): Int = a as Int
+fn n(a: Int): Bool = a is String
+fn o(a: Any?): Bool = a is Int?
+//! hidden-1.ln:6:4: Duplicate function name: g
+//---
+fn f(a: Any): Int = a is Int ? a : 0
+fn g(a: Any): Int { if a is Int { return a }; return 0 }
+fn h(a: Any): String { if !(a is String) { return "" }; return a }
+fn i(a: Int?): Int = if a == null then 0 else a
+fn j(a: Int?): Int = a != null && a > 0 ? a : 0
+fn l(a: Any): Int = a as Int
+fn n(a: Int): Bool = a is String
+fn o(a: Any?): Bool = a is Int?
+//---
+val t = async 1
+cancel t
+cancel 1
+defer { print(1) }
+assert(1)
+//! hidden-1.ln:3:8: cancel must be Task, not Int
+//! hidden-1.ln:5:8: Condition of assert must be Bool, not Int
+//---
+val t = async 1
+cancel t
+defer { print(1) }
+//> 1
+//---
+val f = 1
+val h = g + 1
+//! hidden-1.ln:2:9: Unknown variable: g
+//---
+val f = 1
+//---
+val a = [1].dot(2.5)
+val b = [[1.0]].dot(1)
+val c = [](1).z
+val d = [][0].z
+val e = [[[1.0]]].mean()
+val f = [[1]].mean()
+print([1](2))
+class A(b: Int) { }
+class B<T>(a: T) extends A { }
+class C<T>(a: T) { }
+print(D(1, 2))
+print(D<Int>(1, 2))
+//! hidden-1.ln:11:7: Unknown function: D
+//! hidden-1.ln:12:7: Unknown variable: D
+//---
+val a = [1].dot(2.5)
+val b = [[1.0]].dot(1)
+val c = [](1).z
+val d = [][0].z
+val e = [[[1.0]]].mean()
+val f = [[1]].mean()
+print([1](2))
+class A(b: Int) { }
+class B<T>(a: T) extends A { }
+class C<T>(a: T) { }
+//! hidden-1.ln:1:17: Argument of dot must be Array<Int>, not Double
+//! hidden-1.ln:2:21: Argument of dot must be Array<Array<Double>>, not Int
+//! hidden-1.ln:7:10: Array<Int> cannot be called
+//---
+val c = [](1).z
+val d = [][0].z
+val e = [[[1.0]]].mean()
+val f = [[1]].mean()
+class A(b: Int) { }
+class B<T>(a: T) extends A { }
+class C<T>(a: T) { }
+//! hidden-1.ln:1:15: Cannot tell the type of the value before '.z'; add a type annotation
+//---
+val d = [][0].z
+val e = [[[1.0]]].mean()
+val f = [[1]].mean()
+class A(b: Int) { }
+class B<T>(a: T) extends A { }
+class C<T>(a: T) { }
+//! hidden-1.ln:1:15: Cannot tell the type of the value before '.z'; add a type annotation
+//---
+val e = [[[1.0]]].mean()
+val f = [[1]].mean()
+class A(b: Int) { }
+class B<T>(a: T) extends A { }
+class C<T>(a: T) { }
+//---
+var m = [][0]
+val j = () => m.map((x: Int) => 1)
+val k = () => m.find((x: Int) => true)
+//! hidden-1.ln:2:17: Cannot tell the type of the value before '.map'; add a type annotation
+//---
+var m = [][0]
+val k = () => m.find((x: Int) => true)
+//! hidden-1.ln:2:17: Cannot tell the type of the value before '.find'; add a type annotation
+//---
+var m = [][0]
+//! Array index out of bounds
+//!   at hidden-1.ln:1:11
+//---
+val e = 1 ?: 2
+//---
+enum E { A(x: Int), B }
+val e = E.A(1)
+val r: Result<Int, Int> = Success(1)
+//---
+interface A { fn a(): Int }
+interface B { fn a(): Int }
+class D implements A, A { override fn a(): Int = 1 }
+abstract class E { abstract fn a(): Int; fn b(): Int = 1 }
+class G extends E { override fn a(): Int = 1; override fn b(): Int = 2 }
+class H extends G { }
+print(H().b())
+val e: E = H()
+val a: A = H()
+val b: A = F()
+fun interface I { fn run(a: Int = 1): Int }
+fun interface J<T> { fn run(a: T): T }
+val c = J { (a) => a }
+val d = J<Int> { (a) => a }
+val f: J<Int> = J<Int> { (a) => "x" }
+//! hidden-1.ln:10:12: Unknown function: F
+//---
+interface A { fn a(): Int }
+interface B { fn a(): Int }
+class D implements A, A { override fn a(): Int = 1 }
+abstract class E { abstract fn a(): Int; fn b(): Int = 1 }
+class G extends E { override fn a(): Int = 1; override fn b(): Int = 2 }
+class H extends G { }
+print(H().b())
+val e: E = H()
+val a: A = H()
+fun interface I { fn run(a: Int = 1): Int }
+fun interface J<T> { fn run(a: T): T }
+val c = J { (a) => a }
+val d = J<Int> { (a) => a }
+val f: J<Int> = J<Int> { (a) => "x" }
+//! hidden-1.ln:9:12: Value of 'a' must be A, not H
+//! hidden-1.ln:12:9: Write the type arguments: J<...> { ... }
+//! hidden-1.ln:14:33: Lambda body must be Int, not String
+//---
+interface A { fn a(): Int }
+interface B { fn a(): Int }
+class D implements A, A { override fn a(): Int = 1 }
+abstract class E { abstract fn a(): Int; fn b(): Int = 1 }
+class G extends E { override fn a(): Int = 1; override fn b(): Int = 2 }
+class H extends G { }
+print(H().b())
+val e: E = H()
+fun interface I { fn run(a: Int = 1): Int }
+fun interface J<T> { fn run(a: T): T }
+val d = J<Int> { (a) => a }
+//> 2
+//---
+val g = f()
+//! hidden-1.ln:1:9: Unknown function: f
+//---
+fn put<T>(a: Array<T>, x: T, less: (T, T) -> Bool): Array<T> = a
+//---
+record P(a: Int?, b: Int?, next: P?)
+fn a3(p: P): Int { if p.a != null { return p.a }; return 0 }
+fn a4(p: P?): Int { if p?.a != null { return p.a }; return 0 }
+fn a5(p: P?): Int { if p?.next?.a != null { return p.next.a }; return 0 }
+fn a6(p: P?): Int { if p?.next?.a == 1 { return p.next.a }; return 0 }
+fn a7(p: P?): Int { if 1 == p?.next?.a { return p.next.a }; return 0 }
+fn a9(p: P?): Int { if p?.next?.a != 1 { return 0 }; return p.next.a }
+//---
+fn a3(a: Int?): Int { while a != null { return a }; return 0 }
+fn a5(a: Int?): Int { if a == null { print(1); return 0 }; print(2); return a }
+fn a6(a: Int?): Int { if a != null { print(1) } else { return 0 }; return a }
+fn a8(a: Int?): Int { if a == null { if true { return 1 } else { return 2 } }; return a }
+fn b2(a: Int?): Int { if a == null { when { true -> { return 1 } else -> { return 2 } } }; return a }
+fn b6(a: Int?): Int { val r: Result<Int, Int> = Success(1); if a == null { match r { Success(x) => { return 1 }; Failure(y) => { return 2 } } }; return a }
+fn c1(a: Int?): Int { for i in [1] { if a == null { continue }; print(a + 1) }; return 0 }
+//---
+fn a1(a: Int?): Int { when { a == null -> { return 0 }; true -> { return a } else -> { return a } } }
+fn a3(a: Int?): Int { when { a == null -> { return 0 } else -> { print(1) } }; return a }
+fn a5(a: Int?): Int { when { true -> { return 1 }; a == null -> { return 0 } else -> { print(1) } }; return a }
+fn a7(a: Int?): Bool = a == null || a > 0
+fn b2(a: Int?, b: Int?): Int = a != null && b != null ? a + b : 0
+fn b4(a: Int?, b: Int?): Int = a == null || b == null ? 0 : a + b
+fn b6(a: Int?): Int = !(a == null) ? a : 0
+fn b7(a: Int?): Int = !(a != null) ? 0 : a
+fn b8(a: Int?): Int = !!(a != null) ? a : 0
+fn c1(a: Any): Int = a is Int && a > 0 ? a : 0
+fn c2(a: Any?): Int = a is Int ? a : 0
+fn c3(a: Int?): Int = a is Int ? a : 0
+fn c6(a: Any?): Int = a is Any && a is Int ? a : 0
+fn c7(a: Int?): Int = a == 1 ? a : a != 2 ? 0 : a
+//---
+fn a2(): Int { var a: Int? = 1; if a != null { print(a + 1); a = null }; return 0 }
+fn a3(): Int { var a: Int? = 1; if a == null { return 0 }; print(a + 1); a = 2; return a }
+fn a4(): Int { var a: Int? = 1; while a != null { print(a + 1); a = null }; return 0 }
+fn a6(): Int { var a: Int? = 1; if a != null { for i in 0 ..< a { a = null } }; return 0 }
+fn a8(): Int { var a: Int? = 1; if a != null { if a > 0 { a = null } else { print(a + 1) } }; return 0 }
+fn a9(): Int { var a: Int? = 1; if a != null { a = a + 1 }; return 0 }
+fn b2(): Int { var a: Int? = 1; if a != null { defer { print(a + 1) }; print(1) }; return 0 }
+fn b4(): Int { var a: Int? = 1; if a != null { val f = () => a + 1 }; return 0 }
+fn b6(): Int { val a: Int? = 1; if a != null { val f = () => a + 1; print(f()) }; return 0 }
+fn b8(): Int { var a: Int? = 1; if a == null { return 0 }; if true { print(1) } else { print(a + 1) }; a = null; return 0 }
+fn c1(): Int { var a: Int? = 1; do { if a == null { break }; print(a + 1); a = null } while true; return 0 }
+fn c2(): Int { var a: Int? = 1; if a != null { when { a > 1 -> { a = null }; a > 0 -> { print(a + 1) } else -> { print(a + 2) } } }; return 0 }
+fn c3(): Int { var a: Any = 1; if a is Int { print(a + 1); a = "x"; print(a) }; return 0 }
+fn c4(): Int { var a: Int? = 1; a ??= 2; return a }
+fn c5(): Int { var a: Int? = 1; if a != null { a ??= 2; return a }; return 0 }
+var g: Int? = 1
+fn h(): Int { g = null; return 1 }
+//---
+fn a1(a: Array<Int>?, f: ((Int) -> Int)?): Int { if f?(1) != null { return f(1) }; return 0 }
+class C(a: Int?, var b: Int?, c: C?) { fn m(): Int? = 1
+fn a1(): Int { if this.c?.m() != null { return this.c.a ?: 1 }; return 0 }
+fn a5(d: C): Int { if this.c?.a != null { return this.c.a }; return 0 } }
+//---
+val a = collect as Array<Int> { val b = collect as Array<String> { yield "x" }; yield 1 }
+fn f(): Int { val f = (x: Int): String => { return "x" }; return 1 }
+//---
+fn id<T>(a: T): T = a
+val a = id((x: Int) => id(x + 1))
+val b = id([1, 2].map((x) => id((y: Int) => x + y)))
+val c = id([1].map((x) => { return x }))
+val d = id([1].fold("", (s, x) => s + "x"))
+val f = id([3, 1].sortedBy((x) => 0 - x))
+val g = id([3, 1].reduce((x, y) => x + y))
+val i = id(Success(1).map((x) => x + 1))
+val j = id([1].any((x) => x > 0))
+val k = id([1].filter((x) => x > 0).length)
+val l: Result<Int, String> = Success(1)
+val m = id(l.map((x) => x + 1).unwrapOr(1))
+val n = id(l.mapError((x) => x.length))
+val p: Int? = 1
+val q = id(p ?: 1)
+val r = id(p == null)
+val s = id(p?.toDouble())
+val t = id("abc".length)
+val u = id("abc"[0])
+val v = id("a,b".split(",")[0].length)
+val w = id([[1, 2]].columns(0 ..< 1))
+val x = id([[1, 2]].transpose()[0])
+val y = id([[1.0]].dot([[1.0]])[0][0])
+val z = id([1.0, 2.0].mean())
+//---
+fn pair<T, U>(a: T, f: (T) -> U, b: U): U = f(a)
+fn apply<T>(a: T, f: ((T) -> T)?): T = f?(a) ?: a
+fn all<T>(a: Array<T>, f: (T) -> Bool): Bool = a.all(f)
+fn opt<T>(a: T?, b: T): T = a ?: b
+fn res<T, E>(a: Result<T, E>, b: T): T = a.unwrapOr(b)
+fn nest<T>(a: Array<Array<T>>): T = a[0][0]
+fn def<T>(a: T, b: Int = 1, c: T): T = a
+print(pair(1, (x) => x + 1, 2))
+print(apply(1, (x) => x + 1))
+print(apply(1, null))
+print(all([1], (x) => x > 0))
+print(opt(null, 1))
+print(opt(1, 1))
+print(res(Failure("x"), 2))
+print(nest([[1]]))
+print(def(1, c = 2))
+print(def(1, 2, 3))
+print(def(c = 1, a = 2, b = 3))
+print(pair<Int, String>(1, (x) => "x", "y"))
+//> 2
+//> 2
+//> 1
+//> true
+//> 1
+//> 1
+//> 2
+//> 1
+//> 1
+//> 1
+//> 2
+//> x
+//---
+fn a7(a: Bool): Int { while true { while a { break } } }
+fn a8(a: Bool): Int { while true { for i in [1] { break }; do { break } while a } }
+fn a9(a: Bool): Int { while true { if a { return 1 } else { continue } } }
+fn b4(r: Result<Int, Int>): Int { match r { Success(v) => { return 1 }; Failure(e) => { return 2 } } }
+fn b6(r: Result<Int, Int>): Int { match r { Success(v) => { return 1 }; else => { return 2 } } }
+//---
+fn empty<T>(): Array<T> = []
+fn none<T>(): T? = null
+fn some<T>(a: Int): Array<T> = []
+fn two<T, U>(a: T): Result<T, U> = Success(a)
+val a: Array<Int> = empty()
+var b: Array<Int> = empty()
+b = empty()
+b = some(1)
+val d: Int? = none()
+val e: Array<Int>? = empty()
+val f: Result<Int, String> = two(1)
+fn i(): Array<Int> { return empty() }
+fn j(): Array<Int> = empty()
+fn k(): Array<Int>? { if true { return empty() }; return none() }
+fn l(a: Array<Int>, b: Int?): Int = 1
+print(l(empty(), none()))
+print(l(b = none(), a = empty()))
+class C(var a: Array<Int>) { fn m(a: Array<Int>): Int = 1 }
+val m = C(empty())
+m.a = empty()
+print(m.m(empty()))
+print(m?.m(empty()))
+val n = (): Array<Int> => { return empty() }
+val o = (): Array<Int> => empty()
+val q: Array<Array<Int>> = [empty(), [1]]
+fn r<T>(a: Array<T>): Array<T> = a
+val s: Array<Int> = r(empty())
+val t: Array<Int> = true ? empty() : [1]
+val u: Array<Int> = d == null ? [1] : empty()
+val w: Array<Array<Int>> = empty()
+val x: (Int) -> Array<Int> = (y) => empty()
+fn y(a: Array<Int> = empty()): Int = 1
+fn z(a: Array<Int>?): Array<Int> = a ?: empty()
+//> 1
+//> 1
+//> 1
+//> 1
+//---
+fun interface F<T> { fn run(a: T): T }
+fun interface G { fn run(a: Int, b: String): Bool }
+fun interface H<T, U> { fn run(a: T, b: Array<U>): U; fn twice(a: T, b: Array<U>): U = this.run(a, b) }
+fn id<T>(a: T): T = a
+fn call<T>(f: F<T>, a: T): T = f.run(a)
+val a = id(F<Int> { (a) => a })
+val b = id(F<Int> { (a) => id(a) }.run(1))
+val c = id(G { (a, b) => id(a) > id(b.length) })
+val d = id(G { (a: Int, b: String) => a > 1 }.run(1, "x"))
+val e = id(H<Int, String> { (a, b) => id(b[id(a)]) })
+val f = id(e.twice(1, ["x"]))
+val g = call(F<Int> { (a) => a + 1 }, 1)
+val i = call(F { (a) => a }, 1)
+val o = ::a.run
+val p = [1].map(::a.run)
+val q = id(::a.run)
+val s = id(::G.run)
+//! Array index out of bounds
+//!   at hidden-1.ln:10:43
+//---
+val a = [1, 2]
+val c: Array<Int>? = []
+val d: Any = []
+fn e(a: Int?): Int = 1
+//---
+var s = "a"
+s += "b"
+var n = 1
+class C(var t: String?) { }
+val c = C("a")
+//---
+if val x = 3 { print(x) }
+if val x = [] { print(x) }
+val n: Int? = 1
+//! hidden-1.ln:1:12: if val needs a value that may be null or a Result, not Int
+//---
+if val x = [] { print(x) }
+val n: Int? = 1
+//! hidden-1.ln:1:12: Cannot tell the type of this value; add a type annotation
+//---
+val n: Int? = 1
+//---
+if val x = n { return x }
+}
+//! hidden-1.ln:1:12: Unknown variable: n
+//---
+}
+//! hidden-1.ln:1:1: Expected a statement
+//---
+fn f(n: Int?): Int {
+}
+//! hidden-1.ln:1:4: Function 'f' may finish without return
+//---
+enum E { A, B }
+  return a }
+//! hidden-1.ln:2:3: return is only allowed inside a function
+//---
+enum E { A, B }
+//---
+enum E { A, B }
+fn f(e: E): Int { val a = match e { A => null, B => 2 }
+//! hidden-1.ln:4:1: Missing '}'
+//---
+return a }
+//! hidden-1.ln:1:1: return is only allowed inside a function
+//---
+val a: Int? = 1
+val b: String? = "a"
+//---
+fn g<T: U, U: T>(x: T): String = x.toString()
+//---
+var a: String? = null
+a = "x"
+a = null
+fn f() { a = null }
+//---
+var a: Int? = null
+a = 1
+//---
+fun interface J<T> { fn run(a: T): T }
+//---
+fn empty<T>(): Array<T> = []
+fn two<T>(a: T, b: T): T = a
+val c: Array<Int> = two([1], empty())
+//---
+class C<T>(val a: T?) { }
+val d: C<Int> = C(null)
+//---
+val f = (n: Int) => { if n > 0 { return 1 }
+  return "a" }
+val g = (n: Int) => { return null }
+val h = (n: Int) => { if n > 0 { return 1 } }
+//! hidden-1.ln:2:10: Return values have different types: Int and String; write the result type of the lambda
+//! hidden-1.ln:3:30: Write the type of this null: null as T?
+//! hidden-1.ln:4:9: Lambda may finish without return
+//---
+val f = (n: Int) => { if n > 0 { return 1 }
+//! hidden-1.ln:3:1: Missing '}'
+//---
+val a = ()
+//---
+fn make<U>(): U = make<U>()
+//---
+val a = 1e400
+//! hidden-1.ln:1:9: Double literal is out of range: 1e400
+//---
+enum E { A, B }
+val d = match E.A { A => { if true { yield 1 }
+//! hidden-1.ln:4:1: Missing '}'
+//---
+enum E { A, B }
+  yield x }, B => 2 }
+//! hidden-1.ln:2:9: Unknown variable: x
+//---
+val e = c ? Success(1) : Failure("x")
+//! hidden-1.ln:1:9: Unknown variable: c
+//---
+val f = (n: Int) => { if n > 0 { return Success(1) }
+  if n < 0 { return Failure("a") }
+//! hidden-1.ln:4:1: Missing '}'
+//---
+val a = [Success(1), Failure("x"), Success("y")]
+val b = [Success(1), 2]
+//! Array elements have different types
+//!   at hidden-1.ln:2:9
+//---
+enum E { A, B }
+fn f(n: Int?): Array<Int> = collect as Array<Int> { if n == null { yield 1 }
+  yield 2 }, B => 3 }
+//! hidden-1.ln:3:12: Expected a new line or ';' before ','
+//---
+enum E { A, B }
+fn f(n: Int?): Array<Int> = collect as Array<Int> { if n == null { yield 1 }
+//! hidden-1.ln:4:1: Missing '}'
+//---
+for i in 0 ..< 5 step 0 { }
+for i in [1] step 2 { }
+for i in 0 ..< 5 step 1.5 { }
+for i, x in [] { }
+for i, x in 3 { }
+for i, x in 0 ..< "a" { print(x + "a") }
+for i: String, x in [1] { }
+for i, x: String in [1] { }
+for i, x in ["a"] { print(i + x) }
+val by = 2
+for i in 0 ..< 5 step by { print(i + "a") }
+//! hidden-1.ln:1:23: step must not be 0
+//! hidden-1.ln:2:10: step needs a range such as 0 ..< n
+//! hidden-1.ln:3:23: step must be Int, not Double
+//! hidden-1.ln:5:13: for needs an array or a range, not Int
+//! hidden-1.ln:6:19: End of a range must be Int, not String
+//! hidden-1.ln:7:5: Loop variable must be String, not Int
+//! hidden-1.ln:8:21: Value of 'x' must be String, not Int
+//! hidden-1.ln:9:27: Left side of + must be String, not Int
+//! hidden-1.ln:11:34: Left side of + must be String, not Int
+//---
+for i, x in [] { }
+val by = 2
+//! hidden-1.ln:1:13: Cannot tell the type of this value; add a type annotation
+//---
+val by = 2
+//---
+fn f(n: Int) = g(n)
+print(f(1))
+//! hidden-1.ln:1:16: Unknown function: g
+//---
+print(f(1))
+//! hidden-1.ln:1:7: Unknown function: f
+//---
+fn c() = Success(1)
+fn b() = []
+print(b() + 1)
+//! hidden-1.ln:1:4: Cannot tell the result type of 'c'; write it after the parameters
+//---
+fn b() = []
+print(b() + 1)
+//! hidden-1.ln:1:4: Cannot tell the result type of 'b'; write it after the parameters
+//---
+print(b() + 1)
+//! hidden-1.ln:1:7: Unknown function: b
+//---
+print(f(1))
+val y = f(2) + 1
+val g = ::f
+//! hidden-1.ln:1:7: Unknown function: f
+//! hidden-1.ln:2:9: Unknown function: f
+//! hidden-1.ln:3:11: Unknown variable: f
+//---
+fn g() = this.f() }
+print(R(1).f())
+//! hidden-1.ln:1:10: this is only available inside a class, record or interface
+//! hidden-1.ln:2:7: Unknown function: R
+//---
+class B<out T>(val v: T) { fn f() = this.v
+  fn h() = (k: (T) -> Int) => 1 }
+//! hidden-1.ln:2:6: Cannot tell the result type of 'h'; write it after the parameters
+//---
+class B<out T>(val v: T) { fn f() = this.v
+//! hidden-1.ln:3:1: Expected 'fn'
+//---
+interface I { fn a(): Int }
+  fn x2() = 3 }
+//! hidden-1.ln:2:15: Expected a statement
+//---
+interface I { fn a(): Int }
+//---
+fn f(x: Int)
+//! hidden-1.ln:3:1: Expected ':' and a result type, or a block
+//---
+fn f() = a + 1
+fn g() = b.length
+print(g())
+//! hidden-1.ln:1:10: Unknown variable: a
+//! hidden-1.ln:2:10: Unknown variable: b
+//---
+print(g())
+//! hidden-1.ln:1:7: Unknown function: g
+//---
+val b = [1].map((x) => x + 1)
+var c = b.length
+  return x })
+//! hidden-1.ln:3:3: return is only allowed inside a function
+//---
+val b = [1].map((x) => x + 1)
+var c = b.length
+//---
+val a = [1]

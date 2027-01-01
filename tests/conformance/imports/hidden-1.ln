@@ -1,0 +1,30 @@
+import "wrong.ln"
+//! wrong.ln:1:14: Value of 'a' must be Int, not Bool
+//! wrong.ln:2:19: Body of 'wrong' must be Int, not String
+//---
+import "box.ln"
+val a = boxed(1)
+val b: Int = a.get()
+val c: String = a.get()
+a.value = "x"
+print(D().get())
+//! hidden-1.ln:6:7: Unknown function: D
+//---
+import "box.ln"
+val a = boxed(1)
+val b: Int = a.get()
+val c: String = a.get()
+a.value = "x"
+//! hidden-1.ln:4:19: Value of 'c' must be String, not Int
+//! hidden-1.ln:5:11: Value of field 'value' must be Int, not String
+//---
+import "box.ln"
+val a = boxed(1)
+val b: Int = a.get()
+//---
+import "secret.ln"
+print(open())
+//> 3
+//---
+import "secret.ln" as s
+val a: s.Shown = s.Shown(1)

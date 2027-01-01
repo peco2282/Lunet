@@ -1,0 +1,623 @@
+val a = 1
+//---
+fn f(s: String): String = s
+print(f(")"))
+print(true ? "+" : "-")
+val a = ["]", "("]
+print(if true then "else" else "then")
+//> )
+//> +
+//> else
+//---
+val a = (1 ")"
+//! parser-1.ln:1:12: Expected ')'
+//---
+val a = [1, 2 "]"
+//! parser-1.ln:1:15: Expected ']'
+//---
+print($")")
+//> )
+//---
+val f = (a: String) => "=>"
+//---
+val x = "a" "is" "b"
+//! parser-1.ln:1:13: Expected a new line or ';' before 'is'
+//---
+val a: Int = 1; var b = a
+b = 2
+b += 1
+b -= 1; b *= 2; b /= 2; b %= 2
+//---
+var a: Int? = null
+a ??= 1
+//---
+val a = b
+print(a)
+a.x = 1
+val c = 1
+print(b)
+//! parser-1.ln:1:9: Unknown variable: b
+//! parser-1.ln:5:7: Unknown variable: b
+//---
+val = 1
+//! parser-1.ln:1:5: Expected a name
+//---
+1
+//! parser-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = 1
+a
+//! parser-1.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+)
+//! parser-1.ln:1:1: Expected a statement
+//---
+}
+//! parser-1.ln:1:1: Expected a statement
+//---
+} fn f(): Int = 1
+print(f())
+//! parser-1.ln:1:1: Expected a statement
+//---
+fn f() {
+  return
+}
+f()
+//---
+fn f(): Int { return 1; }
+fn g() { if true { return } }
+//---
+continue
+//! parser-1.ln:1:1: continue is only allowed inside a loop
+//---
+while true { break; continue }
+//---
+while true { val f = () => { break } }
+//! parser-1.ln:1:30: break is only allowed inside a loop
+//---
+if true { print(1) } else if false { print(2) } else { print(3) }
+//> 1
+//---
+if true print(1)
+//! parser-1.ln:1:9: Expected '{'
+//---
+if true {
+//! parser-1.ln:3:1: Missing '}'
+//---
+{ val a = 1
+{ val a = 2 } }
+//---
+{ fn f() {} }
+//! parser-1.ln:1:3: Functions and types can only be declared at the top level
+//---
+do { } until
+//! parser-1.ln:1:8: Expected 'while' after a do block
+//---
+for i in 0 ..< 3 { print(i) }
+//> 0
+//> 1
+//> 2
+//---
+for i: Int in [1] { val i = 2 }
+//---
+for i of [1] {}
+//! parser-1.ln:1:7: Expected 'in'
+//---
+for 1 in [1] {}
+//! parser-1.ln:1:5: Expected a name
+//---
+when { true -> { print(1) }; false -> { }
+ else -> { } }
+//> 1
+//---
+when { true -> { } else { } }
+//---
+when { true -> { } }
+//! parser-1.ln:1:1: when needs an else branch
+//---
+when { else -> { } true -> { } }
+//! parser-1.ln:1:20: Expected '}'
+//---
+assert(1 == 1)
+assert(1
+//! parser-1.ln:4:1: Expected ')'
+//---
+val r: IntRange = 1 .. 2
+val t: Task = async 1
+val n = null
+n.x ??= 1
+n.x += 1
+n.x = 2
+fn f(a: Nothing, b: Any, c: Double) { }
+//! parser-1.ln:3:9: Write the type of this null: null as T?
+//! parser-1.ln:4:1: Only a var field of a class can be assigned
+//! parser-1.ln:5:1: Only a var field of a class can be assigned
+//! parser-1.ln:6:1: Only a var field of a class can be assigned
+//---
+print 1
+//! parser-1.ln:1:7: Expected '('
+//---
+defer { print(1) }
+//> 1
+//---
+cancel 1
+//! parser-1.ln:1:8: cancel must be Task, not Int
+//---
+val t = async 1
+val r = await t as Int
+cancel t
+//---
+val r = await 1
+//! parser-1.ln:3:1: Expected 'as'
+//---
+enum E { A, B(x: Int); C(y: Int, z: Int) }
+val e = E.B(1)
+match e { A => print(1), B(x) => { print(x) }
+ C(y: Int, z) => print(y + z) }
+print(match e { A => 1, else => 2; })
+//> 1
+//> 2
+//---
+enum E { A }
+match E.A { else => print(1)
+ else => print(2) }
+//! parser-1.ln:3:2: Duplicate else
+//---
+enum E { A }
+match E.A { 1 => print(1) }
+//! parser-1.ln:2:1: A match on values needs else
+//---
+enum E { A }
+val x = match E.A { 1 => 2 }
+//! parser-1.ln:2:9: A match on values needs else
+//---
+enum E { A }
+match E.A { A => print(1) else => print(2) }
+//! parser-1.ln:2:27: Expected a new line or ';' before 'else'
+//---
+enum E { A(x: Int, y: Int) }
+match E.A(1, 2) { A(x, x) => print(1) }
+//! parser-1.ln:2:24: Duplicate variable name: x
+//---
+val r = Success(1)
+val x = match r as Result<Int, Int> { Success(v) => v, Failure(e) => e }
+//! parser-1.ln:2:53: Case Success must be Result<Int, Int>, not Int
+//---
+fn f(r: Result<Int, Int>): Int { match r { Success(v) => return v, Failure => return }
+ return 1 }
+//! parser-1.ln:1:79: Return value must be Int, not Unit
+//---
+fn f<T, out U: T, in V>(a: T, b: U): T = a
+//---
+fn f<T: U, U: Array<T> & Any & (T) -> U>(a: T): T = a
+//---
+fn f<T, T>(a: T): T = a
+//! parser-1.ln:1:9: Duplicate type parameter: T
+//---
+fn f<T(a: Int): Int = a
+//! parser-1.ln:1:7: Expected '>'
+//---
+fn f<in, out>(a: in): Int = 1
+//! parser-1.ln:1:6: Expected a name
+//---
+fn f<out>(a: out): Int = 1
+//---
+fn f(a: Int, a: Int): Int = a
+//! parser-1.ln:1:14: Duplicate variable name: a
+//---
+fn f(a: Int = 1, b: Int = a): Int = b
+print(f(b = 2))
+print(f(1, b = 2))
+//> 2
+//> 2
+//---
+fn f(a): Int = 1
+//! parser-1.ln:1:7: Expected ':'
+//---
+fn f() = 1
+//---
+val a = match 1 { 1 => 2 }
+//! parser-1.ln:1:9: A match on values needs else
+//---
+var a = [1]
+a[0] ??= 2
+//! parser-1.ln:2:1: This cannot be assigned to
+//---
+fn f(): Int
+//! parser-1.ln:3:1: Expected '{'
+//---
+fn f(): Int => 1
+//---
+fn f(
+//! parser-1.ln:3:1: Expected a name
+//---
+fn (a: Int): Int = 1
+//! parser-1.ln:1:4: Expected a name
+//---
+fn if(): Int = 1
+//! parser-1.ln:1:4: Expected a name
+//---
+native fn n(a: Int): Int = "x.y"
+print(n(1))
+//! Unknown native function: x.y
+//---
+native fn n(a: Int): Int = x
+//! parser-1.ln:1:28: A native function names its symbol in quotes
+//---
+native fn n(a: Int) = "x"
+//! parser-1.ln:1:21: Expected ':'
+//---
+native record R()
+//! parser-1.ln:1:8: Expected 'fn'
+//---
+record R(a: Int, val b: String)
+record R()
+//! parser-1.ln:2:8: Duplicate type name: R
+//---
+record Int()
+//! parser-1.ln:1:8: Duplicate type name: Int
+//---
+record R(var a: Int)
+//! parser-1.ln:1:10: Record fields cannot be var
+//---
+record R(a: Int = 1)
+//---
+record R
+//! parser-1.ln:3:1: Expected '('
+//---
+record R<T>(a: T) { fn get(): T = this.a
+ fn b(): Int { return 1 } }
+val r = R<Int>(1) with { a = 2 }
+print(R(1))
+//> R(1)
+//---
+interface I { fn a(): Int
+ fn b(): Int = 1; abstract fn c(x: Int) }
+abstract class C<T>(var x: T, y: Int) implements [I, I] { abstract fn d(): T; override fn a(): Int = 1 }
+class D extends C<Int> implements I { fn e() {} }
+class E { }
+val e = E()
+//! parser-1.ln:4:7: Unimplemented abstract method
+//---
+class C { abstract fn f(): Int = 1 }
+//! parser-1.ln:1:23: An abstract method has no body
+//---
+class C { fn f(a: Int = 1): Int = a }
+//---
+class C { fn f(): Int
+}
+//! parser-1.ln:2:1: Expected '{'
+//---
+class C { val a = 1 }
+//---
+class C { fn f() {}
+//! parser-1.ln:3:1: Expected 'fn'
+//---
+interface I { }
+class C extends I { }
+//! parser-1.ln:2:17: Expected a class name
+//---
+class C { }
+class D implements C { }
+//! parser-1.ln:2:20: Expected an interface name
+//---
+abstract fn f()
+//! parser-1.ln:1:10: Expected 'class'
+//---
+class C(a: Int) { fn f<T>(x: T): T = x
+fn f(): C = this }
+print(this)
+//! parser-1.ln:3:7: this is only available inside a class, record or interface
+//---
+fun interface F { fn run(a: Int): Int }
+val f = F { (a) => a + 1 }
+val g = F { (a: Int): Int { return a } }
+print(f.run(1))
+//> 2
+//---
+fun interface F { fn run(): Int }
+val f = F(1)
+//! parser-1.ln:2:10: Expected '{'
+//---
+fun record
+//! parser-1.ln:1:1: Unknown variable: fun
+//---
+val fun = 1
+print(fun)
+//> 1
+//---
+enum E { A(x: Int = 1) }
+//---
+enum E { A, }
+val e = E
+//! parser-1.ln:4:1: Expected '.'
+//---
+enum E { A }
+val e = E.1
+//! parser-1.ln:2:11: Expected a name
+//---
+enum E<T> { A(x: T) }
+val e = E<Int>.A(1)
+//---
+enum E { 1 }
+//! parser-1.ln:1:10: Expected a name
+//---
+record R(a: Int)
+fn f<R>(a: R): R = R(a)
+//! parser-1.ln:2:20: Wrong argument count for 'R': expected 0, got 1
+//---
+record function(a: Int)
+val f = function(1)
+//---
+val a: Array<Array<Int?>?> = []
+val b: Result<Int, String>? = null
+val c: (Int, (String) -> Bool) -> Int? = null
+val d: (Int) = 1
+val e: () -> Unit = null
+//! parser-1.ln:3:42: Expected (Int, (String) -> Bool) -> Int?, not null
+//! parser-1.ln:5:21: Expected () -> Unit, not null
+//---
+val a: (Int, Int) = 1
+//! parser-1.ln:1:19: Expected '->'
+//---
+val a: Foo = 1
+//! parser-1.ln:1:8: Expected a type, but 'Foo' is not one
+//---
+val a: 1 = 1
+//! parser-1.ln:1:8: Expected a type
+//---
+val a: Array = 1
+//! parser-1.ln:1:14: Expected '<'
+//---
+val a: Array<Int = 1
+//! parser-1.ln:1:18: Expected '>'
+//---
+val a: Int ? = 1
+//! parser-1.ln:1:12: Expected '='
+//---
+val a: Result = 1
+//! parser-1.ln:1:17: Value of 'a' must be Result, not Int
+//---
+val x = 1 + 2 * 3 - -4 % 5 / 6
+val y = !true || false && 1 < 2 | 3 >= 4 & 5 != 6
+val z = "a" concat "b"
+val w = 1 in 0 .. 3
+val v = null ?: 1
+val u = 1 is Int ? 2 : 3
+val t = x as Any as Int
+//! parser-1.ln:5:9: Write the type of this null: null as T?
+//---
+val x = 1
++ 2
+//! parser-1.ln:2:1: Expected a statement
+//---
+val x = (1
++ 2)
+//---
+val x = 1 +
+2
+//---
+val x = true
+? 1 : 2
+//! parser-1.ln:2:1: Expected a statement
+//---
+val x = [true
+? 1 : 2]
+//---
+val x = true ? 1
+//! parser-1.ln:3:1: Expected ':'
+//---
+val x = -
+//! parser-1.ln:3:1: Expected a value
+//---
+val x = 1 + if
+//! parser-1.ln:3:1: Expected a value
+//---
+val a = [1, 2,]
+val b = a[0]
+val c = a
+[0]
+val d = [1 2]
+//! parser-1.ln:4:1: Expected a statement (a value on its own is not one; use print or val)
+//! parser-1.ln:5:12: Expected ']'
+//---
+val a = [1]
+val b = a.map((x) => x + 1).filter((x) => x > 1)
+  .length
+val c = a?.length
+val d = a.1
+//! parser-1.ln:5:11: Expected a member name
+//---
+val a = 1
+val b = a.x < 2
+val c = a.x<Int>(1)
+val d = a.x<Int
+val e = a.x<2
+//! parser-1.ln:4:13: Unknown variable: Int
+//---
+val a = 1
+val b = a.f
+(1)
+//! parser-1.ln:3:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val f = null
+val a = f?(1)
+val b = f?
+val c = [f?, f? + 1]
+val d = if true then f? else 1
+//! parser-1.ln:1:9: Write the type of this null: null as T?
+//---
+val f = null
+print(f? else)
+//! parser-1.ln:2:10: Expected ')'
+//---
+fn f(a: Int, b: Int): Int = a
+val a = 1 |> f |> f
+val b = (1, 2) |> f
+val c = (1, 2)
+val d = 1 |> g
+//! parser-1.ln:5:1: Expected '|>' after a list of values
+//! parser-1.ln:5:14: Unknown function: g
+//---
+fn f<T>(a: T): T = a
+val a = f<Int>(1)
+val b = f
+val c = f<Int>
+val d = g(1)
+val e = f(1)(2)(3)
+//! parser-1.ln:3:9: Call 'f' with (), or refer to it with ::
+//! parser-1.ln:4:9: Call 'f' with (), or refer to it with ::
+//! parser-1.ln:5:9: Unknown function: g
+//---
+val a = 1
+val b = a(b = 1)
+//! parser-1.ln:2:11: Named arguments work only when calling a function by name
+//---
+val a = (x: Int, y) => x
+val b = (x): Int { return x }
+val c = () => { }
+val d = (x) 1
+val e = (x): Int 1
+//! parser-1.ln:4:10: Unknown variable: x
+//! parser-1.ln:5:10: Unknown variable: x
+//---
+val a = (x: Int, x: Int) => x
+//! parser-1.ln:1:18: Duplicate variable name: x
+//---
+val a = true ? (1) : 2
+val b = true ? (a) : (x: Int) => x
+val c = (((1)))
+val d = (1
+//! parser-1.ln:6:1: Expected ')'
+//---
+val a = function<(Int) -> Int> { (x) => x }
+val b = function<Int>
+//! parser-1.ln:4:1: Expected '{'
+//---
+val a = function<(Int) -> Int> { x }
+//! parser-1.ln:1:34: Expected '('
+//---
+val a = function<(Int) -> Int> { (x) }
+//! parser-1.ln:1:38: Expected '=>' or '{'
+//---
+record R(a: Int) { fn f(): Int = 1
+ fn g<T>(): Int = 1 }
+fn h(): Int = 1
+val r = R(1)
+val a = ::r.f
+val b = ::R.f
+val c = ::R(1).f
+val d = ::h
+val e = ::r?.f
+val g = ::r.g<Int>
+val i = ::R.g<Int>
+val j = ::r.f()
+val k = ::r
+val l = ::R<Int
+val m = ::
+//! parser-1.ln:12:9: :: needs a function or a method
+//! parser-1.ln:13:9: :: needs a function or a method
+//! parser-1.ln:15:1: Expected '>'
+//! parser-1.ln:20:1: Expected a value
+//---
+val h = 1
+fn h(): Int = 1
+val a = ::h
+//! parser-1.ln:3:9: :: needs a function or a method
+//---
+val a = collect as Array<Int> { yield 1 }
+val b = taskScope as Int { yield 1 }
+val c = collect { }
+//! parser-1.ln:3:17: Expected 'as'
+//---
+val a = Success(1)
+val b = Failure
+val c = Success()
+//! parser-1.ln:3:1: Expected '('
+//! parser-1.ln:3:17: Expected a value
+//---
+val a = null as Int?
+val b = null as
+val c = if true 1
+//! parser-1.ln:3:1: Expected a type, but 'val' is not one
+//! parser-1.ln:3:17: Expected 'then'
+//---
+val a = if true then 1
+//! parser-1.ln:3:1: Expected 'else'
+//---
+val a = 1 with { x = 1, y = 2 }
+val b = 1 with { x 1 }
+//! parser-1.ln:2:20: Expected '='
+//---
+val a = 2147483647
+val b = 2147483648
+val c = 00002147483647
+val d = 99999999999
+val e = 0
+val f = 4147483647
+//! parser-1.ln:2:9: Int literal is out of range: 2147483648
+//! parser-1.ln:4:9: Int literal is out of range: 99999999999
+//! parser-1.ln:6:9: Int literal is out of range: 4147483647
+//---
+val a = '漢'
+//---
+val a = 1.5e308
+val b = 1.8e308
+val c = 1.0e999999999999
+val d = 0.0e999999999999
+val e = 1.0e-999999999999
+val f = 0.0001e312
+val g = 0.0001e313
+val h = 1000.0e305
+val i = 1000.0e306
+val j = 1.5E+308
+val k = 1.0e0000000000000001
+//! parser-1.ln:2:9: Double literal is out of range: 1.8e308
+//! parser-1.ln:3:9: Double literal is out of range: 1.0e999999999999
+//! parser-1.ln:7:9: Double literal is out of range: 0.0001e313
+//! parser-1.ln:9:9: Double literal is out of range: 1000.0e306
+//---
+val a = 1.7976931348623157e308
+val b = 1.7976931348623158e308
+val c = 1.7976931348623159e308
+val d = 1.797693134862315807e308
+val e = 1.797693134862315808e308
+//! parser-1.ln:3:9: Double literal is out of range: 1.7976931348623159e308
+//! parser-1.ln:5:9: Double literal is out of range: 1.797693134862315808e308
+//---
+val n = 1
+print($"a${n}b${n + 1}\n${"x"}")
+print($"")
+print($"${n}")
+print($"$n { } \${n}")
+//> a1b2
+//> x
+//>
+//> 1
+//> 1 { } ${n}
+//---
+print($"${zz}")
+print(yy)
+//! parser-1.ln:1:7: Unknown variable: zz
+//! parser-1.ln:2:7: Unknown variable: yy
+//---
+print($"${1 2}")
+//! parser-1.ln:1:7: Unexpected text inside ${}
+//---
+print($"${}")
+//! parser-1.ln:1:7: Expected a value
+//---
+print($"${1a}")
+//! parser-1.ln:1:7: Invalid number: 1a
+//---
+print($"${"\q"}")
+//! parser-1.ln:1:7: Unknown escape in string
+//---
+print($"\q")
+//! parser-1.ln:1:7: Unknown escape in string
+//---
+print($"${ $"${1}" }")
+//> 1
+//---
+print($"${ "}" }${'}'}${'\''}${'"'}")
+//> }1253934

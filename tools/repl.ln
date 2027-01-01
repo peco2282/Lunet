@@ -71,7 +71,7 @@ class Session(val folder: String, val leave: Leave) {
 
     /** 動かして、新しい出力だけを見せます。最後まで動けば true */
     fn run(program: Program, entries: Array<Entry>, added: Int = 0): Bool {
-        val lines = match instructionsOf(program, leave.files, leave.programs) {
+        val lines = match instructionsOf(program) {
             Success(lines) => lines
             Failure(message) => {
                 print(message)
@@ -80,7 +80,7 @@ class Session(val folder: String, val leave: Leave) {
         }
         val path = folder + "/program"
         writeLines(path, lines)
-        val result = output([programPath(), "--instructions", path])
+        val result = output(instructionCommand(path, leave))
         deleteFile(path)
         val parts = result.text.split("\r\n").join("\n").split(mark + "\n")
         val shown = parts.length > 1 ? parts.drop(1).join(mark + "\n").removeSuffix("\n") : ""

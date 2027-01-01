@@ -1,0 +1,794 @@
+val a = "\"\\ ?? \n\t 1あ😀"
+print(a)
+//> "\ ??
+//> 	 1あ😀
+//---
+val s = "é1漢9😀0"
+print(s)
+print(s.length())
+//> é1漢9😀0
+//> 6
+//---
+val a = [1.0, 0.1, 1.0e300, 1.0e-300, 123456789.123, 1.0e7, 0.001, 4.9e-324, 1.7976931348623157e308]
+print(a)
+//> [1.0, 0.1, 1.0E300, 1.0E-300, 1.23456789123E8, 1.0E7, 0.001, 4.9E-324, 1.7976931348623157E308]
+//---
+val a = 2147483647
+print(-a - 1)
+val b = -1.5
+print(b * 0.0)
+print(-(b * 0.0) - 0.0)
+//> -2147483648
+//> 0.0
+//> 0.0
+//---
+fn f(a: Int, b: String, c: Double): Int { var n = a
+defer { print($"${b}${n}${c}")
+defer { print(a) }
+n += 1 }
+for i in 0 ..< a { defer { n += i }
+if i == 2 { return n / (a - 3) } }
+return n }
+print(f(2, "x", 0.5))
+print(f(3, "y", 1.5))
+//> x30.5
+//> 2
+//> 3
+//> y61.5
+//> 3
+//! Division by zero
+//!   at compiler-1.ln:6:22 in f
+//---
+record P(x: Double, y: Double)
+fn add(a: P, b: P): P = P(a.x + b.x, a.y + b.y)
+var p = P(0.0, 0.0)
+for i in 0 ..< 3 { val q = P(1.0, 2.0)
+val r = if i > 1 then q else P(3.0, 4.0)
+p = add(p, P(q.x + r.y, r.x)) }
+print(p)
+//> P(13.0, 7.0)
+//---
+native fn max(a: Int, b: Int): Int = "math.max"
+native fn min(a: Int, b: Int): Int = "math.min"
+print(max(1, 2) + min(3, 4))
+print([3, 1, 2].min())
+print((-3).sign())
+val a = [true, false]
+for b in a { print($"${b} ${b.toString()}") }
+print(a[1])
+//> 5
+//> 1
+//> -1
+//> true true
+//> false false
+//> false
+//---
+fn g(): Double { var d = 0.5
+val f: () -> Double = () => { d += 1.5
+return d }
+return f() + d }
+print(g())
+var e = 2.0
+while e == 2.0 { e += 1.0 }
+print(e == 3.0 || e != 1.0)
+//> 4.0
+//> true
+//---
+val none = []
+var a = [1, 2]
+var m = [[1.0, 2.0], [3.0, 4.0]]
+for i in 0 ..< 2 { if i > 5 { a = a.updated(i, none[0]) } }
+for i in 0 ..< 2 { if i > 5 { m = m.updated(i, m[i].updated(0, none[i])) } }
+print(a)
+print(m)
+//> [1, 2]
+//> [[1.0, 2.0], [3.0, 4.0]]
+//---
+record Box<T>(value: T)
+fn f<T>(a: T): Box<T> = Box(a)
+val x: Any = f(1)
+val y: Any = f("s")
+print(x is Box<Int>)
+print(y is Box<Int>)
+val g = (a: Int) => Box(a)
+val h: Any = g
+print(h is (Int) -> Box<Int>)
+//> true
+//> false
+//> true
+//---
+native fn f(): Int = "no.such"
+//! Unknown native function: no.such
+//---
+native fn f(): Int = ""
+//! Unknown native function:
+//---
+native fn f(a0: Int, a1: Int): Int = "math.max"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int): Int? = "math.max"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: math.max
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int = "math.max"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: math.max
+//---
+native fn f(a0: Int, a1: Double): Int = "math.max"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: math.max
+//---
+native fn f(a0: Int, a1: Int): Int = "math.min"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int): Int? = "math.min"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: math.min
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int = "math.min"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: math.min
+//---
+native fn f(a0: Int, a1: Double): Int = "math.min"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: math.min
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int = "math.clamp"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int? = "math.clamp"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: math.clamp
+//---
+native fn f(a0: Int, a1: Int, a2: Int, a3: Int): Int = "math.clamp"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: math.clamp
+//---
+native fn f(a0: Int, a1: Int, a2: Double): Int = "math.clamp"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: math.clamp
+//---
+native fn f(a0: Int, a1: Int): Int = "math.pow"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int): Int? = "math.pow"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: math.pow
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int = "math.pow"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: math.pow
+//---
+native fn f(a0: Int, a1: Double): Int = "math.pow"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: math.pow
+//---
+native fn f(a0: Int, a1: Int): Int = "math.gcd"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int): Int? = "math.gcd"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: math.gcd
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int = "math.gcd"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: math.gcd
+//---
+native fn f(a0: Int, a1: Double): Int = "math.gcd"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: math.gcd
+//---
+native fn f(a0: Int): Int = "math.isqrt"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int): Int? = "math.isqrt"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: math.isqrt
+//---
+native fn f(a0: Int, a1: Int): Int = "math.isqrt"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: math.isqrt
+//---
+native fn f(a0: Double): Int = "math.isqrt"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: math.isqrt
+//---
+native fn f(a0: String): String = "string.reverse"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): String? = "string.reverse"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.reverse
+//---
+native fn f(a0: String, a1: Int): String = "string.reverse"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.reverse
+//---
+native fn f(a0: Int): String = "string.reverse"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.reverse
+//---
+native fn f(a0: String, a1: Int, a2: Int): String = "string.substring"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String, a1: Int, a2: Int): String? = "string.substring"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.substring
+//---
+native fn f(a0: String, a1: Int, a2: Int, a3: Int): String = "string.substring"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.substring
+//---
+native fn f(a0: String, a1: Int, a2: Double): String = "string.substring"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.substring
+//---
+native fn f(a0: String): Array<Int> = "string.codes"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Array<Int>? = "string.codes"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.codes
+//---
+native fn f(a0: String, a1: Int): Array<Int> = "string.codes"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.codes
+//---
+native fn f(a0: Int): Array<Int> = "string.codes"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.codes
+//---
+native fn f(a0: Array<Int>, a1: Int, a2: Int): String = "string.fromCodes"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<Int>, a1: Int, a2: Int): String? = "string.fromCodes"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.fromCodes
+//---
+native fn f(a0: Array<Int>, a1: Int, a2: Int, a3: Int): String = "string.fromCodes"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.fromCodes
+//---
+native fn f(a0: Array<Int>, a1: Int, a2: Double): String = "string.fromCodes"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.fromCodes
+//---
+native fn f(a0: String, a1: String): Int = "string.indexOf"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String, a1: String): Int? = "string.indexOf"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.indexOf
+//---
+native fn f(a0: String, a1: String, a2: Int): Int = "string.indexOf"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.indexOf
+//---
+native fn f(a0: String, a1: Int): Int = "string.indexOf"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.indexOf
+//---
+native fn f(a0: String, a1: String, a2: String): String = "string.replace"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String, a1: String, a2: String): String? = "string.replace"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.replace
+//---
+native fn f(a0: String, a1: String, a2: String, a3: Int): String = "string.replace"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.replace
+//---
+native fn f(a0: String, a1: String, a2: Int): String = "string.replace"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.replace
+//---
+native fn f(a0: String, a1: Int, a2: String): String = "string.padStart"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String, a1: Int, a2: String): String? = "string.padStart"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.padStart
+//---
+native fn f(a0: String, a1: Int, a2: String, a3: Int): String = "string.padStart"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.padStart
+//---
+native fn f(a0: String, a1: Int, a2: Int): String = "string.padStart"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.padStart
+//---
+native fn f(a0: Array<Int>): Int = "array.sum"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<Int>): Int? = "array.sum"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.sum
+//---
+native fn f(a0: Array<Int>, a1: Int): Int = "array.sum"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.sum
+//---
+native fn f(a0: Int): Int = "array.sum"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.sum
+//---
+native fn f(a0: Array<Int>): Int = "array.max"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<Int>): Int? = "array.max"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.max
+//---
+native fn f(a0: Array<Int>, a1: Int): Int = "array.max"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.max
+//---
+native fn f(a0: Int): Int = "array.max"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.max
+//---
+native fn f(a0: Array<Int>): Int = "array.min"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<Int>): Int? = "array.min"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.min
+//---
+native fn f(a0: Array<Int>, a1: Int): Int = "array.min"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.min
+//---
+native fn f(a0: Int): Int = "array.min"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.min
+//---
+native fn f(a0: Array<Int>): Int = "array.mean"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<Int>): Int? = "array.mean"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.mean
+//---
+native fn f(a0: Array<Int>, a1: Int): Int = "array.mean"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.mean
+//---
+native fn f(a0: Int): Int = "array.mean"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.mean
+//---
+native fn f(a0: Array<Int>, a1: Int): Int = "array.indexOf"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<Int>, a1: Int): Int? = "array.indexOf"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.indexOf
+//---
+native fn f(a0: Array<Int>, a1: Int, a2: Int): Int = "array.indexOf"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.indexOf
+//---
+native fn f(a0: Array<Int>, a1: Double): Int = "array.indexOf"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.indexOf
+//---
+native fn f(a0: Array<Int>, a1: Int): Array<Int> = "array.take"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<Int>, a1: Int): Array<Int>? = "array.take"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.take
+//---
+native fn f(a0: Array<Int>, a1: Int, a2: Int): Array<Int> = "array.take"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.take
+//---
+native fn f(a0: Array<Int>, a1: Double): Array<Int> = "array.take"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.take
+//---
+native fn f(a0: Array<Int>, a1: Int): Array<Int> = "array.drop"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<Int>, a1: Int): Array<Int>? = "array.drop"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.drop
+//---
+native fn f(a0: Array<Int>, a1: Int, a2: Int): Array<Int> = "array.drop"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.drop
+//---
+native fn f(a0: Array<Int>, a1: Double): Array<Int> = "array.drop"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.drop
+//---
+native fn f(a0: Int, a1: Int): Array<Int> = "array.rangeOf"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int): Array<Int>? = "array.rangeOf"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.rangeOf
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Array<Int> = "array.rangeOf"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.rangeOf
+//---
+native fn f(a0: Int, a1: Double): Array<Int> = "array.rangeOf"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.rangeOf
+//---
+native fn f(a0: String): Int = "string.toInt"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Int? = "string.toInt"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.toInt
+//---
+native fn f(a0: String, a1: Int): Int = "string.toInt"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.toInt
+//---
+native fn f(a0: Int): Int = "string.toInt"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.toInt
+//---
+native fn f(a0: Int, a1: Double): Array<Double> = "array.filled"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Double): Array<Double>? = "array.filled"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.filled
+//---
+native fn f(a0: Int, a1: Double, a2: Int): Array<Double> = "array.filled"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.filled
+//---
+native fn f(a0: Int, a1: Int): Array<Double> = "array.filled"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.filled
+//---
+native fn f(a0: Int, a1: Int, a2: Double): Array<Array<Double>> = "array.filledMatrix"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int, a2: Double): Array<Array<Double>>? = "array.filledMatrix"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.filledMatrix
+//---
+native fn f(a0: Int, a1: Int, a2: Double, a3: Int): Array<Array<Double>> = "array.filledMatrix"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.filledMatrix
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Array<Array<Double>> = "array.filledMatrix"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.filledMatrix
+//---
+native fn f(a0: Int, a1: Int): Array<Double> = "array.random"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int): Array<Double>? = "array.random"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.random
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Array<Double> = "array.random"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.random
+//---
+native fn f(a0: Int, a1: Double): Array<Double> = "array.random"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.random
+//---
+native fn f(a0: Int, a1: Int): Array<Double> = "array.randomNormal"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int): Array<Double>? = "array.randomNormal"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.randomNormal
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Array<Double> = "array.randomNormal"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.randomNormal
+//---
+native fn f(a0: Int, a1: Double): Array<Double> = "array.randomNormal"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.randomNormal
+//---
+native fn f(a0: String): Bool = "core.fail"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Bool? = "core.fail"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: core.fail
+//---
+native fn f(a0: String, a1: Int): Bool = "core.fail"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: core.fail
+//---
+native fn f(a0: Int): Bool = "core.fail"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: core.fail
+//---
+native fn f(a0: Int): Array<Array<Double>> = "array.identity"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int): Array<Array<Double>>? = "array.identity"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: array.identity
+//---
+native fn f(a0: Int, a1: Int): Array<Array<Double>> = "array.identity"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: array.identity
+//---
+native fn f(a0: Double): Array<Array<Double>> = "array.identity"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: array.identity
+//---
+native fn f(a0: String): Double = "string.toDouble"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Double? = "string.toDouble"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.toDouble
+//---
+native fn f(a0: String, a1: Int): Double = "string.toDouble"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.toDouble
+//---
+native fn f(a0: Int): Double = "string.toDouble"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.toDouble
+//---
+native fn f(a0: String, a1: String): Int = "string.count"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String, a1: String): Int? = "string.count"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.count
+//---
+native fn f(a0: String, a1: String, a2: Int): Int = "string.count"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.count
+//---
+native fn f(a0: String, a1: Int): Int = "string.count"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.count
+//---
+native fn f(a0: String): Array<String> = "string.words"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Array<String>? = "string.words"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.words
+//---
+native fn f(a0: String, a1: Int): Array<String> = "string.words"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.words
+//---
+native fn f(a0: Int): Array<String> = "string.words"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.words
+//---
+native fn f(a0: String): Array<String> = "string.lines"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Array<String>? = "string.lines"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.lines
+//---
+native fn f(a0: String, a1: Int): Array<String> = "string.lines"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.lines
+//---
+native fn f(a0: Int): Array<String> = "string.lines"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.lines
+//---
+native fn f(a0: Int): Int = "random.next"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int): Int? = "random.next"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: random.next
+//---
+native fn f(a0: Int, a1: Int): Int = "random.next"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: random.next
+//---
+native fn f(a0: Double): Int = "random.next"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: random.next
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int = "random.between"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int? = "random.between"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: random.between
+//---
+native fn f(a0: Int, a1: Int, a2: Int, a3: Int): Int = "random.between"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: random.between
+//---
+native fn f(a0: Int, a1: Int, a2: Double): Int = "random.between"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: random.between
+//---
+native fn f(a0: Int, a1: Array<Int>): Array<Int> = "random.shuffle"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Array<Int>): Array<Int>? = "random.shuffle"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: random.shuffle

@@ -1,0 +1,30 @@
+import "wrong.ln"
+val a: Int = "x"
+//! wrong.ln:1:14: Value of 'a' must be Int, not Bool
+//! wrong.ln:2:19: Body of 'wrong' must be Int, not String
+//! checker-1.ln:2:14: Value of 'a' must be Int, not String
+//---
+import "abstract.ln"
+val a = Bad()
+//! abstract.ln:1:25: Nothing to override: f
+//---
+import "box.ln"
+val a = boxed(1)
+val b: Int = a.get()
+val c: String = a.get()
+a.value = "x"
+class D extends Box<Int>(1) { }
+print(D().get())
+//! checker-1.ln:6:25: Expected a new line or ';' before '('
+//---
+import "secret.ln"
+print(open())
+print(1.inner())
+//! checker-1.ln:3:9: Int has no member 'inner'
+//---
+import "secret.ln" as s
+val a: s.Shown = s.Shown(1)
+val b: Int = s.Shown(1)
+print(s.open("a"))
+//! checker-1.ln:3:14: Value of 'b' must be Int, not Shown
+//! checker-1.ln:4:9: Wrong argument count for 'open': expected 0, got 1

@@ -1,0 +1,7 @@
+val b = 1
+private val h = 2
+fn f(): Int = g() + h
+private fn g(): Int = 1
+record R(a: Int)
+private record H(a: Int)
+typealias T = Int

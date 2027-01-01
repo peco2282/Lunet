@@ -1,0 +1,33 @@
+# tests/messages.ln が、tests/conformance になくてもよいとする誤りの説明です。
+# 構文解析した木からは起きないもの（ほかの検査が先に見つける）と、とても大きいファイルや、場所がOSで変わるもの
+Source file is too large
+import is only available when running a file
+Unterminated ${ in a string
+Too many imported Files
+Cannot read source file:
+Incomplete syntax tree:
+Type parameter is outside its instantiation scope
+Type substitution nesting limit exceeded
+Type argument nesting limit exceeded
+Unresolved type parameter after substitution
+Unsupported type argument: IntersectionType
+Type relation nesting limit exceeded
+Invalid superclass
+Invalid interface type
+Cyclic override link
+Override target is not inherited
+Interface cannot have constructor fields or superclass
+Record fields must be immutable
+Abstract method cannot have a body
+Method parameters require types and do not support defaults
+Result operations need a Result<T, E> type
+Cannot infer generic method receiver
+Cannot infer generic record field type; provide explicit type arguments
+Function lambda requires a function type
+Method reference requires a non-null receiver
+Cannot infer method reference receiver
+Missing generic parameter type
+Foreign type parameter in signature
+Generic value argument count mismatch
+Duplicate or unknown named argument
+Flow type inference nesting limit exceeded

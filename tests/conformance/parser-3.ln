@@ -1,0 +1,667 @@
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-3.ln:2:13: Unknown variable: Array
+//! parser-3.ln:3:58: Code is nested too deeply
+//---
+val a = (((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))
+//! parser-3.ln:1:58: Code is nested too deeply
+//---
+val a = ---------------------------------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-3.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-3.ln:2:13: Unknown variable: Array
+//! parser-3.ln:3:58: Code is nested too deeply
+//---
+val a = (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+//! parser-3.ln:1:58: Code is nested too deeply
+//---
+val a = -------------------------------------------------------------------------------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-3.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//! parser-3.ln:1:1653: Code is nested too deeply
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-3.ln:2:13: Unknown variable: Array
+//! parser-3.ln:3:58: Code is nested too deeply
+//---
+val a = ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+//! parser-3.ln:1:58: Code is nested too deeply
+//---
+val a = --------------------------------------------------------------------------------------------------1
+//! parser-3.ln:1:107: Code is nested too deeply
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-3.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//! parser-3.ln:1:1653: Code is nested too deeply
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-3.ln:2:13: Unknown variable: Array
+//! parser-3.ln:3:58: Code is nested too deeply
+//---
+val a = (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+//! parser-3.ln:1:58: Code is nested too deeply
+//---
+val a = ---------------------------------------------------------------------------------------------------1
+//! parser-3.ln:1:107: Code is nested too deeply
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//! parser-3.ln:1:602: Code is nested too deeply
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-3.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//! parser-3.ln:1:1653: Code is nested too deeply
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-3.ln:2:13: Unknown variable: Array
+//! parser-3.ln:3:58: Code is nested too deeply
+//---
+val a = ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+//! parser-3.ln:1:58: Code is nested too deeply
+//---
+val a = ----------------------------------------------------------------------------------------------------1
+//! parser-3.ln:1:107: Code is nested too deeply
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//! parser-3.ln:1:602: Code is nested too deeply
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-3.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//! parser-3.ln:1:1653: Code is nested too deeply
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-3.ln:2:13: Unknown variable: Array
+//! parser-3.ln:3:58: Code is nested too deeply
+//---
+val a = (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+//! parser-3.ln:1:58: Code is nested too deeply
+//---
+val a = -----------------------------------------------------------------------------------------------------1
+//! parser-3.ln:1:107: Code is nested too deeply
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//! parser-3.ln:1:101: Code is nested too deeply
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//! parser-3.ln:1:602: Code is nested too deeply
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-3.ln:1:210: Code is nested too deeply
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//! parser-3.ln:1:1653: Code is nested too deeply
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-3.ln:2:13: Unknown variable: Array
+//! parser-3.ln:3:58: Code is nested too deeply
+//---
+fn f(a: Int): Int = a
+val x = [
+1 || 2 || 3,
+1 || 2 && 3,
+1 || 2 | 3,
+1 || 2 & 3,
+1 || 2 == 3,
+1 || 2 != 3,
+1 || 2 < 3,
+1 || 2 <= 3,
+1 || 2 > 3,
+1 || 2 >= 3,
+1 || 2 in 3,
+1 || 2 ?: 3,
+1 || 2 .. 3,
+1 || 2 ..< 3,
+1 || 2 + 3,
+1 || 2 - 3,
+1 || 2 concat 3,
+1 || 2 * 3,
+1 || 2 / 3,
+1 || 2 % 3,
+1 || 2 ** 3,
+1 || 2 is Int ? 4 : 5,
+1 || 2 |> f |> f,
+1 is Int || 2,
+- 1 || ! 2 || f(1) as Int,
+1 && 2 || 3,
+1 && 2 && 3,
+1 && 2 | 3,
+1 && 2 & 3,
+1 && 2 == 3,
+1 && 2 != 3,
+1 && 2 < 3,
+1 && 2 <= 3,
+1 && 2 > 3,
+1 && 2 >= 3,
+1 && 2 in 3,
+1 && 2 ?: 3,
+1 && 2 .. 3,
+1 && 2 ..< 3,
+1 && 2 + 3,
+1 && 2 - 3,
+1 && 2 concat 3,
+1 && 2 * 3,
+1 && 2 / 3,
+1 && 2 % 3,
+1 && 2 ** 3,
+1 && 2 is Int ? 4 : 5,
+1 && 2 |> f |> f,
+1 is Int && 2,
+- 1 && ! 2 && f(1) as Int,
+1 | 2 || 3,
+1 | 2 && 3,
+1 | 2 | 3,
+1 | 2 & 3,
+1 | 2 == 3,
+1 | 2 != 3,
+1 | 2 < 3,
+1 | 2 <= 3,
+1 | 2 > 3,
+1 | 2 >= 3,
+1 | 2 in 3,
+1 | 2 ?: 3,
+1 | 2 .. 3,
+1 | 2 ..< 3,
+1 | 2 + 3,
+1 | 2 - 3,
+1 | 2 concat 3,
+1 | 2 * 3,
+1 | 2 / 3,
+1 | 2 % 3,
+1 | 2 ** 3,
+1 | 2 is Int ? 4 : 5,
+1 | 2 |> f |> f,
+1 is Int | 2,
+- 1 | ! 2 | f(1) as Int,
+1 & 2 || 3,
+1 & 2 && 3,
+1 & 2 | 3,
+1 & 2 & 3,
+1 & 2 == 3,
+1 & 2 != 3,
+1 & 2 < 3,
+1 & 2 <= 3,
+1 & 2 > 3,
+1 & 2 >= 3,
+1 & 2 in 3,
+1 & 2 ?: 3,
+1 & 2 .. 3,
+1 & 2 ..< 3,
+1 & 2 + 3,
+1 & 2 - 3,
+1 & 2 concat 3,
+1 & 2 * 3,
+1 & 2 / 3,
+1 & 2 % 3,
+1 & 2 ** 3,
+1 & 2 is Int ? 4 : 5,
+1 & 2 |> f |> f,
+1 is Int & 2,
+- 1 & ! 2 & f(1) as Int,
+1 == 2 || 3,
+1 == 2 && 3,
+1 == 2 | 3,
+1 == 2 & 3,
+1 == 2 == 3,
+1 == 2 != 3,
+1 == 2 < 3,
+1 == 2 <= 3,
+1 == 2 > 3,
+1 == 2 >= 3,
+1 == 2 in 3,
+1 == 2 ?: 3,
+1 == 2 .. 3,
+1 == 2 ..< 3,
+1 == 2 + 3,
+1 == 2 - 3,
+1 == 2 concat 3,
+1 == 2 * 3,
+1 == 2 / 3,
+1 == 2 % 3,
+1 == 2 ** 3,
+1 == 2 is Int ? 4 : 5,
+1 == 2 |> f |> f,
+1 is Int == 2,
+- 1 == ! 2 == f(1) as Int,
+1 != 2 || 3,
+1 != 2 && 3,
+1 != 2 | 3,
+1 != 2 & 3,
+1 != 2 == 3,
+1 != 2 != 3,
+1 != 2 < 3,
+1 != 2 <= 3,
+1 != 2 > 3,
+1 != 2 >= 3,
+1 != 2 in 3,
+1 != 2 ?: 3,
+1 != 2 .. 3,
+1 != 2 ..< 3,
+1 != 2 + 3,
+1 != 2 - 3,
+1 != 2 concat 3,
+1 != 2 * 3,
+1 != 2 / 3,
+1 != 2 % 3,
+1 != 2 ** 3,
+1 != 2 is Int ? 4 : 5,
+1 != 2 |> f |> f,
+1 is Int != 2,
+- 1 != ! 2 != f(1) as Int,
+1 < 2 || 3,
+1 < 2 && 3,
+1 < 2 | 3,
+1 < 2 & 3,
+1 < 2 == 3,
+1 < 2 != 3,
+1 < 2 < 3,
+1 < 2 <= 3,
+1 < 2 > 3,
+1 < 2 >= 3,
+1 < 2 in 3,
+1 < 2 ?: 3,
+1 < 2 .. 3,
+1 < 2 ..< 3,
+1 < 2 + 3,
+1 < 2 - 3,
+1 < 2 concat 3,
+1 < 2 * 3,
+1 < 2 / 3,
+1 < 2 % 3,
+1 < 2 ** 3,
+1 < 2 is Int ? 4 : 5,
+1 < 2 |> f |> f,
+1 is Int < 2,
+- 1 < ! 2 < f(1) as Int,
+1 <= 2 || 3,
+1 <= 2 && 3,
+1 <= 2 | 3,
+1 <= 2 & 3,
+1 <= 2 == 3,
+1 <= 2 != 3,
+1 <= 2 < 3,
+1 <= 2 <= 3,
+1 <= 2 > 3,
+1 <= 2 >= 3,
+1 <= 2 in 3,
+1 <= 2 ?: 3,
+1 <= 2 .. 3,
+1 <= 2 ..< 3,
+1 <= 2 + 3,
+1 <= 2 - 3,
+1 <= 2 concat 3,
+1 <= 2 * 3,
+1 <= 2 / 3,
+1 <= 2 % 3,
+1 <= 2 ** 3,
+1 <= 2 is Int ? 4 : 5,
+1 <= 2 |> f |> f,
+1 is Int <= 2,
+- 1 <= ! 2 <= f(1) as Int,
+1 > 2 || 3,
+1 > 2 && 3,
+1 > 2 | 3,
+1 > 2 & 3,
+1 > 2 == 3,
+1 > 2 != 3,
+1 > 2 < 3,
+1 > 2 <= 3,
+1 > 2 > 3,
+1 > 2 >= 3,
+1 > 2 in 3,
+1 > 2 ?: 3,
+1 > 2 .. 3,
+1 > 2 ..< 3,
+1 > 2 + 3,
+1 > 2 - 3,
+1 > 2 concat 3,
+1 > 2 * 3,
+1 > 2 / 3,
+1 > 2 % 3,
+1 > 2 ** 3,
+1 > 2 is Int ? 4 : 5,
+1 > 2 |> f |> f,
+1 is Int > 2,
+- 1 > ! 2 > f(1) as Int,
+1 >= 2 || 3,
+1 >= 2 && 3,
+1 >= 2 | 3,
+1 >= 2 & 3,
+1 >= 2 == 3,
+1 >= 2 != 3,
+1 >= 2 < 3,
+1 >= 2 <= 3,
+1 >= 2 > 3,
+1 >= 2 >= 3,
+1 >= 2 in 3,
+1 >= 2 ?: 3,
+1 >= 2 .. 3,
+1 >= 2 ..< 3,
+1 >= 2 + 3,
+1 >= 2 - 3,
+1 >= 2 concat 3,
+1 >= 2 * 3,
+1 >= 2 / 3,
+1 >= 2 % 3,
+1 >= 2 ** 3,
+1 >= 2 is Int ? 4 : 5,
+1 >= 2 |> f |> f,
+1 is Int >= 2,
+- 1 >= ! 2 >= f(1) as Int,
+1 in 2 || 3,
+1 in 2 && 3,
+1 in 2 | 3,
+1 in 2 & 3,
+1 in 2 == 3,
+1 in 2 != 3,
+1 in 2 < 3,
+1 in 2 <= 3,
+1 in 2 > 3,
+1 in 2 >= 3,
+1 in 2 in 3,
+1 in 2 ?: 3,
+1 in 2 .. 3,
+1 in 2 ..< 3,
+1 in 2 + 3,
+1 in 2 - 3,
+1 in 2 concat 3,
+1 in 2 * 3,
+1 in 2 / 3,
+1 in 2 % 3,
+1 in 2 ** 3,
+1 in 2 is Int ? 4 : 5,
+1 in 2 |> f |> f,
+1 is Int in 2,
+- 1 in ! 2 in f(1) as Int,
+1 ?: 2 || 3,
+1 ?: 2 && 3,
+1 ?: 2 | 3,
+1 ?: 2 & 3,
+1 ?: 2 == 3,
+1 ?: 2 != 3,
+1 ?: 2 < 3,
+1 ?: 2 <= 3,
+1 ?: 2 > 3,
+1 ?: 2 >= 3,
+1 ?: 2 in 3,
+1 ?: 2 ?: 3,
+1 ?: 2 .. 3,
+1 ?: 2 ..< 3,
+1 ?: 2 + 3,
+1 ?: 2 - 3,
+1 ?: 2 concat 3,
+1 ?: 2 * 3,
+1 ?: 2 / 3,
+1 ?: 2 % 3,
+1 ?: 2 ** 3,
+1 ?: 2 is Int ? 4 : 5,
+1 ?: 2 |> f |> f,
+1 is Int ?: 2,
+- 1 ?: ! 2 ?: f(1) as Int,
+1 .. 2 || 3,
+1 .. 2 && 3,
+1 .. 2 | 3,
+1 .. 2 & 3,
+1 .. 2 == 3,
+1 .. 2 != 3,
+1 .. 2 < 3,
+1 .. 2 <= 3,
+1 .. 2 > 3,
+1 .. 2 >= 3,
+1 .. 2 in 3,
+1 .. 2 ?: 3,
+1 .. 2 .. 3,
+1 .. 2 ..< 3,
+1 .. 2 + 3,
+1 .. 2 - 3,
+1 .. 2 concat 3,
+1 .. 2 * 3,
+1 .. 2 / 3,
+1 .. 2 % 3,
+1 .. 2 ** 3,
+1 .. 2 is Int ? 4 : 5,
+1 .. 2 |> f |> f,
+1 is Int .. 2,
+- 1 .. ! 2 .. f(1) as Int,
+1 ..< 2 || 3,
+1 ..< 2 && 3,
+1 ..< 2 | 3,
+1 ..< 2 & 3,
+1 ..< 2 == 3,
+1 ..< 2 != 3,
+1 ..< 2 < 3,
+1 ..< 2 <= 3,
+1 ..< 2 > 3,
+1 ..< 2 >= 3,
+1 ..< 2 in 3,
+1 ..< 2 ?: 3,
+1 ..< 2 .. 3,
+1 ..< 2 ..< 3,
+1 ..< 2 + 3,
+1 ..< 2 - 3,
+1 ..< 2 concat 3,
+1 ..< 2 * 3,
+1 ..< 2 / 3,
+1 ..< 2 % 3,
+1 ..< 2 ** 3,
+1 ..< 2 is Int ? 4 : 5,
+1 ..< 2 |> f |> f,
+1 is Int ..< 2,
+- 1 ..< ! 2 ..< f(1) as Int,
+1 + 2 || 3,
+1 + 2 && 3,
+1 + 2 | 3,
+1 + 2 & 3,
+1 + 2 == 3,
+1 + 2 != 3,
+1 + 2 < 3,
+1 + 2 <= 3,
+1 + 2 > 3,
+1 + 2 >= 3,
+1 + 2 in 3,
+1 + 2 ?: 3,
+1 + 2 .. 3,
+1 + 2 ..< 3,
+1 + 2 + 3,
+1 + 2 - 3,
+1 + 2 concat 3,
+1 + 2 * 3,
+1 + 2 / 3,
+1 + 2 % 3,
+1 + 2 ** 3,
+1 + 2 is Int ? 4 : 5,
+1 + 2 |> f |> f,
+1 is Int + 2,
+- 1 + ! 2 + f(1) as Int,
+1 - 2 || 3,
+1 - 2 && 3,
+1 - 2 | 3,
+1 - 2 & 3,
+1 - 2 == 3,
+1 - 2 != 3,
+1 - 2 < 3,
+1 - 2 <= 3,
+1 - 2 > 3,
+1 - 2 >= 3,
+1 - 2 in 3,
+1 - 2 ?: 3,
+1 - 2 .. 3,
+1 - 2 ..< 3,
+1 - 2 + 3,
+1 - 2 - 3,
+1 - 2 concat 3,
+1 - 2 * 3,
+1 - 2 / 3,
+1 - 2 % 3,
+1 - 2 ** 3,
+1 - 2 is Int ? 4 : 5,
+1 - 2 |> f |> f,
+1 is Int - 2,
+- 1 - ! 2 - f(1) as Int,
+1 concat 2 || 3,
+1 concat 2 && 3,
+1 concat 2 | 3,
+1 concat 2 & 3,
+1 concat 2 == 3,
+1 concat 2 != 3,
+1 concat 2 < 3,
+1 concat 2 <= 3,
+1 concat 2 > 3,
+1 concat 2 >= 3,
+1 concat 2 in 3,
+1 concat 2 ?: 3,
+1 concat 2 .. 3,
+1 concat 2 ..< 3,
+1 concat 2 + 3,
+1 concat 2 - 3,
+1 concat 2 concat 3,
+1 concat 2 * 3,
+1 concat 2 / 3,
+1 concat 2 % 3,
+1 concat 2 ** 3,
+1 concat 2 is Int ? 4 : 5,
+1 concat 2 |> f |> f,
+1 is Int concat 2,
+- 1 concat ! 2 concat f(1) as Int,
+1 * 2 || 3,
+1 * 2 && 3,
+1 * 2 | 3,
+1 * 2 & 3,
+1 * 2 == 3,
+1 * 2 != 3,
+1 * 2 < 3,
+1 * 2 <= 3,
+1 * 2 > 3,
+1 * 2 >= 3,
+1 * 2 in 3,
+1 * 2 ?: 3,
+1 * 2 .. 3,
+1 * 2 ..< 3,
+1 * 2 + 3,
+1 * 2 - 3,
+1 * 2 concat 3,
+1 * 2 * 3,
+1 * 2 / 3,
+1 * 2 % 3,
+1 * 2 ** 3,
+1 * 2 is Int ? 4 : 5,
+1 * 2 |> f |> f,
+1 is Int * 2,
+- 1 * ! 2 * f(1) as Int,
+1 / 2 || 3,
+1 / 2 && 3,
+1 / 2 | 3,
+1 / 2 & 3,
+1 / 2 == 3,
+1 / 2 != 3,
+1 / 2 < 3,
+1 / 2 <= 3,
+1 / 2 > 3,
+1 / 2 >= 3,
+1 / 2 in 3,
+1 / 2 ?: 3,
+1 / 2 .. 3,
+1 / 2 ..< 3,
+1 / 2 + 3,
+1 / 2 - 3,
+1 / 2 concat 3,
+1 / 2 * 3,
+1 / 2 / 3,
+1 / 2 % 3,
+1 / 2 ** 3,
+1 / 2 is Int ? 4 : 5,
+1 / 2 |> f |> f,
+1 is Int / 2,
+- 1 / ! 2 / f(1) as Int,
+1 % 2 || 3,
+1 % 2 && 3,
+1 % 2 | 3,
+1 % 2 & 3,
+1 % 2 == 3,
+1 % 2 != 3,
+1 % 2 < 3,
+1 % 2 <= 3,
+1 % 2 > 3,
+1 % 2 >= 3,
+1 % 2 in 3,
+1 % 2 ?: 3,
+1 % 2 .. 3,
+1 % 2 ..< 3,
+1 % 2 + 3,
+1 % 2 - 3,
+1 % 2 concat 3,
+1 % 2 * 3,
+1 % 2 / 3,
+1 % 2 % 3,
+1 % 2 ** 3,
+1 % 2 is Int ? 4 : 5,
+1 % 2 |> f |> f,
+1 is Int % 2,
+- 1 % ! 2 % f(1) as Int,
+1 ** 2 || 3,
+1 ** 2 && 3,
+1 ** 2 | 3,
+1 ** 2 & 3,
+1 ** 2 == 3,
+1 ** 2 != 3,
+1 ** 2 < 3,
+1 ** 2 <= 3,
+1 ** 2 > 3,
+1 ** 2 >= 3,
+1 ** 2 in 3,
+1 ** 2 ?: 3,
+1 ** 2 .. 3,
+1 ** 2 ..< 3,
+1 ** 2 + 3,
+1 ** 2 - 3,
+1 ** 2 concat 3,
+1 ** 2 * 3,
+1 ** 2 / 3,
+1 ** 2 % 3,
+1 ** 2 ** 3,
+1 ** 2 is Int ? 4 : 5,
+1 ** 2 |> f |> f,
+- 1 ** ! 2 ** f(1) as Int,
+]
+//! parser-3.ln:3:1: Left side of || must be Bool, not Int

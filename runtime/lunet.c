@@ -3787,6 +3787,15 @@ static int fill_channel(Channel file, String *content) {
     return lseek(file, 0, SEEK_SET) == 0;
 #endif
 }
+static int too_long(Channel file) {
+#ifdef _WIN32
+    LARGE_INTEGER size;
+    return GetFileSizeEx(file, &size) && size.QuadPart > MAX_INPUT;
+#else
+    struct stat about;
+    return fstat(file, &about) == 0 && about.st_size > MAX_INPUT;
+#endif
+}
 /* The text in it, or NULL when that is too long. */
 static String *channel_text(Channel file) {
     String *s = new_string(NULL, MAX_INPUT + 1, -1);
@@ -3833,7 +3842,8 @@ static int processors(void) {
     return (int) sysconf(_SC_NPROCESSORS_ONLN);
 #endif
 }
-/* Runs the programs, `together` of them at a time, and gives the exit code, the output and the errors of each. */
+/* Runs the programs, `together` of them at a time, and gives the exit code, the output and the errors of each.
+ * One that prints too much is ended, with -3 and no text. */
 static V nat_system_capture(V commands, V inputs, V together, V seconds) {
     if (!allow_run) fail("Running programs is off; " LEAVE " with --allow-run");
     Array *all = array(commands), *given = array(inputs);
@@ -3844,7 +3854,7 @@ static V nat_system_capture(V commands, V inputs, V together, V seconds) {
     flush();
     Array *results = new_items(all->size);
     Running running[64];
-    int count = 0, too_long = 0;
+    int count = 0;
     int64_t next = 0;
     while (next < all->size || count > 0) {
         while (next < all->size && count < limit) {
@@ -3876,19 +3886,19 @@ static V nat_system_capture(V commands, V inputs, V together, V seconds) {
             Running *slot = &running[i];
             int32_t code = -2;
             if (!has_ended(slot->child, &code)) {
-                if (I(seconds) <= 0 || seconds_now() < slot->end) continue;
+                int much = too_long(slot->files[1]) || too_long(slot->files[2]);
+                if (!much && (I(seconds) <= 0 || seconds_now() < slot->end)) continue;
                 end_program(slot->child);
             }
+            String *told[2] = {channel_text(slot->files[1]), channel_text(slot->files[2])};
+            int much = told[0] == NULL || told[1] == NULL;
+            if (much) code = -3;
             char number[16];
             snprintf(number, sizeof number, "%d", code);
             Array *result = new_items(3);
             ITEMS(results)[slot->index] = &result->h;
             ITEMS(result)[0] = text(number);
-            for (int k = 1; k < 3; k++) {
-                String *told = channel_text(slot->files[k]);
-                too_long |= told == NULL;
-                ITEMS(result)[k] = told == NULL ? text("") : &told->h;
-            }
+            for (int k = 0; k < 2; k++) ITEMS(result)[k + 1] = much ? text("") : &told[k]->h;
             for (int k = 0; k < 3; k++) close_channel(slot->files[k]);
 #ifdef _WIN32
             CloseHandle(slot->child);
@@ -3896,7 +3906,6 @@ static V nat_system_capture(V commands, V inputs, V together, V seconds) {
             running[i--] = running[--count];
         }
     }
-    if (too_long) fail("The output of a program is too long");
     return &results->h;
 }
 static V nat_system_env(V name) {

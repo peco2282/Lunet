@@ -4,23 +4,19 @@
 
 ## 1. 実行する
 
-JDK 17以降とPython 3を用意し、プロジェクトの直下で一度だけjarを作ります。
+Cコンパイラ（clangなど）を用意し、プロジェクトの直下で一度だけ[`bin/lunet`を作ります](NATIVE.md#javaを使わずに作る)。作った後は、Cコンパイラも要りません。
 
 ```powershell
-python java/build_cli.py
+.\bootstrap\build.cmd
 ```
 
 `hello.ln`に`print("Hello")`と書いて実行します。
 
 ```powershell
-.\java\dist\lunet.cmd hello.ln
-```
-
-Javaの代わりに、Cコンパイラで[`bin/lunet`を作る](NATIVE.md#javaを使わずに作る)こともできます。作った後はCコンパイラも要りません。ソースを書かずに動かすと、1行ずつ試せます（[対話実行](TEXT_SYNTAX.md#対話実行)）。
-
-```powershell
 .\bin\lunet.exe hello.ln
 ```
+
+ソースを書かずに動かすと、1行ずつ試せます（[対話実行](TEXT_SYNTAX.md#対話実行)）。
 
 ## 2. 値と型
 

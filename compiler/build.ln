@@ -10,6 +10,10 @@ import "../stdlib/system.ln"
 /** できた実行ファイルに許すこと */
 record Leave(files: Bool, programs: Bool)
 
+/** 命令列のファイルを、この lunet で動かす指定。許すことは、ファイルではなくここで伝えます */
+fn instructionCommand(path: String, leave: Leave): Array<String> =
+    [programPath(), "--instructions", (leave.files ? "1" : "0") + (leave.programs ? "1" : "0"), path]
+
 /** 命令列。誤りがあればその説明。text があれば、source のファイルの代わりに使います */
 fn programOf(source: String, text: String? = null): Result<Program, String> {
     val files = checkedProgram(source, text)?

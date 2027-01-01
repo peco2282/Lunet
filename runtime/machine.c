@@ -502,8 +502,12 @@ static void read_program(String *path) {
     bytes[size == capacity ? size - 1 : size] = 0;
     input = bytes;
     input_end = bytes + size;
-    allow_files = number();
-    allow_run = number();
+    size_t mark = strlen(INSTRUCTIONS);
+    if (size < mark || memcmp(bytes, INSTRUCTIONS, mark) != 0 || bytes[mark] != '\n' && bytes[mark] != '\r') {
+        bad_input(size > 6 && memcmp(bytes, "lunet-", 6) == 0
+            ? "another version of lunet wrote them; build the program again" : "lunet --build did not write this file");
+    }
+    input += mark;
     polled = number();
     int32_t count = number();
     texts = room((size_t) count, sizeof(String *));
@@ -556,14 +560,18 @@ static String *argument_text(int i) {
     return S(text(arguments[i]));
 #endif
 }
-/* `lunet --instructions <file> [arguments...]` runs what lunet has just written to that file. */
+/* `lunet --instructions <permissions> <file> [arguments...]` runs what lunet has written to that file, now or with --build.
+ * The permissions are two digits, for files and for other programs. */
 __attribute__((noinline)) static void program(void) {
-    if (argument_count < 3) { host_program(); return; }
+    if (argument_count < 4) { host_program(); return; }
     String *first = argument_text(1), *expected = S(text("--instructions"));
     if (!same_text(first, expected)) { host_program(); return; }
-    read_program(argument_text(2));
-    arguments += 2;
-    argument_count -= 2;
+    String *permissions = argument_text(2);
+    allow_files = permissions->length > 0 && permissions->p[0] == '1';
+    allow_run = permissions->length > 1 && permissions->p[1] == '1';
+    read_program(argument_text(3));
+    arguments += 3;
+    argument_count -= 3;
     make_globals();
     invoke(&functions[0], (Banks) {NULL, NULL, NULL}, NULL);
 }

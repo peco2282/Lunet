@@ -110,6 +110,7 @@ public final class SelfCompileTest {
                 val words = args()
                 if words.length > 1 {
                     if words[1] == "wait" { while true { } }
+                    if words[1] == "endless" { while true { print("0123456789") } }
                     if words[1] == "much" { for i in 0 ..< 30000 { print("0123456789012345678901234567890123456789") } }
                     while hasLine() { print("<" + readLine() + ">") }
                     printError("told " + words[1])
@@ -132,15 +133,16 @@ public final class SelfCompileTest {
                 deleteDirectory(folder + "/x")
                 deleteDirectory(folder)
                 print(fileExists(folder))
-                output([self, self, "much"])
+                print(output([self, self, "much"]))
+                print(output([self, self, "endless"]))
                 """);
         Path program = folder.resolve("capture.exe");
         expect(0, "", run(self, "--allow-files", "--allow-run", "--native", program.toString(), source.toString()));
-        String expected = "[5, <x>\n<y>\n, told a/b c\n]\nOutput(-1, , )\n[1<1>, 2, 3<3>]\n[-2, 1]\n[]\n[]\n[x]\nfalse\nLunet: The output of a program is too long\n  at system.ln:";
+        String expected = "[5, <x>\n<y>\n, told a/b c\n]\nOutput(-1, , )\n[1<1>, 2, 3<3>]\n[-2, 1]\n[]\n[]\n[x]\nfalse\nOutput(-3, , )\nOutput(-3, , )\n";
         List<Result> results = List.of(run(program.toString(), program.toString()), java("--allow-files", "--allow-run", source.toString(), program.toString()),
                 java("--allow-files", "--allow-run", "--vm", source.toString(), program.toString()));
         for (Result result : results) {
-            if (result.status != 1 || !result.text.startsWith(expected)) throw new AssertionError(expected + "\nbut got\n" + result.text);
+            if (result.status != 0 || !result.text.equals(expected)) throw new AssertionError(expected + "\nbut got\n" + result.text);
         }
         for (String call : List.of("deleteDirectory(\"no-such\")", "deleteDirectory(\"\")", "createDirectory(\"no/such/one\")", "createDirectory(\"\")", "createDirectory(\"a\\u{0}b\")",
                 "outputs([[]])", "outputs([[\"x\"]], [\"1\", \"2\"])")) {

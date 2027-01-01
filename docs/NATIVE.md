@@ -132,13 +132,16 @@ LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 | `--check` | エラーだけを調べる |
 | `--native <出力>` | 実行ファイルを作る |
 | `--emit-c <出力.c>` | Cのソースを書き出す |
-| `--test` | 期待する出力と比べる（[書き方](TEXT_SYNTAX.md#テスト)） |
+| `--build <出力.lnc>` | [コンパイル済みのプログラム](TEXT_SYNTAX.md#コンパイル済みのプログラムlnc)を書き出す。`lunet 出力.lnc`で動かす |
+| `--list` | 実行せず、[命令列](BYTECODE.md)を表示する |
+| `--time` | 読み込みと実行にかかった秒数を、標準エラーに表示する |
+| `--test` | 期待する出力と比べる。`--update`を付けると、期待を今の結果に書き直す（[書き方](TEXT_SYNTAX.md#テスト)） |
 | `--portable` `--allow-files` `--allow-run` `--version` `--help` | Java版と同じ |
 | `--runtime <lunet.c>` | 実行時ライブラリの場所 |
 | `--machine <machine.c>` | `lunet`自身を作るときに、命令列を動かす部分を加える |
 
-- 実行時ライブラリの`lunet.c`は、実行ファイルと同じフォルダ、なければ作業フォルダの`java/src/lunet/runtime/`から読みます。
-- 構文木の実行、`--vm`、`.lnc`、`--max-steps`、`--time`はありません。
+- 実行時ライブラリの`lunet.c`は、実行ファイルと同じフォルダ、なければ作業フォルダの`runtime/`から読みます。
+- Java版の`--vm`と`--vm-interpret`に当たる指定はありません。`--max-steps`もないので、終わらないプログラムはCtrl+Cで止めます。
 - そのまま動かすと、小さいプログラムは0.1秒ほどで始まります。長い計算は`--compile`か`--native`のほうが速く、`--compile`は始まるまでに0.5秒ほどかかります。
 - 自分自身（約9,000行）のコンパイルは約9秒で、そのほとんどがCコンパイラの時間です。
 
@@ -165,15 +168,26 @@ LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 .\bin\lunet.exe --allow-files --allow-run tests/run.ln
 ```
 
-約1分で、次のことを確かめます。
+約3分で、次のことを確かめます。ほとんどは、2,000個のプログラムをCコンパイラに渡す時間です。
 
 - `bootstrap/lunet.c`から作った`lunet`と`bin/lunet`が、今のコンパイラを1バイトも違わないCにすること。
 - `examples/`の出力が`tests/expected/`と同じこと。
-- `tests/samples/`と`tests/conformance/`が、そのまま動かしても、Cにしても、期待どおりに動くこと。
+- `tests/samples/`、`tests/conformance/`、`tests/conformance/imports/`が、そのまま動かしても、Cにしても、期待どおりに動くこと。
 - 言語サーバーの答え。Node.jsがあれば、VS Codeの拡張も模型の上で動かす。
-- 対話実行と整形の結果。`compiler/`、`tools/`、`cli/`、`stdlib/`、`examples/`が整形済みであること。
+- 対話実行、整形、`--test --update`、`.lnc`の結果。`compiler/`、`tools/`、`cli/`、`stdlib/`、`examples/`が整形済みであること。
+- コンパイラのどの誤りの説明も、`tests/conformance/`に1度は現れること（`tests/messages.ln`。現れなくてよいものは`tests/unreachable.txt`）。
+- 正しいプログラムを少し壊した300個で、コンパイラが落ちずに誤りを場所つきで伝えること。壊してもまだ正しいものは、命令列のままでもCにしても同じ結果になり、整形しても正しいままであること（`tests/broken.ln`。個数と乱数の種を渡せる）。
 
-`tests/conformance/`は、Javaのテストで使っているプログラム（正しいものと、間違いのあるもの）に、構文木で実行した結果を書き足したものです。手で直さず、Java版の結果から作り直します。`tests/ConformanceTest.java`は、保存したものが今の結果と同じかを調べ、`--update`を渡すと書き直します。import、入力、時間に頼るものや、実行の上限で終わるものは含みません。
+`examples/`の出力を変えたときは、`tests/run.ln`の後ろに`--update`を付けると、`tests/expected/`も書き直します。
+
+`tests/conformance/`は、Javaのテストで使っているプログラム（正しいものと、間違いのあるもの）に、結果を書き足したものです。これが正しい結果の元で、`tests/ConformanceTest.java`は、Java版もこのとおりに動くかを調べます。`imports/`には、ほかのファイルを`import`するものと、`import`されるファイルがあります。入力、時間に頼るものや、場所の書き方がOSで変わるものは含みません。
+
+文法や誤りの説明を変えたら、次で書き直し、`git diff`で1つずつ確かめます。新しいケースは、ファイルの最後に`//---`の行とプログラムを足し、同じ指定で結果を書き込みます。
+
+```powershell
+.\bin\lunet.exe --test --update tests/conformance tests/conformance/imports
+```
+
 
 ### `bootstrap/lunet.c`を新しくする
 
@@ -196,7 +210,7 @@ Java版の時間には、JVMの起動と準備が含まれます。
 
 ### プレリュードを変える
 
-`stdlib/prelude.ln`（importなしで使えるメンバー）は、Java版とLunet版の処理系に文字列として入っています。変えたら`python bootstrap/prelude.py`で`Prelude.java`と`compiler/prelude.ln`を作り直し、`bin/`も作り直します。
+`stdlib/prelude.ln`（importなしで使えるメンバー）は、Java版とLunet版の処理系に文字列として入っています。変えたら`bin/lunet --allow-files bootstrap/prelude.ln`で`Prelude.java`と`compiler/prelude.ln`を作り直し、`bin/`も作り直します。
 
 ### ソース
 
@@ -226,8 +240,8 @@ Java版の時間には、JVMの起動と準備が含まれます。
 2. **コンパイラをLunetで書く。** 済みです。
 3. **自分自身でコンパイルする。** Windowsで済みです。
 4. **Java版なしで使えるようにする。** Windowsで済みです。作る（`bootstrap/`）、実行する、テストする（`--test`、`tests/run.ln`）ことが、Cコンパイラだけでできます。
-5. **Java版を手放す。** まだJava版が要るのは次の3つです。どれも要らないと決めたら消せますが、それまでは、文法の変更を2か所に書く手間が残ります。
-   - 保存済みMPSモデルと`.lnc`の実行、`--max-steps`。Cコンパイラのない環境での`.ln`の実行は、`bin/lunet`だけでできるようになりました。
-   - `tests/conformance/`の期待する結果を作ること。手放した後は、新しい結果を手で書くか、確かめてから保存します。
-   - 壊したソースを何千件も作って、2つの実装の結果を比べるテスト。片方だけになると、この見つけ方はできません。
+5. **Java版を手放す。** `.lnc`、命令列の表示、期待する結果の作成、壊したソースのテスト、プレリュードの写しの作成は、2027-01-01にLunetへ移しました。手放すと失うのは次のものです。要らないと決めたら消せますが、それまでは、文法の変更を2か所に書く手間が残ります。
+   - 保存済みMPSモデルの実行と、MPSの「Run Lunet File」。使うなら、タグ`mps-last`の状態に戻ります。
+   - `--max-steps`と、構文木のインタプリタ。
+   - 別々に書いた2つの実装を比べること。壊したソースでも、落ちないことと、命令列とCが合うことはLunetだけで調べられます。ただし、コンパイラの判断そのものの間違いは、保存した結果にない限り見つかりません。
 6. **（必要なら）Cコンパイラからも離れる。** 機械語を直接出すと、最適化も自分で持つことになります。速さを優先するなら、CコンパイラかLLVMを使い続けるほうが現実的です。

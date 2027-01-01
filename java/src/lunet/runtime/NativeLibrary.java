@@ -454,15 +454,19 @@ public final class NativeLibrary {
             }
             int code;
             try {
-                if (seconds <= 0) code = process.waitFor();
-                else if (process.waitFor(seconds, java.util.concurrent.TimeUnit.SECONDS)) code = process.exitValue();
-                else code = -2;
+                long end = System.nanoTime() + seconds * 1_000_000_000L;
+                while (true) {
+                    if (process.waitFor(20, java.util.concurrent.TimeUnit.MILLISECONDS)) { code = process.exitValue(); break; }
+                    if (Files.size(files[1]) > MAX_INPUT || Files.size(files[2]) > MAX_INPUT) { code = -3; break; }
+                    if (seconds > 0 && System.nanoTime() - end >= 0) { code = -2; break; }
+                }
             } finally {
                 process.destroyForcibly().waitFor();
             }
+            // one that prints too much is ended, with -3 and no text
+            if (Files.size(files[1]) > MAX_INPUT || Files.size(files[2]) > MAX_INPUT) return new Value.ArrayValue(List.of(text("-3"), text(""), text("")));
             List<Value> result = new java.util.ArrayList<>(List.of(text(Integer.toString(code))));
             for (int i = 1; i < 3; i++) {
-                if (Files.size(files[i]) > MAX_INPUT) throw new RuntimeError("The output of a program is too long");
                 result.add(text(new String(Files.readAllBytes(files[i]), java.nio.charset.StandardCharsets.UTF_8)));
             }
             return new Value.ArrayValue(result);

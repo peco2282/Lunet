@@ -1,15 +1,12 @@
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import lunet.runtime.Interpreter;
 import lunet.runtime.NativeLibrary;
 import lunet.runtime.Node;
@@ -18,42 +15,36 @@ import lunet.runtime.SourceParser;
 import lunet.runtime.VmCompiler;
 
 /**
- * ほかのテストのプログラムと、その出力や誤りを tests/conformance/ に保存しておき、Java がなくても {@code lunet --test} で
- * 確かめられるようにします。引数に --update を渡すと書き直し、なければ保存したものが今の結果と同じかを調べます。
+ * tests/conformance/ のプログラムが、Java版でも、そこに書いてあるとおりの出力と誤りになるかを調べます。
+ * 正しい結果は tests/conformance/ のほうで、{@code lunet --test --update} で書き直します。
  */
 public final class ConformanceTest {
-    private static final Path TARGET = Path.of("tests/conformance");
-    private static final int PER_FILE = 150;
-    private static int skipped;
+    private static final List<Path> FOLDERS = List.of(Path.of("tests/conformance"), Path.of("tests/conformance/imports"));
 
     public static void main(String[] args) throws Exception {
-        Map<String, List<String>> groups = new LinkedHashMap<>();
-        VmRuntimeTest.collected = new ArrayList<>();
-        SourceParserRuntimeTest.main(new String[0]);
-        groups.put("language", VmRuntimeTest.collected);
-        VmRuntimeTest.collected = new ArrayList<>();
-        VmRuntimeTest.main(new String[0]);
-        groups.put("programs", VmRuntimeTest.collected);
-        VmRuntimeTest.collected = null;
-        groups.put("mistakes", Arrays.asList(Files.readString(Path.of("tests/samples/mistakes.txt")).replace("\r\n", "\n").split("(?m)^---\n")));
-
-        Map<String, String> files = new LinkedHashMap<>();
         Path folder = Files.createTempDirectory("lunet-conformance");
-        int cases = 0;
+        int cases = 0, skipped = 0, wrong = 0;
         try {
-            LinkedHashSet<String> seen = new LinkedHashSet<>();
-            for (Map.Entry<String, List<String>> group : groups.entrySet()) {
-                List<String> parts = new ArrayList<>();
-                for (String source : group.getValue()) {
-                    if (!seen.add(source)) continue;
-                    String part = withResult(source, folder.resolve("%s-%d.ln".formatted(group.getKey(), parts.size() / PER_FILE + 1)));
-                    if (part == null) skipped++;
-                    else parts.add(part);
+            for (Path from : FOLDERS) {
+                Path to = Files.createDirectory(folder.resolve("" + from.getNameCount()));
+                try (var files = Files.list(from)) {
+                    for (Path file : files.filter(each -> each.toString().endsWith(".ln")).sorted().toList()) Files.copy(file, to.resolve(file.getFileName()));
                 }
-                cases += parts.size();
-                for (int i = 0; i < parts.size(); i += PER_FILE) {
-                    files.put("%s-%d.ln".formatted(group.getKey(), i / PER_FILE + 1),
-                            String.join("//---\n", parts.subList(i, Math.min(parts.size(), i + PER_FILE))));
+                try (var files = Files.list(from)) {
+                    for (Path file : files.filter(each -> each.toString().endsWith(".ln")).sorted().toList()) {
+                        if (!tested(file)) continue;
+                        Path copy = to.resolve(file.getFileName());
+                        for (String part : parts(file)) {
+                            Files.writeString(copy, part);
+                            cases++;
+                            List<String> expected = marked(part), actual = outcome(copy);
+                            if (actual == null) skipped++;
+                            else if (!actual.equals(expected)) {
+                                wrong++;
+                                System.out.println("FAILED " + file + "\n" + part + "---- Java:\n" + String.join("\n", actual));
+                            }
+                        }
+                    }
                 }
             }
         } finally {
@@ -61,43 +52,37 @@ public final class ConformanceTest {
                 for (Path file : written.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);
             }
         }
-        boolean update = List.of(args).contains("--update");
-        if (update) Files.createDirectories(TARGET);
-        List<String> old = new ArrayList<>();
-        try (var present = Files.list(TARGET)) {
-            for (Path file : present.toList()) if (!files.containsKey(file.getFileName().toString())) old.add(file.toString());
-        }
-        for (Map.Entry<String, String> file : files.entrySet()) {
-            Path path = TARGET.resolve(file.getKey());
-            if (update) Files.writeString(path, file.getValue());
-            else if (!Files.exists(path) || !Files.readString(path).equals(file.getValue())) old.add(path.toString());
-        }
-        if (update) for (String file : old) Files.delete(Path.of(file));
-        else if (!old.isEmpty()) {
-            throw new AssertionError("Out of date: " + old + "; look at what `java ConformanceTest --update` changes");
-        }
-        System.out.println("Conformance: " + cases + " programs, " + skipped + " left out");
+        if (wrong > 0) throw new AssertionError(wrong + " of " + cases + " programs differ from tests/conformance");
+        System.out.println("Conformance: " + cases + " programs agree, " + skipped + " of them beyond the limits of the tree");
     }
 
-    /** The source with its results after it, or null when they depend on Java or on the time. */
-    private static String withResult(String source, Path file) throws Exception {
-        if (source.length() > 20_000 || source.contains("\r") || source.contains("//>") || source.contains("//!") || source.contains("//---")
-                || source.contains("import \"") || source.contains("millis") || source.isBlank() || VmRuntimeTest.beginnings.containsKey(source)
-                || !StandardCharsets.UTF_8.newEncoder().canEncode(source)) return null;
-        String text = source.endsWith("\n") ? source : source + "\n", marked = text;
-        // what comes after the source can change where the source seems to end
-        for (int i = 0; i < 3; i++) {
-            Files.writeString(file, marked);
-            String result = result(file);
-            if (result == null) return null;
-            String next = text + result;
-            if (next.equals(marked)) return marked;
-            marked = next;
-        }
-        return null;
+    /** Files without results are there to be imported. */
+    private static boolean tested(Path file) throws IOException {
+        String text = Files.readString(file);
+        return text.contains("//>") || text.contains("//!");
     }
 
-    private static String result(Path path) {
+    private static List<String> parts(Path file) throws IOException {
+        List<String> result = new ArrayList<>();
+        for (String part : ("\n" + Files.readString(file)).split("\n//---(?=\n)", -1)) if (!part.isBlank()) result.add(part.substring(1));
+        // every part but the last one lost its line end
+        result.replaceAll(part -> part.endsWith("\n") ? part : part + "\n");
+        return result;
+    }
+
+    private static List<String> marked(String part) {
+        List<String> result = new ArrayList<>();
+        for (String mark : List.of("//>", "//!")) {
+            part.lines().filter(line -> line.contains(mark)).forEach(line -> {
+                String rest = line.substring(line.indexOf(mark) + 3);
+                result.add((mark + (rest.startsWith(" ") ? rest : " " + rest)).stripTrailing());
+            });
+        }
+        return result;
+    }
+
+    /** What a program prints and its error, in lines as tests/conformance has them; null where the tree has a limit of its own. */
+    static List<String> outcome(Path path) {
         List<String> printed = new ArrayList<>();
         String error = "";
         NativeLibrary natives = NativeLibrary.standard().withFiles(false).withPrograms(false)
@@ -112,14 +97,11 @@ public final class ConformanceTest {
         } catch (VmCompiler.Unsupported reason) {
             return null;
         }
-        String output = String.join("\n", printed);
         // limits of the tree, and advice that names another command
-        if (error.contains("run with --allow") || error.contains(" limit exceeded") && !error.contains("Task limit") && !error.contains("Array size") || (output + error).contains("\r")
-                || !StandardCharsets.UTF_8.newEncoder().canEncode(output + error)) return null;
-        StringBuilder result = new StringBuilder();
-        if (!printed.isEmpty()) output.lines().forEach(line -> result.append(("//> " + line).stripTrailing()).append('\n'));
-        if (printed.size() > 0 && output.endsWith("\n") || printed.equals(List.of(""))) result.append("//>\n");
-        if (!error.isEmpty()) error.lines().forEach(line -> result.append(("//! " + line).stripTrailing()).append('\n'));
-        return result.toString();
+        if (error.contains("run with --allow") || error.contains(" limit exceeded") && !error.contains("Task limit") && !error.contains("Array size")) return null;
+        List<String> result = new ArrayList<>();
+        for (String text : printed) for (String line : text.split("\n", -1)) result.add(("//> " + line).stripTrailing());
+        if (!error.isEmpty()) error.lines().forEach(line -> result.add(("//! " + line).stripTrailing()));
+        return StandardCharsets.UTF_8.newEncoder().canEncode(String.join("", result)) ? result : null;
     }
 }

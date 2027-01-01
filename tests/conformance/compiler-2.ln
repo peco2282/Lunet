@@ -1,0 +1,484 @@
+native fn f(a0: Int, a1: Array<Int>, a2: Int): Array<Int> = "random.shuffle"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: random.shuffle
+//---
+native fn f(a0: Int, a1: Int): Array<Int> = "random.shuffle"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: random.shuffle
+//---
+native fn f(a0: Int): Bool = "time.isLeapYear"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int): Bool? = "time.isLeapYear"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: time.isLeapYear
+//---
+native fn f(a0: Int, a1: Int): Bool = "time.isLeapYear"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: time.isLeapYear
+//---
+native fn f(a0: Double): Bool = "time.isLeapYear"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: time.isLeapYear
+//---
+native fn f(a0: Int, a1: Int): Int = "time.daysInMonth"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int): Int? = "time.daysInMonth"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: time.daysInMonth
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int = "time.daysInMonth"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: time.daysInMonth
+//---
+native fn f(a0: Int, a1: Double): Int = "time.daysInMonth"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: time.daysInMonth
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int = "time.dayOfWeek"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int, a2: Int): Int? = "time.dayOfWeek"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: time.dayOfWeek
+//---
+native fn f(a0: Int, a1: Int, a2: Int, a3: Int): Int = "time.dayOfWeek"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: time.dayOfWeek
+//---
+native fn f(a0: Int, a1: Int, a2: Double): Int = "time.dayOfWeek"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: time.dayOfWeek
+//---
+native fn f(a0: Int, a1: Int, a2: Int, a3: Int, a4: Int, a5: Int): Int = "time.daysBetween"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int, a1: Int, a2: Int, a3: Int, a4: Int, a5: Int): Int? = "time.daysBetween"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: time.daysBetween
+//---
+native fn f(a0: Int, a1: Int, a2: Int, a3: Int, a4: Int, a5: Int, a6: Int): Int = "time.daysBetween"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: time.daysBetween
+//---
+native fn f(a0: Int, a1: Int, a2: Int, a3: Int, a4: Int, a5: Double): Int = "time.daysBetween"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: time.daysBetween
+//---
+native fn f(a0: String): Bool = "string.isDigits"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Bool? = "string.isDigits"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: string.isDigits
+//---
+native fn f(a0: String, a1: Int): Bool = "string.isDigits"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: string.isDigits
+//---
+native fn f(a0: Int): Bool = "string.isDigits"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: string.isDigits
+//---
+native fn f(a0: String): String = "io.readFile"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): String? = "io.readFile"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.readFile
+//---
+native fn f(a0: String, a1: Int): String = "io.readFile"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.readFile
+//---
+native fn f(a0: Int): String = "io.readFile"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.readFile
+//---
+native fn f(a0: String, a1: String): Bool = "io.writeFile"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String, a1: String): Bool? = "io.writeFile"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.writeFile
+//---
+native fn f(a0: String, a1: String, a2: Int): Bool = "io.writeFile"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.writeFile
+//---
+native fn f(a0: String, a1: Int): Bool = "io.writeFile"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.writeFile
+//---
+native fn f(a0: String, a1: String): Bool = "io.appendFile"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String, a1: String): Bool? = "io.appendFile"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.appendFile
+//---
+native fn f(a0: String, a1: String, a2: Int): Bool = "io.appendFile"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.appendFile
+//---
+native fn f(a0: String, a1: Int): Bool = "io.appendFile"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.appendFile
+//---
+native fn f(a0: String): Bool = "io.fileExists"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Bool? = "io.fileExists"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.fileExists
+//---
+native fn f(a0: String, a1: Int): Bool = "io.fileExists"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.fileExists
+//---
+native fn f(a0: Int): Bool = "io.fileExists"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.fileExists
+//---
+native fn f(a0: String): Bool = "io.deleteFile"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Bool? = "io.deleteFile"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.deleteFile
+//---
+native fn f(a0: String, a1: Int): Bool = "io.deleteFile"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.deleteFile
+//---
+native fn f(a0: Int): Bool = "io.deleteFile"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.deleteFile
+//---
+native fn f(a0: String): Bool = "io.createDirectory"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Bool? = "io.createDirectory"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.createDirectory
+//---
+native fn f(a0: String, a1: Int): Bool = "io.createDirectory"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.createDirectory
+//---
+native fn f(a0: Int): Bool = "io.createDirectory"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.createDirectory
+//---
+native fn f(a0: String): Bool = "io.deleteDirectory"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Bool? = "io.deleteDirectory"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.deleteDirectory
+//---
+native fn f(a0: String, a1: Int): Bool = "io.deleteDirectory"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.deleteDirectory
+//---
+native fn f(a0: Int): Bool = "io.deleteDirectory"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.deleteDirectory
+//---
+native fn f(): String = "io.temporaryDirectory"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(): String? = "io.temporaryDirectory"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.temporaryDirectory
+//---
+native fn f(a0: Int): String = "io.temporaryDirectory"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.temporaryDirectory
+//---
+native fn f(a0: String): Array<String> = "io.listFiles"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Array<String>? = "io.listFiles"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.listFiles
+//---
+native fn f(a0: String, a1: Int): Array<String> = "io.listFiles"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.listFiles
+//---
+native fn f(a0: Int): Array<String> = "io.listFiles"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.listFiles
+//---
+native fn f(a0: Array<String>): Int = "system.run"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<String>): Int? = "system.run"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: system.run
+//---
+native fn f(a0: Array<String>, a1: Int): Int = "system.run"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: system.run
+//---
+native fn f(a0: Int): Int = "system.run"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: system.run
+//---
+native fn f(a0: Array<Array<String>>, a1: Array<String>, a2: Int, a3: Int): Array<Array<String>> = "system.capture"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Array<Array<String>>, a1: Array<String>, a2: Int, a3: Int): Array<Array<String>>? = "system.capture"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: system.capture
+//---
+native fn f(a0: Array<Array<String>>, a1: Array<String>, a2: Int, a3: Int, a4: Int): Array<Array<String>> = "system.capture"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: system.capture
+//---
+native fn f(a0: Array<Array<String>>, a1: Array<String>, a2: Int, a3: Double): Array<Array<String>> = "system.capture"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: system.capture
+//---
+native fn f(a0: String): String = "system.env"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): String? = "system.env"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: system.env
+//---
+native fn f(a0: String, a1: Int): String = "system.env"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: system.env
+//---
+native fn f(a0: Int): String = "system.env"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: system.env
+//---
+native fn f(): String = "system.program"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(): String? = "system.program"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: system.program
+//---
+native fn f(a0: Int): String = "system.program"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: system.program
+//---
+native fn f(a0: Int): Bool = "system.exit"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int): Bool? = "system.exit"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: system.exit
+//---
+native fn f(a0: Int, a1: Int): Bool = "system.exit"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: system.exit
+//---
+native fn f(a0: Double): Bool = "system.exit"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: system.exit
+//---
+native fn f(): Bool = "io.hasLine"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(): Bool? = "io.hasLine"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.hasLine
+//---
+native fn f(a0: Int): Bool = "io.hasLine"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.hasLine
+//---
+native fn f(): String = "io.readLine"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(): String? = "io.readLine"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.readLine
+//---
+native fn f(a0: Int): String = "io.readLine"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.readLine
+//---
+native fn f(a0: Int): String = "io.readText"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: Int): String? = "io.readText"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.readText
+//---
+native fn f(a0: Int, a1: Int): String = "io.readText"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.readText
+//---
+native fn f(a0: Double): String = "io.readText"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.readText
+//---
+native fn f(a0: String): Bool = "io.write"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Bool? = "io.write"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.write
+//---
+native fn f(a0: String, a1: Int): Bool = "io.write"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.write
+//---
+native fn f(a0: Int): Bool = "io.write"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.write
+//---
+native fn f(a0: String): Bool = "io.writeError"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(a0: String): Bool? = "io.writeError"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.writeError
+//---
+native fn f(a0: String, a1: Int): Bool = "io.writeError"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.writeError
+//---
+native fn f(a0: Int): Bool = "io.writeError"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter type mismatch: io.writeError
+//---
+native fn f(): Array<String> = "io.args"
+val g: Any = ::f
+print(g is Int)
+//> false
+//---
+native fn f(): Array<String>? = "io.args"
+val g: Any = ::f
+print(g is Int)
+//! Native return type mismatch: io.args
+//---
+native fn f(a0: Int): Array<String> = "io.args"
+val g: Any = ::f
+print(g is Int)
+//! Native parameter count mismatch: io.args

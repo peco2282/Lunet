@@ -3,6 +3,7 @@ import "../compiler/node.ln"
 import "../compiler/program.ln"
 import "../compiler/build.ln"
 import "../compiler/machine.ln"
+import "format.ln"
 import "../stdlib/files.ln"
 import "../stdlib/system.ln"
 
@@ -16,7 +17,7 @@ val patience = 60
 val batch = 64
 
 /** line は、ファイルの中で始まる行。output と errors は、期待する行です */
-record Case(path: String, line: Int, text: String, output: Array<String>, errors: Array<String>)
+record Case(path: String, line: Int, size: Int, text: String, output: Array<String>, errors: Array<String>)
 
 fn told(lines: Array<String>, mark: String): Array<String> =
     lines.filter((line) => line.contains(mark)).map((line) => line.split(mark).drop(1).join(mark).removePrefix(" "))
@@ -35,7 +36,7 @@ fn casesOf(path: String): Array<Case> {
         val part = lines[from ..< i]
         // 区切りの前後に何もなければ、プログラムではありません
         if part.any((line) => line.trim() != "") {
-            cases = cases.append(Case(path, from + 1, part.join("\n") + "\n", told(part, "//>"), told(part, "//!")))
+            cases = cases.append(Case(path, from + 1, part.length, part.join("\n") + "\n", told(part, "//>"), told(part, "//!")))
         }
         from = i + 1
     }
@@ -70,6 +71,7 @@ fn difference(what: String, expected: Array<String>, actual: Array<String>): Str
 /** 期待と違えばその説明。誤りを見つけた段階によらず、同じように比べます */
 fn verdict(case: Case, code: Int, output: String, errors: String): String? {
     if code == -2 { return $"does not end within ${patience} seconds" }
+    if code == -3 { return "prints too much" }
     val said = linesOf(errors.removePrefix("Lunet: "))
     if case.output.length == 0 && case.errors.length == 0 { return code == 0 ? null : $"ends with ${code}\n    " + said.join("\n    ") }
     val printed = difference("line", case.output, linesOf(output))
@@ -78,10 +80,81 @@ fn verdict(case: Case, code: Int, output: String, errors: String): String? {
     return code == (case.errors.length > 0 ? 1 : 0) ? null : $"ends with ${code}"
 }
 
-/** compiler があれば C にして、なければ命令列のまま動かします */
-class Tests(val folder: String, val compiler: Array<String>?, val leave: Leave, var failed: Int) {
-    fn report(case: Case, problem: String?) {
+/** 期待を書いたコメントの始まり。なければ -1 */
+fn markAt(line: String): Int {
+    val output = line.indexOf("//>")
+    val error = line.indexOf("//!")
+    return if output < 0 || error >= 0 && error < output then error else output
+}
+
+/** 1行だけの期待を除いた、プログラムの行 */
+private fn codeOf(text: String): String = linesOf(text).filter((line) => markAt(line) < 0 || line[0 ..< markAt(line)].trim() != "").join("\n")
+
+/** 期待を、実際の結果に書き直したもの。行数が同じなら同じ場所に、違えば最後にまとめて書きます。プログラムまで変わるなら null */
+fn rewritten(case: Case, printed: Array<String>, said: Array<String>): String? {
+    val lines = linesOf(case.text)
+    val mixed = lines.any((line) => line.contains("//>") && line.contains("//!"))
+    val fits = !mixed && printed.length == case.output.length && said.length == case.errors.length
+    var result: Array<String> = []
+    var outputs = 0
+    var errors = 0
+    for line in lines {
+        val at = markAt(line)
+        if at < 0 { result = result.append(line) }
+        else if !fits {
+            val code = trimmedEnd(line[0 ..< at])
+            if code != "" { result = result.append(code) }
+        } else if line[at ..< at + 3] == "//>" {
+            result = result.append(trimmedEnd(line[0 ..< at] + "//> " + printed[outputs]))
+            outputs += 1
+        } else {
+            result = result.append(trimmedEnd(line[0 ..< at] + "//! " + said[errors]))
+            errors += 1
+        }
+    }
+    if !fits {
+        for line in printed { result = result.append(trimmedEnd("//> " + line)) }
+        for line in said { result = result.append(trimmedEnd("//! " + line)) }
+    }
+    val text = result.join("\n") + "\n"
+    return if codeOf(case.text) == codeOf(text) || sameTokens(case.text, text) then text else null
+}
+
+record Change(case: Case, text: String)
+
+/** 書き直したプログラムを、ファイルの元の場所に戻します */
+fn saveChanges(changes: Array<Change>) {
+    for path in changes.map((each) => each.case.path).distinct() {
+        val old = readFile(path)
+        var lines = linesOf(old)
+        // 後ろから戻せば、前のものの行番号は変わりません
+        for change in changes.filter((each) => each.case.path == path).sortedBy((each) => -each.case.line) {
+            val from = change.case.line - 1
+            lines = lines.take(from).concat(linesOf(change.text)).concat(lines.drop(from + change.case.size))
+        }
+        writeFile(path, lines.join(old.contains("\r\n") ? "\r\n" : "\n") + (old.contains("\r\n") ? "\r\n" : "\n"))
+    }
+}
+
+/** compiler があれば C にして、なければ命令列のまま動かします。updates なら、失敗を伝えずに、changes に直し方をためます */
+class Tests(val folder: String, val compiler: Array<String>?, val leave: Leave, val updates: Bool, var failed: Int) {
+    var changes: Array<Change> = []
+
+    fn judge(case: Case, code: Int, output: String, errors: String) {
+        val problem = verdict(case, code, output, errors)
         if problem == null { return }
+        if !this.updates {
+            this.report(case, problem)
+            return
+        }
+        // 途中で壊れた結果は保存しません
+        if code == (errors == "" ? 0 : 1) {
+            val text = rewritten(case, linesOf(output), linesOf(errors.removePrefix("Lunet: ")))
+            if text != null && text != case.text { this.changes = this.changes.append(Change(case, text)) }
+        }
+    }
+
+    fn report(case: Case, problem: String) {
         this.failed += 1
         print($"FAILED ${case.path}:${case.line}: ${problem}")
     }
@@ -95,22 +168,26 @@ class Tests(val folder: String, val compiler: Array<String>?, val leave: Leave, 
                     writeLines($"${this.folder}/p${ready.length}" + (this.compiler == null ? "" : ".c"), lines)
                     ready = ready.append(case)
                 }
-                Failure(message) => this.report(case, verdict(case, 1, "", message))
+                Failure(message) => this.judge(case, 1, "", message)
             }
         }
         return ready
     }
 
+    fn all(cases: Array<Case>) {
+        for from in 0 .. (cases.length - 1) / batch { this.execute(this.translate(cases.drop(from * batch).take(batch))) }
+    }
+
     fn written(program: Program): Result<Array<String>, String> {
-        if this.compiler == null { return instructionsOf(program, this.leave.files, this.leave.programs) }
+        if this.compiler == null { return instructionsOf(program) }
         return cOf(program, this.leave).map((parts) => parts[0].append("#include \"lunet.c\"").concat(parts[1]))
     }
 
     fn interpret(cases: Array<Case>) {
         val names = (0 ..< cases.length).map((i) => $"${this.folder}/p${i}")
-        val results = outputs(names.map((name) => [programPath(), "--instructions", name]), seconds = patience)
+        val results = outputs(names.map((name) => instructionCommand(name, this.leave)), seconds = patience)
         for i, result in results {
-            this.report(cases[i], verdict(cases[i], result.code, result.text, result.errors))
+            this.judge(cases[i], result.code, result.text, result.errors)
             deleteFile(names[i])
         }
     }
@@ -131,7 +208,7 @@ class Tests(val folder: String, val compiler: Array<String>?, val leave: Leave, 
             if at < whole.length && whole[at] == names[i] {
                 val result = results[at]
                 at += 1
-                this.report(cases[i], verdict(cases[i], result.code, result.text, result.errors))
+                this.judge(cases[i], result.code, result.text, result.errors)
                 deleteFile(names[i] + ".exe")
             } else { this.report(cases[i], "the C compiler failed\n" + built[i].errors + built[i].text) }
             deleteFile(names[i] + ".c")
@@ -139,25 +216,42 @@ class Tests(val folder: String, val compiler: Array<String>?, val leave: Leave, 
     }
 }
 
+private fn casesIn(files: Array<String>): Array<Case> =
+    collect as Array<Case> { for file in files { for case in casesOf(file) { yield case } } }
+
 /** 使える C コンパイラ */
 fn usableCompiler(): Array<String>? = compilers().find((each) => output(each.append("--version")).code == 0)
 
-/** すべて期待どおりなら true */
-fn testAll(paths: Array<String>, leave: Leave, compiles: Bool, runtime: String): Result<Bool, String> {
+/** 期待を書き直すときに、確かめ直す回数。期待を書く行が増えて、誤りの行番号が変わることがあります */
+private val rounds = 4
+
+/** すべて期待どおりなら true。updates なら、先に期待を実際の結果に書き直します */
+fn testAll(paths: Array<String>, leave: Leave, compiles: Bool, updates: Bool, runtime: String): Result<Bool, String> {
     val compiler = if compiles then usableCompiler() else null
     if compiles && compiler == null { return Failure(noCompiler()) }
     val files = collect as Array<String> { for path in paths { for file in testFiles(path) { yield file } } }
     val missing = files.find((file) => !fileExists(file))
     if missing != null { return Failure("Cannot read source file: " + missing) }
-    val cases = collect as Array<Case> { for file in files { for case in casesOf(file) { yield case } } }
+    var cases = casesIn(files)
     if cases.length == 0 { return Failure("No tests; a test has //> or //! lines, or is in a file named *_test.ln") }
-    val tests = Tests(temporaryDirectory(), compiler, leave, 0)
-    if compiles { writeLines(tests.folder + "/lunet.c", [readLibrary(runtime)]) }
-    for from in 0 .. (cases.length - 1) / batch {
-        tests.execute(tests.translate(cases.drop(from * batch).take(batch)))
+    val folder = temporaryDirectory()
+    if compiles { writeLines(folder + "/lunet.c", [readLibrary(runtime)]) }
+    var changed: Array<String> = []
+    if updates {
+        for _ in 0 ..< rounds {
+            val tests = Tests(folder, compiler, leave, true, 0)
+            tests.all(cases)
+            if tests.changes.length == 0 { break }
+            saveChanges(tests.changes)
+            changed = changed.concat(tests.changes.map((each) => each.case.path)).distinct()
+            cases = casesIn(files)
+        }
     }
-    if compiles { deleteFile(tests.folder + "/lunet.c") }
-    deleteDirectory(tests.folder)
+    for path in changed { print("updated " + path) }
+    val tests = Tests(folder, compiler, leave, false, 0)
+    tests.all(cases)
+    if compiles { deleteFile(folder + "/lunet.c") }
+    deleteDirectory(folder)
     print($"${cases.length - tests.failed}/${cases.length} passed")
     return Success(tests.failed == 0)
 }

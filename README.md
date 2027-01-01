@@ -77,17 +77,23 @@ print(prices.select(prices > prices.mean()))         // 平均より高い値
 
 ## `.ln`を使う（MPS不要）
 
-JDK 17以降とPython 3が必要です。
+Cコンパイラ（clangなど）で、一度だけ`bin/lunet`を作ります（[詳細](docs/NATIVE.md#javaを使わずに作る)）。作った後は、Cコンパイラも要りません。
 
 ```powershell
-python java/build_cli.py
+.\bootstrap\build.cmd
 ```
 
 ```powershell
-.\java\dist\lunet.cmd examples/tour.ln
+.\bin\lunet.exe examples/tour.ln
 ```
 
-初めての場合は[入門](docs/TUTORIAL.md)から読みます。書き方、実行指定、標準ライブラリは[テキスト構文](docs/TEXT_SYNTAX.md)、エディタでの補完や誤りの表示は[エディタで使う](docs/EDITOR.md)にあります。テストは次の1行で、JavaテストとExamplesの出力をまとめて確認します。
+初めての場合は[入門](docs/TUTORIAL.md)から読みます。書き方、実行指定、標準ライブラリは[テキスト構文](docs/TEXT_SYNTAX.md)、エディタでの補完や誤りの表示は[エディタで使う](docs/EDITOR.md)にあります。テストは次の1行でまとめて確認します。
+
+```powershell
+.\bin\lunet.exe --allow-files --allow-run tests/run.ln
+```
+
+照合用のJava版は、JDK 17以降とPython 3で確かめます。
 
 ```powershell
 python tests/run_tests.py
@@ -482,13 +488,11 @@ for i in 0..<5 {
 
 ## テキストの .ln を実行する
 
-型検査まで済んだプログラムは、`lunet --build out.lnc main.ln`で独自形式の`.lnc`に書き出し、`lunet out.lnc`で実行できます（[テキスト構文](docs/TEXT_SYNTAX.md)）。中身は独自の命令列で、JVMの機械語に変換して実行します。保存せずに速く実行するには`lunet --vm main.ln`を使います。仕組みと測定結果は[命令列とVM](docs/BYTECODE.md)にあります。`lunet --native out main.ln`では、Cコンパイラを使って、Javaなしで動く実行ファイルを作れます（試作。[Cへの変換](docs/NATIVE.md)）。同じ変換をLunetで書いたコンパイラもあり、Javaを使わずに、Cコンパイラだけで作成・実行・テストができます（`bootstrap/build.cmd`で`bin/lunet.exe`を作る。[使い方](docs/NATIVE.md#lunetで書いたコンパイラ)）。
+型検査まで済んだプログラムは、`lunet --build out.lnc main.ln`で独自形式の`.lnc`に書き出し、`lunet out.lnc`で実行できます（[テキスト構文](docs/TEXT_SYNTAX.md)）。中身は独自の命令列です（[仕組み](docs/BYTECODE.md)）。`lunet --native out main.ln`では、Cコンパイラを使って、単独で動く実行ファイルを作れます（[Cへの変換](docs/NATIVE.md)）。
 
 ```powershell
-python java/run.py examples/hello.ln
+.\bin\lunet.exe examples/hello.ln
 ```
-
-`java/build_cli.py`で作る`java/dist/lunet.cmd`を使うと、毎回のコンパイルなしで実行できます。
 
 MPS版のSandboxで使っている文法は、すべてテキストで書けます（例: `examples/tour.ln`）。型は実行前に検査します。1行ずつの入力とコマンドライン引数も読めます（例: `examples/greet.ln`）。詳しくは[テキスト構文](docs/TEXT_SYNTAX.md)を参照してください。
 

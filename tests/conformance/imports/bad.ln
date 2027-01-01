@@ -1,0 +1,3 @@
+val a = b
+val c = d
+print(a)

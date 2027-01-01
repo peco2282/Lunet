@@ -1,0 +1,29 @@
+// stdlib/prelude.ln の写しを、Java版とLunet版の処理系に埋め込みます
+//   bin/lunet --allow-files bootstrap/prelude.ln
+// --check を付けると、写しが新しいかだけを調べます
+import "../stdlib/files.ln"
+import "../stdlib/io.ln"
+
+val source = readFile("stdlib/prelude.ln").split("\r\n").join("\n")
+val lines = source.removeSuffix("\n").split("\n")
+val checks = args().length > 0 && args()[0] == "--check"
+var old = 0
+
+fn save(path: String, text: String) {
+    if !checks { writeFile(path, text) }
+    else if readFile(path).split("\r\n").join("\n") != text {
+        print(path + " is out of date; run bin/lunet --allow-files bootstrap/prelude.ln")
+        old += 1
+    }
+}
+
+fn escaped(line: String): String = line.split("\\").join("\\\\")
+
+save("compiler/prelude.ln", "// stdlib/prelude.ln の写し。bootstrap/prelude.ln が作ります\nfn preludeText(): String = [\n" +
+    lines.map((line) => "    \"" + escaped(line).split("\"").join("\\\"") + "\",\n").join("") + "    \"\"].join(\"\\n\")\n")
+// Java版を残している間だけ要ります
+save("java/src/lunet/runtime/Prelude.java", "package lunet.runtime;\n\n/** The text of stdlib/prelude.ln; written by bootstrap/prelude.ln. */\n" +
+    "final class Prelude {\n    private Prelude() { }\n\n    static final String SOURCE = \"\"\"\n" +
+    lines.map((line) => (line.trim() == "" ? "" : "            ") + escaped(line).split("\"\"\"").join("\\\"\"\"") + "\n").join("") +
+    "            \"\"\";\n}\n")
+if !checks { print("written") } else if old == 0 { print("ok") }

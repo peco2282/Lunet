@@ -11,6 +11,7 @@ val runtime = "runtime/lunet.c"
 val lunet = if fileExists("bin/lunet.exe") then "bin/lunet.exe" else "bin/lunet"
 val leave = ["--allow-files", "--allow-run"]
 var failures = 0
+val updates = args().contains("--update")
 
 fn plain(text: String): String = text.split("\r\n").join("\n")
 
@@ -26,16 +27,52 @@ fn report(name: String, good: Bool, told: String) {
 fn testing(folder: String, compiles: Bool): Array<String> =
     [lunet, "--test", "--runtime", runtime].concat(compiles ? ["--compile"] : []).append(folder)
 
+/** --test --update が書き直した結果。書くとプログラムまで変わる1つは、そのまま残します */
+fn updating(folder: String) {
+    val file = folder + "/update.ln"
+    writeFile(file, readFile("tests/update/before.txt"))
+    val result = output([lunet, "--test", "--update", file])
+    report("--test --update", result.text.contains("5/6 passed") && plain(readFile(file)) == plain(readFile("tests/update/after.txt")), readFile(file) + result.text + result.errors)
+    deleteFile(file)
+}
+
+/** .lnc を作って動かすこと。別の版のものと、許していないことは断ります */
+fn building(folder: String) {
+    val source = folder + "/program.ln"
+    val built = folder + "/program.lnc"
+    writeFile(source, "import \"lib.ln\"\nprint(double(args().length))\nprint(fileExists(\"x\"))\nnative fn args(): Array<String> = \"io.args\"\n" +
+        "native fn fileExists(path: String): Bool = \"io.fileExists\"\n")
+    writeFile(folder + "/lib.ln", "fn double(n: Int): Int = n * 2\n")
+    val made = output([lunet, "--build", built, source])
+    // ソースがなくても動きます
+    deleteFile(source)
+    val runs = outputs([[lunet, "--allow-files", built, "a", "b"], [lunet, built]])
+    report("--build", made.code == 0 && runs[0].code == 0 && plain(runs[0].text) == "4\nfalse\n", made.errors + runs[0].text + runs[0].errors)
+    report("a .lnc file without permission", runs[1].code == 1 && runs[1].errors.contains("File access is off"), runs[1].text + runs[1].errors)
+    val whole = readFile(built)
+    val version = whole.split("\n")[0].trim()
+    var good = true
+    for text in [whole[0 ..< whole.length() / 2], whole[0 ..< version.length() + 2], whole.replace(version, "lunet-instructions 1"), "x", ""] {
+        writeFile(built, text)
+        val result = output([lunet, built])
+        if result.code != 1 || !result.errors.contains("Cannot run the instructions") { good = false }
+    }
+    report("damaged .lnc files", good, "")
+}
+
 fn saved(folder: String, result: Output) {
     report(folder + ": " + result.text.trim().split("\n").reversed()[0].trim(), result.code == 0, result.text + result.errors)
 }
 
+/** 引数と標準入力の要る examples/ の結果。--update を付けたときは tests/expected に保存します */
 fn examples() {
     val names = listFiles("examples").filter((name) => name.endsWith(".ln"))
     val results = outputs(names.map((name) => [lunet, "--portable", "--runtime", runtime, "examples/" + name].concat(name == "greet.ln" ? ["Hi"] : [])),
         names.map((name) => name == "greet.ln" ? "Alice\n3\nBob\n4\n\n" : ""))
     for i in 0 ..< names.length {
-        val expected = readFile("tests/expected/" + names[i].removeSuffix(".ln") + ".txt")
+        val path = "tests/expected/" + names[i].removeSuffix(".ln") + ".txt"
+        if updates && results[i].code == 0 { writeFile(path, plain(results[i].text)) }
+        val expected = fileExists(path) ? readFile(path) : ""
         report("examples/" + names[i], results[i].code == 0 && plain(results[i].text) == plain(expected), results[i].text + results[i].errors)
     }
 }
@@ -147,21 +184,30 @@ fn layout(folder: String) {
 }
 
 // 命令列のまま動かすほうは、数秒で終わります
-for name in ["tests/conformance", "tests/samples"] { saved(name + " (interpreted)", output(testing(name, false))) }
+for name in ["tests/conformance", "tests/conformance/imports", "tests/samples"] { saved(name + " (interpreted)", output(testing(name, false))) }
 val folder = temporaryDirectory()
 conversation()
 writeLong(folder)
 languageServer(folder)
 layout(folder)
+updating(folder)
+building(folder)
+for command in [["bootstrap/prelude.ln", "--check"], ["tests/messages.ln"]] {
+    val result = output([lunet, "--allow-files"].concat(command))
+    report(command.join(" "), plain(result.text) == "ok\n", result.text + result.errors)
+}
 val first = folder + "/first.exe"
 // 時間のかかるものを同時に動かします。1つ目のほかは、ほとんど CPU を1つしか使いません
-val slow = outputs([testing("tests/conformance", true), bootstrap(first)])
+val slow = outputs([testing("tests/conformance", true), bootstrap(first), testing("tests/conformance/imports", true)])
 saved("tests/conformance", slow[0])
+saved("tests/conformance/imports", slow[2])
 report("bootstrap/lunet.c", slow[1].code == 0, slow[1].errors)
 if slow[1].code == 0 { generations(first, folder) }
 for name in listFiles(folder) { deleteFile(folder + "/" + name) }
 deleteDirectory(folder)
 examples()
 saved("tests/samples", output(testing("tests/samples", true)))
+val broken = output([lunet].concat(leave).concat(["tests/broken.ln", "300"]))
+report("tests/broken.ln", broken.code == 0, broken.text + broken.errors)
 print(failures == 0 ? "All passed" : $"${failures} failed")
 exit(failures == 0 ? 0 : 1)

@@ -21,11 +21,25 @@ private fn helperCase(number: Int): String {
     return $"H_${name}: " + (safe.contains(name) ? "" : "HERE; ") + $"${result}rt_${name}(${words.join(", ")}); NEXT(${first + params.length});"
 }
 
+/** 命令、実行時の関数、標準関数の並びを表す番号。違えば、別の版の lunet が書いた命令列です */
+fn instructionsVersion(): Int {
+    val parts = ["1", operations.map((op) => operationName(op)).join(" "), formats.map((format) => format.join(" ")).join(","),
+        helperTable.map((each) => each.join(" ")).join(","), signatures.join(",")]
+    var result = 7
+    // 31 を掛けても Int に収まるように、2の26乗より小さい数で割ります
+    for code in codes(parts.join("\n")) { result = (result * 31 + code) % 67108859 }
+    return result
+}
+
+/** 命令列のファイルの1行目 */
+fn instructionsMark(): String = $"lunet-instructions ${instructionsVersion()}"
+
 /** lunet.c の前に置く行。machine.c は、lunet.c とコンパイラの後に続きます */
 fn machineHeader(): Array<String> {
     val names = operations.map((op) => operationName(op))
     val symbols = signatures.map((each) => each.split("(")[0])
     return ["#define LUNET_THREADS", "#define LUNET_POLLED polled", "#define LUNET_MACHINE", "static int polled;",
+        $"#define INSTRUCTIONS \"${instructionsMark()}\"",
         "#define OPERATIONS " + names.map((name) => $"OP_${name}, ").join(""),
         "#define LABELS_OF_OPERATIONS " + names.map((name) => $"&&L_${name}, ").join(""),
         "#define LABELS_OF_HELPERS " + helperNames.map((name) => "&&H_" + name).join(", "),
@@ -46,9 +60,9 @@ private fn listed(numbers: Array<Int>): String = numbers.length == 0 ? "" : " " 
 private fn rows(numbers: Array<Int>): Array<String> = numbers.chunked(5000).map((row) => row.join(" "))
 
 /** machine.c が読む形。順番は read_program と同じです */
-fn instructionsOf(program: Program, files: Bool, runs: Bool): Result<Array<String>, String> {
+fn instructionsOf(program: Program): Result<Array<String>, String> {
     val writer = Writer(program, [], emptyMap<String, Int>(), null)
-    var lines = [$"${files ? 1 : 0} ${runs ? 1 : 0} ${program.calls(["poll"]) ? 1 : 0}", program.strings.length.toString()]
+    var lines = [instructionsMark(), $"${program.calls(["poll"]) ? 1 : 0}", program.strings.length.toString()]
     for text in program.strings { lines = lines.append($"${text.length()} ${word(text)}") }
     lines = lines.append(program.numbers.length.toString())
     for each in program.numbers { lines = lines.append(word(each.toString())) }

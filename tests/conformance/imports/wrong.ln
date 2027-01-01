@@ -1,0 +1,2 @@
+val a: Int = true
+fn wrong(): Int = ""

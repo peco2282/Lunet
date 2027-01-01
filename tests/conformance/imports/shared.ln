@@ -1,0 +1,5 @@
+val base = 2
+val twice = base * 2
+val unused = 7
+fn scaled(a: Int): Int = a * twice
+record Pair<T>(a: T, b: T) { fn swap(): Pair<T> = Pair(this.b, this.a) }

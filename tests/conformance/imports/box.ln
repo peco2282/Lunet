@@ -1,0 +1,2 @@
+class Box<T>(var value: T) { fn get(): T = this.value }
+fn boxed<T>(value: T): Box<T> = Box(value)

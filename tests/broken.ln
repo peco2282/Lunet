@@ -1,0 +1,142 @@
+// tests/conformance のプログラムを少し壊して、コンパイラが必ず誤りを場所つきで伝えることと、
+// 壊しても正しいプログラムが、命令列のままでも C にしても同じ結果になることを調べます。
+//   bin/lunet --allow-files --allow-run tests/broken.ln [個数] [乱数の種]
+import "../stdlib/files.ln"
+import "../stdlib/io.ln"
+import "../stdlib/std.ln"
+import "../stdlib/system.ln"
+import "../stdlib/text.ln"
+
+val count = args().length > 0 ? args()[0].toInt() : 400
+var seed = args().length > 1 ? args()[1].toInt() : 1
+val lunet = programPath()
+
+fn pick(size: Int): Int {
+    seed = randomNext(seed)
+    return randomBetween(seed, 0, size - 1)
+}
+
+fn plain(text: String): String = text.split("\r\n").join("\n")
+
+/** 期待の行を除いた、import のない、誤りなしで終わるプログラム */
+val programs = collect as Array<String> {
+    for name in listFiles("tests/conformance").filter((name) => name.endsWith(".ln")) {
+        for part in plain(readFile("tests/conformance/" + name)).split("\n//---\n") {
+            if part.contains("//!") { continue }
+            val text = part.split("\n").filter((line) => !line.startsWith("//>") && !line.startsWith("//!")).join("\n")
+            if text.length() < 5000 && !text.contains("//") && !text.contains("import") { yield text }
+        }
+    }
+}
+
+enum Sort { Word, Number, Space, Sign }
+
+fn sortOf(code: Int): Sort {
+    if code >= '0' && code <= '9' { return Sort.Number }
+    if code >= 'a' && code <= 'z' || code >= 'A' && code <= 'Z' || code == '_' || code > 127 { return Sort.Word }
+    return code == ' ' || code == '\n' ? Sort.Space : Sort.Sign
+}
+
+/** 語、数、空白の並びと、1つずつの記号 */
+fn pieces(text: String): Array<String> {
+    val all = codes(text)
+    var result: Array<String> = []
+    var from = 0
+    for at in 1 .. all.length {
+        if at == all.length || sortOf(all[at]) != sortOf(all[from]) || sortOf(all[at]) == Sort.Sign {
+            result = result.append(fromCodes(all, from, at))
+            from = at
+        }
+    }
+    return result
+}
+
+fn same(a: String, b: String): Bool = a != "" && b != "" && sortOf(codes(a)[0]) == sortOf(codes(b)[0])
+
+/** 1つから3つの部分を、同じ種類のものに替えるか、消すか、重ねるか、ほかのものを挟みます */
+fn broken(text: String): String {
+    var parts = pieces(text)
+    for _ in 0 .. pick(3) {
+        val at = pick(parts.length)
+        val other = pieces(programs[pick(programs.length)])
+        val fitting = other.filter((each) => same(each, parts[at]))
+        val piece = if fitting.length > 0 && pick(5) > 0 then fitting[pick(fitting.length)] else other[pick(other.length)]
+        val way = pick(8)
+        parts = when {
+            way == 0 && parts.length > 1 -> parts.take(at).concat(parts.drop(at + 1))
+            way == 1 -> parts.take(at + 1).concat(parts.drop(at))
+            way == 2 -> parts.take(at).append(piece).concat(parts.drop(at))
+                else -> parts.updated(at, piece)
+        }
+    }
+    return parts.join("")
+}
+
+/** native fn の宣言と登録の食い違いは、場所なしで伝えます */
+fn aboutNative(errors: String): Bool = errors.startsWith("Lunet: Native ") || errors.startsWith("Lunet: Unknown native function")
+
+/** 誤りの説明が、どの行もファイルの中の場所で始まること。1行目だけは Lunet: が付きます */
+fn placed(name: String, errors: String): Bool =
+    plain(errors).removePrefix("Lunet: ").trim().split("\n").all((line) => {
+        val parts = line.split(":")
+        return parts.length > 3 && parts[0] == name && parts[1].toIntOrNull() != null && parts[2].toIntOrNull() != null
+    })
+
+var failures = 0
+
+fn failed(what: String, source: String, told: String) {
+    failures += 1
+    print("FAILED  " + what + "\n" + source + "\n----\n" + told)
+}
+
+val folder = temporaryDirectory()
+val names = collect as Array<String> {
+    for i in 0 ..< count {
+        val text = broken(programs[pick(programs.length)])
+        if text.trim() != "" && !text.contains("//") && !text.contains("import") && !text.contains("millis") {
+            writeFile(folder + $"/b${i}.ln", text + "\n")
+            yield $"b${i}.ln"
+        }
+    }
+}
+
+// 型検査。誤りは、必ずその場所と一緒に伝えます
+val checks = outputs(names.map((name) => [lunet, "--check", folder + "/" + name]), seconds = 20)
+val right = collect as Array<String> {
+    for i, name in names {
+        val result = checks[i]
+        if result.code == 0 && result.errors == "" { yield name }
+        else if result.code != 1 || !placed(name, result.errors) && !aboutNative(result.errors) { failed($"--check ends with ${result.code}", readFile(folder + "/" + name), result.errors) }
+    }
+}
+
+// 終わらないものを除きます
+val ends = outputs(right.map((name) => [lunet, folder + "/" + name]), seconds = 5)
+val lasting = collect as Array<String> {
+    for i, name in right {
+        val code = ends[i].code
+        if code == 0 || code == 1 { yield name }
+        else if code != -2 && code != -3 { failed($"running ends with ${code}", readFile(folder + "/" + name), ends[i].errors) }
+    }
+}
+
+// 整え直しても、2度目は変わらず、正しいままであること
+if lasting.length > 0 {
+    val file = folder + "/all.ln"
+    writeFile(file, lasting.map((name) => readFile(folder + "/" + name) + "//! ?\n").join("//---\n"))
+    val updated = output([lunet, "--test", "--update", file])
+    if updated.code != 0 { failed("--test --update", "", updated.text + updated.errors) }
+    val compiled = output([lunet, "--test", "--compile", "--runtime", "runtime/lunet.c", file])
+    if compiled.code != 0 { failed("the compiled programs differ", "", compiled.text + compiled.errors) }
+    val paths = lasting.map((name) => folder + "/" + name)
+    val formatted = output([lunet, "--format"].concat(paths))
+    val again = output([lunet, "--format", "--check"].concat(paths))
+    if formatted.code != 0 || again.code != 0 { failed("--format", "", formatted.errors + again.text + again.errors) }
+    val checked = outputs(paths.map((path) => [lunet, "--check", path]), seconds = 20)
+    for i, result in checked { if result.code != 0 { failed("a formatted program is wrong", readFile(paths[i]), result.errors) } }
+}
+for name in listFiles(folder) { deleteFile(folder + "/" + name) }
+deleteDirectory(folder)
+print($"${names.length} broken programs: ${right.length} are still right, ${lasting.length} of them end")
+print(failures == 0 ? "ok" : $"${failures} failed")
+exit(failures == 0 ? 0 : 1)

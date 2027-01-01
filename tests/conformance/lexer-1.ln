@@ -1,0 +1,415 @@
+a
+//! lexer-1.ln:1:1: Unknown variable: a
+//---
+﻿val a = 1
+//---
+﻿
+//---
+a﻿
+//! lexer-1.ln:1:2: Unexpected character: ﻿
+//---
+1 1.5 1.5e3 1.5e-3 1.5E+3 1_000 1_000.5_0 007 1.abs() 0..<n 0..n 1.2.3 1..2
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+1e5 1E+5 1_0e-1_0 1e5x 1e+
+//! lexer-1.ln:1:10: Invalid number: 1_0e-1_0
+//---
+1e5 1e-5 1E300 0e0 1_0e3 1e0_1
+//! lexer-1.ln:1:26: Invalid number: 1e0_1
+//---
+1e
+//! lexer-1.ln:1:1: Invalid number: 1e
+//---
+1e400
+//! lexer-1.ln:1:1: Double literal is out of range: 1e400
+//---
+1_
+//! lexer-1.ln:1:1: Invalid number: 1_
+//---
+1__0
+//! lexer-1.ln:1:1: Invalid number: 1__0
+//---
+_1
+//! lexer-1.ln:1:1: Unknown variable: _1
+//---
+1a
+//! lexer-1.ln:1:1: Invalid number: 1a
+//---
+1.5e
+//! lexer-1.ln:1:1: Invalid number: 1.5e
+//---
+1.5e+
+//! lexer-1.ln:1:1: Invalid number: 1.5e+
+//---
+1.5e+a
+//! lexer-1.ln:1:1: Invalid number: 1.5e+a
+//---
+1.5_
+//! lexer-1.ln:1:1: Invalid number: 1.5_
+//---
+1.5e1_0
+//! lexer-1.ln:1:1: Invalid number: 1.5e1_0
+//---
+1.5e-1_0
+//! lexer-1.ln:1:1: Invalid number: 1.5e-1_0
+//---
+1.5f
+//! lexer-1.ln:1:1: Invalid number: 1.5f
+//---
+1.5e3+2
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+1.5e+3-2
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+1.a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+1.
+//! lexer-1.ln:3:1: Expected a member name
+//---
+1.5e+3e+4
+//! lexer-1.ln:1:1: Invalid number: 1.5e+3e
+//---
+١
+//! lexer-1.ln:1:1: Unexpected character: ١
+//---
+a١
+//! lexer-1.ln:1:1: Unknown variable: a١
+//---
+1١
+//! lexer-1.ln:1:1: Invalid number: 1١
+//---
+1.5١
+//! lexer-1.ln:1:1: Invalid number: 1.5١
+//---
+名前 = 1
+//! lexer-1.ln:1:1: Unknown variable: 名前
+//---
+é ß Ω ж 가 ー 々
+//! lexer-1.ln:1:1: Unknown variable: é
+//---
+𠮷
+//! lexer-1.ln:1:1: Unexpected character: 𠮷
+//---
+a𠮷
+//! lexer-1.ln:1:2: Unexpected character: 𠮷
+//---
+😀
+//! lexer-1.ln:1:1: Unexpected character: 😀
+//---
+@
+//! lexer-1.ln:1:1: Unexpected character: @
+//---
+#
+//! lexer-1.ln:1:1: Unexpected character: #
+//---
+~
+//! lexer-1.ln:1:1: Unexpected character: ~
+//---
+^
+//! lexer-1.ln:1:1: Unexpected character: ^
+//---
+`
+//! lexer-1.ln:1:1: Unexpected character: `
+//---
+'a' '0'
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+'\n' '\'' '\\' '\"' '\$' '"'
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+'漢' '😀' a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+''
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+'''
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+'ab'
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+'
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+'a
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+'
+'
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+'\'
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+'\
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+'\q'
+//! lexer-1.ln:1:1: Unknown escape in string
+//---
+'\😀'
+//! lexer-1.ln:1:1: Unknown escape in string
+//---
+'\
+'
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+'	'
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"${'"'}" a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"${'}'}" a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"${'\''}" a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"${'😀'}" a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"${''}" a
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+$"${'a}" a
+//! lexer-1.ln:1:1: Expected one character between ' and '
+//---
+$"it's ${"it's"}" a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"${'
+'}"
+//! lexer-1.ln:1:1: Unterminated string
+//---
+$"${'\
+//! lexer-1.ln:1:1: Unterminated string
+//---
+$"${'
+//! lexer-1.ln:1:1: Unterminated string
+//---
+\
+//! lexer-1.ln:1:1: Unexpected character: \
+//---
+$
+//! lexer-1.ln:1:1: Unexpected character: $
+//---
+$a
+//! lexer-1.ln:1:1: Unexpected character: $
+//---
+??=
+//! lexer-1.ln:1:1: Expected a statement
+//---
+??
+//! lexer-1.ln:1:1: Expected a statement
+//---
+?.?:
+//! lexer-1.ln:1:1: Expected a statement
+//---
+..<
+//! lexer-1.ln:1:1: Expected a statement
+//---
+...
+//! lexer-1.ln:1:1: Expected a statement
+//---
+..
+//! lexer-1.ln:1:1: Expected a statement
+//---
+.
+//! lexer-1.ln:1:1: Expected a statement
+//---
+=>->|>::
+//! lexer-1.ln:1:1: Expected a statement
+//---
+== != <= >= && || += -= *= /= %=
+//! lexer-1.ln:1:1: Expected a statement
+//---
+===
+//! lexer-1.ln:1:1: Expected a statement
+//---
+<<=
+//! lexer-1.ln:1:1: Expected a statement
+//---
+&&&
+//! lexer-1.ln:1:1: Expected a statement
+//---
+|||>
+//! lexer-1.ln:1:1: Expected a statement
+//---
+(){}[],:;=<>+-*/%!?.&|
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+a?.b?:c
+//! lexer-1.ln:1:1: Unknown variable: a
+//---
+=!=
+//! lexer-1.ln:1:1: Expected a statement
+//---
+a ? ? b
+//! lexer-1.ln:1:1: Unknown variable: a
+//---
+// comment
+//---
+// comment
+a
+//! lexer-1.ln:2:1: Unknown variable: a
+//---
+a // 😀
+//! lexer-1.ln:1:1: Unknown variable: a
+//---
+a /* b */ c
+//! lexer-1.ln:1:1: Unknown variable: a
+//---
+a /* b
+ */ c
+//! lexer-1.ln:1:1: Unknown variable: a
+//! lexer-1.ln:2:5: Unknown variable: c
+//---
+a /*
+😀 */ c
+//! lexer-1.ln:1:1: Unknown variable: a
+//! lexer-1.ln:2:7: Unknown variable: c
+//---
+/* 😀 */ c
+//! lexer-1.ln:1:10: Unknown variable: c
+//---
+/**/a
+//! lexer-1.ln:1:5: Unknown variable: a
+//---
+/*/
+//! lexer-1.ln:1:1: Unterminated comment
+//---
+/* a
+//! lexer-1.ln:1:1: Unterminated comment
+//---
+/* a *
+//! lexer-1.ln:1:1: Unterminated comment
+//---
+a/*b*/c
+//! lexer-1.ln:1:1: Unknown variable: a
+//---
+/* a /* b */ c */
+//! lexer-1.ln:1:14: Unknown variable: c
+//---
+/
+//! lexer-1.ln:1:1: Expected a statement
+//---
+//
+//---
+a	b
+//! lexer-1.ln:1:1: Unknown variable: a
+//---
+ab
+//! lexer-1.ln:1:2: Unexpected character:
+//---
+a b
+//! lexer-1.ln:1:2: Unexpected character:  
+//---
+a　b
+//! lexer-1.ln:1:2: Unexpected character:
+//---
+""
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+"a
+//! lexer-1.ln:1:1: Unterminated string
+//---
+"a
+b"
+//! lexer-1.ln:1:1: Unterminated string
+//---
+"a\nb\t\r\"\\\$"
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+"\q"
+//! lexer-1.ln:1:1: Unknown escape in string
+//---
+"\
+//! lexer-1.ln:1:1: Unknown escape in string
+//---
+"\"
+//! lexer-1.ln:1:1: Unterminated string
+//---
+"\
+"
+//! lexer-1.ln:1:1: Unknown escape in string
+//---
+"😀" a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+"😀\n😀" a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+"\😀"
+//! lexer-1.ln:1:1: Unknown escape in string
+//---
+"${a}"
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$""
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"a${b}c" d
+//! lexer-1.ln:1:1: Unknown variable: b
+//---
+$"a${"b"}c" d
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"${"}"}"
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"${ {a} }"
+//! lexer-1.ln:1:1: Expected a value
+//---
+$"a{b}"
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"\${a" b
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"\""
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"a
+//! lexer-1.ln:1:1: Unterminated string
+//---
+$"${a"
+//! lexer-1.ln:1:1: Unterminated string
+//---
+$"${a}
+//! lexer-1.ln:1:1: Unterminated string
+//---
+$"\
+//! lexer-1.ln:1:1: Unterminated string
+//---
+$"\
+"
+a
+//! lexer-1.ln:1:1: Unterminated string
+//---
+$"a\
+//! lexer-1.ln:1:1: Unterminated string
+//---
+$"$"
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"$${a}"
+//! lexer-1.ln:1:1: Unknown variable: a
+//---
+$"😀${"😀"}" a
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$"\😀" a
+//! lexer-1.ln:1:1: Unknown escape in string
+//---
+$"${"\"}"}"
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+$ "a"
+//! lexer-1.ln:1:1: Unexpected character: $
+//---
+$"}"
+//! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)

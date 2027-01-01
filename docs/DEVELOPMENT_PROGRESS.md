@@ -2,6 +2,27 @@
 
 更新日: 2027-01-01。コード実装、Java検証、MPS実機確認を分離する。
 
+## Java版からの移行（2027-01-01、`native-c`ブランチ）
+
+- Java版だけにあった仕事を、Lunetへ移した。Java版は照合用に残している。
+
+| 仕事 | 前 | 今 |
+| --- | --- | --- |
+| 期待する結果の作成 | `ConformanceTest --update`（Java） | `lunet --test --update` |
+| `.lnc`、命令列の表示、時間の表示 | Java版の`--build`、`--list`、`--time` | `bin/lunet`の同じ指定（`.lnc`の形式は別） |
+| テストの中だけにあったケース | `LexerRuntimeTest`などのJavaの文字列 | `tests/conformance/`（917個から2,011個に） |
+| 誤りの説明がすべて現れるかの検査 | `complete`（Java） | `tests/messages.ln` |
+| 壊したソースのテスト | 2つの実装の比較 | `tests/broken.ln`（落ちないこと、命令列とCが合うこと） |
+| プレリュードの写し | `bootstrap/prelude.py` | `bootstrap/prelude.ln` |
+
+- 正しい結果の元を`tests/conformance/`にした。`ConformanceTest.java`は、Java版がそのとおりに動くかを調べる。
+- `outputs`は、出力の長すぎるプログラムで全体が失敗していた。そのプログラムだけを止めて、終了コード`-3`で返すようにした。
+- 説明書の手順を、`bin/lunet`を使うものにした。
+- 型検査が見逃す誤りなどの不具合が見つかった。まだ直していない（[一覧](BACKLOG.md)の「型検査を通るのに実行時に落ちる例」）。結果の定まらない15個は`tests/conformance/`に入れていない。
+- `--max-steps`と保存済みMPSモデルの実行は、移していない。
+- 検証（Windows、clang 22）: `tests/run.ln`はすべて成功（conformance 1966と45、samples 29）。`tests/run_tests.py`は75/75（プレリュードの検査を`tests/run.ln`へ移したので、1つ減った）。壊したソースは、種を変えて1,500個でも成功。
+- 未確認: LinuxとmacOS。
+
 ## CLion用の設定（2027-01-01、`native-c`ブランチ）
 
 - `CMakeLists.txt`を加え、CLionで`runtime/`のCを読み、ビルドし、デバッガで追えるようにした（[使い方](EDITOR.md#clion)）。ふだんのビルドは`bootstrap/build`のまま。

@@ -1,0 +1,814 @@
+record P<T>(a: T) { fn m<U>(b: U): T = this.a
+fn n(b: T): T = b }
+fn f<T>(a: T): T = a
+fn g<T>(a: P<T>): T = a.a
+fn h<T, U>(a: T, b: (T) -> U): U = b(a)
+fn i<T>(a: Array<T>): T = a[0]
+fn j<T>(a: (T) -> T): Int = 1
+fn k<T>(a: Result<T, T>): Int = 1
+print(f(P(1)))
+print(f(P(1).a))
+print(f(P(1).m("x")))
+print(f(P(1).n(1)))
+print(g(P("x")))
+print(h(1, (x) => x + 1))
+print(h(1, (x) => "x"))
+print(h(1, (x, y) => 1))
+print(h("x", (x: Int) => 1))
+print(i([1]))
+print(i([1, "x"]))
+print(i(1))
+print(i([]))
+print(j((x) => x))
+print(j((x: Int) => x))
+print(j((x: Int) => "x"))
+print(k(Success(1)))
+print(f(true ? 1 : "x"))
+print(f(true ? 1 : 2))
+print(f(1 ?: 2))
+print(f((null as Int?) ?: 2))
+print(f(1[0]))
+print(f([1][0]))
+print(f([1, "x"]))
+print(f([1, 2]))
+print(f(1(2)))
+print(f(1.map((x) => x)))
+print(f([1].map((x) => x)))
+print(f((x) => x))
+print(f((x: Int) => { return x }))
+print(f((x: Int): Int => { return x }))
+print(f("x" + 1))
+print(f("x"[0]))
+print(f($"a${1}"))
+print(f(-1))
+print(f(-[1]))
+print(f(!true))
+print(f(1 in [1]))
+print(f(0 ..< 2))
+print(f(Success(1)))
+print(f([1].find((x) => x > 0)))
+print(f([1].sum()))
+print(f([1] + 1))
+print(f([1] > 1))
+print(f([1].fold(0, (a, b) => a + b)))
+print(f([1] is Int))
+print(f("a" as Any))
+print(f(P(1) with { a = 2 }))
+print(f(async 1))
+print(f(collect as Array<Int> { yield 1 }))
+print(f(match Success(1) { Success(v) => v, Failure(e) => 1 }))
+print(f(::f))
+print(f(if true then 1 else 2))
+val n: P<Int>? = P(1)
+print(f(n?.a))
+print(f(n?.n(1)))
+print(f(n.a))
+print(f(n?.m(1)))
+print(f(n ?: P(2)))
+print(f([1].map(::f)))
+fn q(): Result<Int, String> = Success(f(k(Success(1))))
+fn r(a: Result<Int, String>): Result<Int, String> = Success(f(a?))
+fn s(a: Int): Result<Int, String> = Success(f(a?))
+print(f(n == null))
+print(f(Success(1).map((x) => x)))
+print(f(1.map))
+print(f(([1] > 0).select([1], [2])))
+//! limits-1.ln:16:12: Wrong parameter count for this function type
+//! limits-1.ln:17:7: Conflicting inferred type arguments
+//! limits-1.ln:19:9: Array elements have different types
+//! limits-1.ln:20:7: Cannot infer type argument; provide explicit type arguments
+//! limits-1.ln:21:7: Cannot infer type argument; provide explicit type arguments
+//! limits-1.ln:22:7: Cannot infer lambda parameter type; add annotations or explicit type arguments
+//! limits-1.ln:24:7: Conflicting inferred type arguments
+//! limits-1.ln:26:14: Branches have different types: Int and String
+//! limits-1.ln:30:10: [] needs an array or a String, not Int
+//! limits-1.ln:32:9: Array elements have different types
+//! limits-1.ln:34:10: Int cannot be called
+//! limits-1.ln:35:11: Int has no member 'map'
+//! limits-1.ln:37:7: Cannot infer lambda parameter type; add annotations or explicit type arguments
+//! limits-1.ln:40:15: Right side of + must be String, not Int
+//! limits-1.ln:59:53: Write the type of e
+//! limits-1.ln:60:7: Generic functions cannot be referenced as values
+//! limits-1.ln:65:11: The value before '.a' may be null; use ?. or check for null first
+//! limits-1.ln:68:7: Generic functions cannot be referenced as values
+//! limits-1.ln:71:48: ? needs a Result, not Int
+//! limits-1.ln:74:11: Int has no member 'map'
+//---
+fn g<T, U>(a: T, b: (T) -> U): U = b(a)
+fn two(a: Int, b: Int): Int = a
+fn one(a: Int = 1): Int = a
+fn same<T>(a: T): T = a
+print(g(b = (x) => 1, a = 1))
+record Pair<A, B>(a: A, b: B)
+fn h<T>(a: Pair<T, T>): T = a.a
+print(h(Pair(1, 1)))
+fn p<T>(a: (T) -> Int): Int = 1
+fn q<T>(a: T): Array<T> = [a]
+print(q(q(1))[0][0])
+val w = Pair<Int>(1, 2)
+val x: Any = Pair(1, 2)
+print(x is Pair<Int>)
+print(x is Pair)
+print(x is Pair<Int, Int>)
+print(x is Array<Int>)
+print(x is Array<Int?>)
+print(x is (Int) -> Int)
+print(x is Result<Int, Int>)
+print(x as Pair<Int, Int, Int>)
+//! Cannot translate to C: instructions do not cover type arguments here (Type argument count mismatch)
+//---
+val f = (x: Int) => x
+print(f("x"))
+print(f(1, 2))
+print(f())
+val g: ((Int) -> Int)? = f
+print(g(1))
+print(g?(1))
+print(g?("x"))
+val a = 1
+print(a(1))
+print(a?(1))
+print([f][0](1))
+//! limits-1.ln:2:9: Argument 1 must be Int, not String
+//! limits-1.ln:3:8: Wrong argument count for 'this function': expected 1, got 2
+//! limits-1.ln:4:8: Wrong argument count for 'this function': expected 1, got 0
+//! limits-1.ln:6:8: The function may be null; call it with ?()
+//! limits-1.ln:8:10: Argument 1 must be Int, not String
+//! limits-1.ln:10:8: Int cannot be called
+//! limits-1.ln:11:8: Int cannot be called
+//---
+val a0 = 1
+val a1 = a0
+val a2 = a1
+val a3 = a2
+val a4 = a3
+val a5 = a4
+val a6 = a5
+val a7 = a6
+val a8 = a7
+val a9 = a8
+val a10 = a9
+val a11 = a10
+val a12 = a11
+val a13 = a12
+val a14 = a13
+val a15 = a14
+val a16 = a15
+val a17 = a16
+val a18 = a17
+val a19 = a18
+val a20 = a19
+val a21 = a20
+val a22 = a21
+val a23 = a22
+val a24 = a23
+val a25 = a24
+val a26 = a25
+val a27 = a26
+val a28 = a27
+val a29 = a28
+val a30 = a29
+val a31 = a30
+val a32 = a31
+val a33 = a32
+val a34 = a33
+val a35 = a34
+val a36 = a35
+val a37 = a36
+val a38 = a37
+val a39 = a38
+val a40 = a39
+val a41 = a40
+val a42 = a41
+val a43 = a42
+val a44 = a43
+val a45 = a44
+val a46 = a45
+val a47 = a46
+val a48 = a47
+val a49 = a48
+val a50 = a49
+val a51 = a50
+val a52 = a51
+val a53 = a52
+val a54 = a53
+val a55 = a54
+val a56 = a55
+val a57 = a56
+val a58 = a57
+val a59 = a58
+val a60 = a59
+val a61 = a60
+val a62 = a61
+val a63 = a62
+val a64 = a63
+val a65 = a64
+val a66 = a65
+val a67 = a66
+val a68 = a67
+val a69 = a68
+val a70 = a69
+val a71 = a70
+val a72 = a71
+val a73 = a72
+val a74 = a73
+val a75 = a74
+val a76 = a75
+val a77 = a76
+val a78 = a77
+val a79 = a78
+val a80 = a79
+val a81 = a80
+val a82 = a81
+val a83 = a82
+val a84 = a83
+val a85 = a84
+val a86 = a85
+val a87 = a86
+val a88 = a87
+val a89 = a88
+val a90 = a89
+val a91 = a90
+val a92 = a91
+val a93 = a92
+val a94 = a93
+val a95 = a94
+val a96 = a95
+val a97 = a96
+val a98 = a97
+val a99 = a98
+val a100 = a99
+val a101 = a100
+val a102 = a101
+val a103 = a102
+val a104 = a103
+val a105 = a104
+val a106 = a105
+val a107 = a106
+val a108 = a107
+val a109 = a108
+val a110 = a109
+val a111 = a110
+val a112 = a111
+val a113 = a112
+val a114 = a113
+val a115 = a114
+val a116 = a115
+val a117 = a116
+val a118 = a117
+val a119 = a118
+val a120 = a119
+val a121 = a120
+val a122 = a121
+val a123 = a122
+val a124 = a123
+val a125 = a124
+val a126 = a125
+val f = () => a126
+//! limits-1.ln:128:9: Type inference nesting limit exceeded
+//---
+val a0 = 1
+val a1 = a0
+val a2 = a1
+val a3 = a2
+val a4 = a3
+val a5 = a4
+val a6 = a5
+val a7 = a6
+val a8 = a7
+val a9 = a8
+val a10 = a9
+val a11 = a10
+val a12 = a11
+val a13 = a12
+val a14 = a13
+val a15 = a14
+val a16 = a15
+val a17 = a16
+val a18 = a17
+val a19 = a18
+val a20 = a19
+val a21 = a20
+val a22 = a21
+val a23 = a22
+val a24 = a23
+val a25 = a24
+val a26 = a25
+val a27 = a26
+val a28 = a27
+val a29 = a28
+val a30 = a29
+val a31 = a30
+val a32 = a31
+val a33 = a32
+val a34 = a33
+val a35 = a34
+val a36 = a35
+val a37 = a36
+val a38 = a37
+val a39 = a38
+val a40 = a39
+val a41 = a40
+val a42 = a41
+val a43 = a42
+val a44 = a43
+val a45 = a44
+val a46 = a45
+val a47 = a46
+val a48 = a47
+val a49 = a48
+val a50 = a49
+val a51 = a50
+val a52 = a51
+val a53 = a52
+val a54 = a53
+val a55 = a54
+val a56 = a55
+val a57 = a56
+val a58 = a57
+val a59 = a58
+val a60 = a59
+val a61 = a60
+val a62 = a61
+val a63 = a62
+val a64 = a63
+val a65 = a64
+val a66 = a65
+val a67 = a66
+val a68 = a67
+val a69 = a68
+val a70 = a69
+val a71 = a70
+val a72 = a71
+val a73 = a72
+val a74 = a73
+val a75 = a74
+val a76 = a75
+val a77 = a76
+val a78 = a77
+val a79 = a78
+val a80 = a79
+val a81 = a80
+val a82 = a81
+val a83 = a82
+val a84 = a83
+val a85 = a84
+val a86 = a85
+val a87 = a86
+val a88 = a87
+val a89 = a88
+val a90 = a89
+val a91 = a90
+val a92 = a91
+val a93 = a92
+val a94 = a93
+val a95 = a94
+val a96 = a95
+val a97 = a96
+val a98 = a97
+val a99 = a98
+val a100 = a99
+val a101 = a100
+val a102 = a101
+val a103 = a102
+val a104 = a103
+val a105 = a104
+val a106 = a105
+val a107 = a106
+val a108 = a107
+val a109 = a108
+val a110 = a109
+val a111 = a110
+val a112 = a111
+val a113 = a112
+val a114 = a113
+val a115 = a114
+val a116 = a115
+val a117 = a116
+val a118 = a117
+val a119 = a118
+val a120 = a119
+val a121 = a120
+val a122 = a121
+val a123 = a122
+val a124 = a123
+val a125 = a124
+val a126 = a125
+val a127 = a126
+val f = () => a127
+//! limits-1.ln:129:9: Type inference nesting limit exceeded
+//---
+val a0 = 1
+val a1 = a0
+val a2 = a1
+val a3 = a2
+val a4 = a3
+val a5 = a4
+val a6 = a5
+val a7 = a6
+val a8 = a7
+val a9 = a8
+val a10 = a9
+val a11 = a10
+val a12 = a11
+val a13 = a12
+val a14 = a13
+val a15 = a14
+val a16 = a15
+val a17 = a16
+val a18 = a17
+val a19 = a18
+val a20 = a19
+val a21 = a20
+val a22 = a21
+val a23 = a22
+val a24 = a23
+val a25 = a24
+val a26 = a25
+val a27 = a26
+val a28 = a27
+val a29 = a28
+val a30 = a29
+val a31 = a30
+val a32 = a31
+val a33 = a32
+val a34 = a33
+val a35 = a34
+val a36 = a35
+val a37 = a36
+val a38 = a37
+val a39 = a38
+val a40 = a39
+val a41 = a40
+val a42 = a41
+val a43 = a42
+val a44 = a43
+val a45 = a44
+val a46 = a45
+val a47 = a46
+val a48 = a47
+val a49 = a48
+val a50 = a49
+val a51 = a50
+val a52 = a51
+val a53 = a52
+val a54 = a53
+val a55 = a54
+val a56 = a55
+val a57 = a56
+val a58 = a57
+val a59 = a58
+val a60 = a59
+val a61 = a60
+val a62 = a61
+val a63 = a62
+val a64 = a63
+val a65 = a64
+val a66 = a65
+val a67 = a66
+val a68 = a67
+val a69 = a68
+val a70 = a69
+val a71 = a70
+val a72 = a71
+val a73 = a72
+val a74 = a73
+val a75 = a74
+val a76 = a75
+val a77 = a76
+val a78 = a77
+val a79 = a78
+val a80 = a79
+val a81 = a80
+val a82 = a81
+val a83 = a82
+val a84 = a83
+val a85 = a84
+val a86 = a85
+val a87 = a86
+val a88 = a87
+val a89 = a88
+val a90 = a89
+val a91 = a90
+val a92 = a91
+val a93 = a92
+val a94 = a93
+val a95 = a94
+val a96 = a95
+val a97 = a96
+val a98 = a97
+val a99 = a98
+val a100 = a99
+val a101 = a100
+val a102 = a101
+val a103 = a102
+val a104 = a103
+val a105 = a104
+val a106 = a105
+val a107 = a106
+val a108 = a107
+val a109 = a108
+val a110 = a109
+val a111 = a110
+val a112 = a111
+val a113 = a112
+val a114 = a113
+val a115 = a114
+val a116 = a115
+val a117 = a116
+val a118 = a117
+val a119 = a118
+val a120 = a119
+val a121 = a120
+val a122 = a121
+val a123 = a122
+val a124 = a123
+val a125 = a124
+val a126 = a125
+val a127 = a126
+val a128 = a127
+val f = () => a128
+//! limits-1.ln:130:9: Type inference nesting limit exceeded
+//---
+val a0 = 1
+val a1 = a0
+val a2 = a1
+val a3 = a2
+val a4 = a3
+val a5 = a4
+val a6 = a5
+val a7 = a6
+val a8 = a7
+val a9 = a8
+val a10 = a9
+val a11 = a10
+val a12 = a11
+val a13 = a12
+val a14 = a13
+val a15 = a14
+val a16 = a15
+val a17 = a16
+val a18 = a17
+val a19 = a18
+val a20 = a19
+val a21 = a20
+val a22 = a21
+val a23 = a22
+val a24 = a23
+val a25 = a24
+val a26 = a25
+val a27 = a26
+val a28 = a27
+val a29 = a28
+val a30 = a29
+val a31 = a30
+val a32 = a31
+val a33 = a32
+val a34 = a33
+val a35 = a34
+val a36 = a35
+val a37 = a36
+val a38 = a37
+val a39 = a38
+val a40 = a39
+val a41 = a40
+val a42 = a41
+val a43 = a42
+val a44 = a43
+val a45 = a44
+val a46 = a45
+val a47 = a46
+val a48 = a47
+val a49 = a48
+val a50 = a49
+val a51 = a50
+val a52 = a51
+val a53 = a52
+val a54 = a53
+val a55 = a54
+val a56 = a55
+val a57 = a56
+val a58 = a57
+val a59 = a58
+val a60 = a59
+val a61 = a60
+val a62 = a61
+val a63 = a62
+val a64 = a63
+val a65 = a64
+val a66 = a65
+val a67 = a66
+val a68 = a67
+val a69 = a68
+val a70 = a69
+val a71 = a70
+val a72 = a71
+val a73 = a72
+val a74 = a73
+val a75 = a74
+val a76 = a75
+val a77 = a76
+val a78 = a77
+val a79 = a78
+val a80 = a79
+val a81 = a80
+val a82 = a81
+val a83 = a82
+val a84 = a83
+val a85 = a84
+val a86 = a85
+val a87 = a86
+val a88 = a87
+val a89 = a88
+val a90 = a89
+val a91 = a90
+val a92 = a91
+val a93 = a92
+val a94 = a93
+val a95 = a94
+val a96 = a95
+val a97 = a96
+val a98 = a97
+val a99 = a98
+val a100 = a99
+val a101 = a100
+val a102 = a101
+val a103 = a102
+val a104 = a103
+val a105 = a104
+val a106 = a105
+val a107 = a106
+val a108 = a107
+val a109 = a108
+val a110 = a109
+val a111 = a110
+val a112 = a111
+val a113 = a112
+val a114 = a113
+val a115 = a114
+val a116 = a115
+val a117 = a116
+val a118 = a117
+val a119 = a118
+val a120 = a119
+val a121 = a120
+val a122 = a121
+val a123 = a122
+val a124 = a123
+val a125 = a124
+val a126 = a125
+val a127 = a126
+val a128 = a127
+val a129 = a128
+val f = () => a129
+//! limits-1.ln:131:9: Type inference nesting limit exceeded
+//---
+val a0 = 1
+val a1 = a0
+val a2 = a1
+val a3 = a2
+val a4 = a3
+val a5 = a4
+val a6 = a5
+val a7 = a6
+val a8 = a7
+val a9 = a8
+val a10 = a9
+val a11 = a10
+val a12 = a11
+val a13 = a12
+val a14 = a13
+val a15 = a14
+val a16 = a15
+val a17 = a16
+val a18 = a17
+val a19 = a18
+val a20 = a19
+val a21 = a20
+val a22 = a21
+val a23 = a22
+val a24 = a23
+val a25 = a24
+val a26 = a25
+val a27 = a26
+val a28 = a27
+val a29 = a28
+val a30 = a29
+val a31 = a30
+val a32 = a31
+val a33 = a32
+val a34 = a33
+val a35 = a34
+val a36 = a35
+val a37 = a36
+val a38 = a37
+val a39 = a38
+val a40 = a39
+val a41 = a40
+val a42 = a41
+val a43 = a42
+val a44 = a43
+val a45 = a44
+val a46 = a45
+val a47 = a46
+val a48 = a47
+val a49 = a48
+val a50 = a49
+val a51 = a50
+val a52 = a51
+val a53 = a52
+val a54 = a53
+val a55 = a54
+val a56 = a55
+val a57 = a56
+val a58 = a57
+val a59 = a58
+val a60 = a59
+val a61 = a60
+val a62 = a61
+val a63 = a62
+val a64 = a63
+val a65 = a64
+val a66 = a65
+val a67 = a66
+val a68 = a67
+val a69 = a68
+val a70 = a69
+val a71 = a70
+val a72 = a71
+val a73 = a72
+val a74 = a73
+val a75 = a74
+val a76 = a75
+val a77 = a76
+val a78 = a77
+val a79 = a78
+val a80 = a79
+val a81 = a80
+val a82 = a81
+val a83 = a82
+val a84 = a83
+val a85 = a84
+val a86 = a85
+val a87 = a86
+val a88 = a87
+val a89 = a88
+val a90 = a89
+val a91 = a90
+val a92 = a91
+val a93 = a92
+val a94 = a93
+val a95 = a94
+val a96 = a95
+val a97 = a96
+val a98 = a97
+val a99 = a98
+val a100 = a99
+val a101 = a100
+val a102 = a101
+val a103 = a102
+val a104 = a103
+val a105 = a104
+val a106 = a105
+val a107 = a106
+val a108 = a107
+val a109 = a108
+val a110 = a109
+val a111 = a110
+val a112 = a111
+val a113 = a112
+val a114 = a113
+val a115 = a114
+val a116 = a115
+val a117 = a116
+val a118 = a117
+val a119 = a118
+val a120 = a119
+val a121 = a120
+val a122 = a121
+val a123 = a122
+val a124 = a123
+val a125 = a124
+val a126 = a125
+val a127 = a126
+val a128 = a127
+val a129 = a128
+val a130 = a129
+val a131 = a130
+val a132 = a131
+val a133 = a132
+val a134 = a133
+val a135 = a134
+val a136 = a135
+val a137 = a136
+val a138 = a137
+val a139 = a138
+val a140 = a139
+val f = () => a140
+//! limits-1.ln:142:9: Type inference nesting limit exceeded
+//---
+record Box<T>(value: T)
+fn f<T>(a: T, n: Int): Any = if n == 0 then a else f(Box(a), n - 1)
+val x: Any = f(1, 3)
+print(x is Box<Int>)
+//! Cannot translate to C: instructions do not cover type arguments that grow without end

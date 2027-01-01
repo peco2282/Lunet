@@ -1,0 +1,23 @@
+// 見本
+val xs = [1, 2, 3]
+print(xs.sum())   //> 6
+print("x")
+//> x
+//---
+print(1)
+print(2)
+print(1 / 0)
+//> 1
+//> 2
+//! Division by zero
+//!   at update.ln:3:9
+//---
+val a: Int = "s"
+//! update.ln:1:14: Value of 'a' must be Int, not String
+//---
+print("//> 3")
+//---
+print("kept")     //> kept
+//---
+//! update.ln:2:9: Unterminated string
+val s = "

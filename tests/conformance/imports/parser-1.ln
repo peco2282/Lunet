@@ -1,0 +1,119 @@
+{ import "a.ln" }
+//! parser-1.ln:1:3: import must come before other statements
+//---
+import a
+//! parser-1.ln:1:8: import needs a file name in quotes
+//---
+import 1
+//! parser-1.ln:1:8: import needs a file name in quotes
+//---
+val a = 1
+import "none.ln"
+//! parser-1.ln:2:1: import must come before other statements
+//---
+import "good.ln"
+print(good(1))
+val g = Good(1)
+print(twice)
+//! parser-1.ln:4:7: Unknown variable: twice
+//---
+import "good.ln"
+fn good(): Int = 1
+//! parser-1.ln: Duplicate declaration name among File and imports: good
+//---
+import "good.ln"
+record Good()
+//! parser-1.ln: Duplicate declaration name among File and imports: Good
+//---
+import "good.ln"
+import "other.ln"
+//! parser-1.ln: Duplicate declaration name among File and imports: good
+//---
+import "bad.ln"
+print(z)
+//! parser-1.ln:2:7: Unknown variable: z
+//! bad.ln:1:9: Unknown variable: b
+//! bad.ln:2:9: Unknown variable: d
+//---
+import "broken.ln"
+//! broken.ln:1:9: Unterminated string
+//---
+import "cycle.ln"
+fn back(): Int = 1
+//---
+import "good.ln" import "cycle.ln"
+//! parser-1.ln:1:18: Expected a new line or ';' before 'import'
+//---
+fn back(): Int = 1
+import "good.ln"
+//! parser-1.ln:2:1: import must come before other statements
+//---
+import "twice.ln"
+//! twice.ln:2:4: Duplicate function name: a
+//---
+import "good.ln/"
+print(good(1))
+//> 2
+//---
+import "space.ln" as s
+val a: s.T = s.b + s.f() + s.R(1).a
+val r: s.R = s.R(1)
+//---
+import "space.ln" as s
+s.g()
+//! parser-1.ln:2:3: 'g' is private in space.ln
+//---
+import "space.ln" as s
+s.x
+//! parser-1.ln:2:3: 's' has no x
+//---
+import "space.ln" as s
+val a: s.X = 1
+//! parser-1.ln:2:10: 's' has no type X
+//---
+import "space.ln" as s
+val a: s.H = 1
+//! parser-1.ln:2:10: 'H' is private in space.ln
+//---
+import "space.ln" as s
+f()
+//! parser-1.ln:2:1: Unknown function: f
+//---
+import "space.ln" as s
+val s = R2(1)
+//! parser-1.ln:2:9: Unknown function: R2
+//---
+import "space.ln"
+print(b + f())
+val a: T = g()
+//! parser-1.ln:3:12: 'g' is private in space.ln
+//---
+import "space.ln"
+val a: H = 1
+//! parser-1.ln:2:8: 'H' is private in space.ln
+//---
+import "space.ln"
+print(h)
+//! parser-1.ln:2:7: 'h' is private in space.ln
+//---
+import "space.ln" as 1
+//! parser-1.ln:1:22: Expected a name
+//---
+import "space.ln" as val
+//! parser-1.ln:1:22: Expected a name
+//---
+import "space.ln" as a; import "good.ln" as a
+//! parser-1.ln:1:45: Duplicate name of an import: a
+//---
+import "space.ln"; import "same.ln"
+print(b)
+//! parser-1.ln:2:7: 'b' is in more than one imported file; import one of them with as
+//---
+import "space.ln"; import "same.ln" as s
+print(b + s.b)
+//> 3
+//---
+import "space.ln" as s
+val s = 1
+print(s)
+//> 1

@@ -1,0 +1,3 @@
+import "shared.ln"
+val more = scaled(3)
+fn deeper(a: Int): Int = scaled(a) + more

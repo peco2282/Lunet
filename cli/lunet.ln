@@ -9,10 +9,12 @@ import "../tools/testing.ln"
 import "../tools/repl.ln"
 import "../tools/format.ln"
 import "../tools/server.ln"
+import "../tools/listing.ln"
 import "../stdlib/io.ln"
 import "../stdlib/files.ln"
 import "../stdlib/system.ln"
 import "../stdlib/text.ln"
+import "../stdlib/std.ln" as std
 
 val version = "0.1.0"
 val usage = [
@@ -27,11 +29,15 @@ val usage = [
     "  --format         lay out the files anew; with --check, only name those that would change",
     "  --compile        build the program with the C compiler first; then it starts later and runs faster",
     "  --native <file>  build an executable instead of running",
+    "  --build <file>   write a .lnc file, which runs without the source and without being checked again",
     "  --portable       with --compile or --native: for any processor of this kind, not just this one",
     "  --emit-c <file>  write the C source instead of running",
     "  --language-server",
     "                   answer an editor over standard input and output (the Language Server Protocol)",
+    "  --list           print the instructions without running",
+    "  --time           report the time to load and to run, on standard error",
     "  --test           run the programs and compare what they print with their //> and //! lines",
+    "  --update         with --test: write what they print into those lines",
     "  --machine <file> with --native or --emit-c: add this machine.c, as lunet itself has it",
     "  --runtime <file> where lunet.c is; otherwise next to this program",
     "  --version        print the version",
@@ -42,9 +48,17 @@ class Options(var output: String, var c: String, var checks: Bool, var tests: Bo
     var machine = ""
     var compiles = false
     var formats = false
+    var updates = false
+    var lists = false
+    var times = false
+    var built = ""
+
+    fn compiled(): Bool = this.words.length > 0 && this.words[0].endsWith(".lnc")
 
     fn leave(): Leave = Leave(this.files, this.programs)
 }
+
+val started = std.millis()
 
 fn stop(message: String) {
     printError("Lunet: " + message)
@@ -66,6 +80,9 @@ fn optionsOf(words: Array<String>): Options {
         else if word == "--format" { options.formats = true }
         else if word == "--compile" { options.compiles = true }
         else if word == "--test" { options.tests = true }
+        else if word == "--update" { options.updates = true }
+        else if word == "--list" { options.lists = true }
+        else if word == "--time" { options.times = true }
         else if word == "--portable" { options.portable = true }
         else if word == "--allow-files" { options.files = true }
         else if word == "--allow-run" { options.programs = true }
@@ -78,9 +95,10 @@ fn optionsOf(words: Array<String>): Options {
         } else if word == "--help" {
             print(usage.join("\n"))
             exit(0)
-        } else if at + 1 < words.length && ["--native", "--emit-c", "--runtime", "--machine"].contains(word) {
+        } else if at + 1 < words.length && ["--build", "--native", "--emit-c", "--runtime", "--machine"].contains(word) {
             at += 1
-            if word == "--native" { options.output = words[at] }
+            if word == "--build" { options.built = words[at] }
+            else if word == "--native" { options.output = words[at] }
             else if word == "--emit-c" { options.c = words[at] }
             else if word == "--machine" { options.machine = words[at] }
             else { options.runtime = words[at] }
@@ -88,17 +106,21 @@ fn optionsOf(words: Array<String>): Options {
         at += 1
     }
     options.words = words.drop(at)
-    val builds = options.output != "" || options.c != ""
-    if options.words.length == 0 && !options.tests && !options.checks && !options.formats && !builds {
+    val builds = options.output != "" || options.c != "" || options.built != ""
+    if options.updates && !options.tests || options.built != "" && !options.built.endsWith(".lnc") { misused() }
+    if options.words.length == 0 && !options.tests && !options.checks && !options.formats && !builds && !options.lists {
         converse(options.leave())
         exit(0)
     }
-    if options.words.length == 0 || !options.tests && !options.words[0].endsWith(".ln") { misused() }
+    if options.words.length == 0 || !options.tests && !options.compiled() && !options.words[0].endsWith(".ln") { misused() }
     if options.formats {
         if options.tests || builds || options.words.any((each) => !each.endsWith(".ln")) { misused() }
         return options
     }
-    if (options.checks || builds) && options.words.length > 1 || options.tests && (options.checks || builds) { misused() }
+    val stays = options.checks || builds || options.lists
+    // .lnc は、実行するだけです
+    if options.compiled() && (stays || options.compiles) { misused() }
+    if stays && options.words.length > 1 || options.tests && stays { misused() }
     return options
 }
 
@@ -156,18 +178,35 @@ fn withExtension(name: String): String {
     return windows() && !parts[parts.length - 1].contains(".") ? name + ".exe" : name
 }
 
+fn instructions(options: Options): Array<String> = match instructionsOf(checked(options.words[0])) {
+    Success(lines) => lines
+    Failure(message) => {
+        stop("Cannot run: " + message)
+        yield [] as Array<String>
+    }
+}
+
+/** プログラムを、残りの引数と一緒に動かします。--time なら、それまでと、動いている間の時間を出します */
+fn timed(options: Options, command: Array<String>): Int {
+    val loaded = std.millis()
+    val code = run(command.concat(options.words.drop(1)))
+    if options.times {
+        val finished = std.millis()
+        printError($"load ${((loaded - started) / 1000.0).format(3)} s, run ${((finished - loaded) / 1000.0).format(3)} s")
+    }
+    return code
+}
+
 /** 命令列を書き出し、この lunet をもう1つ動かして読ませます */
 fn interprets(options: Options): Int {
-    val lines = match instructionsOf(checked(options.words[0]), options.files, options.programs) {
-        Success(lines) => lines
-        Failure(message) => {
-            stop("Cannot run: " + message)
-            yield [] as Array<String>
-        }
+    if options.compiled() {
+        if !fileExists(options.words[0]) { stop("Cannot read file: " + options.words[0]) }
+        return timed(options, instructionCommand(options.words[0], options.leave()))
     }
+    val lines = instructions(options)
     val folder = temporaryDirectory()
     writeLines(folder + "/program", lines)
-    val code = run([programPath(), "--instructions", folder + "/program"].concat(options.words.drop(1)))
+    val code = timed(options, instructionCommand(folder + "/program", options.leave()))
     deleteFile(folder + "/program")
     deleteDirectory(folder)
     return code
@@ -181,7 +220,7 @@ fn runs(options: Options): Int {
     val problem = build(options, c, target)
     var code = 1
     if problem == null {
-        code = run([target].concat(options.words.drop(1)))
+        code = timed(options, [target])
         deleteFile(target)
     }
     deleteDirectory(folder)
@@ -214,7 +253,7 @@ fn formats(options: Options): Bool {
 val options = optionsOf(args())
 if options.formats { exit(formats(options) ? 0 : 1) }
 if options.tests {
-    match testAll(options.words, options.leave(), options.compiles, options.compiles ? runtimePath(options.runtime) : "") {
+    match testAll(options.words, options.leave(), options.compiles, options.updates, options.compiles ? runtimePath(options.runtime) : "") {
         Success(good) => exit(good ? 0 : 1)
         Failure(message) => stop(message)
     }
@@ -224,5 +263,7 @@ if options.output != "" {
     val problem = build(options, wholeC(options), withExtension(options.output))
     if problem != null { stop(problem) }
 }
+if options.built != "" { writeLines(options.built, instructions(options)) }
 if options.checks { checked(options.words[0]) }
-if options.c == "" && options.output == "" && !options.checks { exit(runs(options)) }
+if options.lists { for line in listing(checked(options.words[0])) { print(line) } }
+if options.c == "" && options.output == "" && options.built == "" && !options.checks && !options.lists { exit(runs(options)) }

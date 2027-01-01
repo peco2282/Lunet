@@ -1,0 +1,162 @@
+var s = "abc"
+//---
+var a = [1]
+//---
+record R(xs: Array<Int>)
+val r = R([1])
+//---
+var a = 3
+//---
+var a = [[1]]
+//---
+2 } else { 3 }
+//! hidden-2.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+record P(x: Int)
+//---
+record P(x: Int, y: Int)
+val p: P? = null
+//---
+record P(x: Int, y: Int)
+//---
+print(a + b)
+//! hidden-2.ln:1:7: Unknown variable: a
+//---
+val a = E.A(1)
+//! hidden-2.ln:1:9: Unknown variable: E
+//---
+print(P())
+//! hidden-2.ln:1:7: Unknown function: P
+//---
+record P(x: Int, y: Int = 1)
+//---
+record B<T>(a: Array<T> = [])
+//---
+class C() { fn f(a: Int, b: Int): Int = a + b }
+fn g(): Int = 1
+val c: C? = C()
+//---
+class C(val f: (Int) -> Int)
+val c = C((x) => x)
+//---
+enum E { A(x: Int) }
+//---
+class C() { fn f(a: Int = 1): Int = a }
+//---
+print(B<Int>())
+//! hidden-2.ln:1:7: Unknown variable: B
+//---
+fn Int.f(): Int = this
+//---
+fn Int.f(x: Int): Int = this
+//---
+fn Array<Int>.f(): Int = 1
+//---
+fn Int.f(): Int = 1
+//---
+class A(b: Int) { }
+class B<T>(a: Int) extends A { }
+//---
+fn p<T, U>(f: (T) -> U): Int = 1
+//---
+print(1)
+//> 1
+//---
+var x: Int? = null
+x = 3
+print(x ?: 0)
+print(4 ?: 0)
+//> 3
+//> 4
+//---
+abc
+//! hidden-2.ln:1:1: Unknown variable: abc
+//---
+2 })
+//! hidden-2.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+fn f(g: () -> Int) = g()
+print(f { 1 })
+//> 1
+//---
+val a = 1
+//---
+var a = 1.5
+//---
+fn k() { a = 2 } }
+//! hidden-2.ln:1:10: Unknown variable: a
+//---
+print([1, 2].map { })
+//> [(), ()]
+//---
+var a = [1, 2]
+//---
+val a = [1, 2]
+//---
+var s = "ab"
+//---
+val x: A = 1
+//! hidden-2.ln:1:8: Expected a type, but 'A' is not one
+//---
+typealias A<T> = Array<T>
+//---
+typealias A = Int
+//---
+record A(x: Int)
+//---
+typealias N = Int
+//---
+val a: A = 1
+//! hidden-2.ln:1:8: Expected a type, but 'A' is not one
+//---
+class C(val a: Int) { var n = 1 }
+//---
+class C { val n = 1 }
+val c = C()
+//---
+record P(x: Int) { fn plus(o: P) = x + o.x }
+//---
+record P(x: Int) { fn plus(o: P) = x + o.x }
+var p = P(1)
+//---
+record P(x: Int) { fn compareTo(o: P) = "a" }
+//---
+class C { fn get(i: Int) = i }
+val c = C()
+//---
+class C { fn set(i: Int, v: Int) { } }
+val c = C()
+//---
+fn String.times(n: Int) = this.repeat(n)
+//---
+class A(private val x: Int) { private fn f() = x
+fn same(o: A) = x == o.x && f() == o.f() }
+print(A(1).same(A(1)))
+//> true
+//---
+class A(private var x: Int) { private var y = 1 }
+val a = A(1)
+//---
+val t = [[[1, 2], [3, 4]]]
+val r = 0 ..< 1
+print("abc"[.., 1])
+val u: Array<Int> = t[.., 0, ..]
+val v: Array<Array<Int>> = t[.., 0]
+//! hidden-2.ln:3:12: Several indexes need an array, not String
+//! hidden-2.ln:4:22: Value of 'u' must be Array<Int>, not Array<Array<Int>>
+//---
+val t = [[[1, 2], [3, 4]]]
+val r = 0 ..< 1
+val v: Array<Array<Int>> = t[.., 0]
+//---
+var t = [[[1, 2], [3, 4]]]
+val r = 0 ..< 1
+//---
+var t = [[1]]
+//---
+class Grid(val n: Int) { fn get(i: Int): Int = i * n }
+val g = Grid(2)
+print(g[1])
+//> 2
+//---
+val a = [[1]]

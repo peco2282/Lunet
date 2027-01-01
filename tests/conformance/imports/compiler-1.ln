@@ -1,0 +1,16 @@
+import "shared.ln"
+print(scaled(4))
+print(Pair(1, 2).swap())
+//> 16
+//> Pair(2, 1)
+//---
+import "deep.ln"
+import "shared.ln"
+print(deeper(4))
+print(scaled(1))
+//> 28
+//> 4
+//---
+import "changing.ln"
+print(next())
+//! Imported declarations cannot use a top-level var: count

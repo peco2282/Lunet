@@ -1,0 +1,510 @@
+print($"${[1, 2].map((x) => { return x }).length}")
+//> 2
+//---
+print($"${(1}")
+//! parser-2.ln:1:7: Expected ')'
+//---
+  print($"${1 +\n 2}")
+//! parser-2.ln:1:9: Unexpected character: \
+//---
+while true { val f = () => { }
+ break }
+//---
+when { true -> { }
+ else -> { }; }
+//---
+val a = (collect as Array<Int> { yield 1 }
+ + 1)
+//---
+record r(a: Int) { fn f(): Int = 1 }
+val r = r(1)
+val b = ::r.f
+//---
+val a = true ? 1 : 2
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = [1]
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = (1)
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = -1
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = "".x(1)
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = ""[1]
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = 1 with { x = 1 }
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = Success(1)
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = $"${1}"
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+enum E { A }
+val a = match E.A { A => 1 }
+[3]
+//! parser-2.ln:3:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = (x: Int) => x
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = function<() -> Int> { () => 1 }
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+fun interface F { fn f(): Int }
+val a = F { () => 1 }
+[3]
+//! parser-2.ln:3:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = collect as Array<Int> { }
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+print(1)
+val a = 1
+[3]
+//! parser-2.ln:3:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+fn f(a: Int): Int = a
+[3]
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+record R(a: Int)
+val a = R(1)
+[3]
+//! parser-2.ln:3:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+class C(a: Int) { fn f(b: Int): Int = b
+[3] }
+//! parser-2.ln:2:1: Expected 'fn'
+//---
+enum E { A(x: Int) }
+val a = 1
+[3]
+//! parser-2.ln:3:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+match Success(1) { Success(v) => print(v)
+[3] }
+//! parser-2.ln:2:1: Expected a case name
+//---
+if true { val a = 1
+[3] }
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+record R(a: Int)
+val a = R(a = 1)
+//---
+enum E { A(x: Int) }
+val a = E.A(x = 1)
+//---
+val a = "".x(y = 1)
+//! parser-2.ln:1:14: Named arguments work only when calling a function by name
+//---
+val f = (x: Int) => x
+val a = f(x = 1)
+val b = f?(x = 1)
+//! parser-2.ln:2:11: Named arguments work only when calling a function by name
+//! parser-2.ln:3:12: Named arguments work only when calling a function by name
+//---
+print((() => { val a = 1
+[3] }))
+//> <function>
+//---
+fn f(): Int { val = 1 }
+return 1
+//! parser-2.ln:1:19: Expected a name
+//! parser-2.ln:2:1: return is only allowed inside a function
+//---
+while true { val = 1 }
+break
+//! parser-2.ln:1:18: Expected a name
+//! parser-2.ln:2:1: break is only allowed inside a loop
+//---
+val f = () => { return 1 }
+return 2
+//! parser-2.ln:2:1: return is only allowed inside a function
+//---
+while true { val f = () => { return 1 }; break }
+break
+//! parser-2.ln:2:1: break is only allowed inside a loop
+//---
+fn f() { return; }
+fn g() { match Success(1) { Success => return, Failure => return } }
+//---
+fn f() { return
+//! parser-2.ln:3:1: Missing '}'
+//---
+enum E { A }
+val e = E.A
+match e as E { A => print(1) }
+//! parser-2.ln:3:9: Expected '{'
+//---
+enum E { A }
+match E.A { A => fn f(): Int = 1 }
+//! parser-2.ln:2:18: Functions and types can only be declared at the top level
+//---
+val a = 1
+a as Int
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = 1
+a as Int = 2
+//! parser-2.ln:2:1: This cannot be assigned to
+//---
+val a = 1
+a.x
+//! parser-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+enum E { A }
+val a = match E.A { A => 1
++ 2 }
+//---
+for i in [1] { }
+break
+//! parser-2.ln:2:1: break is only allowed inside a loop
+//---
+do { break } while true
+break
+//! parser-2.ln:2:1: break is only allowed inside a loop
+//---
+while true { }
+break
+//! parser-2.ln:2:1: break is only allowed inside a loop
+//---
+print($"${1 is Int ? 2 : 3}")
+//> 2
+//---
+record P<A, B>(a: A, b: B)
+fn f<T: P<Int, Int>, U: (Int, Int) -> Int, V>(a: T): T = a
+//---
+val a = (val)
+val b = 1
+[3]
+//! parser-2.ln:1:10: Expected a value
+//! parser-2.ln:3:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+zz yy
+print(yy)
+//! parser-2.ln:1:1: Unknown variable: zz
+//! parser-2.ln:2:7: Unknown variable: yy
+//---
+fn (a: Int): Int = 1
+fn (b: Int): Int = 2
+//! parser-2.ln:1:4: Expected a name
+//! parser-2.ln:2:4: Expected a name
+//---
+val a = 1
+val b = a.x <Int>(1)
+//! parser-2.ln:2:14: Unknown variable: Int
+//---
+val a = 1
+val b = a.x
+<Int>(1)
+//! parser-2.ln:3:1: Expected a statement
+//---
+val a = 1 with { x = 1
++ 2 }
+//! parser-2.ln:1:11: with needs a record value
+//---
+val a = Success(1
++ 2)
+//---
+fn f(a: Int = 1
++ 2): Int = a
+//---
+val a = function<(Int) -> Int> { (x) => x
++ 2 }
+//---
+val a = (1
+val b = 2
+print(b)
+//! parser-2.ln:2:1: Expected ')'
+//---
+fn f(): Int { val a = ( }
+fn g(): Int { return zz }
+print(yy)
+//! parser-2.ln:1:25: Expected a value
+//! parser-2.ln:2:22: Unknown variable: zz
+//! parser-2.ln:3:7: Unknown variable: yy
+//---
+val a = [1, }
+val b = ]
+print(c)
+//! parser-2.ln:1:13: Expected a value
+//! parser-2.ln:2:9: Expected a value
+//! parser-2.ln:3:7: Unknown variable: c
+//---
+val a = zz
+print(a)
+val b = a
+print(b)
+print(zz)
+//! parser-2.ln:1:9: Unknown variable: zz
+//! parser-2.ln:5:7: Unknown variable: zz
+//---
+print(1))
+else
+print(q)
+//! parser-2.ln:1:9: Expected a new line or ';' before ')'
+//! parser-2.ln:3:7: Unknown variable: q
+//---
+print($"${1)
+//! parser-2.ln:1:7: Unterminated string
+//---
+print($"${1
+//! parser-2.ln:1:7: Unterminated string
+//---
+print($"${"a")
+//! parser-2.ln:1:7: Unterminated string
+//---
+fn f(): Result<Bool, Int> = Success(true)
+fn g(): Result<Bool, Int> { if f()? { return f() }; while f()? { break }; for x in [f()?] { }; return f() }
+//---
+class C { var x = [1] }
+//! parser-2.ln:1:15: Write the type of 'x'
+//---
+a: for i in [1] { b: while true { do { continue a } while true; break a; break b; break } }
+//---
+a: while true { break c }
+//! parser-2.ln:1:23: No loop around has the label c
+//---
+a: val x = 1
+//! parser-2.ln:1:1: Unknown variable: a
+//---
+while true { break
+a }
+//! parser-2.ln:2:1: Unknown variable: a
+//---
+tailrec fn f(n: Int, m: Int): Int = n == 0 ? m : f(m = n, n = n - 1)
+print(f(1, 2))
+//> 1
+//---
+tailrec fn f(n: Int) = f(n)
+//! parser-2.ln:1:1: Write the result type of a tailrec function
+//---
+tailrec fn Int.f(): Int = this.f()
+//! parser-2.ln:1:1: tailrec is for functions that are no extensions
+//---
+tailrec fn f(n: Int): Int = f()
+//! parser-2.ln:1:29: A tailrec call gives every parameter one argument
+//---
+tailrec fn f(n: Int): Int = f(1, 2)
+//! parser-2.ln:1:29: A tailrec call gives every parameter one argument
+//---
+tailrec fn f(n: Int): Int = f(n = 1, n = 2)
+//! parser-2.ln:1:29: A tailrec call gives every parameter one argument
+//---
+tailrec fn f(n: Int): Int = f(m = 1)
+//! parser-2.ln:1:29: A tailrec call gives every parameter one argument
+//---
+tailrec fn f(n: Int): Int = f(f(n))
+//! parser-2.ln:1:31: This call of 'f' is not the last step, so tailrec does not work
+//---
+tailrec fn f(n: Int): Bool = n > 1 || f(n + 1)
+//---
+tailrec fn f(n: Int): Bool = n > 1 && f(n + 1)
+//---
+tailrec fn f(n: Int) { if n > 1 { f(n - 1) } else { for i in [1] { f(i) } } }
+//! parser-2.ln:1:68: This call of 'f' is not the last step, so tailrec does not work
+//---
+tailrec fn f(n: Int) { if n > 1 { f(n - 1) } else { for i in [1] { return f(i) } } }
+//---
+tailrec fn f(n: Int): Int { match Success(1) { Success(a) => { return f(a) } Failure => { return 1 } } }
+//! parser-2.ln:1:78: Expected a new line or ';' before 'Failure'
+//---
+{ tailrec fn f(n: Int): Int = f(n) }
+//! parser-2.ln:1:3: Functions and types can only be declared at the top level
+//---
+tailrec val a = 1
+//! parser-2.ln:1:1: Unknown variable: tailrec
+//---
+{ private val a = 1 }
+//! parser-2.ln:1:3: private is for the declarations of a file and the members of a type
+//---
+private val a = 1
+print(a)
+private fn f() = a
+private record R(private a: Int) { private fn g() = a }
+private typealias T = Int
+val b: T = f()
+//> 1
+//---
+private class C { private val a = 1; private fn f() = a }
+//---
+private
+//! parser-2.ln:1:1: Unknown variable: private
+//---
+val a = "
+//! parser-2.ln:1:9: Unterminated string
+//---
+record A() record B()
+//! parser-2.ln:1:12: Expected a new line or ';' before 'record'
+//---
+val a = 1 // x
+val b = /* y */ 2
+//---
+val a = ((((((((((((((((((((((((1))))))))))))))))))))))))
+//---
+val a = ------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-2.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-2.ln:2:13: Unknown variable: Array
+//! parser-2.ln:3:58: Code is nested too deeply
+//---
+val a = (((((((((((((((((((((((((1)))))))))))))))))))))))))
+//---
+val a = -------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-2.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-2.ln:2:13: Unknown variable: Array
+//! parser-2.ln:3:58: Code is nested too deeply
+//---
+val a = ((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))
+//---
+val a = --------------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-2.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-2.ln:2:13: Unknown variable: Array
+//! parser-2.ln:3:58: Code is nested too deeply
+//---
+val a = (((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))
+//---
+val a = ---------------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-2.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-2.ln:2:13: Unknown variable: Array
+//! parser-2.ln:3:58: Code is nested too deeply
+//---
+val a = ((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))
+//---
+val a = ----------------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-2.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-2.ln:2:13: Unknown variable: Array
+//! parser-2.ln:3:58: Code is nested too deeply
+//---
+val a = ((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))
+//---
+val a = ------------------------------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-2.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-2.ln:2:13: Unknown variable: Array
+//! parser-2.ln:3:58: Code is nested too deeply
+//---
+val a = (((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))
+//! parser-2.ln:1:58: Code is nested too deeply
+//---
+val a = -------------------------------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-2.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
+//---
+val a = 1
+val b = a.x<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array
+val c = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+//! parser-2.ln:2:13: Unknown variable: Array
+//! parser-2.ln:3:58: Code is nested too deeply
+//---
+val a = ((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))
+//! parser-2.ln:1:58: Code is nested too deeply
+//---
+val a = --------------------------------------------------1
+//---
+{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//---
+val a: Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Array<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+//---
+val a = 1.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x
+//! parser-2.ln:1:11: Int has no member 'x'
+//---
+if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { } else if true { }
