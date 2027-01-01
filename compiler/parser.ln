@@ -139,6 +139,14 @@ fn rename(type: Node, kept: Array<Node>, copies: Array<Node>) {
     for group in type.groups { for child in group.nodes { rename(child, kept, copies) } }
 }
 
+/** node の中で、declaration を使っているか */
+fn refers(node: Node, declaration: Node): Bool =
+    node.target == declaration || node.groups.any((group) => group.nodes.any((child) => refers(child, declaration)))
+
+/** ここで文が終わるか */
+fn ends(next: Token): Bool =
+    next.kind == TokenKind.End || next.newline || next.reads("}") || next.reads(";") || next.reads(",")
+
 fn notStatement(): String = "Expected a statement (a value on its own is not one; use print or val)"
 
 /** match のケースが、名前ではなく値か */
@@ -192,7 +200,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         // `fn Int.twice()` の中で `this` が表すもの
         var receiver: Node?,
         // このファイルが名前を使っていれば、どのファイルでも使えるプレリュード
-        var prelude: Parser? = null) {
+        var prelude: Parser? = null,
+        // ブロックの前の値を読み始めたときの、開いている括弧の数。そこでの `{` は、ラムダではなくブロックの始まりです
+        var head: Int = -1) {
 
     // ---- ファイル ----
 
@@ -349,7 +359,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             if i == 0 || i + 1 == this.tokens.length { continue }
             val before = this.tokens[i - 1]
             val after = this.tokens[i + 1]
-            if (before.reads(".") || before.reads("?.")) && (after.reads("(") || after.reads("<")) &&
+            if (before.reads(".") || before.reads("?.")) && (after.reads("(") || after.reads("<") || after.reads("{")) &&
                 members.contains(token.text) { return true }
         }
         return false
@@ -380,6 +390,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.inFunction = false
         this.plain = null
         this.ready = null
+        this.head = -1
         this.more = []
         this.defaults = []
         this.loops = 0
@@ -554,7 +565,13 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         val opens = if start.kind == TokenKind.Symbol then start.text == "[" || start.text == "(" else start.kind != TokenKind.End
         if !opens { return fail(start, "Expected a statement") }
         val target = this.postfix(true)?
-        val operator = this.peek()
+        var operator = this.peek()
+        if (operator.reads("+") || operator.reads("-")) && this.next(1).reads(operator.text) && !this.next(1).space && ends(this.next(2)) {
+            // `i++` は `i += 1` です
+            this.advance()
+            this.ready = node(Kind.IntLiteral, operator).valued("1")
+            operator = Token(TokenKind.Symbol, operator.text + "=", operator.line, operator.column, false, false)
+        }
         if operator.kind != TokenKind.Symbol || !assignments.contains(operator.text) {
             if this.plain != null { return this.continued(start, target) }
             if isCall(target.kind) || target.kind == Kind.TryExpression || (target.kind == Kind.Member && target.called) {
@@ -736,13 +753,13 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             this.expect("=")?
             val variable = node(Kind.VariableDeclaration, name).named(name.text)
             statement.kind = Kind.IfValStatement
-            statement.add(Role.Value, this.expression()?).add(Role.Variable, variable)
+            statement.add(Role.Value, this.beforeBlock()?).add(Role.Variable, variable)
             this.openScope()
             this.declare(name, variable)?
             statement.add(Role.Body, this.block()?)
             this.closeScope()
         } else {
-            val condition = this.expression()?
+            val condition = this.beforeBlock()?
             if this.plain != null && this.at("then") {
                 val value = this.ifValue(start, condition)?
                 this.nesting -= 1
@@ -817,6 +834,23 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
 
     /** match で調べる値。後ろの `as` は、型の変換ではなく結果の型です */
     fn subject(): Result<Node, SourceError> {
+        val outer = this.head
+        this.head = this.parentheses
+        val subject = this.matched()?
+        this.head = outer
+        return Success(subject)
+    }
+
+    /** 後ろにブロックが続く値。最後の呼び出しの後ろの `{` は、ラムダではありません */
+    fn beforeBlock(): Result<Node, SourceError> {
+        val outer = this.head
+        this.head = this.parentheses
+        val value = this.expression()?
+        this.head = outer
+        return Success(value)
+    }
+
+    fn matched(): Result<Node, SourceError> {
         if this.at("-") || this.at("!") { return this.binary(1) }
         val subject = this.postfix(false)?
         if this.at("{") || this.at("as") { return Success(subject) }
@@ -837,7 +871,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         var bodies: Array<Node> = []
         var otherwise: Node? = null
         val outer = this.parentheses
+        val outerHead = this.head
         this.parentheses = 0
+        this.head = -1
         while !this.accept("}") {
             val start = this.peek()
             val last = start.reads("else")
@@ -868,6 +904,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             if !this.accept(",") { this.endStatement()? }
         }
         this.parentheses = outer
+        this.head = outerHead
         if otherwise == null && bodies.length == 2 && truth(conditions[0]) * truth(conditions[1]) < 0 {
             otherwise = bodies[1]
             bodies = bodies[0 ..< 1]
@@ -915,7 +952,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     }
 
     fn whileStatement(): Result<Node, SourceError> {
-        val statement = node(Kind.WhileStatement, this.advance()).add(Role.Condition, this.expression()?)
+        val statement = node(Kind.WhileStatement, this.advance()).add(Role.Condition, this.beforeBlock()?)
         this.loops += 1
         statement.add(Role.Body, this.block()?)
         this.loops -= 1
@@ -937,6 +974,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         val keyword = this.advance()
         // `for (x in xs)` とも書けます
         val enclosed = this.at("(") && this.next(2).reads("in")
+        val outerHead = this.head
+        this.head = this.parentheses
         if enclosed {
             this.advance()
             this.parentheses += 1
@@ -964,6 +1003,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             this.parentheses -= 1
             this.expect(")")?
         }
+        this.head = outerHead
         this.openScope()
         if index != null { this.declare(first, index)? }
         var parts: Array<Node> = []
@@ -989,18 +1029,27 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.enter()?
         val block = node(Kind.Block, this.peek())
         this.expect("{")?
+        this.statements(block)?
+        this.nesting -= 1
+        return Success(block)
+    }
+
+    /** ブロックの `{` より後 */
+    fn statements(block: Node): Result<Bool, SourceError> {
         this.openScope()
         val outer = this.parentheses
+        val outerHead = this.head
         this.parentheses = 0
+        this.head = -1
         while !this.accept("}") {
             if this.peek().kind == TokenKind.End { return fail(this.peek(), "Missing '}'") }
             this.put(block, this.statement(false)?)
             this.endStatement()?
         }
         this.parentheses = outer
+        this.head = outerHead
         this.closeScope()
-        this.nesting -= 1
-        return Success(block)
+        return Success(true)
     }
 
     // ---- 宣言 ----
@@ -1537,6 +1586,10 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     fn member(receiver: Node, safe: Bool): Result<Node, SourceError> {
         val name = this.advance()
         if name.kind != TokenKind.Name { return fail(name, "Expected a member name") }
+        return this.memberNamed(receiver, name, safe)
+    }
+
+    fn memberNamed(receiver: Node, name: Token, safe: Bool): Result<Node, SourceError> {
         val member = node(Kind.Member, name).named(name.text).add(Role.Receiver, receiver)
         member.safe = safe
         if this.at("<") && !this.peek().space {
@@ -1556,7 +1609,69 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             member.called = true
             this.arguments(member, true)?
         }
+        if this.lambdaFollows() {
+            member.called = true
+            member.add(Role.Arguments, this.trailingLambda()?)
+        }
         return Success(member)
+    }
+
+    /** ここの `{` が、`xs.map { it * 2 }` のような、前の呼び出しに渡すラムダの始まりか */
+    fn lambdaFollows(): Bool = this.at("{") && !this.peek().newline && this.parentheses != this.head
+
+    /** `{ it * 2 }`、`{ x => x * 2 }`、`{ a, b => a + b }`。値の前に文を書けます */
+    fn trailingLambda(): Result<Node, SourceError> {
+        val brace = this.advance()
+        val lambda = node(Kind.FunctionLambdaExpression, brace)
+        if this.at("(") && this.startsLambda() {
+            this.parentheses += 1
+            lambda.add(Role.Implementation, this.lambdaBody()?)
+            this.parentheses -= 1
+            this.expect("}")?
+            return Success(lambda)
+        }
+        val body = node(Kind.LambdaBody, brace)
+        this.openScope()
+        var after = 0
+        while this.next(after).kind == TokenKind.Name && this.next(after + 1).reads(",") { after += 2 }
+        val implied = node(Kind.Parameter, brace).named("it")
+        val named = this.next(after).kind == TokenKind.Name && this.next(after + 1).reads("=>")
+        if named {
+            do {
+                val name = this.name()?
+                val parameter = node(Kind.Parameter, name).named(name.text)
+                this.declare(name, parameter)?
+                body.add(Role.Params, parameter)
+            } while this.accept(",")
+            this.expect("=>")?
+        } else {
+            this.scopes[this.scopes.length - 1].put("it", implied)
+            body.add(Role.Params, implied)
+        }
+        val outerFunction = this.inFunction
+        val outerLoops = this.loops
+        val outerPlain = this.plain
+        this.inFunction = true
+        this.loops = 0
+        this.plain = []
+        val block = node(Kind.Block, brace)
+        this.statements(block)?
+        val statements = block.children(Role.Statements)
+        if statements.length == 1 && (statements[0].kind == Kind.ValueStatement || statements[0].kind == Kind.ExpressionStatement) {
+            this.plain = (this.plain ?: []).filter((each) => each != statements[0])
+            body.addAll(Role.ExpressionBody, statements[0].children(Role.Value))
+        } else {
+            if (this.plain ?: []).length > 0 { this.gives(block, Kind.ReturnStatement) }
+            this.settled()?
+            body.add(Role.Body, block)
+        }
+        this.plain = outerPlain
+        this.inFunction = outerFunction
+        this.loops = outerLoops
+        this.closeScope()
+        // 引数を使わなければ、引数のない関数にもなれます
+        if !named && !refers(body, implied) { body.operator = "it" }
+        return Success(lambda.add(Role.Implementation, body))
     }
 
     /** `(a, b = 1)`。名前付き引数は、関数を名前で呼ぶときだけ使えます */
@@ -1668,7 +1783,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         }
         if word == "if" {
             this.advance()
-            if !this.at("val") { return this.ifValue(token, this.expression()?) }
+            if !this.at("val") { return this.ifValue(token, this.beforeBlock()?) }
             this.position -= 1
             val outer = this.plain
             this.plain = []
@@ -1699,15 +1814,24 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         var i = this.scopes.length
         while i > 0 {
             i -= 1
+            // ファイルの変数より、フィールドが先です
+            if i == 0 && this.hasField(name) { return null }
             val declaration = this.scopes[i].find(name)
             if declaration != null { return declaration }
         }
         return null
     }
 
+    /** `this.` を省いて書けるフィールドか */
+    fn hasField(name: String): Bool {
+        val owner = this.owner
+        return this.receiver == null && owner != null && owner.children(Role.Fields).any((field) => field.name == name)
+    }
+
     fn named(token: Token): Result<Node, SourceError> {
         val variable = this.variableNamed(token.text)
         if variable != null { return Success(node(Kind.VariableReference, token).to(variable)) }
+        if this.hasField(token.text) && !(this.at("(") && this.functions.has(token.text)) { return this.memberNamed(this.thisExpression(token)?, token, false) }
         if this.types.has(token.text) { return this.typeValue(token) }
         val function = this.functions.find(token.text)
         if function != null {
@@ -1716,10 +1840,14 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 this.typeArguments(call)?
                 call.kind = Kind.GenericFunctionCall
             }
-            if !this.at("(") { return fail(token, "Call '" + token.text + "' with (), or refer to it with ::") }
-            this.arguments(call, true)?
+            val lambda = this.lambdaFollows()
+            if !this.at("(") && !lambda { return fail(token, "Call '" + token.text + "' with (), or refer to it with ::") }
+            if !lambda { this.arguments(call, true)? }
+            if this.lambdaFollows() { call.add(Role.Arguments, this.trailingLambda()?) }
             return Success(call)
         }
+        // 型や拡張関数の中では、`this` のメンバーのほかにありません
+        if this.owner != null || this.receiver != null { return this.memberNamed(this.thisExpression(token)?, token, false) }
         return fail(token, (this.at("(") ? "Unknown function: " : "Unknown variable: ") + token.text)
     }
 
@@ -1954,7 +2082,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         var branches: Array<Node> = []
         this.expect("{")?
         val outer = this.parentheses
+        val outerHead = this.head
         this.parentheses = 0
+        this.head = -1
         while !this.accept("}") {
             if this.at("else") {
                 this.advance()
@@ -1963,6 +2093,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 if !this.accept(",") { this.accept(";") }
                 this.expect("}")?
                 this.parentheses = outer
+                this.head = outerHead
                 for branch in branches.reversed() { result = branch.add(Role.FalseValue, result) }
                 return Success(result)
             }
@@ -1995,6 +2126,14 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 val value = this.embedded(fromCodes(raw, i + 2, end), token)?
                 result.add(Role.Parts, nodeAt(Kind.TemplateExpression, 0, 0).add(Role.Expression, value))
                 i = end + 1
+            } else if c == '$' && i + 1 < raw.length && isNameStart(raw[i + 1]) {
+                if text.length > 0 { result.add(Role.Parts, templateText(text)) }
+                text = []
+                var end = i + 1
+                while end < raw.length && isNamePart(raw[end]) { end += 1 }
+                result.add(Role.Parts, nodeAt(Kind.TemplateExpression, 0, 0)
+                    .add(Role.Expression, this.embedded(fromCodes(raw, i + 1, end), token)?))
+                i = end
             } else {
                 text = text.append(c)
                 i += 1

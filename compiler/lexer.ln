@@ -19,6 +19,54 @@ val pairs = ["?.", "?:", "=>", "->", "|>", "::", "..", "==", "!=", "<=", ">=", "
 val escapes = codes("ntr\"\\$")
 val escaped = codes("\n\t\r\"\\$")
 
+/** 行の初めの空白の数 */
+fn indentation(line: String): Int {
+    val all = codes(line)
+    var at = 0
+    while at < all.length && (all[at] == ' ' || all[at] == '\t') { at += 1 }
+    return at
+}
+
+/** `"""` で囲んだ文字列から、どの行にもある字下げと、`"""` だけの行を除いたもの */
+fn dedented(raw: String): String {
+    val lines = raw.split("\r\n").join("\n").split("\n")
+    if lines.length == 1 { return raw }
+    val blank = lines.map((line) => indentation(line) == line.length())
+    val first = if blank[0] then 1 else 0
+    val last = lines.length - 1
+    var shared = raw.length()
+    for i in 1 .. last {
+        if (!blank[i] || i == last) && indentation(lines[i]) < shared { shared = indentation(lines[i]) }
+    }
+    var result: Array<String> = []
+    for i in first ..< (if blank[last] then last else lines.length) {
+        val from = if i == 0 then 0 else if shared < lines[i].length() then shared else lines[i].length()
+        result = result.append(lines[i][from ..< lines[i].length()])
+    }
+    return result.join("\n")
+}
+
+fn isHexDigit(c: Int): Bool = isDigitCode(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+
+/** `0xFF` や `0b101` の値。数でないか、Int に入らなければ -1 */
+fn wholeNumber(all: Array<Int>): Int {
+    val hex = all[1] == 'x' || all[1] == 'X'
+    val base = if hex then 16 else 2
+    var result = 0
+    for i in 2 ..< all.length {
+        val c = all[i]
+        if c == '_' {
+            if i == 2 || i + 1 == all.length || all[i - 1] == '_' { return -1 }
+            continue
+        }
+        if !(if hex then isHexDigit(c) else c == '0' || c == '1') { return -1 }
+        val digit = if isDigitCode(c) then c - '0' else if c >= 'a' then c - 'a' + 10 else c - 'A' + 10
+        if result > (2147483647 - digit) / base { return -1 }
+        result = result * base + digit
+    }
+    return if all.length == 2 then -1 else result
+}
+
 fn tokenize(source: String): Result<Array<Token>, SourceError> {
     val all = codes(source)
     if all.length + all.count((c) => c > 65535) > 1_000_000 {
@@ -133,6 +181,12 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
             this.skipName()
             return Success(Token(TokenKind.Name, this.text(start, this.at), line, column, newline, space))
         }
+        if c == '0' && ['x', 'X', 'b', 'B'].contains(this.peek(1)) {
+            this.skipName()
+            val value = wholeNumber(this.codes[start ..< this.at])
+            if value < 0 { return Failure(SourceError(line, column, "Invalid number: " + this.text(start, this.at))) }
+            return Success(Token(TokenKind.Int, value.toString(), line, column, newline, space))
+        }
         if isDigitCode(c) {
             val double = this.number()
             val text = this.text(start, this.at)
@@ -140,6 +194,25 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
                 return Failure(SourceError(line, column, "Invalid number: " + text))
             }
             return Success(Token(double ? TokenKind.Double : TokenKind.Int, text.split("_").join(""), line, column, newline, space))
+        }
+        if this.tripled(0) || (c == '$' && this.tripled(1)) {
+            this.at += if c == '$' then 4 else 3
+            val text = dedented(this.lines(line, column, c == '$')?)
+            this.at += 3
+            if c == '$' { return Success(Token(TokenKind.Template, text, line, column, newline, space)) }
+            val all = codes(text)
+            var value: Array<Int> = []
+            var i = 0
+            while i < all.length {
+                if all[i] == '\\' {
+                    i += 1
+                    val code = if i < all.length then unescape(all[i]) else -1
+                    if code < 0 { return Failure(SourceError(line, column, "Unknown escape in string")) }
+                    value = value.append(code)
+                } else { value = value.append(all[i]) }
+                i += 1
+            }
+            return Success(Token(TokenKind.String, fromCodes(value, 0, value.length), line, column, newline, space))
         }
         if c == '"' {
             this.at += 1
@@ -269,6 +342,35 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
             }
         }
         return Success(this.text(start, this.at - 1))
+    }
+
+    fn tripled(offset: Int): Bool = this.peek(offset) == '"' && this.peek(offset + 1) == '"' && this.peek(offset + 2) == '"'
+
+    /** `"""` の次から、終わりの `"""` の手前まで。元の文字のまま返します */
+    fn lines(line: Int, column: Int, template: Bool): Result<String, SourceError> {
+        val start = this.at
+        var braces = 0
+        var quoted = false
+        while braces > 0 || !this.tripled(0) {
+            if this.ended() { return this.unterminated(line, column) }
+            val c = this.advance()
+            if c == '\\' && this.peek(0) != '\n' && !this.ended() {
+                this.advance()
+            } else if template {
+                if braces > 0 && c == '"' { quoted = !quoted }
+                else if quoted { continue }
+                else if c == '$' && this.peek(0) == '{' {
+                    braces += 1
+                    this.at += 1
+                } else if braces > 0 && c == '{' { braces += 1 }
+                else if braces > 0 && c == '}' { braces -= 1 }
+                else if braces > 0 && c == '\'' {
+                    val end = characterEnd(this.codes, this.at - 1)
+                    while this.at < end { this.advance() }
+                }
+            }
+        }
+        return Success(this.text(start, this.at))
     }
 
     fn unterminated(line: Int, column: Int): Result<String, SourceError> =

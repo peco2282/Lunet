@@ -1,0 +1,99 @@
+// 後ろのラムダ、it、this の省略、数と文字列の書き方
+val xs = [1, 2, 3]
+print(xs.map { it * 2 })
+print(xs.map { x => x + 1 }.filter { it > 2 })
+print(xs.fold(0) { a, b => a + b })
+xs.forEach { print(it) }
+var total = 0
+xs.forEach { total += it }
+print(total)
+xs.mapIndexed { i, x =>
+  val y = i * x
+  y + 1
+}.forEach { print(it) }
+print(xs.map { if it > 1 { "big" } else { "small" } })
+fn twice(f: () -> Int): Int = f() + f()
+print(twice { 21 })
+fn apply(x: Int, f: (Int) -> Int): Int = f(x)
+print(apply(3) { it ** 2 })
+if (xs.any { it > 2 }) { print("yes") }
+for (x in xs.map { it * 10 }) { print(x) }
+val n = 0xFF + 0b101 - 0x1_0
+print(n)
+var i = 0
+i++
+i++
+i--
+print(i)
+val a = [5]
+val name = "Ann"
+print($"Hi $name! ${i + 1} $i$n \$name $5 a$")
+val text = """
+    one "two"
+      three\t|
+    four
+    """
+print(text.split("\n"))
+print(text.length())
+val many = $"""
+  $name
+   and ${xs.map { it + 1 }}
+  """
+print(many.split("\n"))
+print("""a"b""")
+print("""
+  last""")
+class Counter(var count: Int = 0, val step: Int = 1) {
+  fn add() { count += step }
+  fn both(): Int { add()
+    add()
+    count++
+    return count }
+}
+val count = 100
+print(Counter().both())
+print(count)
+record P(x: Int, y: Int) { fn sum() = x + y }
+print(P(1, 2).sum())
+fn P.area() = x * y
+print(P(3, 4).area())
+fn String.shout() = uppercase() + "!"
+print("hey".shout())
+abstract class Base(val id: Int) { fn tag() = $"#$id" }
+class Child(val n: Int) extends Base { fn show() = tag() + $"$id:$n" }
+print(Child(7, 8).show())
+fn codes(x: Int) = x + 1
+class Code(val codes: Int) { fn get() = codes(codes) }
+print(Code(4).get())
+//> [2, 4, 6]
+//> [3, 4]
+//> 6
+//> 1
+//> 2
+//> 3
+//> 6
+//> 1
+//> 3
+//> 7
+//> [small, big, big]
+//> 42
+//> 9
+//> yes
+//> 10
+//> 20
+//> 30
+//> 244
+//> 1
+//> Hi Ann! 2 1244 $name $5 a$
+//> [one "two",   three	|, four]
+//> 24
+//> [Ann,  and [2, 3, 4]]
+//> a"b
+//> last
+//> 3
+//> 100
+//> 3
+//> 12
+//> HEY!
+//> #77:8
+//> 5

@@ -254,3 +254,81 @@ print([1][0] ?: 0)
 //! mistakes-2.ln:5:19: The value before ?: is never null
 //! mistakes-2.ln:6:15: The value before ?: is never null
 //! mistakes-2.ln:7:14: The value before ?: is never null
+//---
+print(0xZZ)
+
+//! mistakes-2.ln:1:7: Invalid number: 0xZZ
+//---
+print(0xFFFFFFFF)
+//! mistakes-2.ln:1:7: Invalid number: 0xFFFFFFFF
+//---
+print(0b102)
+//! mistakes-2.ln:1:7: Invalid number: 0b102
+//---
+print(0x)
+//! mistakes-2.ln:1:7: Invalid number: 0x
+//---
+val s = """
+ abc
+//! mistakes-2.ln:1:9: Unterminated string
+//---
+print($"""a ${1""")
+//! mistakes-2.ln:1:7: Unterminated string
+//---
+print("""\q""")
+//! mistakes-2.ln:1:7: Unknown escape in string
+//---
+print([1].map { it + "a" })
+//! mistakes-2.ln:1:17: Left side of + must be String, not Int
+//---
+print([1].map { a, b => a })
+//! mistakes-2.ln:1:15: Wrong parameter count for this function type
+//---
+print([1].map { val y = it })
+//> [()]
+//---
+print([1].map { it
+ 2 })
+//! mistakes-2.ln:1:17: Expected a statement (a value on its own is not one; use print or val)
+//---
+fn f(g: () -> Int) = g()
+print(f { it })
+print(f { 1 })
+//! mistakes-2.ln:2:9: Wrong parameter count for this function type
+//---
+print($"$nothing")
+//! mistakes-2.ln:1:7: Unknown variable: nothing
+//---
+val a = 1
+a++
+//! mistakes-2.ln:2:1: Cannot assign to 'a'; declare it with var
+//---
+var a = 1
+a++ + 1
+//! mistakes-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+var a = 1.5
+a++
+//! mistakes-2.ln:2:2: Right side of += must be Double, not Int
+//---
+class C(val a: Int) { fn f() = b
+fn g() = h(1)
+fn k() { a = 2 } }
+//! mistakes-2.ln:1:32: C has no member 'b'
+//! mistakes-2.ln:2:10: C has no member 'h'
+//---
+fn Int.f() = zz + qq(1)
+//! mistakes-2.ln:1:14: Int has no member 'zz'
+//---
+if [1].any { it > 0 } { print(1) }
+//! mistakes-2.ln:1:14: Unknown variable: it
+//---
+print([1].map {
+//! mistakes-2.ln:3:1: Missing '}'
+//---
+print([1].map { }
+//! mistakes-2.ln:3:1: Expected ')'
+//---
+print([1, 2].map { })
+print(it)
+//! mistakes-2.ln:2:7: Unknown variable: it

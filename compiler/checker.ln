@@ -1863,8 +1863,9 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if expected != null && base != null && base.kind == Kind.FunctionType { outer.put(node, expected) }
         val context = expecting(scope, outer)
         val wanted = this.strict(node, expectedFunction(node, context, 0))?
-        val parameters = implementation.children(Role.Params)
         val inputs = if wanted == null then [] as Array<Node> else wanted.children(Role.ParameterTypes)
+        if wanted != null && inputs.length == 0 && implementation.operator == "it" { implementation.remove(Role.Params) }
+        val parameters = implementation.children(Role.Params)
         if wanted != null && inputs.length != parameters.length {
             return wrong(node, "Wrong parameter count for this function type")
         }

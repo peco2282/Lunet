@@ -576,7 +576,7 @@ public final class SourceParserRuntimeTest {
         fails("fn f() 1", "Line 1, column 8: Expected ':' and a result type, or a block");
         fails("fn f(): Int {\n  fn g(): Int = 1\n}", "Line 2, column 3: Functions and types can only be declared at the top level");
         fails("fn f(): Int = 1\nval a = f", "Line 2, column 9: Call 'f' with ()");
-        fails("var a = 1\na++", "Line 2, column 1: Expected a statement");
+        value("var a = 1\na++", "a", "2");
         fails("print(1) print(2)", "Line 1, column 10: Expected a new line or ';' before 'print'");
         fails("val a = 1 +", "Line 1, column 12: Expected a value");
         fails("val a = 1 === 1", "Line 1, column 13: Expected a value");

@@ -67,6 +67,8 @@ public final class SourceParser {
     private int nesting;
     private int loops;
     private boolean inFunction;
+    /** How many parentheses were open where the value before a block began: there, `{` opens the block and no lambda. */
+    private int head = -1;
     /** Inside a block that gives a value: the values that stand as statements, until it is clear which of them it gives. */
     private Map<SourceNode, Token> plain;
     /** What the expression about to be parsed begins with, when that is already parsed. */
@@ -119,7 +121,8 @@ public final class SourceParser {
             Token token = tokens.get(i);
             if (token.kind != Kind.NAME) continue;
             if (prelude.ownTypes.containsKey(token.text) && !ownTypes.containsKey(token.text)) return true;
-            if (i == 0 || !tokens.get(i - 1).is(".") && !tokens.get(i - 1).is("?.") || !tokens.get(i + 1).is("(") && !tokens.get(i + 1).is("<")) continue;
+            if (i == 0 || !tokens.get(i - 1).is(".") && !tokens.get(i - 1).is("?.") || !tokens.get(i + 1).is("(") && !tokens.get(i + 1).is("<")
+                    && !tokens.get(i + 1).is("{")) continue;
             for (String name : prelude.ownFunctions.keySet()) if (name.endsWith("." + token.text)) return true;
         }
         return false;
@@ -316,6 +319,7 @@ public final class SourceParser {
         inFunction = false;
         plain = null;
         ready = null;
+        head = -1;
         more.clear();
         defaults.clear();
         loops = parentheses = nesting = 0;
@@ -395,6 +399,16 @@ public final class SourceParser {
                 while (index < source.length() && isNamePart(source.charAt(index))) index++;
                 kind = Kind.NAME;
                 text = source.substring(start, index);
+            } else if (c == '0' && index + 1 < source.length() && "xXbB".indexOf(source.charAt(index + 1)) >= 0) {
+                while (index < source.length() && isNamePart(source.charAt(index))) index++;
+                kind = Kind.INT;
+                text = source.substring(start, index);
+                boolean hex = text.charAt(1) == 'x' || text.charAt(1) == 'X';
+                String digits = hex ? "[0-9a-fA-F]+" : "[01]+";
+                String number = text.substring(2).replace("_", "").replaceFirst("^0+(?=.)", "");
+                if (!text.substring(2).matches(digits + "(_" + digits + ")*") || number.length() > (hex ? 8 : 31)
+                        || hex && number.length() == 8 && number.charAt(0) > '7') throw error(line, column, "Invalid number: " + text);
+                text = Integer.toString(Integer.parseInt(number, hex ? 16 : 2));
             } else if (c >= '0' && c <= '9') {
                 while (index < source.length() && isNamePart(source.charAt(index))) index++;
                 kind = Kind.INT;
@@ -426,6 +440,41 @@ public final class SourceParser {
                         : escape == '\'' ? escape : unescape(escape, line, column);
                 kind = Kind.INT;
                 text = Integer.toString(code);
+            } else if (source.startsWith("\"\"\"", index) || source.startsWith("$\"\"\"", index)) {
+                kind = c == '"' ? Kind.STRING : Kind.TEMPLATE;
+                index += c == '"' ? 3 : 4;
+                int from = index, startLine = line, braces = 0;
+                boolean quoted = false;
+                while (braces > 0 || !source.startsWith("\"\"\"", index)) {
+                    if (index >= source.length()) throw error(startLine, column, "Unterminated string");
+                    char next = source.charAt(index++);
+                    if (next == '\\' && index < source.length() && source.charAt(index) != '\n') index++;
+                    else if (next == '\n') {
+                        line++;
+                        lineStart = index;
+                    } else if (kind == Kind.TEMPLATE) {
+                        if (braces > 0 && next == '"') quoted = !quoted;
+                        else if (!quoted && next == '$' && index < source.length() && source.charAt(index) == '{') {
+                            braces++;
+                            index++;
+                        } else if (!quoted && braces > 0 && next == '{') braces++;
+                        else if (!quoted && braces > 0 && next == '}') braces--;
+                        else if (!quoted && braces > 0 && next == '\'') index = Math.max(index, characterEnd(source, index - 1));
+                    }
+                }
+                text = dedented(source.substring(from, index));
+                index += 3;
+                if (kind == Kind.STRING) {
+                    StringBuilder value = new StringBuilder();
+                    for (int i = 0; i < text.length(); i++) {
+                        value.append(text.charAt(i) != '\\' ? text.charAt(i) : unescape(++i < text.length() ? text.charAt(i) : '\0', startLine, column));
+                    }
+                    text = value.toString();
+                }
+                result.add(new Token(kind, text, startLine, column, newline, space || newline));
+                newline = false;
+                space = false;
+                continue;
             } else if (c == '"' || source.startsWith("$\"", index)) {
                 kind = c == '"' ? Kind.STRING : Kind.TEMPLATE;
                 index += c == '"' ? 1 : 2;
@@ -478,6 +527,30 @@ public final class SourceParser {
     }
 
     /** Where a character literal such as 'a' or '\n' that begins here ends, or -1. */
+    /** The text between triple quotes without the indentation that all its lines share, nor the lines of the quotes. */
+    private static String dedented(String raw) {
+        String[] lines = raw.replace("\r\n", "\n").split("\n", -1);
+        if (lines.length == 1) return raw;
+        int first = indentation(lines[0]) == lines[0].length() ? 1 : 0, last = lines.length - 1;
+        boolean closing = indentation(lines[last]) == lines[last].length();
+        int shared = Integer.MAX_VALUE;
+        for (int i = Math.max(first, 1); i <= last; i++) {
+            int indentation = indentation(lines[i]);
+            if (indentation < lines[i].length() || i == last) shared = Math.min(shared, indentation);
+        }
+        List<String> result = new ArrayList<>();
+        for (int i = first; i <= (closing ? last - 1 : last); i++) {
+            result.add(i == 0 ? lines[i] : lines[i].substring(Math.min(shared, lines[i].length())));
+        }
+        return String.join("\n", result);
+    }
+
+    private static int indentation(String line) {
+        int at = 0;
+        while (at < line.length() && (line.charAt(at) == ' ' || line.charAt(at) == '\t')) at++;
+        return at;
+    }
+
     private static int characterEnd(String source, int from) {
         int at = from + 1;
         if (at < source.length() && source.charAt(at) == '\\') at++;
@@ -634,6 +707,10 @@ public final class SourceParser {
         return new SourceNode("TaskScopeExpression").at(token).with("operator", "block").add("body", block);
     }
 
+    private static boolean ends(Token next) {
+        return next.kind == Kind.END || next.is("}") || next.is(";") || next.is(",") || next.newlineBefore;
+    }
+
     private void endStatement() {
         if (accept(";")) return;
         Token next = peek();
@@ -660,6 +737,12 @@ public final class SourceParser {
         if (!opens) throw error(start, "Expected a statement");
         SourceNode target = postfix(true);
         Token operator = peek();
+        if ((operator.is("+") || operator.is("-")) && next(1).is(operator.text) && !next(1).spaceBefore && ends(next(2))) {
+            // `i++` is `i += 1`
+            advance();
+            ready = new SourceNode("IntLiteral").at(operator).with("value", "1");
+            operator = new Token(Kind.SYMBOL, operator.text + "=", operator.line, operator.column, false, false);
+        }
         boolean assigns = operator.kind == Kind.SYMBOL
                 && List.of("=", "??=", "+=", "-=", "*=", "/=", "%=").contains(operator.text);
         if (!assigns && plain != null) return continued(start, target);
@@ -878,13 +961,13 @@ public final class SourceParser {
             expect("=");
             SourceNode binding = new SourceNode("VariableDeclaration").at(name).with("name", name.text);
             statement.kind = "IfValStatement";
-            statement.add("value", expression()).add("variable", binding);
+            statement.add("value", beforeBlock(this::expression)).add("variable", binding);
             scopes.push(new HashMap<>());
             declare(name, binding);
             statement.add("body", block());
             scopes.pop();
         } else {
-            SourceNode condition = expression();
+            SourceNode condition = beforeBlock(this::expression);
             if (plain != null && peek().is("then")) {
                 SourceNode value = ifValue(keyword, condition);
                 nesting--;
@@ -956,7 +1039,18 @@ public final class SourceParser {
     }
 
     /** What is matched; `as` after it is not a cast, but the type of the result. */
-    private SourceNode subject() {
+    private SourceNode subject() { return beforeBlock(this::matched); }
+
+    /** A value that a block follows, which is then no lambda for a call at its end. */
+    private SourceNode beforeBlock(Supplier<SourceNode> parser) {
+        int outer = head;
+        head = parentheses;
+        SourceNode result = parser.get();
+        head = outer;
+        return result;
+    }
+
+    private SourceNode matched() {
         if (peek().is("-") || peek().is("!")) return binary(1);
         SourceNode subject = postfix(false);
         if (peek().is("{") || peek().is("as")) return subject;
@@ -979,8 +1073,9 @@ public final class SourceParser {
         List<SourceNode> before = new ArrayList<>(), conditions = new ArrayList<>(), bodies = new ArrayList<>();
         if (!subject.kind.equals("VariableReference") || subject.target.kind().equals("MutableVariableDeclaration")) subject = kept(subject, before);
         SourceNode otherwise = null;
-        int outer = parentheses;
+        int outer = parentheses, outerHead = head;
         parentheses = 0;
+        head = -1;
         while (!accept("}")) {
             Token start = peek();
             boolean last = start.kind == Kind.NAME && start.is("else");
@@ -1008,6 +1103,7 @@ public final class SourceParser {
             if (!accept(",")) endStatement();
         }
         parentheses = outer;
+        head = outerHead;
         if (otherwise == null && bodies.size() == 2 && truth(conditions.get(0)) * truth(conditions.get(1)) < 0) {
             otherwise = bodies.remove(1);
         }
@@ -1061,7 +1157,7 @@ public final class SourceParser {
 
     private SourceNode whileStatement() {
         Token keyword = advance();
-        SourceNode statement = new SourceNode("WhileStatement").at(keyword).add("condition", expression());
+        SourceNode statement = new SourceNode("WhileStatement").at(keyword).add("condition", beforeBlock(this::expression));
         loops++;
         statement.add("body", block());
         loops--;
@@ -1083,6 +1179,8 @@ public final class SourceParser {
         Token keyword = advance();
         // `for (x in xs)` works as well
         boolean enclosed = peek().is("(") && next(2).is("in");
+        int outerHead = head;
+        head = parentheses;
         if (enclosed) {
             advance();
             parentheses++;
@@ -1110,6 +1208,7 @@ public final class SourceParser {
             parentheses--;
             expect(")");
         }
+        head = outerHead;
         scopes.push(new HashMap<>());
         if (index != null) declare(number, index);
         List<SourceNode> parts = List.of();
@@ -1142,18 +1241,25 @@ public final class SourceParser {
         Token brace = peek();
         expect("{");
         SourceNode block = new SourceNode("Block").at(brace);
+        statements(block);
+        nesting--;
+        return block;
+    }
+
+    /** The rest of a block after its `{`. */
+    private void statements(SourceNode block) {
         scopes.push(new HashMap<>());
-        int outer = parentheses;
+        int outer = parentheses, outerHead = head;
         parentheses = 0;
+        head = -1;
         while (!accept("}")) {
             if (peek().kind == Kind.END) throw error(peek(), "Missing '}'");
             add(block, statement(false));
             endStatement();
         }
         parentheses = outer;
+        head = outerHead;
         scopes.pop();
-        nesting--;
-        return block;
     }
 
     // ---- declarations ----
@@ -1308,7 +1414,8 @@ public final class SourceParser {
         String prefix = name < 0 ? "" : (ownTypeParameter(peek().text, name + 1) ? "*" : peek().text) + ".";
         if (name > 0) position = name;
         SourceNode function = ownFunctions.get(prefix + peek().text);
-        name();
+        Token called = name();
+        if (function == null) throw error(called, "Expected a name");
         typeParameters(function);
         scopes.push(new HashMap<>());
         if (name > 0) {
@@ -1793,6 +1900,10 @@ public final class SourceParser {
     private SourceNode member(SourceNode receiver, boolean safe) {
         Token name = advance();
         if (name.kind != Kind.NAME) throw error(name, "Expected a member name");
+        return member(receiver, name, safe);
+    }
+
+    private SourceNode member(SourceNode receiver, Token name, boolean safe) {
         SourceNode member = new SourceNode("Member").at(name).with("name", name.text).add("receiver", receiver);
         if (safe) member.with("safe", "true");
         if (peek().is("<") && !peek().spaceBefore) {
@@ -1809,7 +1920,75 @@ public final class SourceParser {
             member.with("call", "true");
             arguments(member, true);
         }
+        if (lambdaFollows()) member.with("call", "true").add("arguments", trailingLambda());
         return member;
+    }
+
+    /** Whether the `{` here opens a lambda for the call before it, as in `xs.map { it * 2 }`. */
+    private boolean lambdaFollows() { return peek().is("{") && !peek().newlineBefore && parentheses != head; }
+
+    /** `{ it * 2 }`, `{ x => x * 2 }` or `{ a, b => a + b }`; statements may stand before the value. */
+    private SourceNode trailingLambda() {
+        Token brace = advance();
+        SourceNode lambda = new SourceNode("FunctionLambdaExpression").at(brace);
+        if (peek().is("(") && startsLambda()) {
+            parentheses++;
+            lambda.add("implementation", lambdaBody(peek()));
+            parentheses--;
+            expect("}");
+            return lambda;
+        }
+        SourceNode body = new SourceNode("LambdaBody").at(brace);
+        scopes.push(new HashMap<>());
+        int after = 0;
+        while (next(after).kind == Kind.NAME && next(after + 1).is(",")) after += 2;
+        SourceNode implied = null;
+        if (next(after).kind == Kind.NAME && next(after + 1).is("=>")) {
+            do {
+                Token name = name();
+                SourceNode parameter = new SourceNode("Parameter").at(name).with("name", name.text);
+                declare(name, parameter);
+                body.add("params", parameter);
+            } while (accept(","));
+            expect("=>");
+        } else {
+            implied = new SourceNode("Parameter").at(brace).with("name", "it");
+            scopes.peek().put("it", implied);
+            body.add("params", implied);
+        }
+        boolean outerFunction = inFunction;
+        int outerLoops = loops;
+        Map<SourceNode, Token> outerPlain = plain;
+        inFunction = true;
+        loops = 0;
+        plain = new LinkedHashMap<>();
+        SourceNode block = new SourceNode("Block").at(brace);
+        statements(block);
+        List<Node> statements = block.children("statements");
+        SourceNode only = statements.size() == 1 ? (SourceNode) statements.get(0) : null;
+        if (only != null && Set.of("ValueStatement", "ExpressionStatement").contains(only.kind)) {
+            plain.remove(only);
+            body.add("expressionBody", only.node("value"));
+        } else {
+            if (!plain.isEmpty()) gives(block, "ReturnStatement");
+            settled();
+            body.add("body", block);
+        }
+        plain = outerPlain;
+        inFunction = outerFunction;
+        loops = outerLoops;
+        scopes.pop();
+        // it may then also stand for a function without parameters
+        if (implied != null && !refers(body, implied)) body.with("operator", "it");
+        return lambda.add("implementation", body);
+    }
+
+    static boolean refers(Node node, Node declaration) {
+        if (node.target() == declaration) return true;
+        for (List<Node> children : ((SourceNode) node).children.values()) {
+            for (Node child : children) if (refers(child, declaration)) return true;
+        }
+        return false;
     }
 
     /** `(a, b = 1)`; named arguments need the function, so that they can point at its parameters. */
@@ -1908,7 +2087,7 @@ public final class SourceParser {
                         return new SourceNode("Block").at(token).add("statements", statement);
                     });
                 }
-                return ifValue(token, expression());
+                return ifValue(token, beforeBlock(this::expression));
             }
             case "when" -> {
                 advance();
@@ -1969,8 +2148,9 @@ public final class SourceParser {
     private SourceNode whenValue(Token token) {
         List<SourceNode> branches = new ArrayList<>();
         expect("{");
-        int outer = parentheses;
+        int outer = parentheses, outerHead = head;
         parentheses = 0;
+        head = -1;
         while (!accept("}")) {
             if (peek().is("else")) {
                 advance();
@@ -1979,6 +2159,7 @@ public final class SourceParser {
                 if (!accept(",")) accept(";");
                 expect("}");
                 parentheses = outer;
+                head = outerHead;
                 for (int i = branches.size() - 1; i >= 0; i--) result = branches.get(i).add("falseValue", result);
                 return result;
             }
@@ -1992,6 +2173,11 @@ public final class SourceParser {
 
     private SourceNode named(Token token) {
         for (Map<String, SourceNode> scope : scopes) {
+            // a field comes before the variables of the file
+            if (scope == scopes.peekLast() && hasField(token.text)) {
+                if (peek().is("(") && functions.containsKey(token.text)) break;
+                return member(thisExpression(token), token, false);
+            }
             SourceNode declaration = scope.get(token.text);
             if (declaration != null) return new SourceNode("VariableReference").at(token).to(declaration);
         }
@@ -2004,12 +2190,20 @@ public final class SourceParser {
                 typeArguments(call);
                 call.kind = "GenericFunctionCall";
             }
-            if (!peek().is("(")) throw error(token, "Call '" + token.text + "' with (), or refer to it with ::");
-            arguments(call, true);
+            boolean lambda = lambdaFollows();
+            if (!peek().is("(") && !lambda) throw error(token, "Call '" + token.text + "' with (), or refer to it with ::");
+            if (!lambda) arguments(call, true);
+            if (lambdaFollows()) call.add("arguments", trailingLambda());
             return call;
         }
+        // inside a type or an extension it can only be a member of `this`
+        if (owner != null || receiver != null) return member(thisExpression(token), token, false);
         if (peek().is("(")) throw error(token, "Unknown function: " + token.text);
         throw error(token, "Unknown variable: " + token.text);
+    }
+
+    private boolean hasField(String name) {
+        return receiver == null && owner != null && owner.children("fields").stream().anyMatch(field -> name.equals(field.property("name")));
     }
 
     /** A construction, an enum value or a functional-interface lambda. */
@@ -2178,7 +2372,7 @@ public final class SourceParser {
     }
 
     private boolean declared(String name) {
-        return scopes.stream().anyMatch(scope -> scope.containsKey(name));
+        return scopes.stream().anyMatch(scope -> scope.containsKey(name) && !(scope == scopes.peekLast() && hasField(name)));
     }
 
     private SourceNode match(Token token) {
@@ -2245,6 +2439,14 @@ public final class SourceParser {
                 template.add("parts", new SourceNode("TemplateExpression").add("expression",
                         embedded(raw.substring(i + 2, end), token)));
                 i = end;
+            } else if (c == '$' && i + 1 < raw.length() && isNameStart(raw.charAt(i + 1))) {
+                if (text.length() > 0) template.add("parts", new SourceNode("TemplateText").with("value", text.toString()));
+                text.setLength(0);
+                int end = i + 1;
+                while (end < raw.length() && isNamePart(raw.charAt(end))) end++;
+                template.add("parts", new SourceNode("TemplateExpression").add("expression",
+                        embedded(raw.substring(i + 1, end), token)));
+                i = end - 1;
             } else {
                 text.append(c);
             }

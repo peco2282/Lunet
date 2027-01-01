@@ -1903,3 +1903,58 @@ print(4 ?: 0)
 print("1".toInt() ?: 0)
 print((1 + 2) ?: 0)
 print([1][0] ?: 0)
+---
+print(0xZZ)
+
+---
+print(0xFFFFFFFF)
+---
+print(0b102)
+---
+print(0x)
+---
+val s = """
+ abc
+---
+print($"""a ${1""")
+---
+print("""\q""")
+---
+print([1].map { it + "a" })
+---
+print([1].map { a, b => a })
+---
+print([1].map { val y = it })
+---
+print([1].map { it
+ 2 })
+---
+fn f(g: () -> Int) = g()
+print(f { it })
+print(f { 1 })
+---
+print($"$nothing")
+---
+val a = 1
+a++
+---
+var a = 1
+a++ + 1
+---
+var a = 1.5
+a++
+---
+class C(val a: Int) { fn f() = b
+fn g() = h(1)
+fn k() { a = 2 } }
+---
+fn Int.f() = zz + qq(1)
+---
+if [1].any { it > 0 } { print(1) }
+---
+print([1].map {
+---
+print([1].map { }
+---
+print([1, 2].map { })
+print(it)

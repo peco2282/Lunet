@@ -1884,6 +1884,9 @@ final class SourceBinder {
             context.bindContextualTypes(Map.of(node, expected));
         }
         Node wanted = strict(node, () -> FunctionTypes.expected(node, context, parents, 0));
+        if (wanted != null && wanted.children("parameterTypes").isEmpty() && "it".equals(implementation.property("operator"))) {
+            implementation.children.remove("params");
+        }
         List<Node> parameters = implementation.children("params");
         if (wanted != null && wanted.children("parameterTypes").size() != parameters.size()) {
             throw error(node, "Wrong parameter count for this function type");

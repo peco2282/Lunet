@@ -97,7 +97,8 @@ val a = f
 //---
 var a = 1
 a++
-//! language-2.ln:2:1: Expected a statement (a value on its own is not one; use print or val)
+print(a)
+//> 2
 //---
 print(1) print(2)
 //! language-2.ln:1:10: Expected a new line or ';' before 'print'
