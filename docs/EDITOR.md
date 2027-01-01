@@ -26,6 +26,33 @@
 
 本物のVS Codeでの動作は未確認です。拡張は、VS Codeの代わりの模型（`tests/editor.js`）で確かめています。
 
+## CLion
+
+`.ln`とCの両方を見るならCLionが向いています。画面での動作は未確認です。
+
+### `.ln`
+
+1. 色分け: 設定の「Editor → TextMate Bundles」で`editors/vscode`フォルダを加えます。
+2. 補完や誤り: プラグイン「LSP4IJ」を入れ、`D:/Workspace/Lunet/bin/lunet.exe --language-server`を、`*.ln`の言語サーバーとして登録します。
+
+### C
+
+ルートの`CMakeLists.txt`をCMakeプロジェクトとして読み込みます（フォルダとして開いていれば、`CMakeLists.txt`を右クリックして読み込む）。CLion付属のMinGW（gcc）のままでも、clangでも使えます。Visual Studioの`cl`では使えません。`bin/lunet`を作るだけなら、CMakeは要りません。
+
+| ターゲット | 内容 |
+| --- | --- |
+| `runtime` | `runtime/lunet.c`だけをコンパイルし、警告を見る |
+| `program` | 1つの`.ln`を実行ファイルにする。**`lunet.c`の中をデバッガで追うときは、これを使う** |
+| `lunet` | 今のソースの`lunet`を、ビルド用のフォルダに作る。`bin/`は変えない |
+| `bin` | `bootstrap/build`で`bin/lunet`を作り直す |
+| `check` | `bin`の後、Javaを使わない確認（`tests/run.ln`）をすべて行う |
+
+- `program`が使う`.ln`は、CMakeのオプション`-DLUNET_PROGRAM=examples/numbers.ln`で選びます。初めは`examples/hello.ln`です。
+- `lunet`で`.ln`を動かすときは、実行構成の引数にファイル名を書き、作業フォルダをリポジトリのルートにします。プログラムは別のプロセスで動くので、ブレークポイントは`program`の方で使います。
+- `runtime/machine.c`は、`lunet.c`や生成されたCとつながって初めてコンパイルできます。一度`lunet`をビルドすると、つながりが分かるようになる見込みです。
+- gccで`runtime`をビルドすると、警告が4つ出ます。生成されたCに続きがある宣言についてのもので、問題ありません。
+- `bin`は、`bin/lunet.exe`が言語サーバーとして動いている間は失敗します。先にLSP4IJの画面でサーバーを止めます。
+
 ## ほかのエディタ
 
 言語サーバーを自分で設定できるエディタなら、次のように書きます。どれも未確認です。

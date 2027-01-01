@@ -447,6 +447,7 @@ for i in 0..<5 {
 | `stdlib/` | Lunetの標準ライブラリ |
 | `bootstrap/` | Cコンパイラだけで`lunet`を作るためのCのソース（生成物）とスクリプト |
 | `editors/` | エディタの拡張 |
+| `CMakeLists.txt` | CLionなどでCを読み、デバッガで追うための設定（[使い方](docs/EDITOR.md#clion)）。ふだんのビルドには要らない |
 | `tests/` | テスト。Javaのテストには、保存モデルの構造契約テスト（MPS型推論実行とは別）も含む |
 | `java/` | 照合用のJava版。`src/`に処理系と保存モデルの読込、`run.py`に開発用ランチャー、`build_cli.py`にjarの作成 |
 

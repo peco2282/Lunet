@@ -28,3 +28,6 @@ java/dist/
 
 # C コンパイラだけで作った lunet（bootstrap/build）
 /bin/
+
+# CLion のビルド結果
+/cmake-build-*/

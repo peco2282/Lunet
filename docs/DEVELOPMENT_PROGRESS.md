@@ -2,6 +2,12 @@
 
 更新日: 2027-01-01。コード実装、Java検証、MPS実機確認を分離する。
 
+## CLion用の設定（2027-01-01、`native-c`ブランチ）
+
+- `CMakeLists.txt`を加え、CLionで`runtime/`のCを読み、ビルドし、デバッガで追えるようにした（[使い方](EDITOR.md#clion)）。ふだんのビルドは`bootstrap/build`のまま。
+- 検証（Windows）: CLion 2026.3付属のCMake、Ninja、gcc 15.2と、clang 22の両方で、Debugビルドが成功。できた`lunet`で`tests/samples`が29/29。付属のGDBで`lunet.c`の行に止まり、`machine.c`にもブレークポイントを置けた。`check`ターゲットもすべて成功。
+- 未確認: CLionの画面での読み込み、補完、デバッグ。LinuxとmacOS。
+
 ## フォルダの整理（2027-01-01、`native-c`ブランチ）
 
 - 開発の中心をLunetとCに移す方針に合わせ、役割ごとにフォルダを分けた（[構成](../README.md#構成)）。機能は変えていない。これより下の記録にあるパスは、当時のもの。
