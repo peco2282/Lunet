@@ -1,14 +1,14 @@
 // Lunet の本体。.ln を C に変換し、C コンパイラで実行ファイルにして動かします。Java を使いません。
 // 作り方と使い方は docs/NATIVE.md です
-import "lexer.ln"
-import "node.ln"
-import "program.ln"
-import "build.ln"
-import "machine.ln"
-import "testing.ln"
-import "repl.ln"
-import "format.ln"
-import "server.ln"
+import "../compiler/lexer.ln"
+import "../compiler/node.ln"
+import "../compiler/program.ln"
+import "../compiler/build.ln"
+import "../compiler/machine.ln"
+import "../tools/testing.ln"
+import "../tools/repl.ln"
+import "../tools/format.ln"
+import "../tools/server.ln"
 import "../stdlib/io.ln"
 import "../stdlib/files.ln"
 import "../stdlib/system.ln"
@@ -108,7 +108,7 @@ fn runtimePath(given: String): String {
     var end = program.length
     while end > 0 && program[end - 1] != '/' && program[end - 1] != '\\' { end -= 1 }
     val beside = fromCodes(program, 0, end) + "lunet.c"
-    val path = if given != "" then given else if fileExists(beside) then beside else "languages/Lunet.runtime/src/lunet/runtime/lunet.c"
+    val path = if given != "" then given else if fileExists(beside) then beside else "runtime/lunet.c"
     if !fileExists(path) { stop("Cannot find lunet.c; name it with --runtime") }
     return path
 }

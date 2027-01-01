@@ -7,13 +7,13 @@
 JDK 17以降とPython 3を用意し、プロジェクトの直下で一度だけjarを作ります。
 
 ```powershell
-python languages/Lunet.runtime/build_cli.py
+python java/build_cli.py
 ```
 
 `hello.ln`に`print("Hello")`と書いて実行します。
 
 ```powershell
-.\languages\Lunet.runtime\dist\lunet.cmd hello.ln
+.\java\dist\lunet.cmd hello.ln
 ```
 
 Javaの代わりに、Cコンパイラで[`bin/lunet`を作る](NATIVE.md#javaを使わずに作る)こともできます。作った後はCコンパイラも要りません。ソースを書かずに動かすと、1行ずつ試せます（[対話実行](TEXT_SYNTAX.md#対話実行)）。

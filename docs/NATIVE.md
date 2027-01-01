@@ -5,7 +5,7 @@
 ## 使い方
 
 ```powershell
-.\languages\Lunet.runtime\dist\lunet.cmd --native numbers examples/numbers.ln
+.\java\dist\lunet.cmd --native numbers examples/numbers.ln
 ```
 
 ```powershell
@@ -31,7 +31,7 @@
 | --- | --- |
 | `VmCompiler` | 構文木を[命令列](BYTECODE.md)にする（`--vm`と共通） |
 | `CTranslator.java` | 命令列をCにし、Cコンパイラを呼ぶ |
-| `lunet.c` | 実行時ライブラリ。変換結果の先頭にそのまま入り、1つのファイルとしてコンパイルされる |
+| `runtime/lunet.c` | 実行時ライブラリ。変換結果の先頭にそのまま入り、1つのファイルとしてコンパイルされる |
 
 - 値: `Int` `Bool` `Double`はCの局所変数になります。ほかの値はポインターで、`Int`を箱に入れるときは最下位ビットを1にしてポインターの中に埋め込みます。
 - オブジェクト: 型ごとの構造体で、継承した項目が先に並びます。メソッドの呼び出しは、型番号の`switch`で実装を選びます。
@@ -99,7 +99,7 @@
 
 ## Lunetで書いたコンパイラ
 
-`compiler/lunet.ln`は、`.ln`を読み、型を検査し、Cにして、Cコンパイラを呼ぶプログラムです。すべてLunetで書かれていて、自分自身をコンパイルできます。
+`cli/lunet.ln`は、`.ln`を読み、型を検査し、Cにして、Cコンパイラを呼ぶプログラムです。すべてLunetで書かれていて、自分自身をコンパイルできます。
 
 ### Javaを使わずに作る
 
@@ -112,7 +112,7 @@
 LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 
 1. リポジトリに入れてある`bootstrap/lunet.c`（コンパイラを自分自身でCにしたもの。どのOSでも同じファイル）をコンパイルする。
-2. できた`lunet`で、今の`compiler/lunet.ln`をコンパイルし、`bin/`に`lunet`、`lunet.c`、`stdlib/`を置く。
+2. できた`lunet`で、今の`cli/lunet.ln`をコンパイルし、`bin/`に`lunet`、`lunet.c`、`stdlib/`を置く。
 
 約15秒かかります。`bin/`はGitに入りません。
 
@@ -137,14 +137,14 @@ LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 | `--runtime <lunet.c>` | 実行時ライブラリの場所 |
 | `--machine <machine.c>` | `lunet`自身を作るときに、命令列を動かす部分を加える |
 
-- 実行時ライブラリの`lunet.c`は、実行ファイルと同じフォルダ、なければ作業フォルダの`languages/Lunet.runtime/src/lunet/runtime/`から読みます。
+- 実行時ライブラリの`lunet.c`は、実行ファイルと同じフォルダ、なければ作業フォルダの`java/src/lunet/runtime/`から読みます。
 - 構文木の実行、`--vm`、`.lnc`、`--max-steps`、`--time`はありません。
 - そのまま動かすと、小さいプログラムは0.1秒ほどで始まります。長い計算は`--compile`か`--native`のほうが速く、`--compile`は始まるまでに0.5秒ほどかかります。
 - 自分自身（約9,000行）のコンパイルは約9秒で、そのほとんどがCコンパイラの時間です。
 
 ### Cコンパイラを使わずに動かす
 
-`lunet`は、`.ln`を命令列（[BYTECODE.md](BYTECODE.md)）にして一時ファイルに書き、自分をもう1つ動かして読ませます。動かす部分は`compiler/machine.c`、書き出す部分は`compiler/machine.ln`です。演算、配列、文字列、ごみ集め、`async`は、実行ファイルと同じ`lunet.c`の関数を使うので、結果もエラーの位置も同じです。
+`lunet`は、`.ln`を命令列（[BYTECODE.md](BYTECODE.md)）にして一時ファイルに書き、自分をもう1つ動かして読ませます。動かす部分は`runtime/machine.c`、書き出す部分は`compiler/machine.ln`です。演算、配列、文字列、ごみ集め、`async`は、実行ファイルと同じ`lunet.c`の関数を使うので、結果もエラーの位置も同じです。
 
 - レジスタは整数、小数、参照の3つに分かれています。命令は、次の命令の場所へ直接飛ぶ形で動きます。
 - 実行時の関数を呼ぶ命令は、`program.ln`の`helperTable`と`natives.ln`の`signatures`から作ります。どちらかに加えれば、こちらにも入ります。命令や、`c.ln`の`Writer.site`が書く関数を新しくしたら、`machine.c`にも加えます。
@@ -171,16 +171,16 @@ LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 - `examples/`の出力が`tests/expected/`と同じこと。
 - `tests/samples/`と`tests/conformance/`が、そのまま動かしても、Cにしても、期待どおりに動くこと。
 - 言語サーバーの答え。Node.jsがあれば、VS Codeの拡張も模型の上で動かす。
-- 対話実行と整形の結果。`compiler/`、`stdlib/`、`examples/`が整形済みであること。
+- 対話実行と整形の結果。`compiler/`、`tools/`、`cli/`、`stdlib/`、`examples/`が整形済みであること。
 
 `tests/conformance/`は、Javaのテストで使っているプログラム（正しいものと、間違いのあるもの）に、構文木で実行した結果を書き足したものです。手で直さず、Java版の結果から作り直します。`tests/ConformanceTest.java`は、保存したものが今の結果と同じかを調べ、`--update`を渡すと書き直します。import、入力、時間に頼るものや、実行の上限で終わるものは含みません。
 
 ### `bootstrap/lunet.c`を新しくする
 
-ふだんは直しません。必要なのは、`compiler/`のソースが、今の`bootstrap/lunet.c`には分からない新しい文法や関数を使うときだけです。新しい文法は、まず使わずに実装して`bin/lunet`を作り、それで次のように書き出してから、`compiler/`で使います。
+ふだんは直しません。必要なのは、`compiler/`、`tools/`、`cli/`のソースが、今の`bootstrap/lunet.c`には分からない新しい文法や関数を使うときだけです。新しい文法は、まず使わずに実装して`bin/lunet`を作り、それで次のように書き出してから、`compiler/`で使います。
 
 ```powershell
-.\bin\lunet.exe --allow-files --allow-run --emit-c bootstrap/lunet.c compiler/lunet.ln
+.\bin\lunet.exe --allow-files --allow-run --emit-c bootstrap/lunet.c cli/lunet.ln
 ```
 
 実行時ライブラリも含まれるので、`lunet.c`の誤りを直したときも、コンパイラの動作に関わるなら書き出し直します。
@@ -200,7 +200,7 @@ Java版の時間には、JVMの起動と準備が含まれます。
 
 ### ソース
 
-どの段階もJava版と同じ結果になることを、テストで比べています。`.ln`の文法、型の規則、命令、組み込みの操作を変えたら、両方を直します。
+断りのないファイルは`compiler/`にあります。どの段階もJava版と同じ結果になることを、テストで比べています。`.ln`の文法、型の規則、命令、組み込みの操作を変えたら、両方を直します。
 
 | 段階 | Lunetのソース | 比べるテスト | 結果を表示するプログラム |
 | --- | --- | --- | --- |
@@ -209,7 +209,7 @@ Java版の時間には、JVMの起動と準備が含まれます。
 | 型検査 | `checker.ln`（メンバーは`members.ln`、型の規則は`types.ln`、推論は`inference.ln`、絞り込みは`narrowing.ln`） | `CheckerRuntimeTest` | `check.ln` |
 | 命令列 | `instructions.ln`（命令の表は`program.ln`、標準関数の型は`natives.ln`） | `CompilerRuntimeTest`（Cと一緒に比べる） | |
 | Cの出力 | `c.ln` | `CompilerRuntimeTest` | `emit.ln` |
-| コマンド | `lunet.ln`（Cコンパイラを呼ぶところは`build.ln`、`--test`は`testing.ln`、対話実行は`repl.ln`、整形は`format.ln`、言語サーバーは`server.ln`、`analysis.ln`、`builtin.ln`、`json.ln`） | `SelfCompileTest` | |
+| コマンド | `cli/lunet.ln`（Cコンパイラを呼ぶところは`build.ln`。`tools/`に、`--test`の`testing.ln`、対話実行の`repl.ln`、整形の`format.ln`、言語サーバーの`server.ln`、`analysis.ln`、`builtin.ln`、`json.ln`） | `SelfCompileTest` | |
 
 - 比べる対象は、ほかのテストのプログラム、リポジトリの`.ln`、`tests/samples/`、ランダムに壊したり語を置き換えたりしたソースです。Java版のエラーの文、ノードの種類、命令、補助関数が、（`.ln`からは出ないものを除き）すべて比較に出ることも確かめます。
 - `SelfCompileTest`は、Java版が作った`lunet.ln`のCと、それをコンパイルした実行ファイルが作った`lunet.ln`のCが、1バイトも違わないことを確かめます。つまり、何世代作り直しても同じものになります。

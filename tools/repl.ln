@@ -1,10 +1,10 @@
 // 対話実行。入力した文を覚えておき、次の入力のたびに、初めから動かし直します（前の出力は見せません）。
 // 命令列のまま動かすので、C コンパイラは要りません
-import "node.ln"
-import "lexer.ln"
-import "program.ln"
-import "build.ln"
-import "machine.ln"
+import "../compiler/node.ln"
+import "../compiler/lexer.ln"
+import "../compiler/program.ln"
+import "../compiler/build.ln"
+import "../compiler/machine.ln"
 import "../stdlib/files.ln"
 import "../stdlib/io.ln"
 import "../stdlib/system.ln"

@@ -16,7 +16,9 @@ def main():
         print("Usage: python languages/Lunet.runtime/build_jar.py <MPS install directory>  (or set MPS_HOME)",
               file=sys.stderr)
         return 2
-    sources = sorted((module / "src").rglob("*.java")) + sorted((module / "mps-src").rglob("*.java"))
+    # モジュールの外にある Java版のソースも一緒に入れる
+    root = next(folder for folder in module.parents if (folder / "java" / "src").is_dir())
+    sources = sorted((root / "java" / "src").rglob("*.java")) + sorted((module / "mps-src").rglob("*.java"))
     target = module / "lib" / "lunet-runtime.jar"
     target.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="lunet-jar-", dir=module) as output:

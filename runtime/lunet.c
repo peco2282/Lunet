@@ -85,7 +85,7 @@ typedef struct {
     int32_t identity;
 } TypeInfo;
 #ifdef LUNET_MACHINE
-/* bin/lunet can also run an instruction list (compiler/machine.c), which brings types and places of its own. */
+/* bin/lunet can also run an instruction list (runtime/machine.c), which brings types and places of its own. */
 static const TypeInfo HOST_TYPES[];
 static const TypeInfo *types_now = HOST_TYPES;
 #define TYPES types_now

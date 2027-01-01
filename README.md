@@ -64,6 +64,7 @@ print(prices.select(prices > prices.mean()))         // 平均より高い値
 | 項目 | 方針 |
 | --- | --- |
 | 本体 | テキスト版`.ln`。MPS版は現状で凍結し、新機能は`.ln`だけに追加する |
+| 開発の中心 | LunetとC（2027-01-01決定）。コンパイラと道具はLunetで書き、実行時の土台だけをCで書く。Java版は当面、結果を照合するために残す |
 | 優先する用途 | 数値計算を先に実用にする。汎用の言語を目指すことは変えない |
 | 実行方式 | 当面はインタプリタ。将来はインタプリタでもバイナリでも動くようにしたい（独自バイナリも検討対象。未着手・方式未定） |
 | 利用者 | まず自分用。公開とライセンスは後で判断する |
@@ -79,11 +80,11 @@ print(prices.select(prices > prices.mean()))         // 平均より高い値
 JDK 17以降とPython 3が必要です。
 
 ```powershell
-python languages/Lunet.runtime/build_cli.py
+python java/build_cli.py
 ```
 
 ```powershell
-.\languages\Lunet.runtime\dist\lunet.cmd examples/tour.ln
+.\java\dist\lunet.cmd examples/tour.ln
 ```
 
 初めての場合は[入門](docs/TUTORIAL.md)から読みます。書き方、実行指定、標準ライブラリは[テキスト構文](docs/TEXT_SYNTAX.md)、エディタでの補完や誤りの表示は[エディタで使う](docs/EDITOR.md)にあります。テストは次の1行で、JavaテストとExamplesの出力をまとめて確認します。
@@ -439,18 +440,30 @@ for i in 0..<5 {
 
 | パス | 役割 |
 | --- | --- |
+| `cli/` | `lunet`コマンドの入口（`lunet.ln`） |
+| `compiler/` | Lunetで書いたコンパイラ。字句解析、構文解析、型検査、命令列、Cへの変換。自分自身をコンパイルでき、できた実行ファイルはJavaなしで動く（[使い方](docs/NATIVE.md#lunetで書いたコンパイラ)） |
+| `tools/` | コンパイラを使う道具。言語サーバー、整形、対話実行、テスト実行 |
+| `runtime/` | Cで書いた実行時の土台。`lunet.c`（ライブラリ）と`machine.c`（命令列の実行） |
+| `stdlib/` | Lunetの標準ライブラリ |
+| `bootstrap/` | Cコンパイラだけで`lunet`を作るためのCのソース（生成物）とスクリプト |
+| `editors/` | エディタの拡張 |
+| `tests/` | テスト。Javaのテストには、保存モデルの構造契約テスト（MPS型推論実行とは別）も含む |
+| `java/` | 照合用のJava版。`src/`に処理系と保存モデルの読込、`run.py`に開発用ランチャー、`build_cli.py`にjarの作成 |
+
+依存の向きは`cli` → `tools` → `compiler` → `stdlib`です。`compiler/`から`tools/`や`cli/`を`import`しません。`runtime/`は、Lunet版とJava版のどちらが作るCにも入ります。
+
+次はMPS版です。
+
+| パス | 役割 |
+| --- | --- |
 | `languages/Lunet/Lunet.mpl` | 言語モジュール定義 |
 | `languages/Lunet/models/Lunet.structure.mps` | Concept・プロパティ・子要素・参照・型の定義 |
 | `languages/Lunet/models/Lunet.editor.mps` | 表示・編集セルの定義 |
 | `languages/Lunet/models/Lunet.constraints.mps` | 変数・関数スコープ、shadowing、独自参照候補名 |
 | `languages/Lunet/models/Lunet.typesystem.mps` | 型推論・注釈・return・呼び出し・算術／比較／論理演算・if条件・重複名診断 |
 | `languages/Lunet/generator/templates/` | Generatorの雛形（実行用変換は未実装） |
-| `languages/Lunet.runtime/src/lunet/runtime/` | MPS非依存のJava Interpreter・保存モデル読込・CLI |
-| `languages/Lunet.runtime/run.py` | Javaを一時ディレクトリへコンパイルする開発用ランチャー |
+| `languages/Lunet.runtime/` | MPSからJava版を使うためのモジュールと`build_jar.py` |
 | `languages/Lunet.sandbox/models/Lunet.sandbox.mps` | サンプルAST |
-| `compiler/` | Lunetで書いたコンパイラ。自分自身をコンパイルでき、できた実行ファイルはJavaなしで動く（[使い方](docs/NATIVE.md#lunetで書いたコンパイラ)） |
-| `bootstrap/` | Javaを使わずに`lunet`を作るためのCのソース（生成物）とスクリプト |
-| `tests/` | Javaランタイムテストと保存モデルの構造契約テスト（MPS型推論実行とは別） |
 
 ## 式の入力
 
@@ -471,10 +484,10 @@ for i in 0..<5 {
 型検査まで済んだプログラムは、`lunet --build out.lnc main.ln`で独自形式の`.lnc`に書き出し、`lunet out.lnc`で実行できます（[テキスト構文](docs/TEXT_SYNTAX.md)）。中身は独自の命令列で、JVMの機械語に変換して実行します。保存せずに速く実行するには`lunet --vm main.ln`を使います。仕組みと測定結果は[命令列とVM](docs/BYTECODE.md)にあります。`lunet --native out main.ln`では、Cコンパイラを使って、Javaなしで動く実行ファイルを作れます（試作。[Cへの変換](docs/NATIVE.md)）。同じ変換をLunetで書いたコンパイラもあり、Javaを使わずに、Cコンパイラだけで作成・実行・テストができます（`bootstrap/build.cmd`で`bin/lunet.exe`を作る。[使い方](docs/NATIVE.md#lunetで書いたコンパイラ)）。
 
 ```powershell
-python languages/Lunet.runtime/run.py examples/hello.ln
+python java/run.py examples/hello.ln
 ```
 
-`build_cli.py`で作る`dist/lunet.cmd`を使うと、毎回のコンパイルなしで実行できます。
+`java/build_cli.py`で作る`java/dist/lunet.cmd`を使うと、毎回のコンパイルなしで実行できます。
 
 MPS版のSandboxで使っている文法は、すべてテキストで書けます（例: `examples/tour.ln`）。型は実行前に検査します。1行ずつの入力とコマンドライン引数も読めます（例: `examples/greet.ln`）。詳しくは[テキスト構文](docs/TEXT_SYNTAX.md)を参照してください。
 
@@ -497,7 +510,7 @@ python languages/Lunet.runtime/build_jar.py "<MPSのインストール先>"
 JDK 17以降（`java`と`javac`をPATHに設定）とPython 3が必要です。プロジェクトルートで実行します。
 
 ```sh
-python3 languages/Lunet.runtime/run.py languages/Lunet.sandbox/models/Lunet.sandbox.mps
+python3 java/run.py languages/Lunet.sandbox/models/Lunet.sandbox.mps
 ```
 
 追加例を含むSandboxに対するCLI実行を確認済みです。任意の第2引数でFile名を指定でき、省略時は`main`です。`print`の出力後、`Main`はFile直下の変数を`name = value`形式で表示し、`RuntimeError`では終了コード1、引数誤りでは2を返します。
@@ -537,7 +550,7 @@ JavaテストはJDK 17以降で実行します。PowerShellでは次のように
 
 ```powershell
 New-Item -ItemType Directory -Force .build/runtime-tests | Out-Null
-$runtimeSources = Get-ChildItem languages/Lunet.runtime/src -Recurse -Filter *.java
+$runtimeSources = Get-ChildItem java/src -Recurse -Filter *.java
 javac -encoding UTF-8 --release 17 -d .build/runtime-tests $runtimeSources.FullName (Get-ChildItem tests -Filter *.java).FullName
 java -cp .build/runtime-tests RuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
 java -cp .build/runtime-tests OopRuntimeTest

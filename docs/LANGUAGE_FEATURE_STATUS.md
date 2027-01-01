@@ -35,8 +35,8 @@ Phase 1は2026-11-01時点でコード実装完了。Phase 2は部分実装（An
 | Behavior | `Lunet.behavior.mps`は空。独自behaviorは未実装 |
 | Typesystem | `Lunet.typesystem.mps`。等式・方向付き互換性・推論後診断。Phase 1対象の空規則は解消 |
 | Generator / TextGen | Generatorはmapping configurationの雛形。独自TextGenモデルは存在しない。実行に生成Javaを要求しない |
-| Java Interpreter | `languages/Lunet.runtime/src/lunet/runtime/`のNode / Value / Environment / Interpreter / ObjectSupport / SavedModel / RuntimeError / Main |
-| CLI | `languages/Lunet.runtime/run.py`がJavaを一時コンパイルしMainを起動。ユーザーによる独立したコンパイル操作は不要だがJDKは必要 |
+| Java Interpreter | `java/src/lunet/runtime/`のNode / Value / Environment / Interpreter / ObjectSupport / SavedModel / RuntimeError / Main |
+| CLI | `java/run.py`がJavaを一時コンパイルしMainを起動。ユーザーによる独立したコンパイル操作は不要だがJDKは必要 |
 | Sandbox | `languages/Lunet.sandbox/models/Lunet.sandbox.mps`。既存の配列・関数・nullable・OOP・非同期等の例を保持 |
 | テスト | `tests/`。RuntimeTest.java、OopRuntimeTest.java。Pythonの保存XML／型規則限定評価テストは削除済み |
 | ビルド | `.mpl` / `.msd`あり。runtimeのJavaソースはMPS Makeに未統合。製品MPSバージョン未固定、独立CLIビルド手順なし |

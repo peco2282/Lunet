@@ -3,7 +3,7 @@
 `.ln`ファイルは、MPSを使わずに実行できます。MPS版のSandboxで使っている文法は、すべてテキストで書けます。意味は[言語仕様](LANGUAGE_SPEC.md)と同じで、ここでは書き方を説明します。
 
 ```powershell
-python languages/Lunet.runtime/run.py examples/tour.ln
+python java/run.py examples/tour.ln
 ```
 
 出力されるのは`print`の内容だけです。ソースファイルの文字コードはUTF-8です。
@@ -11,14 +11,14 @@ python languages/Lunet.runtime/run.py examples/tour.ln
 `run.py`は毎回コンパイルします。何度も実行する場合は、一度だけjarを作ります。作った後の実行には、Java 17以降だけが必要です。
 
 ```powershell
-python languages/Lunet.runtime/build_cli.py
+python java/build_cli.py
 ```
 
 ```powershell
-.\languages\Lunet.runtime\dist\lunet.cmd examples/tour.ln
+.\java\dist\lunet.cmd examples/tour.ln
 ```
 
-Windows以外では`dist/lunet`を使います。ランタイムを変更した後は、作り直します。
+Windows以外では`java/dist/lunet`を使います。ランタイムを変更した後は、作り直します。
 
 ファイル名の**前**に次の指定を書けます。ファイル名より後ろは、プログラムの引数になります。
 
@@ -44,11 +44,11 @@ Windows以外では`dist/lunet`を使います。ランタイムを変更した�
 型検査まで済んだプログラムを、独自のバイナリ形式に書き出せます。実行時には構文解析と型検査をしません。`import`したファイルも1つにまとまります。
 
 ```powershell
-.\languages\Lunet.runtime\dist\lunet.cmd --build stats.lnc examples/stats.ln
+.\java\dist\lunet.cmd --build stats.lnc examples/stats.ln
 ```
 
 ```powershell
-.\languages\Lunet.runtime\dist\lunet.cmd stats.lnc
+.\java\dist\lunet.cmd stats.lnc
 ```
 
 - 中身は独自の命令列で、`--vm`と同じ速さで動きます。ステップの上限はありません。実行には`lunet`（Java）が必要です。仕組みと測定結果は[命令列とVM](BYTECODE.md)にあります。
@@ -513,7 +513,7 @@ native fn printError(message: String): Bool = "io.writeError"   // 1行をエラ
 ```
 
 ```powershell
-python languages/Lunet.runtime/run.py examples/greet.ln Hi
+python java/run.py examples/greet.ln Hi
 ```
 
 - 入力が終わった後に`readLine()`を呼ぶと、実行中のエラーになります。先に`hasLine()`を確認します。
@@ -582,7 +582,7 @@ print(counts.size())         // 0
 `stdlib/files.ln`に`readFile`、`writeFile`、`appendFile`、`fileExists`、`listFiles`、`deleteFile`、`createDirectory`（1段だけ作る。あれば何もしない）、`deleteDirectory`（空のフォルダだけ）、`temporaryDirectory`（新しい一時フォルダを作って場所を返す。消すのは自分で行う）があります。`--allow-files`を付けて実行したときだけ動き、付けないと呼び出した時点でエラーになります。付けた場合、プログラムは実行した人が触れるファイルをすべて読み書きできます。信頼できないプログラムには付けないでください。
 
 ```powershell
-python languages/Lunet.runtime/run.py --allow-files main.ln
+python java/run.py --allow-files main.ln
 ```
 
 相対パスは、実行した場所が基準です。内容はUTF-8で、読めるのは約1MBまでです。

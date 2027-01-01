@@ -24,7 +24,7 @@ __pycache__/
 languages/Lunet.runtime/lib/
 
 # .ln を単独で実行するjar（build_cli.pyで作る）
-languages/Lunet.runtime/dist/
+java/dist/
 
 # C コンパイラだけで作った lunet（bootstrap/build）
 /bin/

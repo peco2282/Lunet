@@ -12,7 +12,7 @@ import lunet.runtime.VmCompiler;
 import lunet.runtime.VmProgram;
 
 /**
- * Lunet で書いたコンパイラ（compiler/lunet.ln）を実行ファイルにし、それが自分自身から同じ C を作ること、
+ * Lunet で書いたコンパイラ（cli/lunet.ln）を実行ファイルにし、それが自分自身から同じ C を作ること、
  * できたプログラムが動くこと、ほかのプログラムを実行する関数を確かめます。C コンパイラが要ります。
  */
 public final class SelfCompileTest {
@@ -21,7 +21,7 @@ public final class SelfCompileTest {
     public static void main(String[] args) throws Exception {
         folder = Files.createTempDirectory("lunet self");
         try {
-            VmProgram program = VmCompiler.compile(SourceParser.load(Path.of("compiler/lunet.ln")), ParserRuntimeTest.natives(List.of()));
+            VmProgram program = VmCompiler.compile(SourceParser.load(Path.of("cli/lunet.ln")), ParserRuntimeTest.natives(List.of()));
             Path java = Files.writeString(folder.resolve("java.c"), CTranslator.translate(program, true, true));
             Path compiler = folder.resolve("compiler.exe");
             if (!compiled(java, compiler)) {
@@ -31,7 +31,7 @@ public final class SelfCompileTest {
             String self = compiler.toString();
             // the C is the same again, so every further generation is too
             Path own = folder.resolve("own.c");
-            expect(0, "", run(self, "--allow-files", "--allow-run", "--emit-c", own.toString(), "compiler/lunet.ln"));
+            expect(0, "", run(self, "--allow-files", "--allow-run", "--emit-c", own.toString(), "cli/lunet.ln"));
             if (Files.mismatch(java, own) >= 0) throw new AssertionError("The compiler gives different C for itself, from byte " + Files.mismatch(java, own));
 
             // a program that runs others: itself with arguments that are hard to pass on

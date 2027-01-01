@@ -2,6 +2,22 @@
 
 更新日: 2027-01-01。コード実装、Java検証、MPS実機確認を分離する。
 
+## フォルダの整理（2027-01-01、`native-c`ブランチ）
+
+- 開発の中心をLunetとCに移す方針に合わせ、役割ごとにフォルダを分けた（[構成](../README.md#構成)）。機能は変えていない。これより下の記録にあるパスは、当時のもの。
+
+| 前 | 今 |
+| --- | --- |
+| `languages/Lunet.runtime/src/`、`run.py`、`build_cli.py`、`dist/` | `java/` |
+| `languages/Lunet.runtime/src/lunet/runtime/lunet.c`、`compiler/machine.c` | `runtime/` |
+| `compiler/`の`server`、`analysis`、`builtin`、`json`、`format`、`repl`、`testing` | `tools/` |
+| `compiler/lunet.ln` | `cli/lunet.ln` |
+
+- MPS版（`.mps`と`languages/`）は、まだ移していない。MPSを閉じてから`legacy/mps/`へ移す予定。
+- 移す前の状態には、タグ`mps-last`を付けた。
+- `build_jar.py`は、`java/src`を読むように直した。jarの作り直しは未実施。
+- 検証（Windows、clang 22）: `tests/run_tests.py`は76/76、`tests/run.ln`はすべて成功。`build_jar.py`が使うソースは、MPSのライブラリを使ってコンパイルできることだけを確かめた。
+
 ## 言語サーバー（2027-01-01、`native-c`ブランチ）
 
 - `bin/lunet --language-server`が、エディタに誤り、補完、説明、定義の場所、参照、引数の案内、見出し、整形を答える（[使い方](EDITOR.md)）。Javaは使わない。

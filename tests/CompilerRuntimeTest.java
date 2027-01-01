@@ -64,7 +64,7 @@ public final class CompilerRuntimeTest {
             sources.addAll(CheckerRuntimeTest.programs());
             List<Path> paths = new ArrayList<>();
             for (int i = 0; i < sources.size(); i++) paths.add(Files.writeString(cases.resolve("c" + i + ".ln"), sources.get(i)));
-            for (String name : List.of("examples", "stdlib", "compiler", "tests/samples")) {
+            for (String name : List.of("examples", "stdlib", "compiler", "tools", "cli", "tests/samples")) {
                 Path copy = Files.createDirectories(folder.resolve(name));
                 try (var files = Files.list(Path.of(name))) {
                     for (Path file : files.filter(f -> f.toString().endsWith(".ln")).sorted().toList()) {
@@ -92,7 +92,7 @@ public final class CompilerRuntimeTest {
             List<String> names = paths.stream().map(Path::toString).toList();
             String[] texts = new String[paths.size()];
             Set<String> used = java.util.Collections.synchronizedSet(new TreeSet<>());
-            String runtime = Files.readString(Path.of("languages/Lunet.runtime/src/lunet/runtime/lunet.c")).replace("\r\n", "\n");
+            String runtime = Files.readString(Path.of("runtime/lunet.c")).replace("\r\n", "\n");
             ParserRuntimeTest.inParts(paths.size(), (from, to) -> {
                 for (int i = from; i < to; i++) texts[i] = translated(paths.get(i), runtime, used);
             });

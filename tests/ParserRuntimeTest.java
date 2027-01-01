@@ -122,7 +122,7 @@ public final class ParserRuntimeTest {
             }
             // the real files keep their folders, so that their imports work
             List<Path> real = new ArrayList<>();
-            for (String name : List.of("examples", "stdlib", "compiler", "tests/samples")) {
+            for (String name : List.of("examples", "stdlib", "compiler", "tools", "cli", "tests/samples")) {
                 Path copy = Files.createDirectories(folder.resolve(name));
                 try (var files = Files.list(Path.of(name))) {
                     for (Path file : files.filter(f -> f.toString().endsWith(".ln")).sorted().toList()) {
@@ -258,7 +258,7 @@ public final class ParserRuntimeTest {
     /** Every message that the parser in Java can give must have been compared. */
     private static void complete(List<String> expected) throws IOException {
         String errors = errorsIn(expected), trees = String.join("\n", expected);
-        String source = Files.readString(Path.of("languages/Lunet.runtime/src/lunet/runtime/SourceParser.java"));
+        String source = Files.readString(Path.of("java/src/lunet/runtime/SourceParser.java"));
         Matcher message = Pattern.compile("(?:error\\(|RuntimeError\\()(?!\"Line )[^\"\\n]*\"((?:[^\"\\\\]|\\\\.)+)\"").matcher(source);
         List<String> missing = new ArrayList<>();
         // these need a file that is too large, is not text, or has 64 imports

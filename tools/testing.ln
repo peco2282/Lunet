@@ -1,8 +1,8 @@
 // lunet --test。書き方は docs/TEXT_SYNTAX.md の「テスト」です
-import "node.ln"
-import "program.ln"
-import "build.ln"
-import "machine.ln"
+import "../compiler/node.ln"
+import "../compiler/program.ln"
+import "../compiler/build.ln"
+import "../compiler/machine.ln"
 import "../stdlib/files.ln"
 import "../stdlib/system.ln"
 

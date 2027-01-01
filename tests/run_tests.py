@@ -22,7 +22,7 @@ def main():
     update = "--update" in sys.argv[1:]
     failures = []
     with tempfile.TemporaryDirectory(prefix="lunet-test-") as output:
-        sources = [str(p) for p in sorted((ROOT / "languages/Lunet.runtime/src").rglob("*.java"))]
+        sources = [str(p) for p in sorted((ROOT / "java/src").rglob("*.java"))]
         tests = sorted((ROOT / "tests").glob("*.java"))
         compiled = run(["javac", "-encoding", "UTF-8", "--release", "17", "-d", output, *sources, *map(str, tests)])
         if compiled.returncode != 0:
@@ -30,7 +30,7 @@ def main():
             return 1
         # C への変換で使う実行時ライブラリ
         runtime = Path("lunet") / "runtime" / "lunet.c"
-        (Path(output) / runtime).write_bytes((ROOT / "languages/Lunet.runtime/src" / runtime).read_bytes())
+        (Path(output) / runtime).write_bytes((ROOT / "runtime/lunet.c").read_bytes())
         java = ["java", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", output]
 
         def check_test(test):

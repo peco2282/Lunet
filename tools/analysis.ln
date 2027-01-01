@@ -1,13 +1,13 @@
 // エディタのための解析。プログラムを調べ、どの場所の名前が何を指すか、そこで何が書けるかを答えます。
 // 通信は server.ln です。ここの行と列は1から数え、列は UTF-16 の数です
-import "lexer.ln"
-import "node.ln"
-import "types.ln"
-import "parser.ln"
-import "checker.ln"
-import "members.ln"
+import "../compiler/lexer.ln"
+import "../compiler/node.ln"
+import "../compiler/types.ln"
+import "../compiler/parser.ln"
+import "../compiler/checker.ln"
+import "../compiler/members.ln"
 import "builtin.ln"
-import "prelude.ln"
+import "../compiler/prelude.ln"
 import "../stdlib/text.ln"
 
 /** line が 0 なら、ファイル全体の誤り */

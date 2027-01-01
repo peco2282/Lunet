@@ -1,9 +1,9 @@
 // 言語サーバー。エディタと標準入出力で話し（Language Server Protocol）、誤り、補完、説明、定義の場所などを答えます。
 // 調べるのは analysis.ln です。通信では、行と列を0から数えます
 import "json.ln"
-import "lexer.ln"
-import "node.ln"
-import "parser.ln"
+import "../compiler/lexer.ln"
+import "../compiler/node.ln"
+import "../compiler/parser.ln"
 import "analysis.ln"
 import "format.ln"
 import "../stdlib/files.ln"

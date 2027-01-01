@@ -1,5 +1,5 @@
 // 組み込みの型のメンバーの書き方。補完と説明に使います。実際の型の決まりは members.ln です
-import "node.ln"
+import "../compiler/node.ln"
 
 private val arrayMembers = ["length: Int", "size: Int", "sum(axis: Int…): T", "min(axis: Int…): T", "max(axis: Int…): T",
     "mean(axis: Int…): Double", "variance(axis: Int…): Double", "std(axis: Int…): Double", "median(axis: Int…): Double",

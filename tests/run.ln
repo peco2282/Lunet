@@ -7,7 +7,7 @@ import "../stdlib/text.ln"
 
 fn windows(): Bool = env("OS") == "Windows_NT"
 
-val runtime = "languages/Lunet.runtime/src/lunet/runtime/lunet.c"
+val runtime = "runtime/lunet.c"
 val lunet = if fileExists("bin/lunet.exe") then "bin/lunet.exe" else "bin/lunet"
 val leave = ["--allow-files", "--allow-run"]
 var failures = 0
@@ -51,7 +51,7 @@ fn bootstrap(target: String): Array<String> {
 /** bootstrap/lunet.c から作った lunet と bin/lunet が、今のコンパイラを同じ C にすること。何世代作り直しても同じになります */
 fn generations(first: String, folder: String) {
     val written = outputs([first, lunet].map((each) => [each].concat(leave)
-        .concat(["--runtime", runtime, "--emit-c", folder + (each == first ? "/a.c" : "/b.c"), "compiler/lunet.ln"])))
+        .concat(["--runtime", runtime, "--emit-c", folder + (each == first ? "/a.c" : "/b.c"), "cli/lunet.ln"])))
     // 1つの文字列で読むには長すぎます
     val same = output(windows() ? ["fc", "/b", folder.split("/").join("\\") + "\\a.c", folder.split("/").join("\\") + "\\b.c"]
         : ["cmp", folder + "/a.c", folder + "/b.c"])
@@ -134,7 +134,7 @@ fn writeLong(folder: String) {
 
 fn layout(folder: String) {
     val sources = collect as Array<String> {
-        for each in ["compiler", "stdlib", "examples"] {
+        for each in ["compiler", "tools", "cli", "stdlib", "examples"] {
             for name in listFiles(each) { if name.endsWith(".ln") { yield each + "/" + name } }
         }
     }

@@ -24,7 +24,7 @@ def main():
             return error.returncode
         # C への変換で使う実行時ライブラリ
         runtime = Path("lunet") / "runtime" / "lunet.c"
-        (Path(output) / runtime).write_bytes((module / "src" / runtime).read_bytes())
+        (Path(output) / runtime).write_bytes((module.parent / "runtime" / "lunet.c").read_bytes())
         target.mkdir(exist_ok=True)
         with zipfile.ZipFile(target / "lunet.jar", "w", zipfile.ZIP_DEFLATED) as jar:
             jar.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nMain-Class: lunet.runtime.Main\n\n")
@@ -33,7 +33,7 @@ def main():
     # import して使う標準ライブラリも一緒に置く
     library = target / "stdlib"
     library.mkdir(exist_ok=True)
-    for source in sorted((module.parents[1] / "stdlib").glob("*.ln")):
+    for source in sorted((module.parent / "stdlib").glob("*.ln")):
         (library / source.name).write_bytes(source.read_bytes())
     # 大きい関数も機械語にし、繰り返し起きたエラーにも位置を付ける
     options = b"-XX:-DontCompileHugeMethods -XX:-OmitStackTraceInFastThrow"

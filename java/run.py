@@ -15,7 +15,7 @@ def main():
             subprocess.run(["javac", "--release", "17", "-d", output, *map(str, sources)], check=True)
             # C への変換（--native）で使う実行時ライブラリ
             runtime = Path("lunet") / "runtime" / "lunet.c"
-            (Path(output) / runtime).write_bytes((module / "src" / runtime).read_bytes())
+            (Path(output) / runtime).write_bytes((module.parent / "runtime" / "lunet.c").read_bytes())
             return subprocess.run(["java", "-cp", output, "lunet.runtime.Main", *sys.argv[1:]]).returncode
         except FileNotFoundError:
             print("JDK 17以降のjavaとjavacをPATHに設定してください。", file=sys.stderr)

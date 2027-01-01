@@ -45,7 +45,7 @@ public final class LexerRuntimeTest {
 
     public static void main(String[] args) throws Exception {
         List<String> sources = new ArrayList<>(CASES);
-        for (String folder : List.of("examples", "stdlib", "compiler")) {
+        for (String folder : List.of("examples", "stdlib", "compiler", "tools", "cli")) {
             try (var files = Files.list(Path.of(folder))) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".ln")).sorted().toList()) sources.add(Files.readString(file));
             }

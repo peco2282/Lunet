@@ -16,7 +16,7 @@ def write(path, text):
 
 java = source.replace("\\", "\\\\").replace('"""', '\\"""')
 body = "".join("            " + line if line.strip() else line for line in java.splitlines(keepends=True))
-write("languages/Lunet.runtime/src/lunet/runtime/Prelude.java", f'''package lunet.runtime;
+write("java/src/lunet/runtime/Prelude.java", f'''package lunet.runtime;
 
 /** The text of stdlib/prelude.ln; written by bootstrap/prelude.py. */
 final class Prelude {{

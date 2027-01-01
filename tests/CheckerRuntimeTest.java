@@ -81,7 +81,7 @@ public final class CheckerRuntimeTest {
                 }
             }
             List<Path> real = new ArrayList<>();
-            for (String name : List.of("examples", "stdlib", "compiler", "tests/samples")) {
+            for (String name : List.of("examples", "stdlib", "compiler", "tools", "cli", "tests/samples")) {
                 Path copy = Files.createDirectories(folder.resolve(name));
                 try (var files = Files.list(Path.of(name))) {
                     for (Path file : files.filter(f -> f.toString().endsWith(".ln")).sorted().toList()) {
@@ -234,7 +234,7 @@ public final class CheckerRuntimeTest {
         String errors = ParserRuntimeTest.errorsIn(expected), trees = String.join("\n", expected);
         List<String> missing = new ArrayList<>();
         for (String file : List.of("SourceBinder", "TypeInference", "FunctionTypes", "TypeArguments", "TypeRelations", "ObjectSupport")) {
-            String source = Files.readString(Path.of("languages/Lunet.runtime/src/lunet/runtime/" + file + ".java")).replaceAll("(?m)//.*$", "");
+            String source = Files.readString(Path.of("java/src/lunet/runtime/" + file + ".java")).replaceAll("(?m)//.*$", "");
             Matcher text = Pattern.compile("\"((?:[^\"\\\\\\n]|\\\\.)*)\"").matcher(source);
             while (text.find()) {
                 String message = text.group(1).strip();

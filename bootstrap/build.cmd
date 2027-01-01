@@ -12,9 +12,9 @@ if not defined compiler (
 if not exist bin\stdlib mkdir bin\stdlib
 echo 1/2 bootstrap/lunet.c
 %compiler% -std=gnu11 -O1 -ffp-contract=off -fno-math-errno -w bootstrap/lunet.c -o bin/first.exe -lshell32 || exit /b 1
-copy /y languages\Lunet.runtime\src\lunet\runtime\lunet.c bin\ >nul
+copy /y runtime\lunet.c bin\ >nul
 copy /y stdlib\*.ln bin\stdlib\ >nul
-echo 2/2 compiler/lunet.ln
-bin\first.exe --allow-files --allow-run --machine compiler/machine.c --native bin/lunet.exe compiler/lunet.ln || exit /b 1
+echo 2/2 cli/lunet.ln
+bin\first.exe --allow-files --allow-run --machine runtime/machine.c --native bin/lunet.exe cli/lunet.ln || exit /b 1
 del bin\first.exe
 echo bin\lunet.exe

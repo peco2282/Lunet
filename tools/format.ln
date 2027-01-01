@@ -1,6 +1,6 @@
 // 整形。行の分け方は変えずに、字下げと、字の間の空白をそろえます。
 // 空白で意味の変わるところ（`?`、`[`、`(`、`<`、単項の `-` の前）は、書いてあるままにします
-import "lexer.ln"
+import "../compiler/lexer.ln"
 import "../stdlib/text.ln"
 
 private enum Sort { Word, Number, Text, Symbol, Comment }
