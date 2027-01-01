@@ -1,5 +1,6 @@
 // 構文木。構文解析が作り、型検査が書き足します
 
+/** ValueStatement は、ブロックの値になるかもしれない値です。Holder と同じく、構文解析の中だけで使います */
 enum Kind {
     File, Block, Holder, ImportDeclaration,
     VariableDeclaration, MutableVariableDeclaration, FunctionDeclaration, NativeFunctionDeclaration,
@@ -7,7 +8,7 @@ enum Kind {
     FunctionalInterfaceDeclaration, MethodDeclaration, AbstractMethodDeclaration,
     TypeParameter, OutTypeParameter, InTypeParameter, Parameter, RecordField, MutableField, EnumEntry,
     AssignmentStatement, NullCoalescingAssignment, FieldAssignment, NullCoalescingFieldAssignment,
-    ExpressionStatement, PrintStatement, AssertStatement, ReturnStatement, YieldStatement, CancelStatement,
+    ExpressionStatement, ValueStatement, PrintStatement, AssertStatement, ReturnStatement, YieldStatement, CancelStatement,
     DeferStatement, BreakStatement, ContinueStatement, IfStatement, IfValStatement, WhenStatement, WhenBranch, MatchStatement,
     EnumCase, WhileStatement, DoWhileStatement, ForStatement,
     IntType, StringType, BoolType, AnyType, IntRangeType, TaskType, NothingType, DoubleType, UnitType, ArrayType,

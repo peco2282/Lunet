@@ -63,6 +63,11 @@ public final class SourceParser {
     private int nesting;
     private int loops;
     private boolean inFunction;
+    /** Inside a block that gives a value: the values that stand as statements, until it is clear which of them it gives. */
+    private Map<SourceNode, Token> plain;
+    /** What the expression about to be parsed begins with, when that is already parsed. */
+    private SourceNode ready;
+    private static final String NOT_A_STATEMENT = "Expected a statement (a value on its own is not one; use print or val)";
 
     private SourceParser(Path path, List<Token> tokens) {
         this.path = path;
@@ -228,6 +233,8 @@ public final class SourceParser {
         typeScopes.clear();
         owner = null;
         inFunction = false;
+        plain = null;
+        ready = null;
         loops = parentheses = nesting = 0;
         Deque<String> open = new ArrayDeque<>();
         for (position = start; peek().kind != Kind.END; position++) {
@@ -462,6 +469,69 @@ public final class SourceParser {
         return result;
     }
 
+    /** A value that may be the one its block gives; whether it is shows at the end of the block. */
+    private SourceNode plainValue(Token start, SourceNode value) {
+        SourceNode result = new SourceNode("ValueStatement").at(start).add("value", value);
+        plain.put(result, start);
+        return result;
+    }
+
+    /** What a statement that is a value, or begins with the given one, stands for. */
+    private SourceNode continued(Token start, SourceNode given) {
+        ready = given;
+        SourceNode value = expression();
+        if (value == given && (given.kind.endsWith("Call") || given.kind.equals("TryExpression")
+                || given.kind.equals("Member") && given.properties.containsKey("call"))) {
+            return new SourceNode("ExpressionStatement").at(start).add("value", given);
+        }
+        return plainValue(start, value);
+    }
+
+    /** A block whose last value is what it gives, unless it leaves or uses yield. */
+    private SourceNode valueBlock() {
+        Token token = peek();
+        return valued(token, this::block);
+    }
+
+    private SourceNode valued(Token token, Supplier<SourceNode> parser) {
+        Map<SourceNode, Token> outer = plain;
+        plain = new LinkedHashMap<>();
+        SourceNode block = parser.get();
+        gives(block, "YieldStatement");
+        settled();
+        plain = outer;
+        List<Node> statements = block.children("statements");
+        if (statements.size() == 1 && statements.get(0).kind().equals("YieldStatement")) return (SourceNode) statements.get(0).child("value");
+        return leaving(token, block);
+    }
+
+    private void settled() {
+        for (Token first : plain.values()) throw error(first, NOT_A_STATEMENT);
+    }
+
+    /** Turns the last value of the block, or of each branch in the last place, into a yield or return. */
+    private void gives(Node block, String kind) {
+        List<Node> statements = block.children("statements");
+        if (statements.isEmpty()) return;
+        SourceNode last = (SourceNode) statements.get(statements.size() - 1);
+        switch (last.kind) {
+            case "ValueStatement", "ExpressionStatement" -> {
+                plain.remove(last);
+                last.kind = kind;
+            }
+            case "Block" -> gives(last, kind);
+            case "IfStatement", "IfValStatement", "WhenStatement", "MatchStatement" -> {
+                // without an else it may give nothing
+                if (last.child("elseBody") == null && last.kind.startsWith("If")) return;
+                if (last.child("body") != null) gives(last.child("body"), kind);
+                for (Node each : last.children("branches")) gives(each.child("body"), kind);
+                for (Node each : last.children("cases")) gives(each.child("body"), kind);
+                if (last.child("elseBody") != null) gives(last.child("elseBody"), kind);
+            }
+            default -> { }
+        }
+    }
+
     /** `return`, `break` or `continue`. */
     private SourceNode jump() {
         Token token = advance();
@@ -501,18 +571,20 @@ public final class SourceParser {
     /** An assignment; a value on its own is not a statement. */
     private SourceNode expressionStatement() {
         Token start = peek();
+        if (plain != null && (start.kind != Kind.NAME || start.is("async") || start.is("await"))) return plainValue(start, expression());
         if (start.kind != Kind.NAME) throw error(start, "Expected a statement");
         SourceNode target = postfix(true);
         Token operator = peek();
         boolean assigns = operator.kind == Kind.SYMBOL
                 && List.of("=", "??=", "+=", "-=", "*=", "/=", "%=").contains(operator.text);
+        if (!assigns && plain != null) return continued(start, target);
         // a call may stand on its own, for what it does
         if (!assigns && (target.kind.endsWith("Call") || target.kind.equals("TryExpression")
                 || target.kind.equals("Member") && target.properties.containsKey("call"))) {
             return new SourceNode("ExpressionStatement").at(start).add("value", target);
         }
         if (!assigns) {
-            throw error(start, "Expected a statement (a value on its own is not one; use print or val)");
+            throw error(start, NOT_A_STATEMENT);
         }
         advance();
         if (target.kind.equals("Member") && !target.properties.containsKey("call")) {
@@ -678,7 +750,15 @@ public final class SourceParser {
             declare(name, binding);
             statement.add("body", block());
             scopes.pop();
-        } else statement.add("condition", expression()).add("body", block());
+        } else {
+            SourceNode condition = expression();
+            if (plain != null && peek().is("then")) {
+                SourceNode value = ifValue(keyword, condition);
+                nesting--;
+                return continued(keyword, value);
+            }
+            statement.add("condition", condition).add("body", block());
+        }
         if (peek().is("else") && peek().kind == Kind.NAME) {
             advance();
             // `else if` is an else block holding one if.
@@ -698,24 +778,27 @@ public final class SourceParser {
             if (peek().is("else")) {
                 advance();
                 accept("->");
-                statement.add("elseBody", block());
-                accept(";");
+                statement.add("elseBody", caseBody());
+                if (!accept(",")) accept(";");
                 expect("}");
                 return statement;
             }
             Token start = peek();
             SourceNode condition = expression();
             expect("->");
-            statement.add("branches", new SourceNode("WhenBranch").at(start).add("condition", condition).add("body", block()));
-            accept(";");
+            statement.add("branches", new SourceNode("WhenBranch").at(start).add("condition", condition).add("body", caseBody()));
+            if (!accept(",")) accept(";");
         }
         throw error(keyword, "when needs an else branch");
     }
 
     /** A match whose cases do something instead of giving a value: each has a block or a single statement. */
     private SourceNode matchStatement() {
-        SourceNode node = new SourceNode("MatchStatement").at(advance()).add("subject", postfix(false));
+        Token token = advance();
+        SourceNode subject = subject();
+        SourceNode node = new SourceNode("MatchStatement").at(token).add("subject", subject);
         expect("{");
+        if (startsValue(peek())) return valueMatch(token, subject, null, true);
         int outer = parentheses;
         parentheses = 0;
         while (!accept("}")) {
@@ -737,6 +820,86 @@ public final class SourceParser {
         }
         parentheses = outer;
         return node;
+    }
+
+    /** What is matched; `as` after it is not a cast, but the type of the result. */
+    private SourceNode subject() {
+        if (peek().is("-") || peek().is("!")) return binary(1);
+        SourceNode subject = postfix(false);
+        if (peek().is("{") || peek().is("as")) return subject;
+        ready = subject;
+        return binary(1);
+    }
+
+    /** Whether the cases of a match are values rather than names of cases. */
+    private static boolean startsValue(Token token) {
+        return switch (token.kind) {
+            case INT, DOUBLE, STRING, TEMPLATE -> true;
+            case SYMBOL -> token.is("-");
+            case NAME -> token.is("true") || token.is("false");
+            default -> false;
+        };
+    }
+
+    /** `match n { 1 => …, 2, 3 => …, 4 ..< 9 => …, else => … }` becomes a chain of conditions. */
+    private SourceNode valueMatch(Token token, SourceNode subject, SourceNode resultType, boolean statement) {
+        List<SourceNode> before = new ArrayList<>(), conditions = new ArrayList<>(), bodies = new ArrayList<>();
+        if (!subject.kind.equals("VariableReference") || subject.target.kind().equals("MutableVariableDeclaration")) subject = kept(subject, before);
+        SourceNode otherwise = null;
+        int outer = parentheses;
+        parentheses = 0;
+        while (!accept("}")) {
+            Token start = peek();
+            boolean last = start.kind == Kind.NAME && start.is("else");
+            if (last) {
+                advance();
+                if (otherwise != null) throw error(start, "Duplicate else");
+            } else {
+                SourceNode condition = null;
+                do {
+                    Token at = peek();
+                    SourceNode value = binary(8), test;
+                    if (value.kind.equals("RangeExpression")) test = new SourceNode("InExpression").at(at).add("left", again(subject)).add("right", value);
+                    else {
+                        test = new SourceNode("ComparisonExpression").at(at).with("operator", "==").add("left", again(subject)).add("right", value);
+                    }
+                    condition = condition == null ? test
+                            : new SourceNode("LogicalBinaryExpression").at(at).with("operator", "||").add("left", condition).add("right", test);
+                } while (accept(","));
+                conditions.add(condition);
+            }
+            expect("=>");
+            SourceNode body = statement ? caseBody() : caseValue();
+            if (last) otherwise = body;
+            else bodies.add(body);
+            if (!accept(",")) endStatement();
+        }
+        parentheses = outer;
+        if (otherwise == null && bodies.size() == 2 && truth(conditions.get(0)) * truth(conditions.get(1)) < 0) {
+            otherwise = bodies.remove(1);
+        }
+        if (otherwise == null) throw error(token, "A match on values needs else");
+        for (int i = bodies.size() - 1; i >= 0; i--) {
+            SourceNode at = conditions.get(i);
+            otherwise = statement
+                    ? made("IfStatement", at).add("condition", at).add("body", bodies.get(i)).add("elseBody", otherwise)
+                    : made("IfExpression", at).add("condition", at).add("trueValue", bodies.get(i)).add("falseValue", otherwise);
+            if (statement && i > 0) otherwise = made("Block", at).add("statements", otherwise);
+        }
+        if (before.isEmpty() && resultType == null) return otherwise;
+        SourceNode block = new SourceNode("Block").at(token);
+        for (SourceNode each : before) block.add("statements", each);
+        if (statement) return block.add("statements", otherwise);
+        block.add("statements", new SourceNode("YieldStatement").at(token).add("value", otherwise));
+        SourceNode result = leaving(token, block);
+        if (resultType != null) result.add("resultType", resultType);
+        return result;
+    }
+
+    /** 1 for a comparison with true, -1 for one with false, and otherwise 0. */
+    private static int truth(SourceNode condition) {
+        SourceNode value = condition.node("right");
+        return !value.kind.equals("BoolLiteral") ? 0 : value.property("value").equals("true") ? 1 : -1;
     }
 
     private SourceNode caseBody() {
@@ -1305,14 +1468,14 @@ public final class SourceParser {
         enter();
         SourceNode result;
         Token token = peek();
-        if (accept("-")) {
+        if (ready == null && accept("-")) {
             result = new SourceNode("NegateExpression").at(token).with("broadcast", "true").add("operand", unary());
         }
-        else if (accept("!")) result = new SourceNode("LogicalNotExpression").at(token).add("operand", unary());
-        else if (token.kind == Kind.NAME && token.is("async")) {
+        else if (ready == null && accept("!")) result = new SourceNode("LogicalNotExpression").at(token).add("operand", unary());
+        else if (ready == null && token.kind == Kind.NAME && token.is("async")) {
             advance();
             result = new SourceNode("AsyncExpression").at(token).add("operand", expression());
-        } else if (token.kind == Kind.NAME && token.is("await")) {
+        } else if (ready == null && token.kind == Kind.NAME && token.is("await")) {
             advance();
             SourceNode operand = postfix(false);
             expectWord("as");
@@ -1332,7 +1495,8 @@ public final class SourceParser {
     }
 
     private SourceNode postfix(boolean allowCast) {
-        SourceNode result = primary();
+        SourceNode result = ready != null ? ready : primary();
+        ready = null;
         int links = 0;
         while (true) {
             Token token = peek();
@@ -1507,11 +1671,19 @@ public final class SourceParser {
             }
             case "if" -> {
                 advance();
-                SourceNode result = new SourceNode("IfExpression").at(token).add("condition", expression());
-                expectWord("then");
-                result.add("trueValue", expression());
-                expectWord("else");
-                return result.add("falseValue", expression());
+                if (peek().is("val")) {
+                    position--;
+                    return valued(token, () -> {
+                        SourceNode statement = ifStatement();
+                        if (statement.child("elseBody") == null) throw error(token, "An if that gives a value needs else");
+                        return new SourceNode("Block").at(token).add("statements", statement);
+                    });
+                }
+                return ifValue(token, expression());
+            }
+            case "when" -> {
+                advance();
+                return whenValue(token);
             }
             case "match" -> {
                 advance();
@@ -1543,6 +1715,50 @@ public final class SourceParser {
         if (token.is("function") && peek().is("<") && !declared(token.text)
                 && !functions.containsKey(token.text)) return typedLambda(token);
         return named(token);
+    }
+
+    /** `if c then a else b` or `if c { a } else { b }`, after the condition. */
+    private SourceNode ifValue(Token token, SourceNode condition) {
+        enter();
+        SourceNode result = new SourceNode("IfExpression").at(token).add("condition", condition);
+        if (peek().is("{")) {
+            result.add("trueValue", valueBlock());
+            if (!peek().is("else")) throw error(token, "An if that gives a value needs else");
+            advance();
+            result.add("falseValue", peek().is("if") ? primary() : caseValue());
+        } else {
+            expectWord("then");
+            result.add("trueValue", expression());
+            expectWord("else");
+            result.add("falseValue", caseValue());
+        }
+        nesting--;
+        return result;
+    }
+
+    /** `when { a -> 1, b -> 2, else -> 3 }` */
+    private SourceNode whenValue(Token token) {
+        List<SourceNode> branches = new ArrayList<>();
+        expect("{");
+        int outer = parentheses;
+        parentheses = 0;
+        while (!accept("}")) {
+            if (peek().is("else")) {
+                advance();
+                accept("->");
+                SourceNode result = caseValue();
+                if (!accept(",")) accept(";");
+                expect("}");
+                parentheses = outer;
+                for (int i = branches.size() - 1; i >= 0; i--) result = branches.get(i).add("falseValue", result);
+                return result;
+            }
+            SourceNode branch = new SourceNode("IfExpression").at(peek()).add("condition", expression());
+            expect("->");
+            branches.add(branch.add("trueValue", caseValue()));
+            if (!accept(",")) accept(";");
+        }
+        throw error(token, "when needs an else branch");
     }
 
     private SourceNode named(Token token) {
@@ -1676,9 +1892,18 @@ public final class SourceParser {
         inFunction = true;
         loops = 0;
         boolean arrow = accept("=>");
-        if (peek().is("{")) body.add("body", block());
+        Map<SourceNode, Token> outerPlain = plain;
+        plain = new LinkedHashMap<>();
+        if (peek().is("{")) {
+            SourceNode block = block();
+            // a value in the last place is the result; a call there may be meant for what it does
+            if (!plain.isEmpty()) gives(block, "ReturnStatement");
+            settled();
+            body.add("body", block);
+        }
         else if (arrow) body.add("expressionBody", expression());
         else throw error(peek(), "Expected '=>' or '{'");
+        plain = outerPlain;
         inFunction = outerFunction;
         loops = outerLoops;
         parentheses = outerParentheses;
@@ -1727,13 +1952,14 @@ public final class SourceParser {
     }
 
     private SourceNode match(Token token) {
-        SourceNode subject = postfix(false);
+        SourceNode subject = subject();
         SourceNode resultType = null;
         if (peek().is("as")) {
             advance();
             resultType = type();
         }
         expect("{");
+        if (startsValue(peek())) return valueMatch(token, subject, resultType, false);
         SourceNode node = new SourceNode("EnumMatch").at(token).add("subject", subject);
         if (resultType != null) node.add("type", resultType);
         parentheses++;
@@ -1761,7 +1987,7 @@ public final class SourceParser {
 
     /** The value of a case, or a block that leaves the function or the loop. */
     private SourceNode caseValue() {
-        return peek().kind == Kind.SYMBOL && peek().is("{") ? leaving(peek(), block()) : expression();
+        return peek().kind == Kind.SYMBOL && peek().is("{") ? valueBlock() : expression();
     }
 
     private SourceNode template(Token token) {

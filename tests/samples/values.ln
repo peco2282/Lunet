@@ -1,0 +1,96 @@
+// 値になる if、when、match
+val c = 3
+val a = if c > 2 { "big" } else { "small" }
+print(a)
+fn grade(n: Int) = if n >= 90 { "A" } else if n >= 70 { "B" } else { "C" }
+print(grade(95) + grade(75) + grade(5))
+val b = if c > 5 { 1 } else {
+  val t = c * 2
+  print("in")
+  t + 1
+}
+print(b)
+fn size(n: Int): String = when {
+  n < 0 -> "neg"
+  n == 0 -> "zero"
+  n < 10 -> { val k = n * 2
+    k.toString() }
+  else -> "many"
+}
+print(size(-1) + size(0) + size(4) + size(40))
+val w = when { c == 1 -> 10, c == 3 -> 30, else -> 0 }
+print(w)
+fn name(n: Int) = match n {
+  1 => "one"
+  2, 3 => "few"
+  4 ..< 10 => "some"
+  -1 => "minus"
+  'a' => "letter a"
+  else => "many"
+}
+print([1, 2, 3, 4, 9, 10, -1, 97].map((n) => name(n)))
+fn count(): Int { print("once")
+  return 2 }
+print(match count() { 1 => "x", 2 => "y", else => "z" })
+match "b" {
+  "a" => print("is a")
+  "b" => { print("is b") }
+  else => print("other")
+}
+print(match c > 2 { true => "yes", false => "no" })
+val o: Int? = 5
+val p = if val x = o { x * 2 } else { 0 }
+print(p)
+fn risky(n: Int): Result<Int, String> = if n > 0 then Success(n) else Failure("bad")
+fn use(n: Int): String {
+  val v = if val r = risky(n) { r + 1 } else { return "failed" }
+  return v.toString()
+}
+print(use(1) + use(-1))
+val nested = if c == 3 {
+  if c > 5 { "x" } else { match c { 3 => "three", else => "?" } }
+} else { "no" }
+print(nested)
+print([1, 2, 3].map((x) => {
+  val y = x * x
+  y + 1
+}))
+val sign = (x: Int) => { if x > 0 { "+" } else if x < 0 { "-" } else { "0" } }
+print(sign(3) + sign(-3) + sign(0))
+val q = match risky(4) { Success(v) => { val d = v * 2
+  d + 1 }, Failure(e) => 0 }
+print(q)
+val d = match 1.5 { 1.5 => 1, else => 2 } + 10
+print(d)
+val opt = if c == 3 { null } else { 4 }
+print(opt ?: 7)
+val arr: Array<Int> = if c == 4 { [1] } else { [] }
+print(arr)
+val late = if c == 3 { grade(99) } else { grade(1) }
+print(late)
+when { c == 1 -> print("1"), c == 3 -> print("3!"), else -> print("e") }
+val m2 = match (c as Any) { 3 => 1, else => 2 }
+print(m2)
+//> big
+//> ABC
+//> in
+//> 7
+//> negzero8many
+//> 30
+//> [one, few, few, some, some, many, minus, letter a]
+//> once
+//> y
+//> is b
+//> yes
+//> 10
+//> 2failed
+//> three
+//> [2, 5, 10]
+//> +-0
+//> 9
+//> 11
+//> 7
+//> []
+//> A
+//> 3!
+//> 1

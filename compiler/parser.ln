@@ -126,6 +126,20 @@ fn endsTry(next: Token): Bool =
     next.newline || next.kind == TokenKind.End || (!isText(next) && tryEnds.contains(next.text))
 
 /** 値の代わりに書いた、関数やループを抜けるブロック。型は型検査が書きます */
+fn notStatement(): String = "Expected a statement (a value on its own is not one; use print or val)"
+
+/** match のケースが、名前ではなく値か */
+fn startsValue(token: Token): Bool =
+    if token.kind == TokenKind.Name then token.text == "true" || token.text == "false"
+    else if token.kind == TokenKind.Symbol then token.text == "-"
+    else token.kind != TokenKind.End
+
+/** true と比べる条件なら 1、false となら -1、ほかは 0 */
+fn truth(condition: Node): Int {
+    val value = condition.child(Role.Right)
+    return if value == null || value.kind != Kind.BoolLiteral then 0 else if value.value == "true" then 1 else -1
+}
+
 fn leavingBlock(token: Token, block: Node): Node {
     val result = node(Kind.TaskScopeExpression, token).add(Role.Body, block)
     result.operator = "block"
@@ -144,7 +158,7 @@ fn returnNothing(function: Node) {
 
 fn newParser(source: String, tokens: Array<Token>): Parser =
     Parser(tokens, 0, nodeAt(Kind.File, 0, 0).named("main").valued(source),
-        noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false)
+        noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false, null, null)
 
 /**
  * parentheses は開いている括弧の数で、0なら改行で式が終わります。
@@ -153,7 +167,10 @@ fn newParser(source: String, tokens: Array<Token>): Parser =
 class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         val ownTypes: Names, val ownFunctions: Names, val types: Names, val functions: Names,
         var imports: Array<Parser>, var scopes: Array<Names>, var typeScopes: Array<Names>, var owner: Node?,
-        var parentheses: Int, var nesting: Int, var loops: Int, var inFunction: Bool) {
+        var parentheses: Int, var nesting: Int, var loops: Int, var inFunction: Bool,
+        // plain は、値になるブロックの中で文の位置にある値。どれが値になるか決まるまで入れておきます。ほかの場所では null です
+        // ready は、次に読む式の、もう読んである初めの部分です
+        var plain: Array<Node>?, var ready: Node?) {
 
     // ---- ファイル ----
 
@@ -269,6 +286,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.typeScopes = []
         this.owner = null
         this.inFunction = false
+        this.plain = null
+        this.ready = null
         this.loops = 0
         this.parentheses = 0
         this.nesting = 0
@@ -339,6 +358,67 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         return this.expressionStatement()
     }
 
+    /** ブロックの値になるかもしれない値。なるかどうかは、ブロックの終わりで分かります */
+    fn plainValue(start: Token, value: Node): Node {
+        val result = node(Kind.ValueStatement, start).add(Role.Value, value)
+        this.plain = (this.plain ?: []).append(result)
+        return result
+    }
+
+    /** given で始まる、値か呼び出しの文 */
+    fn continued(start: Token, given: Node): Result<Node, SourceError> {
+        this.ready = given
+        val value = this.expression()?
+        if value == given && (isCall(given.kind) || given.kind == Kind.TryExpression || given.kind == Kind.Member && given.called) {
+            return Success(node(Kind.ExpressionStatement, start).add(Role.Value, given))
+        }
+        return Success(this.plainValue(start, value))
+    }
+
+    /** 最後の値が、全体の値になるブロック。抜けるか、yield を使ってもかまいません */
+    fn valueBlock(): Result<Node, SourceError> {
+        val token = this.peek()
+        val outer = this.plain
+        this.plain = []
+        val block = this.block()?
+        return this.valued(token, block, outer)
+    }
+
+    fn valued(token: Token, block: Node, outer: Array<Node>?): Result<Node, SourceError> {
+        this.gives(block, Kind.YieldStatement)
+        this.settled()?
+        this.plain = outer
+        val statements = block.children(Role.Statements)
+        val value = if statements.length == 1 then statements[0].child(Role.Value) else null
+        return Success(if value != null && statements[0].kind == Kind.YieldStatement then value else leavingBlock(token, block))
+    }
+
+    fn settled(): Result<Bool, SourceError> {
+        for first in this.plain ?: [] { return Failure(SourceError(first.line, first.column, notStatement())) }
+        return Success(true)
+    }
+
+    /** ブロックの最後の値か、最後の位置にある分かれ道のそれぞれの値を、yield か return にします */
+    fn gives(block: Node, kind: Kind) {
+        val statements = block.children(Role.Statements)
+        if statements.length == 0 { return }
+        val last = statements[statements.length - 1]
+        if last.kind == Kind.ValueStatement || last.kind == Kind.ExpressionStatement {
+            this.plain = (this.plain ?: []).filter((each) => each != last)
+            last.kind = kind
+        } else if last.kind == Kind.Block { this.gives(last, kind) }
+        else if last.kind == Kind.IfStatement || last.kind == Kind.IfValStatement || last.kind == Kind.WhenStatement ||
+            last.kind == Kind.MatchStatement {
+            // else のない if は、何の値にもならないことがあります
+            if !last.has(Role.ElseBody) && last.kind != Kind.MatchStatement { return }
+            for body in last.children(Role.Body) { this.gives(body, kind) }
+            for each in last.children(Role.Branches).concat(last.children(Role.Cases)) {
+                for body in each.children(Role.Body) { this.gives(body, kind) }
+            }
+            for body in last.children(Role.ElseBody) { this.gives(body, kind) }
+        }
+    }
+
     /** `return`、`break`、`continue` */
     fn jump(): Result<Node, SourceError> {
         val token = this.advance()
@@ -373,14 +453,18 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     /** 代入か呼び出し。値だけの式は文にできません */
     fn expressionStatement(): Result<Node, SourceError> {
         val start = this.peek()
+        if this.plain != null && (start.kind != TokenKind.Name || start.text == "async" || start.text == "await") {
+            return Success(this.plainValue(start, this.expression()?))
+        }
         if start.kind != TokenKind.Name { return fail(start, "Expected a statement") }
         val target = this.postfix(true)?
         val operator = this.peek()
         if operator.kind != TokenKind.Symbol || !assignments.contains(operator.text) {
+            if this.plain != null { return this.continued(start, target) }
             if isCall(target.kind) || target.kind == Kind.TryExpression || (target.kind == Kind.Member && target.called) {
                 return Success(node(Kind.ExpressionStatement, start).add(Role.Value, target))
             }
-            return fail(start, "Expected a statement (a value on its own is not one; use print or val)")
+            return fail(start, notStatement())
         }
         this.advance()
         val coalescing = operator.text == "??="
@@ -501,7 +585,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
 
     fn ifStatement(): Result<Node, SourceError> {
         this.enter()?
-        val statement = node(Kind.IfStatement, this.advance())
+        val start = this.advance()
+        val statement = node(Kind.IfStatement, start)
         if this.at("val") {
             // `if val x = 値 { }`。値があるときだけ、x と名付けてブロックを実行します
             this.advance()
@@ -514,7 +599,15 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             this.declare(name, variable)?
             statement.add(Role.Body, this.block()?)
             this.closeScope()
-        } else { statement.add(Role.Condition, this.expression()?).add(Role.Body, this.block()?) }
+        } else {
+            val condition = this.expression()?
+            if this.plain != null && this.at("then") {
+                val value = this.ifValue(start, condition)?
+                this.nesting -= 1
+                return this.continued(start, value)
+            }
+            statement.add(Role.Condition, condition).add(Role.Body, this.block()?)
+        }
         if this.at("else") {
             this.advance()
             // `else if` は、if が1つ入った else のブロックです
@@ -537,23 +630,26 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             if this.at("else") {
                 this.advance()
                 this.accept("->")
-                statement.add(Role.ElseBody, this.block()?)
-                this.accept(";")
+                statement.add(Role.ElseBody, this.caseBody()?)
+                if !this.accept(",") { this.accept(";") }
                 this.expect("}")?
                 return Success(statement)
             }
             val branch = node(Kind.WhenBranch, this.peek()).add(Role.Condition, this.expression()?)
             this.expect("->")?
-            statement.add(Role.Branches, branch.add(Role.Body, this.block()?))
-            this.accept(";")
+            statement.add(Role.Branches, branch.add(Role.Body, this.caseBody()?))
+            if !this.accept(",") { this.accept(";") }
         }
         return fail(keyword, "when needs an else branch")
     }
 
     /** 各ケースは、値ではなくブロックか1つの文です */
     fn matchStatement(): Result<Node, SourceError> {
-        val result = node(Kind.MatchStatement, this.advance()).add(Role.Subject, this.postfix(false)?)
+        val token = this.advance()
+        val subject = this.subject()?
+        val result = node(Kind.MatchStatement, token).add(Role.Subject, subject)
         this.expect("{")?
+        if startsValue(this.peek()) { return this.valueMatch(token, subject, null, true) }
         val outer = this.parentheses
         this.parentheses = 0
         while !this.accept("}") {
@@ -575,6 +671,81 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         }
         this.parentheses = outer
         return Success(result)
+    }
+
+    /** match で調べる値。後ろの `as` は、型の変換ではなく結果の型です */
+    fn subject(): Result<Node, SourceError> {
+        if this.at("-") || this.at("!") { return this.binary(1) }
+        val subject = this.postfix(false)?
+        if this.at("{") || this.at("as") { return Success(subject) }
+        this.ready = subject
+        return this.binary(1)
+    }
+
+    /** `match n { 1 => …, 2, 3 => …, 4 ..< 9 => …, else => … }` は、条件の連なりに直します */
+    fn valueMatch(token: Token, given: Node, resultType: Node?, statement: Bool): Result<Node, SourceError> {
+        var before: Array<Node> = []
+        var subject = given
+        val variable = given.target
+        if given.kind != Kind.VariableReference || variable == null || variable.kind == Kind.MutableVariableDeclaration {
+            before = [keptNode(given, 0)]
+            subject = nodeAt(Kind.VariableReference, given.line, given.column).to(before[0])
+        }
+        var conditions: Array<Node> = []
+        var bodies: Array<Node> = []
+        var otherwise: Node? = null
+        val outer = this.parentheses
+        this.parentheses = 0
+        while !this.accept("}") {
+            val start = this.peek()
+            val last = start.reads("else")
+            if last {
+                this.advance()
+                if otherwise != null { return fail(start, "Duplicate else") }
+            } else {
+                var condition: Node? = null
+                do {
+                    val at = this.peek()
+                    val value = this.binary(8)?
+                    val test = node(if value.kind == Kind.RangeExpression then Kind.InExpression else Kind.ComparisonExpression, at)
+                    if value.kind != Kind.RangeExpression { test.operator = "==" }
+                    test.add(Role.Left, again(subject)).add(Role.Right, value)
+                    val earlier = condition
+                    condition = test
+                    if earlier != null {
+                        val either = node(Kind.LogicalBinaryExpression, at).add(Role.Left, earlier).add(Role.Right, test)
+                        either.operator = "||"
+                        condition = either
+                    }
+                } while this.accept(",")
+                conditions = conditions.append(condition ?: given)
+            }
+            this.expect("=>")?
+            val body = if statement then this.caseBody()? else this.caseValue()?
+            if last { otherwise = body } else { bodies = bodies.append(body) }
+            if !this.accept(",") { this.endStatement()? }
+        }
+        this.parentheses = outer
+        if otherwise == null && bodies.length == 2 && truth(conditions[0]) * truth(conditions[1]) < 0 {
+            otherwise = bodies[1]
+            bodies = bodies[0 ..< 1]
+        }
+        if otherwise == null { return fail(token, "A match on values needs else") }
+        var result = otherwise
+        for i in bodies.length - 1 .. 0 step -1 {
+            val condition = conditions[i]
+            val choice = nodeAt(if statement then Kind.IfStatement else Kind.IfExpression, condition.line, condition.column)
+                .add(Role.Condition, condition)
+            if statement {
+                choice.add(Role.Body, bodies[i]).add(Role.ElseBody, result)
+                result = if i > 0 then nodeAt(Kind.Block, condition.line, condition.column).add(Role.Statements, choice) else choice
+            } else { result = choice.add(Role.TrueValue, bodies[i]).add(Role.FalseValue, result) }
+        }
+        if before.length == 0 && resultType == null { return Success(result) }
+        val block = node(Kind.Block, token).addAll(Role.Statements, before)
+        if statement { return Success(block.add(Role.Statements, result)) }
+        val leaving = leavingBlock(token, block.add(Role.Statements, node(Kind.YieldStatement, token).add(Role.Value, result)))
+        return Success(if resultType != null then leaving.add(Role.ResultType, resultType) else leaving)
     }
 
     fn caseBody(): Result<Node, SourceError> {
@@ -1048,17 +1219,17 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.enter()?
         val token = this.peek()
         var result = node(Kind.NegateExpression, token)
-        if this.accept("-") {
+        if this.ready == null && this.accept("-") {
             result.broadcast = true
             result.add(Role.Operand, this.unary()?)
-        } else if this.accept("!") {
+        } else if this.ready == null && this.accept("!") {
             result.kind = Kind.LogicalNotExpression
             result.add(Role.Operand, this.unary()?)
-        } else if token.reads("async") {
+        } else if this.ready == null && token.reads("async") {
             this.advance()
             result.kind = Kind.AsyncExpression
             result.add(Role.Operand, this.expression()?)
-        } else if token.reads("await") {
+        } else if this.ready == null && token.reads("await") {
             this.advance()
             result.kind = Kind.AwaitExpression
             result.add(Role.Operand, this.postfix(false)?)
@@ -1081,7 +1252,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     }
 
     fn postfix(allowCast: Bool): Result<Node, SourceError> {
-        var result = this.primary()?
+        val given = this.ready
+        this.ready = null
+        var result = if given != null then given else this.primary()?
         var links = 0
         while true {
             val token = this.peek()
@@ -1274,11 +1447,17 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         }
         if word == "if" {
             this.advance()
-            val result = node(Kind.IfExpression, token).add(Role.Condition, this.expression()?)
-            this.expectWord("then")?
-            result.add(Role.TrueValue, this.expression()?)
-            this.expectWord("else")?
-            return Success(result.add(Role.FalseValue, this.expression()?))
+            if !this.at("val") { return this.ifValue(token, this.expression()?) }
+            this.position -= 1
+            val outer = this.plain
+            this.plain = []
+            val statement = this.ifStatement()?
+            if !statement.has(Role.ElseBody) { return fail(token, "An if that gives a value needs else") }
+            return this.valued(token, node(Kind.Block, token).add(Role.Statements, statement), outer)
+        }
+        if word == "when" {
+            this.advance()
+            return this.whenValue(token)
         }
         if word == "match" {
             this.advance()
@@ -1437,13 +1616,20 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.inFunction = true
         this.loops = 0
         val arrow = this.accept("=>")
+        val outerPlain = this.plain
+        this.plain = []
         if this.at("{") {
-            body.add(Role.Body, this.block()?)
+            val block = this.block()?
+            // 最後の位置の値は、結果になります。呼び出しだけなら、何かをするためのものかもしれません
+            if (this.plain ?: []).length > 0 { this.gives(block, Kind.ReturnStatement) }
+            this.settled()?
+            body.add(Role.Body, block)
         } else if arrow {
             body.add(Role.ExpressionBody, this.expression()?)
         } else {
             return fail(this.peek(), "Expected '=>' or '{'")
         }
+        this.plain = outerPlain
         this.inFunction = outerFunction
         this.loops = outerLoops
         this.parentheses = outerParentheses
@@ -1488,12 +1674,14 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     }
 
     fn matchExpression(token: Token): Result<Node, SourceError> {
-        val result = node(Kind.EnumMatch, token).add(Role.Subject, this.postfix(false)?)
+        val subject = this.subject()?
+        val result = node(Kind.EnumMatch, token).add(Role.Subject, subject)
         if this.at("as") {
             this.advance()
             result.add(Role.Type, this.type()?)
         }
         this.expect("{")?
+        if startsValue(this.peek()) { return this.valueMatch(token, subject, result.child(Role.Type), false) }
         this.parentheses += 1
         while !this.accept("}") {
             val name = this.advance()
@@ -1516,10 +1704,51 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         return Success(result)
     }
 
-    /** ケースの値か、関数やループを抜けるブロック */
-    fn caseValue(): Result<Node, SourceError> {
-        val token = this.peek()
-        return if token.reads("{") then Success(leavingBlock(token, this.block()?)) else this.expression()
+    /** ケースの値か、最後に値のあるブロック */
+    fn caseValue(): Result<Node, SourceError> = if this.at("{") then this.valueBlock() else this.expression()
+
+    /** `if c then a else b` か `if c { a } else { b }` の、条件の後ろ */
+    fn ifValue(token: Token, condition: Node): Result<Node, SourceError> {
+        this.enter()?
+        val result = node(Kind.IfExpression, token).add(Role.Condition, condition)
+        if this.at("{") {
+            result.add(Role.TrueValue, this.valueBlock()?)
+            if !this.at("else") { return fail(token, "An if that gives a value needs else") }
+            this.advance()
+            result.add(Role.FalseValue, if this.at("if") then this.primary()? else this.caseValue()?)
+        } else {
+            this.expectWord("then")?
+            result.add(Role.TrueValue, this.expression()?)
+            this.expectWord("else")?
+            result.add(Role.FalseValue, this.caseValue()?)
+        }
+        this.nesting -= 1
+        return Success(result)
+    }
+
+    /** `when { a -> 1, b -> 2, else -> 3 }` */
+    fn whenValue(token: Token): Result<Node, SourceError> {
+        var branches: Array<Node> = []
+        this.expect("{")?
+        val outer = this.parentheses
+        this.parentheses = 0
+        while !this.accept("}") {
+            if this.at("else") {
+                this.advance()
+                this.accept("->")
+                var result = this.caseValue()?
+                if !this.accept(",") { this.accept(";") }
+                this.expect("}")?
+                this.parentheses = outer
+                for branch in branches.reversed() { result = branch.add(Role.FalseValue, result) }
+                return Success(result)
+            }
+            val branch = node(Kind.IfExpression, this.peek()).add(Role.Condition, this.expression()?)
+            this.expect("->")?
+            branches = branches.append(branch.add(Role.TrueValue, this.caseValue()?))
+            if !this.accept(",") { this.accept(";") }
+        }
+        return fail(token, "when needs an else branch")
     }
 
     /** 字句解析は元の文字のまま渡すので、ここで文字と `${…}` に分けます */

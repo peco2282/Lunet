@@ -193,6 +193,30 @@ if val x = value { } else { }
 
 `when`の`else`は必須です。
 
+### 値になる分かれ道
+
+`if`、`when`、`match`は、値としても使えます。`{ … }`の中では、最後の値が全体の値になります。
+
+```
+val size = if n > 9 { "big" } else { "small" }        // if n > 9 then "big" else "small" も同じ
+val half = if val x = found { x / 2 } else { 0 }
+val sign = when { n < 0 -> -1, n == 0 -> 0, else -> 1 }
+val name = match n {
+    1 => "one"
+    2, 3 => "few"
+    4 ..< 10 => "some"
+    else => {
+        print("many")
+        "many"
+    }
+}
+```
+
+- 値にする`if`と、値で分ける`match`には`else`が必要です（`true`と`false`の両方を書いた`match`を除く）。
+- 値で分ける`match`の最初のケースは、数、文字列、`true`、`false`で始めます。2つ目からは定数の名前も書けます。上から順に`==`で比べ、範囲なら含まれるかを見ます。
+- ブロックの途中で抜けるなら`return`や`break`、途中で値を決めるなら`yield`を使います。
+- ブロックのラムダも、最後の値が結果になります。最後が呼び出しだけのときは、これまでどおり`return`を書きます。`fn`の`{ … }`は`return`が必要です。
+
 ### 繰り返しの刻み幅と番号
 
 ```

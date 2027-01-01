@@ -687,7 +687,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         this.body(node, scope)?
         val body = node.child(Role.Body)
         if !leaves(body, true) && !returns(body) {
-            return wrong(node, "This block must end with yield, return, break or continue")
+            return wrong(node, "This block must end with a value, return, break or continue")
         }
         val type = if expected != null then expected
             else this.agreed(this.yielded ?: [], "Yielded values", "write the type with match value as T { ... }")?

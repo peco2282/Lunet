@@ -411,7 +411,7 @@ final class SourceBinder {
         yielded = expected == null ? new ArrayList<>() : null;
         block(node.node("body"), env);
         if (!TypeInference.endsWithReturn(node.child("body"), true) && !returns(node.child("body"))) {
-            throw error(node, "This block must end with yield, return, break or continue");
+            throw error(node, "This block must end with a value, return, break or continue");
         }
         Node type = expected != null ? expected : agreed(yielded, "Yielded values", "write the type with match value as T { ... }");
         yieldType = outer;

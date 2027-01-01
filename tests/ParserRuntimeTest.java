@@ -52,7 +52,7 @@ public final class ParserRuntimeTest {
             "enum E { A(x: Int, y: Int) }\nmatch E.A(1, 2) { A(x, x) => print(1) }", "val r = Success(1)\nval x = match r as Result<Int, Int> { Success(v) => v, Failure(e) => e }", "fn f(r: Result<Int, Int>): Int { match r { Success(v) => return v, Failure => return }\n return 1 }",
             // declarations
             "fn f<T, out U: T, in V>(a: T, b: U): T = a", "fn f<T: U, U: Array<T> & Any & (T) -> U>(a: T): T = a", "fn f<T, T>(a: T): T = a", "fn f<T(a: Int): Int = a", "fn f<in, out>(a: in): Int = 1", "fn f<out>(a: out): Int = 1",
-            "fn f(a: Int, a: Int): Int = a", "fn f(a: Int = 1, b: Int = a): Int = b\nprint(f(b = 2))\nprint(f(1, b = 2))", "fn f(a): Int = 1", "fn f() = 1", "fn f() 1", "val a = [1]\na[0] = 2", "var a = [1]\na[0] ??= 2", "fn f(): Int", "fn f(): Int => 1", "fn f(", "fn (a: Int): Int = 1", "fn if(): Int = 1", "fn f(): Int = 1\nfn f(): Int = 2",
+            "fn f(a: Int, a: Int): Int = a", "fn f(a: Int = 1, b: Int = a): Int = b\nprint(f(b = 2))\nprint(f(1, b = 2))", "fn f(a): Int = 1", "fn f() = 1", "fn f() 1", "val a = if true { 1 }", "val n: Int? = 1\nval a = if val x = n { x }", "val a = match 1 { 1 => 2 }", "val a = [1]\na[0] = 2", "var a = [1]\na[0] ??= 2", "fn f(): Int", "fn f(): Int => 1", "fn f(", "fn (a: Int): Int = 1", "fn if(): Int = 1", "fn f(): Int = 1\nfn f(): Int = 2",
             "native fn n(a: Int): Int = \"x.y\"\nprint(n(1))", "native fn n(a: Int): Int = x", "native fn n(a: Int) = \"x\"", "native record R()", "record R(a: Int, val b: String)\nrecord R()", "record Int()", "record R(var a: Int)", "record R(a: Int = 1)", "record R", "record R<T>(a: T) { fn get(): T = this.a\n fn b(): Int { return 1 } }\nval r = R<Int>(1) with { a = 2 }\nprint(R(1))",
             "interface I { fn a(): Int\n fn b(): Int = 1; abstract fn c(x: Int) }\nabstract class C<T>(var x: T, y: Int) implements [I, I] { abstract fn d(): T; override fn a(): Int = 1 }\nclass D extends C<Int> implements I { fn e() {} }\nclass E { }\nval e = E()",
             "class C { abstract fn f(): Int = 1 }", "class C { fn f(a: Int = 1): Int = a }", "class C { fn f(): Int\n}", "class C { val a = 1 }", "class C { fn f() {}", "interface I { }\nclass C extends I { }", "class C { }\nclass D implements C { }", "abstract fn f()", "class C(a: Int) { fn f<T>(x: T): T = x\nfn f(): C = this }\nprint(this)",
@@ -268,7 +268,7 @@ public final class ParserRuntimeTest {
         // those after the comment come from the type checker
         kinds = kinds.substring(kinds.indexOf("enum Kind {") + 11, kinds.indexOf("//", kinds.indexOf("enum Kind {")));
         for (String kind : kinds.trim().split("[\\s,]+")) {
-            if (!kind.equals("Holder") && !trees.contains(" " + kind + " ")) missing.add(kind);
+            if (!List.of("Holder", "ValueStatement").contains(kind) && !trees.contains(" " + kind + " ")) missing.add(kind);
         }
         if (!missing.isEmpty()) throw new AssertionError("No tree has these nodes: " + missing);
     }

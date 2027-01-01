@@ -1927,7 +1927,7 @@ val a = true ? break : 1
 enum E { A, B }
 fn f(e: E): Int { val a = match e { A => { print(1) }, B => 2 }
   return a }
-//! mistakes-1.ln:2:42: This block must end with yield, return, break or continue
+//! mistakes-1.ln:2:42: This block must end with a value, return, break or continue
 //---
 enum E { A, B }
 fn f(e: E): Int { val a = match e { A => return 1, B => return 2 }
@@ -2053,12 +2053,12 @@ val d = match E.A { A => { if true { yield 1 }
   yield "x" }, B => 2 }
 val e = match E.A { A => { yield [] }, B => { yield [] } }
 val f: Int = match E.A { A => { yield "x" }, B => 1 }
-//! mistakes-1.ln:2:52: Yielded value must be Int, not String
+//! mistakes-1.ln:2:52: Case B must be Int, not String
 //! mistakes-1.ln:3:9: Write the result type: match value as T { ... }
-//! mistakes-1.ln:4:44: This block must end with yield, return, break or continue
+//! mistakes-1.ln:4:44: This block must end with a value, return, break or continue
 //! mistakes-1.ln:6:9: Yielded values have different types: Int and String; write the type with match value as T { ... }
 //! mistakes-1.ln:7:9: Write the result type: match value as T { ... }
-//! mistakes-1.ln:8:39: Yielded value must be Int, not String
+//! mistakes-1.ln:8:39: Case A must be Int, not String
 //---
 enum E { A, B }
 val a = match E.A { A => { val x = 1 * "a"
@@ -2267,3 +2267,19 @@ fn f() = a.length
 //---
 fn f() 1
 //! mistakes-1.ln:1:8: Expected ':' and a result type, or a block
+//---
+val a = if true { 1 }
+//! mistakes-1.ln:1:9: An if that gives a value needs else
+//---
+val a = if true { 1; 2 } else { 3 }
+//! mistakes-1.ln:1:19: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = if true { if false { 1 }
+ 2 } else { 3 }
+//! mistakes-1.ln:1:30: Expected a statement (a value on its own is not one; use print or val)
+//---
+val a = if true { print(1) } else { 3 }
+//! mistakes-1.ln:1:17: This block must end with a value, return, break or continue
+//---
+val a = when { true -> 1 }
+//! mistakes-1.ln:1:9: when needs an else branch
