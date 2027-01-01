@@ -93,3 +93,62 @@ enum E { A, B, A }
 enum E { A(x: Int), A }
 val a = E.A(1)
 //! mistakes-2.ln:1:21: Duplicate entry name: A
+//---
+record P(x: Int = "a")
+print(P())
+//! mistakes-2.ln:1:19: Default value of 'x' must be Int, not String
+//---
+record P(x: Int, y: Int = x)
+//! mistakes-2.ln:1:27: Unknown variable: x
+//---
+record P(x: Int, y: Int = 1)
+print(P())
+//! mistakes-2.ln:2:7: Wrong argument count for 'P': expected 2, got 0
+//---
+record P(x: Int)
+print(P(z = 1))
+//! mistakes-2.ln:2:9: 'P' has no parameter z
+//---
+record P(x: Int)
+print(P(1, x = 1))
+//! mistakes-2.ln:2:12: Argument given twice: x
+//---
+record P(x: Int, y: Int)
+print(P(x = 1, 2))
+//! mistakes-2.ln:2:16: A positional argument cannot follow a named one
+//---
+class C() { fn f(a: Int, b: Int = a): Int = a }
+//! mistakes-2.ln:1:35: Unknown variable: a
+//---
+class C(val x: Int = 1) { fn f(a: Int = this.x): Int = a }
+//! mistakes-2.ln:1:41: this is only available inside a class, record or interface
+//---
+record B<T>(a: Array<T> = [])
+print(B())
+//! mistakes-2.ln:2:7: Cannot infer type argument; provide explicit type arguments
+//---
+class C() { fn f(a: Int, b: Int): Int = a + b }
+fn g(): Int = 1
+val c: C? = C()
+print(c?.f(b = g(), a = g()))
+//! mistakes-2.ln:4:10: After ?. the arguments must be in the order of the parameters
+//---
+print("a".repeat(n = 1))
+//! mistakes-2.ln:1:18: Named arguments work only when calling a function by name
+//---
+class C(val f: (Int) -> Int)
+val c = C((x) => x)
+print(c.f(x = 1))
+//! mistakes-2.ln:3:11: Named arguments work only when calling a function by name
+//---
+enum E { A(x: Int) }
+print(E.A(y = 1))
+//! mistakes-2.ln:2:11: 'A' has no parameter y
+//---
+class C() { fn f(a: Int = 1): Int = a }
+C().f(b = 2)
+//! mistakes-2.ln:2:7: 'f' has no parameter b
+//---
+record B<T>(a: Int = [1 as T].length)
+print(B<Int>())
+//! mistakes-2.ln:1:28: Expected a type, but 'T' is not one

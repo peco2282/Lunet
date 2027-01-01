@@ -278,7 +278,7 @@ final class SourceBinder {
                 SourceNode value = node.node("value");
                 expression(value, null, env);
                 // a built-in member only computes a value, so dropping it is a mistake
-                if (!value.kind.endsWith("Call") && !value.kind.equals("TryExpression")) {
+                if (!value.kind.endsWith("Call") && !value.kind.equals("TryExpression") && !value.kind.equals("TaskScopeExpression")) {
                     throw error(value, "The result is not used; assign or print it");
                 }
             }
@@ -698,7 +698,7 @@ final class SourceBinder {
         SourceNode body = node.node("expressionBody");
         if (body != null) {
             Node type = expression(body, returnType, env);
-            if (returnType != null) require(body, returnType, type, "Body of '" + node.property("name") + "'");
+            if (returnType != null) require(body, returnType, type, subject(node.property("name")));
             else if (type == null || open(type)) {
                 throw error(node, "Cannot tell the result type of '" + node.property("name") + "'; write it after the parameters");
             } else place(node, "returnType", SourceNode.copy(type));
@@ -1243,10 +1243,9 @@ final class SourceBinder {
         return result;
     }
 
-    private Node call(SourceNode node, Node expected, Environment env) {
-        Node function = node.target();
-        List<Node> parameters = function.children("params"), arguments = node.children("arguments");
-        String name = function.property("name");
+    /** The arguments in the order of the parameters, or of the fields; null for one that is left out. */
+    private SourceNode[] matched(SourceNode node, String name, List<Node> parameters) {
+        List<Node> arguments = node.children("arguments");
         SourceNode[] matched = new SourceNode[parameters.size()];
         int next = 0;
         boolean named = false;
@@ -1270,10 +1269,94 @@ final class SourceBinder {
             matched[at] = value;
         }
         for (int i = 0; i < matched.length; i++) {
-            if (matched[i] == null && parameters.get(i).child("defaultValue") == null) {
+            if (matched[i] == null && parameters.get(i).child("defaultValue") == null && parameters.get(i).target() == null) {
                 throw error(node, argumentCount(name, parameters.size(), arguments.size()));
             }
         }
+        return matched;
+    }
+
+    /**
+     * Puts the arguments in the order of the parameters or fields and adds the values of those left out.
+     * Returns the arguments as they were written if that order matters and is another one, and otherwise null.
+     */
+    private List<SourceNode> arrange(SourceNode node, String name, List<Node> parameters) {
+        List<Node> arguments = node.children("arguments");
+        boolean named = arguments.stream().anyMatch(each -> each.kind().equals("NamedArgument"));
+        if (!named && arguments.size() == parameters.size()) return null;
+        SourceNode[] matched = matched(node, name, parameters);
+        List<SourceNode> written = new ArrayList<>(), ordered = new ArrayList<>();
+        for (Node argument : arguments) {
+            SourceNode value = (SourceNode) argument;
+            if (value.kind.equals("NamedArgument")) value = value.node("value");
+            if (!steady(value)) written.add(value);
+        }
+        node.children.remove("arguments");
+        for (int i = 0; i < matched.length; i++) {
+            SourceNode value = matched[i];
+            if (value == null) value = made("FunctionCall", node).to(parameters.get(i).target());
+            else if (!steady(value)) ordered.add(value);
+            place(node, "arguments", value);
+        }
+        return ordered.equals(written) ? null : written;
+    }
+
+    /** Whether it does not matter when the value is found. */
+    private static boolean steady(Node node) {
+        return node.kind().endsWith("Literal") && !node.kind().equals("ArrayLiteral") || node.kind().endsWith("LambdaExpression")
+                || node.kind().equals("VariableReference") && !node.target().kind().equals("MutableVariableDeclaration");
+    }
+
+    /** Lets a finished call or construction find its values in the order in which they are written. */
+    private void inOrder(SourceNode node, List<SourceNode> written, Node result, Environment env) {
+        if (written == null || result == null) return;
+        if (node.kind.equals("SafeMethodCall")) throw error(node, "After ?. the arguments must be in the order of the parameters");
+        SourceNode call = made(node.kind, node).to(node.target);
+        call.properties.putAll(node.properties);
+        call.children.putAll(node.children);
+        call.type = result;
+        for (List<Node> children : call.children.values()) for (Node child : children) parents.put(child, call);
+        SourceNode block = made("Block", node);
+        if (call.child("receiver") != null) written.add(0, call.node("receiver"));
+        for (SourceNode value : written) {
+            SourceNode variable = made("VariableDeclaration", value).with("name", "?" + value.line + ":" + value.column);
+            Node type = typeOf(value, env);
+            SourceNode reference = made("VariableReference", value).to(variable);
+            reference.type = type;
+            for (List<Node> children : call.children.values()) children.replaceAll(each -> each == value ? reference : each);
+            parents.put(reference, call);
+            if (type != null) place(variable, "typeAnnotation", SourceNode.copy(type));
+            place(variable, "value", value);
+            place(block, "statements", variable);
+        }
+        SourceNode last = made("YieldStatement", node);
+        place(last, "value", call);
+        place(block, "statements", last);
+        node.kind = "TaskScopeExpression";
+        node.target = null;
+        node.properties.clear();
+        node.with("operator", "block");
+        node.children.clear();
+        place(node, "body", block);
+        place(node, "resultType", SourceNode.copy(result));
+    }
+
+    /** The functions of default values have names like `?Point.x`. */
+    private static String subject(String name) {
+        return name.startsWith("?") ? "Default value of '" + name.substring(name.lastIndexOf('.') + 1) + "'" : "Body of '" + name + "'";
+    }
+
+    private static void unnamed(Node node) {
+        for (Node argument : node.children("arguments")) {
+            if (argument.kind().equals("NamedArgument")) throw error(argument, "Named arguments work only when calling a function by name");
+        }
+    }
+
+    private Node call(SourceNode node, Node expected, Environment env) {
+        Node function = node.target();
+        List<Node> parameters = function.children("params");
+        String name = function.property("name");
+        SourceNode[] matched = matched(node, name, parameters);
         boolean isGeneric = !function.children("typeParameters").isEmpty();
         if (!isGeneric && !node.children("typeArguments").isEmpty()) throw error(node, "'" + name + "' is not generic");
         Map<Node, Node> bindings = null;
@@ -1385,7 +1468,7 @@ final class SourceBinder {
         return true;
     }
 
-    private static boolean mentions(Node type, Node parameter) {
+    static boolean mentions(Node type, Node parameter) {
         if (type == null) return false;
         if ("TypeParameterType".equals(type.kind())) return type.target() == parameter;
         for (String role : List.of("elementType", "baseType", "typeArguments", "parameterTypes", "returnType", "left", "right")) {
@@ -1448,10 +1531,8 @@ final class SourceBinder {
         if ("AbstractClassDeclaration".equals(declaration.kind())) throw error(node, "Cannot create an abstract class");
         List<Node> fields = declaration.kind().equals("RecordDeclaration") ? declaration.children("fields")
                 : ObjectSupport.fields(declaration);
+        List<SourceNode> written = arrange(node, declaration.property("name"), fields);
         List<Node> arguments = node.children("arguments");
-        if (fields.size() != arguments.size()) {
-            throw error(node, argumentCount(declaration.property("name"), fields.size(), arguments.size()));
-        }
         boolean infer = !declaration.children("typeParameters").isEmpty() && type.children("typeArguments").isEmpty();
         Node result = type;
         SourceNode[] values = arguments.toArray(SourceNode[]::new);
@@ -1473,6 +1554,7 @@ final class SourceBinder {
             Node actual = complete.contains(value) ? typeOf(value, env) : expression(value, wanted, env);
             require(value, wanted, actual, "Field '" + fields.get(i).property("name") + "'");
         }
+        inOrder(node, written, result, env);
         return result;
     }
 
@@ -1497,15 +1579,15 @@ final class SourceBinder {
         Node entry = entry(declaration, node);
         node.target = entry;
         adopt(type, expected, node, declaration.property("name") + "<...>." + node.property("name"));
-        List<Node> fields = entry.children("fields"), arguments = node.children("arguments");
-        if (fields.size() != arguments.size()) {
-            throw error(node, argumentCount(node.property("name"), fields.size(), arguments.size()));
-        }
+        List<Node> fields = entry.children("fields");
+        List<SourceNode> written = arrange(node, node.property("name"), fields);
+        List<Node> arguments = node.children("arguments");
         for (int i = 0; i < arguments.size(); i++) {
             SourceNode value = (SourceNode) arguments.get(i);
             Node declared = memberType(type, fields.get(i).child("typeAnnotation"));
             require(value, declared, expression(value, declared, env), "Value " + (i + 1) + " of " + node.property("name"));
         }
+        inOrder(node, written, type, env);
         return type;
     }
 
@@ -1919,6 +2001,7 @@ final class SourceBinder {
         for (Node candidate : owners(base)) {
             Node field = field(candidate.target(), name);
             if (field != null) {
+                unnamed(node);
                 if (called) return fieldCall(node, receiver, candidate, field, safe, env);
                 node.kind = safe ? "SafeFieldAccess" : "RecordFieldAccess";
                 node.target = field;
@@ -1931,6 +2014,7 @@ final class SourceBinder {
                 return methodCall(node, candidate, method, safe, expected, env);
             }
         }
+        unnamed(node);
         if (safe) return ifPresent(node, receiver, type, env);
         Node bounded = widen(base);
         // everything has a text
@@ -2051,9 +2135,10 @@ final class SourceBinder {
         node.kind = safe ? "SafeMethodCall" : "MethodCall";
         node.target = method;
         resultOf(method, node);
-        List<Node> parameters = method.children("params"), arguments = node.children("arguments");
+        List<Node> parameters = method.children("params");
         String name = method.property("name");
-        if (parameters.size() != arguments.size()) throw error(node, argumentCount(name, parameters.size(), arguments.size()));
+        List<SourceNode> written = arrange(node, name, parameters);
+        List<Node> arguments = node.children("arguments");
         Map<Node, Node> bindings = bindings(owner);
         boolean isGeneric = !method.children("typeParameters").isEmpty();
         if (isGeneric) {
@@ -2077,7 +2162,9 @@ final class SourceBinder {
                     "Argument " + (i + 1) + " of '" + name + "'");
         }
         Node result = substitute(bindings, method.child("returnType"), env);
-        return safe && result != null ? nullable(result) : result;
+        if (safe && result != null) result = nullable(result);
+        inOrder(node, written, result, env);
+        return result;
     }
 
     private static final Set<String> EXTRAS = Set.of("cumsum", "product", "argmax", "argmin", "count", "contains",

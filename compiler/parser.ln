@@ -1,6 +1,7 @@
 // .ln の構文解析。Java版（SourceParser）と同じ構文木と、同じ誤りを返します
 import "lexer.ln"
 import "node.ln"
+import "types.ln"
 import "numbers.ln"
 import "../stdlib/files.ln"
 import "../stdlib/text.ln"
@@ -125,6 +126,18 @@ fn isText(token: Token): Bool = token.kind == TokenKind.String || token.kind == 
 fn endsTry(next: Token): Bool =
     next.newline || next.kind == TokenKind.End || (!isText(next) && tryEnds.contains(next.text))
 
+/** kept の型引数を、copies の同じ位置のものに替えた型 */
+fn renamed(type: Node, kept: Array<Node>, copies: Array<Node>): Node {
+    val result = copyType(type)
+    rename(result, kept, copies)
+    return result
+}
+
+fn rename(type: Node, kept: Array<Node>, copies: Array<Node>) {
+    for i, each in kept { if type.target == each { type.target = copies[i] } }
+    for group in type.groups { for child in group.nodes { rename(child, kept, copies) } }
+}
+
 fn notStatement(): String = "Expected a statement (a value on its own is not one; use print or val)"
 
 /** match のケースが、名前ではなく値か */
@@ -158,7 +171,7 @@ fn returnNothing(function: Node) {
 
 fn newParser(source: String, tokens: Array<Token>): Parser =
     Parser(tokens, 0, nodeAt(Kind.File, 0, 0).named("main").valued(source),
-        noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false, null, null, [])
+        noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false, null, null, [], [])
 
 /**
  * parentheses は開いている括弧の数で、0なら改行で式が終わります。
@@ -172,7 +185,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         // ready は、次に読む式の、もう読んである初めの部分です
         var plain: Array<Node>?, var ready: Node?,
         // `val (a, b) = …` の2つ目からの宣言。同じブロックに続けて入れます
-        var more: Array<Node>) {
+        var more: Array<Node>,
+        // フィールドやメソッドの引数を省いたときの値を作る関数。ファイルの直下に加えます
+        var defaults: Array<Node>) {
 
     // ---- ファイル ----
 
@@ -230,7 +245,11 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         while this.peek().kind != TokenKind.End {
             val start = this.position
             match this.topStatement() {
-                Success(statement) => this.put(this.file, statement)
+                Success(statement) => {
+                    this.put(this.file, statement)
+                    this.file.addAll(Role.Statements, this.defaults)
+                    this.defaults = []
+                }
                 Failure(error) => {
                     // 宣言に失敗した変数は、使った場所でもう一度は知らせません
                     if !lost.any((name) => error.message == "Unknown variable: " + name) { errors = errors.append(error) }
@@ -297,6 +316,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.plain = null
         this.ready = null
         this.more = []
+        this.defaults = []
         this.loops = 0
         this.parentheses = 0
         this.nesting = 0
@@ -988,8 +1008,47 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         return Success(nodeAt(Kind.IntersectionType, 0, 0).add(Role.Left, left).add(Role.Right, this.bound()?))
     }
 
-    /** 列挙子の引数はフィールドなので、役割を role で受け取ります */
-    fn parameters(function: Node, role: Role, allowDefaults: Bool): Result<Bool, SourceError> {
+    /**
+     * 省けるフィールドや引数の値。引数のない関数にして、省いた構築や呼び出しがそれを呼びます。
+     * 型引数は、parameters のうち holder の型に出てくるものの写しを持ちます
+     */
+    fn defaultOf(holder: Node, place: String, parameters: Array<Node>): Result<Bool, SourceError> {
+        val function = nodeAt(Kind.FunctionDeclaration, holder.line, holder.column).named($"?${place}.${nameOf(holder)}")
+        var used: Array<Node> = []
+        // 上限の型が、ほかの型引数を使うこともあります
+        for i in 0 ..< parameters.length {
+            for parameter in parameters {
+                if used.contains(parameter) { continue }
+                if mentionsParameter(holder.child(Role.TypeAnnotation), parameter) ||
+                    used.any((each) => mentionsParameter(each.child(Role.UpperBound), parameter)) { used = used.append(parameter) }
+            }
+        }
+        val kept = parameters.filter((each) => used.contains(each))
+        val copies = kept.map((each) => nodeAt(Kind.TypeParameter, holder.line, holder.column).named(each.name))
+        val names = noNames()
+        for i, copy in copies {
+            for bound in kept[i].children(Role.UpperBound) { copy.add(Role.UpperBound, renamed(bound, kept, copies)) }
+            function.add(Role.TypeParameters, copy)
+            names.put(nameOf(copy), copy)
+        }
+        for type in holder.children(Role.TypeAnnotation) { function.add(Role.ReturnType, renamed(type, kept, copies)) }
+        val outerScopes = this.scopes
+        val outerTypes = this.typeScopes
+        val outerOwner = this.owner
+        this.scopes = [this.scopes[0]]
+        this.typeScopes = [names]
+        this.owner = null
+        function.add(Role.ExpressionBody, this.expression()?)
+        this.scopes = outerScopes
+        this.typeScopes = outerTypes
+        this.owner = outerOwner
+        holder.target = function
+        this.defaults = this.defaults.append(function)
+        return Success(true)
+    }
+
+    /** 列挙子の引数はフィールドなので、役割を role で受け取ります。place は関数では null です */
+    fn parameters(function: Node, role: Role, place: String?, typeParameters: Array<Node>): Result<Bool, SourceError> {
         this.expect("(")?
         this.parentheses += 1
         if !this.at(")") {
@@ -999,8 +1058,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 this.expect(":")?
                 parameter.add(Role.TypeAnnotation, this.type()?)
                 if this.accept("=") {
-                    if !allowDefaults { return fail(name, "Only top-level functions support default values") }
-                    parameter.add(Role.DefaultValue, this.expression()?)
+                    if place == null { parameter.add(Role.DefaultValue, this.expression()?) }
+                    else { this.defaultOf(parameter, place, typeParameters)? }
                 }
                 this.declare(name, parameter)?
                 function.add(role, parameter)
@@ -1012,7 +1071,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
 
     fn function(function: Node, isNative: Bool): Result<Bool, SourceError> {
         this.openScope()
-        this.parameters(function, Role.Params, true)?
+        this.parameters(function, Role.Params, null, [])?
         if isNative {
             this.expect(":")?
             function.add(Role.ReturnType, this.type()?)
@@ -1088,7 +1147,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 }
                 val name = this.name()?
                 this.expect(":")?
-                declaration.add(Role.Fields, node(kind, name).named(name.text).add(Role.TypeAnnotation, this.type()?))
+                val field = node(kind, name).named(name.text).add(Role.TypeAnnotation, this.type()?)
+                if this.accept("=") { this.defaultOf(field, nameOf(declaration), declaration.children(Role.TypeParameters))? }
+                declaration.add(Role.Fields, field)
             } while this.accept(",")
         }
         this.parentheses -= 1
@@ -1118,7 +1179,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             method.overrides = overrides
             this.typeParameters(method)?
             this.openScope()
-            this.parameters(method, Role.Params, false)?
+            this.parameters(method, Role.Params, nameOf(declaration) + "." + name.text,
+                declaration.children(Role.TypeParameters).concat(method.children(Role.TypeParameters)))?
             if this.accept(":") { method.add(Role.ReturnType, this.type()?) }
             else if overrides || isAbstract || (!this.at("=") && !this.at("=>")) {
                 method.add(Role.ReturnType, node(Kind.UnitType, name))
@@ -1149,7 +1211,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             val entry = node(Kind.EnumEntry, name).named(name.text)
             if this.at("(") {
                 this.openScope()
-                this.parameters(entry, Role.Fields, false)?
+                this.parameters(entry, Role.Fields, nameOf(declaration) + "." + name.text, declaration.children(Role.TypeParameters))?
                 this.closeScope()
             }
             declaration.add(Role.Entries, entry)
@@ -1408,7 +1470,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         }
         if this.at("(") && this.sameLine(this.peek()) {
             member.called = true
-            this.arguments(member, false)?
+            this.arguments(member, true)?
         }
         return Success(member)
     }
@@ -1584,7 +1646,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             this.expect(".")?
             val entry = this.name()?
             val value = node(Kind.EnumValue, token).named(entry.text).add(Role.Type, type)
-            if this.at("(") { this.arguments(value, false)? }
+            if this.at("(") { this.arguments(value, true)? }
             return Success(value)
         }
         if type.kind == Kind.InterfaceType {
@@ -1593,7 +1655,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         }
         val construction = node(type.kind == Kind.ClassType ? Kind.ClassConstruction : Kind.RecordConstruction, token)
             .add(Role.Type, type)
-        this.arguments(construction, false)?
+        this.arguments(construction, true)?
         return Success(construction)
     }
 

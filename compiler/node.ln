@@ -178,3 +178,5 @@ class TreeLines(var lines: Array<String>) {
         }
     }
 }
+
+fn nameOf(node: Node): String = node.name ?: ""

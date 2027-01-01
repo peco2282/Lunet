@@ -1785,3 +1785,47 @@ enum E { A, B, A }
 ---
 enum E { A(x: Int), A }
 val a = E.A(1)
+---
+record P(x: Int = "a")
+print(P())
+---
+record P(x: Int, y: Int = x)
+---
+record P(x: Int, y: Int = 1)
+print(P())
+---
+record P(x: Int)
+print(P(z = 1))
+---
+record P(x: Int)
+print(P(1, x = 1))
+---
+record P(x: Int, y: Int)
+print(P(x = 1, 2))
+---
+class C() { fn f(a: Int, b: Int = a): Int = a }
+---
+class C(val x: Int = 1) { fn f(a: Int = this.x): Int = a }
+---
+record B<T>(a: Array<T> = [])
+print(B())
+---
+class C() { fn f(a: Int, b: Int): Int = a + b }
+fn g(): Int = 1
+val c: C? = C()
+print(c?.f(b = g(), a = g()))
+---
+print("a".repeat(n = 1))
+---
+class C(val f: (Int) -> Int)
+val c = C((x) => x)
+print(c.f(x = 1))
+---
+enum E { A(x: Int) }
+print(E.A(y = 1))
+---
+class C() { fn f(a: Int = 1): Int = a }
+C().f(b = 2)
+---
+record B<T>(a: Int = [1 as T].length)
+print(B<Int>())

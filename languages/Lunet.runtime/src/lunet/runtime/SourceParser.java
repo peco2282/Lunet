@@ -55,8 +55,8 @@ public final class SourceParser {
     private final Map<String, SourceNode> types = new HashMap<>();
     private final Map<String, SourceNode> functions = new HashMap<>();
     private final List<SourceParser> imports = new ArrayList<>();
-    private final Deque<Map<String, SourceNode>> scopes = new ArrayDeque<>();
-    private final Deque<Map<String, SourceNode>> typeScopes = new ArrayDeque<>();
+    private Deque<Map<String, SourceNode>> scopes = new ArrayDeque<>();
+    private Deque<Map<String, SourceNode>> typeScopes = new ArrayDeque<>();
     private SourceNode owner;
     private int position;
     private int parentheses;
@@ -69,6 +69,8 @@ public final class SourceParser {
     private SourceNode ready;
     /** The declarations of `val (a, b) = …` after the first, which belong to the same block. */
     private List<SourceNode> more = new ArrayList<>();
+    /** Functions for the default values of fields and parameters of methods, which are added to the file. */
+    private final List<SourceNode> defaults = new ArrayList<>();
     private static final String NOT_A_STATEMENT = "Expected a statement (a value on its own is not one; use print or val)";
 
     private SourceParser(Path path, List<Token> tokens) {
@@ -213,6 +215,8 @@ public final class SourceParser {
             int start = position;
             try {
                 add(file, statement(true));
+                for (SourceNode each : defaults) file.add("statements", each);
+                defaults.clear();
                 endStatement();
             } catch (RuntimeError error) {
                 // a variable whose declaration failed is not reported again where it is used
@@ -240,6 +244,7 @@ public final class SourceParser {
         plain = null;
         ready = null;
         more.clear();
+        defaults.clear();
         loops = parentheses = nesting = 0;
         Deque<String> open = new ArrayDeque<>();
         for (position = start; peek().kind != Kind.END; position++) {
@@ -1150,7 +1155,59 @@ public final class SourceParser {
         return new SourceNode("IntersectionType").add("left", left).add("right", bound());
     }
 
-    private void parameters(SourceNode function, boolean allowDefaults) {
+    /**
+     * The value of a field or parameter that may be left out. It becomes a function without parameters, which each
+     * construction or call without that value calls. Of the type parameters it has copies of those in its type.
+     */
+    private void defaultOf(SourceNode holder, String place, List<Node> parameters) {
+        SourceNode function = made("FunctionDeclaration", holder).with("name", "?" + place + "." + holder.property("name"));
+        Map<Node, SourceNode> copies = new java.util.IdentityHashMap<>();
+        Node type = holder.child("typeAnnotation");
+        // a bound may mention further parameters
+        for (int i = 0; i < parameters.size(); i++) {
+            for (Node parameter : parameters) {
+                if (copies.containsKey(parameter)) continue;
+                boolean used = SourceBinder.mentions(type, parameter);
+                for (Node each : copies.keySet()) used |= SourceBinder.mentions(each.child("upperBound"), parameter);
+                if (used) copies.put(parameter, made("TypeParameter", holder).with("name", parameter.property("name")));
+            }
+        }
+        Map<String, SourceNode> names = new HashMap<>();
+        for (Node parameter : parameters) {
+            SourceNode copy = copies.get(parameter);
+            if (copy == null) continue;
+            if (parameter.child("upperBound") != null) copy.add("upperBound", renamed(parameter.child("upperBound"), copies));
+            function.add("typeParameters", copy);
+            names.put(parameter.property("name"), copy);
+        }
+        function.add("returnType", renamed(type, copies));
+        var outerScopes = scopes;
+        var outerTypes = typeScopes;
+        SourceNode outerOwner = owner;
+        scopes = new ArrayDeque<>(List.of(scopes.peekLast()));
+        typeScopes = new ArrayDeque<>(List.of(names));
+        owner = null;
+        function.add("expressionBody", expression());
+        scopes = outerScopes;
+        typeScopes = outerTypes;
+        owner = outerOwner;
+        holder.target = function;
+        defaults.add(function);
+    }
+
+    private static SourceNode renamed(Node type, Map<Node, SourceNode> names) {
+        SourceNode result = SourceNode.copy(type);
+        rename(result, names);
+        return result;
+    }
+
+    private static void rename(SourceNode type, Map<Node, SourceNode> names) {
+        if (names.containsKey(type.target)) type.target = names.get(type.target);
+        for (List<Node> children : type.children.values()) for (Node child : children) rename((SourceNode) child, names);
+    }
+
+    /** For functions `place` is null. */
+    private void parameters(SourceNode function, String place, List<Node> typeParameters) {
         expect("(");
         parentheses++;
         if (!peek().is(")")) {
@@ -1160,8 +1217,8 @@ public final class SourceParser {
                 expect(":");
                 parameter.add("typeAnnotation", type());
                 if (accept("=")) {
-                    if (!allowDefaults) throw error(name, "Only top-level functions support default values");
-                    parameter.add("defaultValue", expression());
+                    if (place == null) parameter.add("defaultValue", expression());
+                    else defaultOf(parameter, place, typeParameters);
                 }
                 declare(name, parameter);
                 function.add("params", parameter);
@@ -1175,7 +1232,7 @@ public final class SourceParser {
         name();
         typeParameters(function);
         scopes.push(new HashMap<>());
-        parameters(function, function.kind.endsWith("FunctionDeclaration"));
+        parameters(function, null, List.of());
         if (isNative) {
             expect(":");
             function.add("returnType", type());
@@ -1242,7 +1299,9 @@ public final class SourceParser {
                 } else if (peek().is("val")) advance();
                 Token name = name();
                 expect(":");
-                declaration.add("fields", new SourceNode(kind).at(name).with("name", name.text).add("typeAnnotation", type()));
+                SourceNode field = new SourceNode(kind).at(name).with("name", name.text).add("typeAnnotation", type());
+                if (accept("=")) defaultOf(field, declaration.property("name"), declaration.children("typeParameters"));
+                declaration.add("fields", field);
             } while (accept(","));
         }
         parentheses--;
@@ -1281,7 +1340,9 @@ public final class SourceParser {
             if (override) method.with("override", "true");
             typeParameters(method);
             scopes.push(new HashMap<>());
-            parameters(method, false);
+            List<Node> all = new ArrayList<>(declaration.children("typeParameters"));
+            all.addAll(method.children("typeParameters"));
+            parameters(method, declaration.property("name") + "." + name.text, all);
             if (accept(":")) method.add("returnType", type());
             else if (override || isAbstract || !peek().is("=") && !peek().is("=>")) {
                 method.add("returnType", new SourceNode("UnitType").at(name));
@@ -1351,7 +1412,7 @@ public final class SourceParser {
             SourceNode entry = new SourceNode("EnumEntry").at(name).with("name", name.text);
             if (peek().is("(")) {
                 scopes.push(new HashMap<>());
-                parameters(entry, false);
+                parameters(entry, declaration.property("name") + "." + name.text, declaration.children("typeParameters"));
                 scopes.pop();
                 // an entry calls its parameters fields
                 List<Node> params = entry.children.remove("params");
@@ -1595,12 +1656,12 @@ public final class SourceParser {
                 result = access;
             } else if (token.kind == Kind.SYMBOL && token.is("(") && sameLine) {
                 SourceNode call = new SourceNode("FunctionValueCall").at(token).add("function", result);
-                arguments(call, null);
+                arguments(call, false);
                 result = call;
             } else if (token.is("?") && sameLine && next(1).is("(") && !next(1).spaceBefore) {
                 advance();
                 SourceNode call = new SourceNode("SafeFunctionValueCall").at(token).add("function", result);
-                arguments(call, null);
+                arguments(call, false);
                 result = call;
             } else if (token.is("?") && sameLine && (endsTry(next(1)) || !token.spaceBefore && next(1).is("[") && !next(1).spaceBefore)) {
                 advance();
@@ -1657,13 +1718,13 @@ public final class SourceParser {
         }
         if (peek().is("(") && (!peek().newlineBefore || parentheses > 0)) {
             member.with("call", "true");
-            arguments(member, null);
+            arguments(member, true);
         }
         return member;
     }
 
     /** `(a, b = 1)`; named arguments need the function, so that they can point at its parameters. */
-    private void arguments(SourceNode call, SourceNode function) {
+    private void arguments(SourceNode call, boolean allowNamed) {
         expect("(");
         parentheses++;
         if (!peek().is(")")) {
@@ -1671,7 +1732,7 @@ public final class SourceParser {
                 if (peek().kind == Kind.NAME && next(1).is("=")) {
                     Token name = advance();
                     advance();
-                    if (function == null) throw error(name, "Named arguments work only when calling a function by name");
+                    if (!allowNamed) throw error(name, "Named arguments work only when calling a function by name");
                     SourceNode named = new SourceNode("NamedArgument").at(name).with("name", name.text);
                     call.add("arguments", named.add("value", expression()));
                 } else {
@@ -1855,7 +1916,7 @@ public final class SourceParser {
                 call.kind = "GenericFunctionCall";
             }
             if (!peek().is("(")) throw error(token, "Call '" + token.text + "' with (), or refer to it with ::");
-            arguments(call, function);
+            arguments(call, true);
             return call;
         }
         if (peek().is("(")) throw error(token, "Unknown function: " + token.text);
@@ -1870,7 +1931,7 @@ public final class SourceParser {
             expect(".");
             Token entry = name();
             SourceNode value = new SourceNode("EnumValue").at(token).with("name", entry.text).add("type", type);
-            if (peek().is("(")) arguments(value, null);
+            if (peek().is("(")) arguments(value, true);
             return value;
         }
         if (type.kind.equals("InterfaceType")) {
@@ -1883,7 +1944,7 @@ public final class SourceParser {
         }
         SourceNode construction = new SourceNode(type.kind.equals("ClassType") ? "ClassConstruction" : "RecordConstruction")
                 .at(token).add("type", type);
-        arguments(construction, null);
+        arguments(construction, true);
         return construction;
     }
 

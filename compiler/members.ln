@@ -97,6 +97,7 @@ fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<N
         val declaration = need(owner, null)?
         val field = fieldOf(declaration, name)?
         if field != null {
+            unnamed(node)?
             if node.called { return fieldCall(checker, node, receiver, field, scope) }
             node.kind = node.safe ? Kind.SafeFieldAccess : Kind.RecordFieldAccess
             node.target = field
@@ -108,6 +109,7 @@ fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<N
             return methodCall(checker, node, owner, method, expected, scope)
         }
     }
+    unnamed(node)?
     if node.safe { return ifPresent(checker, node, receiver, type, scope) }
     return builtIn(checker, node, receiver, boundedType(node, base)?, scope)
 }
@@ -203,10 +205,8 @@ fn methodCall(checker: Checker, node: Node, owner: Node, method: Node, expected:
     checker.resultOf(method, node)?
     val name = nameOf(method)
     val parameters = method.children(Role.Params)
+    val written = checker.arrange(node, name, parameters)?
     val arguments = node.children(Role.Arguments)
-    if parameters.length != arguments.length {
-        return wrong(node, argumentCount(name, parameters.length, arguments.length))
-    }
     val isGeneric = method.has(Role.TypeParameters)
     val explicit = node.has(Role.TypeArguments)
     if !isGeneric && explicit { return wrong(node, "'" + name + "' is not generic") }
@@ -228,8 +228,10 @@ fn methodCall(checker: Checker, node: Node, owner: Node, method: Node, expected:
         val declared = substitute(all, parameters[i].child(Role.TypeAnnotation), scope)
         checker.argument(arguments[i], declared, done.length > 0 && done[i], $"Argument ${i + 1} of '${name}'", scope)?
     }
-    val result = substitute(all, method.child(Role.ReturnType), scope)
-    return Success(node.safe ? nullable(result) : result)
+    val returned = substitute(all, method.child(Role.ReturnType), scope)
+    val result = node.safe ? nullable(returned) : returned
+    checker.inOrder(node, written, result, scope)?
+    return Success(result)
 }
 
 // ---- 組み込みの型 ----

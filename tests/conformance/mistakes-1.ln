@@ -1031,7 +1031,6 @@ fun interface Z { fn a(): Int; fn b(): Int }
 //! mistakes-1.ln:9:17: Expected a class name
 //! mistakes-1.ln:12:10: Record fields cannot be var
 //! mistakes-1.ln:13:32: An abstract method has no body
-//! mistakes-1.ln:16:16: Only top-level functions support default values
 //! mistakes-1.ln:23:13: Expected a new line or ';' before 'extends'
 //---
 interface I<T> { fn a(): T }
@@ -1301,7 +1300,8 @@ fun interface J<T> { fn run(a: T): T }
 val c = J { (a) => a }
 val d = J<Int> { (a) => a }
 val f: J<Int> = J<Int> { (a) => "x" }
-//! mistakes-1.ln:13:26: Only top-level functions support default values
+//! mistakes-1.ln:3:7: Ambiguous method name; explicit override required
+//! mistakes-1.ln:6:7: Ambiguous method name; explicit override required
 //---
 var a = [0 [[1.0]]]
 val f = () => a
@@ -1517,7 +1517,16 @@ val o: (Int) -> Int = true ? (x) => x : (x) => x + 1
 var p: (Int) -> Int = (x) => x
 p = (x) => x + 1
 p = (x) => "x"
-//! mistakes-1.ln:10:6: Only top-level functions support default values
+//! mistakes-1.ln:3:38: Lambda body must be Int, not String
+//! mistakes-1.ln:6:33: Cannot infer lambda parameter type; add a function type or annotation
+//! mistakes-1.ln:7:48: Int cannot be called
+//! mistakes-1.ln:13:18: Lambda body must be Int, not String
+//! mistakes-1.ln:16:14: Lambda body must be Int, not String
+//! mistakes-1.ln:19:21: Lambda body must be Int, not String
+//! mistakes-1.ln:23:16: Lambda body must be Int, not String
+//! mistakes-1.ln:26:17: Lambda body must be Int, not String
+//! mistakes-1.ln:27:26: Write the type of x
+//! mistakes-1.ln:33:12: Lambda body must be Int, not String
 //---
 fn id<T>(a: T): T = a
 val a = id((x: Int) => id(x + 1))
@@ -1875,7 +1884,19 @@ val e: Array<Any> = [1]
 val f: Array<Any> = same([1])
 print(same<Any>(1))
 print(same<Array<Any>>([1]))
-//! mistakes-1.ln:5:33: Only top-level functions support default values
+//! mistakes-1.ln:1:76: End of a range must be Int, not Int?
+//! mistakes-1.ln:4:70: Left side of > must be Int, not Int?
+//! mistakes-1.ln:8:1: Only a var field of a class can be assigned
+//! mistakes-1.ln:9:9: I has no member 'zz'
+//! mistakes-1.ln:10:9: Call 'f' with (), or refer to it with ::
+//! mistakes-1.ln:12:9: Wrong argument count for 'f': expected 0, got 1
+//! mistakes-1.ln:16:7: Cannot infer expression type; provide explicit type arguments: Member
+//! mistakes-1.ln:17:7: Generic functions cannot be referenced as values
+//! mistakes-1.ln:18:7: Generic functions cannot be referenced as values
+//! mistakes-1.ln:19:7: Conflicting inferred type arguments
+//! mistakes-1.ln:21:21: Value of 'b' must be Array<Int>, not Array<Int?>
+//! mistakes-1.ln:22:26: Write the type of this null: null as T?
+//! mistakes-1.ln:25:21: Value of 'f' must be Array<Any>, not Array<Int>
 //---
 val a = [1, 2]
 print(a.updated(0, []))

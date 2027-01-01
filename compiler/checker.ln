@@ -24,7 +24,6 @@ fn wrong(node: Node, message: String): Result<Nothing, SourceError> =
 fn argumentCount(name: String, expected: Int, actual: Int): String =
     $"Wrong argument count for '${name}': expected ${expected}, got ${actual}"
 
-fn nameOf(node: Node): String = node.name ?: ""
 
 /** 構文解析と型検査。先頭が path のファイルです。text があれば、path のファイルの代わりに使います */
 fn checkedProgram(path: String, text: String? = null): Result<Array<Node>, String> {
@@ -219,6 +218,28 @@ fn open(type: Node?): Bool {
 }
 
 /** ほかから型が分かるまで、自分の型を言えない値か */
+/** いつ求めても同じ値か */
+fn unchanging(node: Node): Bool {
+    val kind = node.kind
+    val target = node.target
+    return kind == Kind.IntLiteral || kind == Kind.DoubleLiteral || kind == Kind.StringLiteral || kind == Kind.BoolLiteral ||
+        kind == Kind.NullLiteral || kind == Kind.UnitLiteral || kind == Kind.LambdaExpression || kind == Kind.FunctionLambdaExpression ||
+        (kind == Kind.VariableReference && target != null && target.kind != Kind.MutableVariableDeclaration)
+}
+
+/** 省ける値の関数は、`?Point.x` のような名前です */
+fn bodyOf(name: String): String {
+    val parts = name.split(".")
+    return if name.startsWith("?") then "Default value of '" + parts[parts.length - 1] + "'" else "Body of '" + name + "'"
+}
+
+fn unnamed(node: Node): Result<Bool, SourceError> {
+    for each in node.children(Role.Arguments) {
+        if each.kind == Kind.NamedArgument { return wrong(each, "Named arguments work only when calling a function by name") }
+    }
+    return Success(true)
+}
+
 fn waits(node: Node): Bool {
     val kind = node.kind
     if kind == Kind.NullLiteral { return bareNull(node) }
@@ -554,7 +575,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val value = need(node, Role.Value)?
             this.expression(value, null, scope)?
             // 組み込みのメンバーは値を計算するだけなので、結果を捨てるのは誤りです
-            if !callKinds.contains(value.kind) { return wrong(value, "The result is not used; assign or print it") }
+            if !callKinds.contains(value.kind) && value.kind != Kind.TaskScopeExpression { return wrong(value, "The result is not used; assign or print it") }
             return Success(true)
         }
         if kind == Kind.AssignmentStatement {
@@ -914,7 +935,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val declared = this.returnType
         if value != null {
             val type = this.expression(value, declared, scope)?
-            if declared != null { require(value, declared, type, "Body of '" + nameOf(node) + "'")? }
+            if declared != null { require(value, declared, type, bodyOf(nameOf(node)))? }
             else if type == null || open(type) {
                 return wrong(node, "Cannot tell the result type of '" + nameOf(node) + "'; write it after the parameters")
             } else { attach(node, Role.ReturnType, copyType(type)) }
@@ -1373,6 +1394,65 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
 
     // ---- 呼び出し ----
 
+    /**
+     * 引数を、宣言の引数やフィールドの順に並べ、省いた値を足します。
+     * 書いた順と違い、その順に意味があるときは、書いた順の引数を返します。そうでなければ空です
+     */
+    fn arrange(node: Node, name: String, parameters: Array<Node>): Result<Array<Node>, SourceError> {
+        val arguments = node.children(Role.Arguments)
+        if arguments.length == parameters.length && arguments.all((each) => each.kind != Kind.NamedArgument) { return Success([]) }
+        val matched = this.matchedArguments(node, name, parameters, arguments)?
+        var written: Array<Node> = []
+        for argument in arguments {
+            val value = if argument.kind == Kind.NamedArgument then need(argument, Role.Value)? else argument
+            if !unchanging(value) { written = written.append(value) }
+        }
+        var ordered: Array<Node> = []
+        node.remove(Role.Arguments)
+        for i, given in matched {
+            val value = given ?: nodeAt(Kind.FunctionCall, node.line, node.column).to(parameters[i].target)
+            if given != null && !unchanging(value) { ordered = ordered.append(value) }
+            attach(node, Role.Arguments, value)
+        }
+        for i, value in written { if value != ordered[i] { return Success(written) } }
+        return Success([])
+    }
+
+    /** できあがった呼び出しや構築が、値を書いた順に求めるようにします */
+    fn inOrder(node: Node, arranged: Array<Node>, result: Node?, scope: Scope): Result<Bool, SourceError> {
+        if arranged.length == 0 || result == null { return Success(true) }
+        if node.kind == Kind.SafeMethodCall { return wrong(node, "After ?. the arguments must be in the order of the parameters") }
+        val call = nodeAt(node.kind, node.line, node.column).named(node.name).to(node.target)
+        call.called = node.called
+        call.groups = node.groups
+        call.type = result
+        for group in call.groups { for child in group.nodes { child.parent = call } }
+        val block = nodeAt(Kind.Block, node.line, node.column)
+        for value in call.children(Role.Receiver).concat(arranged) {
+            val variable = nodeAt(Kind.VariableDeclaration, value.line, value.column).named($"?${value.line}:${value.column}")
+            val type = this.typeAt(value, scope)
+            val reference = nodeAt(Kind.VariableReference, value.line, value.column).to(variable)
+            reference.type = type
+            for group in call.groups { group.nodes = group.nodes.map((each) => if each == value then reference else each) }
+            reference.parent = call
+            if type != null { attach(variable, Role.TypeAnnotation, copyType(type)) }
+            attach(variable, Role.Value, value)
+            attach(block, Role.Statements, variable)
+        }
+        val last = nodeAt(Kind.YieldStatement, node.line, node.column)
+        attach(last, Role.Value, call)
+        attach(block, Role.Statements, last)
+        node.kind = Kind.TaskScopeExpression
+        node.target = null
+        node.name = null
+        node.called = false
+        node.operator = "block"
+        node.groups = []
+        attach(node, Role.Body, block)
+        attach(node, Role.ResultType, copyType(result))
+        return Success(true)
+    }
+
     fn call(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
         val function = need(node, null)?
         val name = nameOf(function)
@@ -1511,7 +1591,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             matched = matched.updated(at, value)
         }
         for i in 0 ..< matched.length {
-            if matched[i] == null && !parameters[i].has(Role.DefaultValue) {
+            if matched[i] == null && !parameters[i].has(Role.DefaultValue) && parameters[i].target == null {
                 return wrong(node, argumentCount(name, parameters.length, arguments.length))
             }
         }
@@ -1523,10 +1603,8 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val declaration = need(type, null)?
         if declaration.kind == Kind.AbstractClassDeclaration { return wrong(node, "Cannot create an abstract class") }
         val all = fields(declaration)?
+        val written = this.arrange(node, nameOf(declaration), all)?
         val arguments = node.children(Role.Arguments)
-        if all.length != arguments.length {
-            return wrong(node, argumentCount(nameOf(declaration), all.length, arguments.length))
-        }
         val infer = declaration.has(Role.TypeParameters) && !type.has(Role.TypeArguments)
         var result: Node? = type
         var done: Array<Bool> = []
@@ -1550,6 +1628,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val value = arguments[i]
             this.argument(value, wanted, done.length > 0 && done[i], "Field '" + nameOf(all[i]) + "'", scope)?
         }
+        this.inOrder(node, written, result, scope)?
         return Success(result)
     }
 
@@ -1569,12 +1648,13 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         node.target = entry
         this.adopt(type, declaration, expected, node, nameOf(declaration) + "<...>." + nameOf(node))?
         val all = entry.children(Role.Fields)
+        val written = this.arrange(node, nameOf(node), all)?
         val arguments = node.children(Role.Arguments)
-        if all.length != arguments.length { return wrong(node, argumentCount(nameOf(node), all.length, arguments.length)) }
         for i in 0 ..< arguments.length {
             val declared = this.memberType(type, all[i].child(Role.TypeAnnotation))
             this.fitting(arguments[i], declared, $"Value ${i + 1} of ${nameOf(node)}", scope)?
         }
+        this.inOrder(node, written, type, scope)?
         return Success(type)
     }
 

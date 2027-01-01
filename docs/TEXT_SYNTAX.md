@@ -159,7 +159,19 @@ print(area(3, 4))
 ```
 
 - 省略した引数の既定値は、呼び出しのたびに計算します。前にある引数を使えます。後ろの引数は使えません。
-- 既定値を持てるのは、メソッドではない関数だけです。
+- レコードとクラスのフィールド、列挙子の値、メソッドの引数も、`= 値`で省けるようになります。この既定値からは、ほかのフィールドや引数、`this`は使えません。
+- 引数は`名前 = 値`でも渡せます。関数、メソッド、構築、列挙子の値で使え、順序は自由です。値は書いた順に求め、省いた分はその後です。`?.`の呼び出しだけは、宣言の順に書きます。
+
+```
+record Conf(host: String = "localhost", port: Int = 80, tags: Array<String> = [])
+val conf = Conf(port = 8080)
+
+class Counter(var n: Int = 0, val step: Int = 1) {
+    fn add(by: Int = 1, times: Int = 1) { this.n += by * times * this.step }
+}
+val counter = Counter(step = 2)
+counter.add(times = 3)
+```
 
 ## 戻り値のない関数
 
