@@ -1,0 +1,59 @@
+// 分割代入: レコードと配列を、いくつかの名前で受け取る
+record Point(x: Int, y: Int)
+record Pair<A, B>(first: A, second: B)
+val (x, y) = Point(1, 2)
+print(x + y)
+var (a, b: String) = Pair(1, "one")
+a += 1
+print($"${a} ${b}")
+fn divide(n: Int, by: Int) = Pair(n / by, n % by)
+fn use(): Int {
+  val (q, r) = divide(17, 5)
+  val (_, s) = divide(9, 2)
+  val (_, _) = divide(9, 2)
+  return q * 100 + r * 10 + s
+}
+print(use())
+for (k, v) in [Pair("a", 1), Pair("b", 2)] { print(k + v.toString()) }
+for i, (k, _) in [Pair("a", 1), Pair("b", 2)] {
+  val v = i
+  print($"${v}${k}")
+}
+val (p, q, _) = [1.5, 2.5, 3.5]
+print(p + q)
+val fs = [1, 2].map((n) => { val (c, d) = Pair(n, n * 2)
+  c + d })
+print(fs)
+val (f, g) = Pair((n: Int) => n + 1, [1, 2])
+print(f(2))
+print(g)
+val n = match 3 { 3 => { val (h, j) = Point(4, 5)
+  h * j }, else => 0 }
+print(n)
+fn inner() = x + a
+print(inner())
+if true { val (x, _) = Point(50, 6)
+  print(x + y) }
+for (i in 0 ..< 3) { print(i) }
+for (i in 5 .. 1
+    step -2) { print(i) }
+//> 3
+//> 2 one
+//> 321
+//> a1
+//> b2
+//> 0a
+//> 1b
+//> 4.0
+//> [3, 6]
+//> 3
+//> [1, 2]
+//> 20
+//> 3
+//> 52
+//> 0
+//> 1
+//> 2
+//> 5
+//> 3
+//> 1

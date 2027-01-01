@@ -217,7 +217,26 @@ val name = match n {
 - ブロックの途中で抜けるなら`return`や`break`、途中で値を決めるなら`yield`を使います。
 - ブロックのラムダも、最後の値が結果になります。最後が呼び出しだけのときは、これまでどおり`return`を書きます。`fn`の`{ … }`は`return`が必要です。
 
+### 分割代入
+
+レコードや配列の値を、まとめて名前で受け取れます。
+
+```
+record Pair<A, B>(first: A, second: B)
+fn divide(n: Int, by: Int) = Pair(n / by, n % by)
+
+val (q, r) = divide(17, 5)
+val (head, _, last: Int) = [1, 2, 3]      // `_`は要らない値。型も書ける
+for (name, age) in people { print(name) }
+for i, (name, _) in people { print(i) }
+```
+
+レコードでは、名前の数がフィールドの数と同じでなければなりません。配列では長さを実行時に調べ、足りなければエラーです（余りは無視します）。`var (a, b) = …`なら変えられる変数になります。
+
 ### 繰り返しの刻み幅と番号
+
+`for (i in 0 ..< 3) { … }`のように括弧で囲んでもかまいません。
+
 
 ```
 for i in 0 ..< 10 step 3 { }      // 0 3 6 9

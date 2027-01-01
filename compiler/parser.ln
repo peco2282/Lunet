@@ -125,7 +125,6 @@ fn isText(token: Token): Bool = token.kind == TokenKind.String || token.kind == 
 fn endsTry(next: Token): Bool =
     next.newline || next.kind == TokenKind.End || (!isText(next) && tryEnds.contains(next.text))
 
-/** 値の代わりに書いた、関数やループを抜けるブロック。型は型検査が書きます */
 fn notStatement(): String = "Expected a statement (a value on its own is not one; use print or val)"
 
 /** match のケースが、名前ではなく値か */
@@ -140,6 +139,7 @@ fn truth(condition: Node): Int {
     return if value == null || value.kind != Kind.BoolLiteral then 0 else if value.value == "true" then 1 else -1
 }
 
+/** 値の代わりに書いた、関数やループを抜けるブロック。型は型検査が書きます */
 fn leavingBlock(token: Token, block: Node): Node {
     val result = node(Kind.TaskScopeExpression, token).add(Role.Body, block)
     result.operator = "block"
@@ -158,7 +158,7 @@ fn returnNothing(function: Node) {
 
 fn newParser(source: String, tokens: Array<Token>): Parser =
     Parser(tokens, 0, nodeAt(Kind.File, 0, 0).named("main").valued(source),
-        noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false, null, null)
+        noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false, null, null, [])
 
 /**
  * parentheses は開いている括弧の数で、0なら改行で式が終わります。
@@ -170,7 +170,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         var parentheses: Int, var nesting: Int, var loops: Int, var inFunction: Bool,
         // plain は、値になるブロックの中で文の位置にある値。どれが値になるか決まるまで入れておきます。ほかの場所では null です
         // ready は、次に読む式の、もう読んである初めの部分です
-        var plain: Array<Node>?, var ready: Node?) {
+        var plain: Array<Node>?, var ready: Node?,
+        // `val (a, b) = …` の2つ目からの宣言。同じブロックに続けて入れます
+        var more: Array<Node>) {
 
     // ---- ファイル ----
 
@@ -228,13 +230,19 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         while this.peek().kind != TokenKind.End {
             val start = this.position
             match this.topStatement() {
-                Success(statement) => this.file.add(Role.Statements, statement)
+                Success(statement) => this.put(this.file, statement)
                 Failure(error) => {
                     // 宣言に失敗した変数は、使った場所でもう一度は知らせません
                     if !lost.any((name) => error.message == "Unknown variable: " + name) { errors = errors.append(error) }
                     val first = this.tokens[start].text
                     if (first == "val" || first == "var") && start + 1 < this.tokens.length {
-                        lost = lost.append(this.tokens[start + 1].text)
+                        var at = start + 1
+                        if this.tokens[at].reads("(") {
+                            while at < this.position && !this.tokens[at].reads(")") {
+                                lost = lost.append(this.tokens[at].text)
+                                at += 1
+                            }
+                        } else { lost = lost.append(this.tokens[at].text) }
                     }
                     this.resume(start)
                 }
@@ -288,6 +296,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.inFunction = false
         this.plain = null
         this.ready = null
+        this.more = []
         this.loops = 0
         this.parentheses = 0
         this.nesting = 0
@@ -560,8 +569,21 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         return Success(node(Kind.Block, start).addAll(Role.Statements, before).add(Role.Statements, result))
     }
 
+    fn put(block: Node, statement: Node) {
+        block.add(Role.Statements, statement).addAll(Role.Statements, this.more)
+        this.more = []
+    }
+
     fn variable(kind: Kind): Result<Node, SourceError> {
         this.advance()
+        if this.at("(") {
+            val start = this.peek()
+            val names = this.names(kind)?
+            this.expect("=")?
+            val whole = node(Kind.VariableDeclaration, start).named($"?${start.line}:${start.column}").add(Role.Value, this.expression()?)
+            this.more = this.parts(whole, names)?
+            return Success(whole)
+        }
         val name = this.name()?
         val declaration = node(kind, name).named(name.text)
         if this.accept(":") { declaration.add(Role.TypeAnnotation, this.type()?) }
@@ -570,6 +592,39 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         declaration.add(Role.Value, this.expression()?)
         this.declare(name, declaration)?
         return Success(declaration)
+    }
+
+    /** `(a, b)`。名前には型も書けて、`_` は要らない値です */
+    fn names(kind: Kind): Result<Array<Node>, SourceError> {
+        var result: Array<Node> = []
+        this.expect("(")?
+        do {
+            val name = this.name()?
+            val declaration = node(kind, name).named(name.text)
+            if this.accept(":") { declaration.add(Role.TypeAnnotation, this.type()?) }
+            result = result.append(declaration)
+        } while this.accept(",")
+        this.expect(")")?
+        return Success(result)
+    }
+
+    /** 全体を作っている値を、それぞれの名前に渡します。どれがそうかは型検査が決めます */
+    fn parts(whole: Node, names: Array<Node>): Result<Array<Node>, SourceError> {
+        var result: Array<Node> = []
+        for i, name in names {
+            val word = name.name ?: ""
+            val reference = nodeAt(Kind.VariableReference, name.line, name.column).to(whole)
+            name.add(Role.Value, nodeAt(Kind.Member, name.line, name.column).named($"${i} of ${names.length}").add(Role.Receiver, reference))
+            if word == "_" {
+                if i < names.length - 1 { continue }
+                // 最後の名前は残すので、個数はいつも調べます
+                name.named((whole.name ?: "") + ":_")
+            } else if this.scopes[this.scopes.length - 1].put(word, name) != null {
+                return Failure(SourceError(name.line, name.column, "Duplicate variable name: " + word))
+            }
+            result = result.append(name)
+        }
+        return Success(result)
     }
 
     fn declare(name: Token, declaration: Node): Result<Bool, SourceError> {
@@ -752,7 +807,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         if this.at("{") { return this.block() }
         val block = node(Kind.Block, this.peek())
         this.openScope()
-        block.add(Role.Statements, this.statement(false)?)
+        this.put(block, this.statement(false)?)
         this.closeScope()
         return Success(block)
     }
@@ -793,14 +848,22 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     /** `for x in xs`、何回目かも受け取る `for i, x in xs`、`for i in a ..< b step s` */
     fn forStatement(): Result<Node, SourceError> {
         val keyword = this.advance()
-        val first = this.name()?
+        // `for (x in xs)` とも書けます
+        val enclosed = this.at("(") && this.next(2).reads("in")
+        if enclosed {
+            this.advance()
+            this.parentheses += 1
+        }
+        val first = this.peek()
         var name = first
-        var variable = this.loopVariable(name)?
+        var names: Array<Node>? = if this.at("(") then this.names(Kind.VariableDeclaration)? else null
+        var variable = this.loopVariable(name, names)?
         var index: Node? = null
-        if this.accept(",") {
+        if names == null && this.accept(",") {
             index = variable
-            name = this.name()?
-            variable = this.loopVariable(name)?
+            name = this.peek()
+            names = if this.at("(") then this.names(Kind.VariableDeclaration)? else null
+            variable = this.loopVariable(name, names)?
         }
         this.expectWord("in")?
         val statement = node(Kind.ForStatement, keyword).add(Role.Variable, variable).add(Role.Iterable, this.expression()?)
@@ -810,17 +873,26 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             this.advance()
             statement.add(Role.Step, this.expression()?)
         }
+        if enclosed {
+            this.parentheses -= 1
+            this.expect(")")?
+        }
         this.openScope()
         if index != null { this.declare(first, index)? }
-        this.declare(name, variable)?
+        var parts: Array<Node> = []
+        if names != null { parts = this.parts(variable, names)? } else { this.declare(name, variable)? }
         this.loops += 1
-        statement.add(Role.Body, this.block()?)
+        val body = this.block()?
+        statement.add(Role.Body, if parts.length == 0 then body else nodeAt(Kind.Block, body.line, body.column)
+            .addAll(Role.Statements, parts).addAll(Role.Statements, body.children(Role.Statements)))
         this.loops -= 1
         this.closeScope()
         return Success(statement)
     }
 
-    fn loopVariable(name: Token): Result<Node, SourceError> {
+    fn loopVariable(name: Token, names: Array<Node>?): Result<Node, SourceError> {
+        if names != null { return Success(node(Kind.VariableDeclaration, name).named($"?${name.line}:${name.column}")) }
+        this.name()?
         val variable = node(Kind.VariableDeclaration, name).named(name.text)
         if this.accept(":") { variable.add(Role.TypeAnnotation, this.type()?) }
         return Success(variable)
@@ -835,7 +907,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.parentheses = 0
         while !this.accept("}") {
             if this.peek().kind == TokenKind.End { return fail(this.peek(), "Missing '}'") }
-            block.add(Role.Statements, this.statement(false)?)
+            this.put(block, this.statement(false)?)
             this.endStatement()?
         }
         this.parentheses = outer
@@ -1071,6 +1143,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.expect("{")?
         while !this.accept("}") {
             val name = this.name()?
+            if declaration.children(Role.Entries).any((other) => other.name == name.text) {
+                return fail(name, "Duplicate entry name: " + name.text)
+            }
             val entry = node(Kind.EnumEntry, name).named(name.text)
             if this.at("(") {
                 this.openScope()

@@ -34,10 +34,40 @@ val arrayArities = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 2, 1, 
 val resultNames = ["map", "mapError", "flatMap", "unwrapOr"]
 val resultKinds = [Kind.ResultMap, Kind.ResultMapError, Kind.ResultFlatMap, Kind.ResultUnwrapOr]
 
+/** `val (a, b) = …` がレコードや配列から取り出す値の1つ。名前は "0 of 2" のように、何番目かと個数です */
+fn part(checker: Checker, node: Node, type: Node?): Result<Node?, SourceError> {
+    val place = nameOf(node).split(" of ")
+    val receiver = need(node, Role.Receiver)?
+    // 誤りは、どの名前でも同じです
+    val whole = need(receiver, null)?
+    if type == null { return wrong(whole, "Cannot tell the type of the value to take apart") }
+    if type.kind == Kind.ArrayType {
+        node.kind = Kind.ArrayAccess
+        node.remove(Role.Receiver)
+        attach(node, Role.Array, receiver)
+        attach(node, Role.Index, nodeAt(Kind.IntLiteral, node.line, node.column).valued(place[0]))
+        return Success(type.child(Role.ElementType))
+    }
+    if type.kind != Kind.RecordType {
+        return wrong(whole, "Only a record or an array can be taken apart, not " + typeText(type))
+    }
+    val declaration = need(type, null)?
+    val fields = declaration.children(Role.Fields)
+    val word = if fields.length == 1 then " field" else " fields"
+    if fields.length.toString() != place[1] {
+        return wrong(whole, typeText(type) + " has " + fields.length.toString() + word + ", not " + place[1])
+    }
+    val field = fields[place[0].toInt()]
+    node.kind = Kind.RecordFieldAccess
+    node.target = field
+    return Success(checker.memberType(type, field.child(Role.TypeAnnotation)))
+}
+
 fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
     var receiver = need(node, Role.Receiver)?
     val name = nameOf(node)
     var found = checker.expression(receiver, null, scope)?
+    if name.contains(" of ") { return part(checker, node, found) }
     // 空の配列は、要素の型は分からなくても、配列だと分かります
     if found == null && receiver.kind == Kind.ArrayLiteral { found = simple(Kind.ArrayType) }
     if found == null {

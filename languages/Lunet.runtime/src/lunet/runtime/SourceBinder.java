@@ -1867,11 +1867,35 @@ final class SourceBinder {
 
     // ---- members ----
 
+    /** One of the values that `val (a, b) = …` takes out of a record or an array; its name is like `0 of 2`. */
+    private Node part(SourceNode node, Node type) {
+        String[] place = node.property("name").split(" of ");
+        int at = Integer.parseInt(place[0]), count = Integer.parseInt(place[1]);
+        // a mistake is the same for each of the names
+        Node whole = node.node("receiver").target;
+        if (type == null) throw error(whole, "Cannot tell the type of the value to take apart");
+        if (type.kind().equals("ArrayType")) {
+            SourceNode index = made("IntLiteral", node).with("value", place[0]), array = node.node("receiver");
+            node.kind = "ArrayAccess";
+            node.children.clear();
+            place(node, "array", array);
+            place(node, "index", index);
+            return type.child("elementType");
+        }
+        if (!type.kind().equals("RecordType")) throw error(whole, "Only a record or an array can be taken apart, not " + name(type));
+        List<Node> fields = type.target().children("fields");
+        if (fields.size() != count) throw error(whole, name(type) + " has " + fields.size() + (fields.size() == 1 ? " field" : " fields") + ", not " + count);
+        node.kind = "RecordFieldAccess";
+        node.target = fields.get(at);
+        return memberType(type, fields.get(at).child("typeAnnotation"));
+    }
+
     private Node member(SourceNode node, Node expected, Environment env) {
         SourceNode receiver = node.node("receiver");
         Node type = expression(receiver, null, env);
         String name = node.property("name");
         boolean safe = node.property("safe") != null, called = node.property("call") != null;
+        if (name.contains(" of ")) return part(node, type);
         // an empty literal says it is an array, though not of what
         if (type == null && receiver.kind.equals("ArrayLiteral")) type = new SourceNode("ArrayType");
         if (type == null) throw error(node, "Cannot tell the type of the value before '." + name + "'; add a type annotation");

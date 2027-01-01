@@ -108,8 +108,8 @@ val a = 1 +
 val a = 1 === 1
 //! language-2.ln:1:13: Expected a value
 //---
-for (i in 0 ..< 3) { }
-//! language-2.ln:1:5: Expected a name
+for (i in 0 ..< 3 { }
+//! language-2.ln:1:19: Expected ')'
 //---
 val a = 1
     + 2

@@ -67,6 +67,8 @@ public final class SourceParser {
     private Map<SourceNode, Token> plain;
     /** What the expression about to be parsed begins with, when that is already parsed. */
     private SourceNode ready;
+    /** The declarations of `val (a, b) = …` after the first, which belong to the same block. */
+    private List<SourceNode> more = new ArrayList<>();
     private static final String NOT_A_STATEMENT = "Expected a statement (a value on its own is not one; use print or val)";
 
     private SourceParser(Path path, List<Token> tokens) {
@@ -210,7 +212,7 @@ public final class SourceParser {
         while (peek().kind != Kind.END) {
             int start = position;
             try {
-                file.add("statements", statement(true));
+                add(file, statement(true));
                 endStatement();
             } catch (RuntimeError error) {
                 // a variable whose declaration failed is not reported again where it is used
@@ -220,7 +222,9 @@ public final class SourceParser {
                 }
                 String first = tokens.get(start).text;
                 if ((first.equals("val") || first.equals("var")) && start + 1 < tokens.size()) {
-                    lost.add(tokens.get(start + 1).text);
+                    int at = start + 1;
+                    if (tokens.get(at).is("(")) while (at < position && !tokens.get(at).is(")")) lost.add(tokens.get(at++).text);
+                    else lost.add(tokens.get(at).text);
                 }
                 resume(start);
             }
@@ -235,6 +239,7 @@ public final class SourceParser {
         inFunction = false;
         plain = null;
         ready = null;
+        more.clear();
         loops = parentheses = nesting = 0;
         Deque<String> open = new ArrayDeque<>();
         for (position = start; peek().kind != Kind.END; position++) {
@@ -716,8 +721,23 @@ public final class SourceParser {
         return result;
     }
 
+    private void add(SourceNode block, SourceNode statement) {
+        block.add("statements", statement);
+        for (SourceNode each : more) block.add("statements", each);
+        more.clear();
+    }
+
     private SourceNode variable(String kind) {
         advance();
+        if (peek().is("(")) {
+            Token start = peek();
+            List<SourceNode> names = names(kind);
+            expect("=");
+            SourceNode whole = new SourceNode("VariableDeclaration").at(start).with("name", "?" + start.line + ":" + start.column)
+                    .add("value", expression());
+            more = parts(whole, names);
+            return whole;
+        }
         Token name = name();
         SourceNode declaration = new SourceNode(kind).at(name).with("name", name.text);
         if (accept(":")) declaration.add("typeAnnotation", type());
@@ -726,6 +746,39 @@ public final class SourceParser {
         declaration.add("value", expression());
         declare(name, declaration);
         return declaration;
+    }
+
+    /** `(a, b)`, where a name may have a type and `_` stands for a value that is not needed. */
+    private List<SourceNode> names(String kind) {
+        List<SourceNode> result = new ArrayList<>();
+        expect("(");
+        do {
+            Token name = name();
+            SourceNode declaration = new SourceNode(kind).at(name).with("name", name.text);
+            if (accept(":")) declaration.add("typeAnnotation", type());
+            result.add(declaration);
+        } while (accept(","));
+        expect(")");
+        return result;
+    }
+
+    /** Gives the names the values that the whole consists of; the type checker knows which these are. */
+    private List<SourceNode> parts(SourceNode whole, List<SourceNode> names) {
+        List<SourceNode> result = new ArrayList<>();
+        for (int i = 0; i < names.size(); i++) {
+            SourceNode name = names.get(i);
+            name.add("value", made("Member", name).with("name", i + " of " + names.size())
+                    .add("receiver", made("VariableReference", name).to(whole)));
+            if (name.property("name").equals("_")) {
+                if (i < names.size() - 1) continue;
+                // the last one stays, so that the number of names is always checked
+                name.with("name", whole.property("name") + ":_");
+            } else if (scopes.peek().put(name.property("name"), name) != null) {
+                throw error(name.line, name.column, "Duplicate variable name: " + name.property("name"));
+            }
+            result.add(name);
+        }
+        return result;
     }
 
     private void declare(Token name, SourceNode declaration) {
@@ -906,7 +959,7 @@ public final class SourceParser {
         if (peek().kind == Kind.SYMBOL && peek().is("{")) return block();
         SourceNode block = new SourceNode("Block").at(peek());
         scopes.push(new HashMap<>());
-        block.add("statements", statement(false));
+        add(block, statement(false));
         scopes.pop();
         return block;
     }
@@ -948,13 +1001,21 @@ public final class SourceParser {
     /** `for x in xs`, `for i, x in xs` with the number of the round, and `for i in a ..< b step s`. */
     private SourceNode forStatement() {
         Token keyword = advance();
-        Token name = name(), number = null;
-        SourceNode variable = loopVariable(name), index = null;
-        if (accept(",")) {
+        // `for (x in xs)` works as well
+        boolean enclosed = peek().is("(") && next(2).is("in");
+        if (enclosed) {
+            advance();
+            parentheses++;
+        }
+        Token name = peek(), number = null;
+        List<SourceNode> names = name.is("(") ? names("VariableDeclaration") : null;
+        SourceNode variable = loopVariable(name, names), index = null;
+        if (names == null && accept(",")) {
             number = name;
             index = variable;
-            name = name();
-            variable = loopVariable(name);
+            name = peek();
+            names = name.is("(") ? names("VariableDeclaration") : null;
+            variable = loopVariable(name, names);
         }
         if (!peek().is("in")) throw error(peek(), "Expected 'in'");
         advance();
@@ -965,17 +1026,32 @@ public final class SourceParser {
             advance();
             statement.add("step", expression());
         }
+        if (enclosed) {
+            parentheses--;
+            expect(")");
+        }
         scopes.push(new HashMap<>());
         if (index != null) declare(number, index);
-        declare(name, variable);
+        List<SourceNode> parts = List.of();
+        if (names != null) parts = parts(variable, names);
+        else declare(name, variable);
         loops++;
-        statement.add("body", block());
+        SourceNode body = block();
+        if (names != null) {
+            SourceNode inner = body;
+            body = made("Block", inner);
+            for (SourceNode part : parts) body.add("statements", part);
+            for (Node each : inner.children("statements")) body.add("statements", (SourceNode) each);
+        }
+        statement.add("body", body);
         loops--;
         scopes.pop();
         return statement;
     }
 
-    private SourceNode loopVariable(Token name) {
+    private SourceNode loopVariable(Token name, List<SourceNode> names) {
+        if (names != null) return new SourceNode("VariableDeclaration").at(name).with("name", "?" + name.line + ":" + name.column);
+        name();
         SourceNode variable = new SourceNode("VariableDeclaration").at(name).with("name", name.text);
         if (accept(":")) variable.add("typeAnnotation", type());
         return variable;
@@ -991,7 +1067,7 @@ public final class SourceParser {
         parentheses = 0;
         while (!accept("}")) {
             if (peek().kind == Kind.END) throw error(peek(), "Missing '}'");
-            block.add("statements", statement(false));
+            add(block, statement(false));
             endStatement();
         }
         parentheses = outer;
@@ -1269,6 +1345,9 @@ public final class SourceParser {
         expect("{");
         while (!accept("}")) {
             Token name = name();
+            for (Node other : declaration.children("entries")) {
+                if (other.property("name").equals(name.text)) throw error(name, "Duplicate entry name: " + name.text);
+            }
             SourceNode entry = new SourceNode("EnumEntry").at(name).with("name", name.text);
             if (peek().is("(")) {
                 scopes.push(new HashMap<>());

@@ -580,7 +580,7 @@ public final class SourceParserRuntimeTest {
         fails("print(1) print(2)", "Line 1, column 10: Expected a new line or ';' before 'print'");
         fails("val a = 1 +", "Line 1, column 12: Expected a value");
         fails("val a = 1 === 1", "Line 1, column 13: Expected a value");
-        fails("for (i in 0 ..< 3) { }", "Line 1, column 5: Expected a name");
+        fails("for (i in 0 ..< 3 { }", "Line 1, column 19: Expected ')'");
         fails("val a = 1\n    + 2", "Line 2, column 5: Expected a statement");
         fails("print(\"a)\nprint(1)", "Line 1, column 7: Unterminated string");
         fails("else { }", "Line 1, column 1: Expected a value");

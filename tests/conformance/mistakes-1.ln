@@ -84,7 +84,11 @@ for i in 0 ..< "x" { }
 for i in true ..< 2 { }
 for i in "abc" { print(i) }
 for (i) in [1] { }
-//! mistakes-1.ln:6:5: Expected a name
+//! mistakes-1.ln:1:10: for needs an array or a range, not Int
+//! mistakes-1.ln:2:5: Loop variable must be String, not Int
+//! mistakes-1.ln:3:16: End of a range must be Int, not String
+//! mistakes-1.ln:4:10: Start of a range must be Int, not Bool
+//! mistakes-1.ln:6:5: Only a record or an array can be taken apart, not Int
 //---
 fn f(a: Int = "x"): Int = a
 fn g(a: Int = 1): Int = "x"
