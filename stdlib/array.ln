@@ -1,9 +1,16 @@
 // 配列を作る関数。要素は Double です。大きさは全体で10万要素まで
+/** size 個の value */
 native fn filled(size: Int, value: Double): Array<Double> = "array.filled"
+/** すべて value の行列 */
 native fn filledMatrix(rows: Int, columns: Int, value: Double): Array<Array<Double>> = "array.filledMatrix"
+/** 単位行列 */
 native fn identity(size: Int): Array<Array<Double>> = "array.identity"
 
+/** size 個の 0.0 */
 fn zeros(size: Int): Array<Double> = filled(size, 0.0)
+/** size 個の 1.0 */
 fn ones(size: Int): Array<Double> = filled(size, 1.0)
+/** すべて 0.0 の行列 */
 fn zerosMatrix(rows: Int, columns: Int): Array<Array<Double>> = filledMatrix(rows, columns, 0.0)
+/** すべて 1.0 の行列 */
 fn onesMatrix(rows: Int, columns: Int): Array<Array<Double>> = filledMatrix(rows, columns, 1.0)

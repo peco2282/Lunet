@@ -131,14 +131,15 @@ public final class SelfCompileTest {
                 print(listFiles(folder))
                 deleteFile(folder + "/x/file")
                 deleteDirectory(folder + "/x")
+                print([directoryExists(folder), directoryExists(folder + "/"), directoryExists(self), directoryExists("")])
                 deleteDirectory(folder)
-                print(fileExists(folder))
+                print(fileExists(folder) || directoryExists(folder))
                 print(output([self, self, "much"]))
                 print(output([self, self, "endless"]))
                 """);
         Path program = folder.resolve("capture.exe");
         expect(0, "", run(self, "--allow-files", "--allow-run", "--native", program.toString(), source.toString()));
-        String expected = "[5, <x>\n<y>\n, told a/b c\n]\nOutput(-1, , )\n[1<1>, 2, 3<3>]\n[-2, 1]\n[]\n[]\n[x]\nfalse\nOutput(-3, , )\nOutput(-3, , )\n";
+        String expected = "[5, <x>\n<y>\n, told a/b c\n]\nOutput(-1, , )\n[1<1>, 2, 3<3>]\n[-2, 1]\n[]\n[]\n[x]\n[true, true, false, false]\nfalse\nOutput(-3, , )\nOutput(-3, , )\n";
         List<Result> results = List.of(run(program.toString(), program.toString()), java("--allow-files", "--allow-run", source.toString(), program.toString()),
                 java("--allow-files", "--allow-run", "--vm", source.toString(), program.toString()));
         for (Result result : results) {

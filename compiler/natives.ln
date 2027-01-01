@@ -53,6 +53,7 @@ val signatures = [
     "io.writeFile(String, String): Bool",
     "io.appendFile(String, String): Bool",
     "io.fileExists(String): Bool",
+    "io.directoryExists(String): Bool",
     "io.deleteFile(String): Bool",
     "io.createDirectory(String): Bool",
     "io.deleteDirectory(String): Bool",

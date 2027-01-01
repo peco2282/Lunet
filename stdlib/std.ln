@@ -1,43 +1,73 @@
 // 標準ライブラリ。import すると、ここの関数名はそのファイルで使えなくなります。
 
 // 整数
+/** 大きいほう */
 native fn max(a: Int, b: Int): Int = "math.max"
+/** 小さいほう */
 native fn min(a: Int, b: Int): Int = "math.min"
+/** lower から upper に収めた値 */
 native fn clamp(value: Int, lower: Int, upper: Int): Int = "math.clamp"
+/** べき乗。exponent は 0 以上 */
 native fn pow(base: Int, exponent: Int): Int = "math.pow"
+/** 最大公約数 */
 native fn gcd(a: Int, b: Int): Int = "math.gcd"
+/** 平方根の整数の部分 */
 native fn isqrt(value: Int): Int = "math.isqrt"
 
 // 文字列（位置と長さは length() と同じ数え方）
+/** from から to の手前まで */
 native fn substring(text: String, from: Int, to: Int): String = "string.substring"
+/** part の最初の位置。なければ -1 */
 native fn indexOf(text: String, part: String): Int = "string.indexOf"
+/** part をすべて替えたもの */
 native fn replace(text: String, part: String, replacement: String): String = "string.replace"
+/** 逆の順 */
 native fn reverse(text: String): String = "string.reverse"
+/** width 文字になるまで、前に fill を足したもの */
 native fn padStart(text: String, width: Int, fill: String): String = "string.padStart"
+/** 1文字以上あって、すべて 0 から 9 か */
 native fn isDigits(text: String): Bool = "string.isDigits"
+/** 前後の空白を除いて、整数として読んだ値。読めなければエラー */
 native fn toInt(text: String): Int = "string.toInt"
+/** 前後の空白を除いて、小数として読んだ値。読めなければエラー */
 native fn toDouble(text: String): Double = "string.toDouble"
+/** part が重ならずに現れる回数 */
 native fn count(text: String, part: String): Int = "string.count"
+/** 空白で分けたもの */
 native fn words(text: String): Array<String> = "string.words"
+/** 行に分けたもの */
 native fn lines(text: String): Array<String> = "string.lines"
 
 // Int の配列
+/** 平均を整数で。割り切れなければ切ります */
 native fn mean(values: Array<Int>): Int = "array.mean"
+/** value の最初の位置。なければ -1 */
 native fn position(values: Array<Int>, value: Int): Int = "array.indexOf"
+/** 前から size 個 */
 native fn take(values: Array<Int>, size: Int): Array<Int> = "array.take"
+/** 前の size 個を除いた残り */
 native fn drop(values: Array<Int>, size: Int): Array<Int> = "array.drop"
+/** from から to の手前まで。1万個まで */
 native fn rangeOf(from: Int, to: Int): Array<Int> = "array.rangeOf"
 
 // 乱数（同じ seed なら同じ結果）
+/** 次の seed */
 native fn randomNext(seed: Int): Int = "random.next"
+/** low から high まで（high を含む）の乱数 */
 native fn randomBetween(seed: Int, low: Int, high: Int): Int = "random.between"
+/** 順を混ぜたもの */
 native fn shuffle(seed: Int, values: Array<Int>): Array<Int> = "random.shuffle"
 
 // 日付
+/** うるう年か */
 native fn isLeapYear(year: Int): Bool = "time.isLeapYear"
+/** その月の日数 */
 native fn daysInMonth(year: Int, month: Int): Int = "time.daysInMonth"
+/** 曜日。月曜が 0、日曜が 6 */
 native fn dayOfWeek(year: Int, month: Int, day: Int): Int = "time.dayOfWeek"
+/** 1つ目の日から2つ目の日までの日数 */
 native fn daysBetween(y1: Int, m1: Int, d1: Int, y2: Int, m2: Int, d2: Int): Int = "time.daysBetween"
 
 // 経過時間の計測（ミリ秒。2回の差を使う）
+/** 今の時間 */
 native fn millis(): Double = "time.millis"

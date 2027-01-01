@@ -237,6 +237,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
 
     /** ファイル直下の val。import した側が先に参照することもあるので、先に作っておきます */
     val ownValues: Names = noNames()
+    /** 読み終えたテンプレートの、中の式のトークン。エディタが場所から名前を探すのに使います */
+    var inner: Array<Array<Token>> = []
     /** `private` な名前 */
     val secrets: Names = noNames()
     /** `import … as` の名前と、そのファイル。この名前と点の後ろで、そのファイルの名前を使います */
@@ -2482,7 +2484,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 text = []
                 val end = expressionEnd(raw, i + 2)
                 if end >= raw.length { return fail(token, "Unterminated ${ in a string") }
-                val value = this.embedded(fromCodes(raw, i + 2, end), token)?
+                val value = this.embedded(fromCodes(raw, i + 2, end), token, spotIn(token, raw, i + 2))?
                 result.add(Role.Parts, nodeAt(Kind.TemplateExpression, 0, 0).add(Role.Expression, value))
                 i = end + 1
             } else if c == '$' && i + 1 < raw.length && isNameStart(raw[i + 1]) {
@@ -2491,7 +2493,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 var end = i + 1
                 while end < raw.length && isNamePart(raw[end]) { end += 1 }
                 result.add(Role.Parts, nodeAt(Kind.TemplateExpression, 0, 0)
-                    .add(Role.Expression, this.embedded(fromCodes(raw, i + 1, end), token)?))
+                    .add(Role.Expression, this.embedded(fromCodes(raw, i + 1, end), token, spotIn(token, raw, i + 1))?))
                 i = end
             } else {
                 text = text.append(c)
@@ -2502,22 +2504,27 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         return Success(result)
     }
 
-    /** テンプレートの中の式。まわりと同じ名前を使え、場所はテンプレートの場所になります */
-    fn embedded(source: String, at: Token): Result<Node, SourceError> {
-        val found = tokenize(source).mapError((error) => SourceError(at.line, at.column, error.message))?
+    /** テンプレートの中の、spot から始まる式。まわりと同じ名前を使えます */
+    fn embedded(source: String, template: Token, spot: Spot): Result<Node, SourceError> {
+        // 式の2行目からは、除いた字下げの分だけずれます
+        val margin = template.margin
+        val lineOf = (line: Int) => spot.line + line - 1
+        val columnOf = (line: Int, column: Int) => line == 1 ? spot.column + column - 1 : margin + column
+        val found = tokenize(source).mapError((error) => SourceError(lineOf(error.line), columnOf(error.line, error.column), error.message))?
         val outer = this.tokens
         val start = this.position
         val depth = this.parentheses
-        this.tokens = found.map((t) => Token(t.kind, t.text, at.line, at.column, false, t.space))
+        this.tokens = found.map((t) => Token(t.kind, t.text, lineOf(t.line), columnOf(t.line, t.column), false, t.space, t.lead, t.margin + margin))
+        this.inner = this.inner.append(this.tokens)
         this.position = 0
         this.parentheses = 1
         val result = this.expression()
-        val ended = this.peek().kind == TokenKind.End
+        val next = this.peek()
         this.tokens = outer
         this.position = start
         this.parentheses = depth
         val value = result?
-        if !ended { return fail(at, "Unexpected text inside ${}") }
+        if next.kind != TokenKind.End { return fail(next, "Unexpected text inside ${}") }
         return Success(value)
     }
 

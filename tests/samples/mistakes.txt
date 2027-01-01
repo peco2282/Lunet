@@ -2353,3 +2353,16 @@ val a: Array<Double> = [[1.5]].argmax(0)
 val b: Int = [[1, 2]].product(0)
 ---
 print([[1, 2]].cumsum(2))
+---
+val a = 1
+print($"x${a + "b"} $zz ${a.foo}")
+print($"""
+    one ${a}
+      two ${zz2 +
+        yy}
+    ${[1].map((x) => x + "")}
+    """)
+print($"""a ${qq}""")
+print($"${$"in ${ww}"}")
+print($"${a b}")
+print($"${'ab'}")

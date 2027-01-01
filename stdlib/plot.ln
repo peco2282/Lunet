@@ -1,16 +1,16 @@
 // グラフを SVG の文字列にします。ファイルに書くには stdlib/files.ln の writeFile を使います
 
-native fn plotFail(message: String): Bool = "core.fail"
+private native fn plotFail(message: String): Bool = "core.fail"
 
-// 値の範囲を画面の座標に合わせる。値がすべて同じなら中央に置く
-fn place(values: Array<Double>, from: Double, to: Double): Array<Double> {
+/** 値の範囲を画面の座標に合わせる。値がすべて同じなら中央に置く */
+private fn place(values: Array<Double>, from: Double, to: Double): Array<Double> {
     val low = values.min()
     val span = values.max() - low
     if span == 0.0 { return values.map((v) => (from + to) / 2.0) }
     return (values - low) * ((to - from) / span) + from
 }
 
-fn frame(title: String, x: Array<Double>, y: Array<Double>, shapes: String): String {
+private fn frame(title: String, x: Array<Double>, y: Array<Double>, shapes: String): String {
     val head = "<svg xmlns='http://www.w3.org/2000/svg' width='640' height='400' font-family='sans-serif' font-size='12'>"
     val back = "<rect width='640' height='400' fill='white'/><path d='M60 30V350H610' fill='none' stroke='black'/>"
     val name = $"<text x='320' y='20' text-anchor='middle' font-size='14'>${escape(title)}</text>"
@@ -19,10 +19,10 @@ fn frame(title: String, x: Array<Double>, y: Array<Double>, shapes: String): Str
     return head + back + name + left + bottom + shapes + "</svg>"
 }
 
-fn escape(text: String): String =
+private fn escape(text: String): String =
     text.split("&").join("&amp;").split("<").join("&lt;")
 
-fn checkPoints(x: Array<Double>, y: Array<Double>) {
+private fn checkPoints(x: Array<Double>, y: Array<Double>) {
     if x.length != y.length { plotFail("x and y need the same length") }
     if x.length == 0 { plotFail("Nothing to plot") }
 }
@@ -36,6 +36,7 @@ fn lineChart(title: String, x: Array<Double>, y: Array<Double>): String {
     return frame(title, x, y, $"<polyline fill='none' stroke='#2563eb' stroke-width='2' points='${points}'/>")
 }
 
+/** 点を並べます */
 fn scatterChart(title: String, x: Array<Double>, y: Array<Double>): String {
     checkPoints(x, y)
     val across = place(x, 70.0, 600.0)

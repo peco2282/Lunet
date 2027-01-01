@@ -6,7 +6,7 @@ native fn run(command: Array<String>): Int = "system.run"
 /** 実行したプログラムの終了コードと、標準出力、エラー出力 */
 record Output(code: Int, text: String, errors: String)
 
-native fn capture(commands: Array<Array<String>>, inputs: Array<String>, together: Int, seconds: Int): Array<Array<String>> = "system.capture"
+private native fn capture(commands: Array<Array<String>>, inputs: Array<String>, together: Int, seconds: Int): Array<Array<String>> = "system.capture"
 
 /**
  * プログラムを同時に実行して、出力を受け取ります。答えは commands と同じ順です。

@@ -3204,6 +3204,7 @@ static int is_directory(V path) {
     return stat(new_string(S(path)->p, S(path)->length, -1)->p, &info) == 0 && S_ISDIR(info.st_mode);
 #endif
 }
+static V nat_io_directoryExists(V path) { file_access(); return rt_boxBool(is_directory(path)); }
 static V nat_io_createDirectory(V path) {
     file_access();
     if (is_directory(path)) return &TRUE_;
@@ -3304,7 +3305,6 @@ static int start_thread(Thread *thread, void (*body)(void)) {
 #ifdef LUNET_THREADS
 
 #define MAX_TASKS 32
-#define MAX_WORKERS 4
 #define FIELDS(X) X(heap) X(pages) X(marks) X(page_limit) X(page_top) X(page_ready) X(small_hint) X(large_hint) X(allocated) \
     X(threshold) X(free_at) X(free_end) X(sweeping) X(waiting) X(sweep_slot) X(work) X(work_count) X(work_room) X(live)
 /* the variables of one heap while no thread uses it */
@@ -3530,6 +3530,19 @@ static void run_worker(void) {
     }
 }
 
+static int processors(void);
+/* How many tasks may run at once: LUNET_TASKS, or one for each processor and at least 4. */
+static int worker_limit(void) {
+    const char *given = getenv("LUNET_TASKS");
+    if (given == NULL || *given == 0) {
+        int all = processors();
+        return all < 4 ? 4 : all > MAX_TASKS ? MAX_TASKS : all;
+    }
+    char *end;
+    long limit = strtol(given, &end, 10);
+    if (*end != 0 || limit < 1 || limit > MAX_TASKS) fail("LUNET_TASKS must be a number from 1 to %d", MAX_TASKS);
+    return (int) limit;
+}
 static V rt_start(V function) {
     if (current != NULL) fail("Nested async is not supported");
     if (task_count >= MAX_TASKS) fail("Task limit exceeded (%d)", MAX_TASKS);
@@ -3559,7 +3572,9 @@ static V rt_start(V function) {
     task_count++;
     signal_all(&task_started);
     unlock(&task_lock);
-    if (workers < MAX_WORKERS) {
+    static int limit = 0;
+    if (limit == 0) limit = worker_limit();
+    if (workers < limit) {
         Thread thread;
         if (start_thread(&thread, run_worker)) workers++;
         else if (workers == 0) { fputs("Lunet: Cannot start a thread\n", stderr); _Exit(1); }

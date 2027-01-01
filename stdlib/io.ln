@@ -1,6 +1,8 @@
 // 入力と引数。.ln を実行するときだけ使えます。
 
+/** まだ読める行があるか */
 native fn hasLine(): Bool = "io.hasLine"
+/** 入力の1行 */
 native fn readLine(): String = "io.readLine"
 /** UTF-8 でちょうど bytes バイトの文字列。長さを先に伝える形の入力に使います */
 native fn readText(bytes: Int): String = "io.readText"
@@ -8,4 +10,5 @@ native fn readText(bytes: Int): String = "io.readText"
 native fn write(text: String): Bool = "io.write"
 /** 1行をエラー出力に書きます */
 native fn printError(message: String): Bool = "io.writeError"
+/** プログラムに渡した引数 */
 native fn args(): Array<String> = "io.args"

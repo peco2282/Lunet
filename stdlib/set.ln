@@ -1,10 +1,14 @@
 // 重複のない集まり。順序は追加順です。検索と追加の速さは件数にほとんど依存しません。
 
+/** `Set<Int>()` のように作ります */
 class Set<T>(var items: Array<T> = []) {
+    /** 要素の数 */
     fn size(): Int = this.items.length
 
+    /** 1つもないか */
     fn isEmpty(): Bool = this.items.length == 0
 
+    /** その値があるか */
     fn has(item: T): Bool = this.items.contains(item)
 
     /** `item in set` */
@@ -49,6 +53,7 @@ class Set<T>(var items: Array<T> = []) {
     fn minus(other: Set<T>): Set<T> = Set<T>(this.items.filter((item) => !other.has(item)))
 }
 
+/** 空の Set */
 fn emptySet<T>(): Set<T> = Set<T>()
 
 /** 配列から重複を除いて作ります */

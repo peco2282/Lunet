@@ -72,6 +72,13 @@ class Connection {
 const toRange = (range) => new vscode.Range(range.start.line, range.start.character, range.end.line, range.end.character);
 const toLocation = (location) => new vscode.Location(vscode.Uri.parse(location.uri), toRange(location.range));
 
+/** `{ uri: [{ range, newText }] }` から、ファイルをまたぐ変更を作る */
+function toEdit(changes) {
+    const edit = new vscode.WorkspaceEdit();
+    for (const [uri, edits] of Object.entries(changes)) for (const each of edits) edit.replace(vscode.Uri.parse(uri), toRange(each.range), each.newText);
+    return edit;
+}
+
 function toSymbol(symbol) {
     const result = new vscode.DocumentSymbol(symbol.name, symbol.detail, symbol.kind - 1, toRange(symbol.range), toRange(symbol.selectionRange));
     result.children = symbol.children.map(toSymbol);
@@ -94,7 +101,8 @@ class Client {
         this.output.appendLine(`Starting ${command} --language-server`);
         const connection = new Connection(command, (message) => this.notified(message), (problem) => this.closed(connection, problem));
         this.connection = connection;
-        connection.request('initialize', { processId: process.pid, rootUri: null, capabilities: {} }).then(() => {
+        const folder = vscode.workspace.workspaceFolders?.[0];
+        connection.request('initialize', { processId: process.pid, rootUri: folder ? folder.uri.toString() : null, capabilities: {} }).then(() => {
             connection.notify('initialized', {});
             for (const document of vscode.workspace.textDocuments) this.opened(document);
         }, () => { });
@@ -177,15 +185,20 @@ class Client {
     }
 
     async ask(method, document, position, more) {
-        for (const each of vscode.workspace.textDocuments) if (this.handles(each)) this.flush(each);
-        const params = { textDocument: { uri: document.uri.toString() }, ...more };
-        if (position) params.position = { line: position.line, character: position.character };
         try {
-            return await this.connection.request('textDocument/' + method, params);
+            return await this.demand(method, document, position, more);
         } catch (error) {
             this.output.appendLine(`${method}: ${error.message}`);
             return null;
         }
+    }
+
+    /** 断られたら、その理由の例外になる */
+    demand(method, document, position, more) {
+        for (const each of vscode.workspace.textDocuments) if (this.handles(each)) this.flush(each);
+        const params = { textDocument: { uri: document.uri.toString() }, ...more };
+        if (position) params.position = { line: position.line, character: position.character };
+        return this.connection.request('textDocument/' + method, params);
     }
 }
 
@@ -193,16 +206,21 @@ function providers(client) {
     const languages = vscode.languages;
     return [
         languages.registerCompletionItemProvider(SELECTOR, {
-            async provideCompletionItems(document, position) {
-                return (await client.ask('completion', document, position) || []).map((each) => {
+            async provideCompletionItems(document, position, token, context) {
+                const more = { context: { triggerKind: (context?.triggerKind ?? 0) + 1, triggerCharacter: context?.triggerCharacter } };
+                return (await client.ask('completion', document, position, more) || []).map((each) => {
                     const item = new vscode.CompletionItem(each.label, each.kind - 1);
                     item.detail = each.detail;
                     item.sortText = each.sortText;
                     item.documentation = each.documentation;
+                    if (each.textEdit) {
+                        item.range = toRange(each.textEdit.range);
+                        item.insertText = each.textEdit.newText;
+                    }
                     return item;
                 });
             }
-        }, '.'),
+        }, '.', '"', '/'),
         languages.registerHoverProvider(SELECTOR, {
             async provideHover(document, position) {
                 const found = await client.ask('hover', document, position);
@@ -221,6 +239,29 @@ function providers(client) {
                 return (await client.ask('references', document, position, more) || []).map(toLocation);
             }
         }),
+        languages.registerRenameProvider(SELECTOR, {
+            async prepareRename(document, position) {
+                const found = await client.ask('prepareRename', document, position);
+                if (!found) throw new Error('This name cannot be changed');
+                return toRange(found);
+            },
+            async provideRenameEdits(document, position, newName) {
+                return toEdit((await client.demand('rename', document, position, { newName })).changes);
+            }
+        }),
+        languages.registerCodeActionsProvider(SELECTOR, {
+            async provideCodeActions(document, range, context) {
+                const diagnostics = context.diagnostics.filter((each) => each.source === 'lunet');
+                if (!diagnostics.length) return [];
+                const plain = (each) => ({ range: { start: each.range.start, end: each.range.end }, message: each.message });
+                const found = await client.ask('codeAction', document, null, { range, context: { diagnostics: diagnostics.map(plain) } });
+                return (found || []).map((each) => {
+                    const action = new vscode.CodeAction(each.title, vscode.CodeActionKind.QuickFix);
+                    action.edit = toEdit(each.edit.changes);
+                    return action;
+                });
+            }
+        }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
         languages.registerDocumentSymbolProvider(SELECTOR, {
             async provideDocumentSymbols(document) { return (await client.ask('documentSymbol', document) || []).map(toSymbol); }
         }),

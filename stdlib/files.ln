@@ -1,11 +1,20 @@
 // ファイルの読み書き。.ln を --allow-files を付けて実行するときだけ使えます。
 
+/** ファイルの中身。読めなければエラー */
 native fn readFile(path: String): String = "io.readFile"
+/** ファイルに書きます。あれば上書きします */
 native fn writeFile(path: String, text: String): Bool = "io.writeFile"
+/** ファイルの後ろに書き足します */
 native fn appendFile(path: String, text: String): Bool = "io.appendFile"
+/** フォルダではなく、ファイルがあるか */
 native fn fileExists(path: String): Bool = "io.fileExists"
+/** フォルダの中のファイルとフォルダの名前。名前の順 */
 native fn listFiles(directory: String): Array<String> = "io.listFiles"
+/** ファイルを消します。なければエラー */
 native fn deleteFile(path: String): Bool = "io.deleteFile"
+
+/** ファイルではなく、フォルダがあるか */
+native fn directoryExists(path: String): Bool = "io.directoryExists"
 
 /** フォルダを1つ作ります。すでにあれば何もしません */
 native fn createDirectory(path: String): Bool = "io.createDirectory"

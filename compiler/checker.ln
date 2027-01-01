@@ -1841,6 +1841,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
                 at = parameters.map((parameter) => if parameter.safe then "" else nameOf(parameter)).indexOf(nameOf(value))
                 if at < 0 { return wrong(value, "'" + name + "' has no parameter " + nameOf(value)) }
                 value.target = parameters[at]
+                node.given = (node.given ?: []).append(value)
                 value = need(value, Role.Value)?
             } else if named { return wrong(value, "A positional argument cannot follow a named one") }
             if at >= parameters.length { return wrong(node, count) }

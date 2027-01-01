@@ -1,6 +1,6 @@
 # AIエージェント向け作業指針
 
-このファイルはプロジェクト全体に適用します。プロジェクト概要・現状・手動確認手順は[README.md](README.md)、現行仕様は[docs/LANGUAGE_SPEC.md](docs/LANGUAGE_SPEC.md)、残項目は[docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md)を参照してください。
+このファイルはプロジェクト全体に適用します。プロジェクト概要は[README.md](README.md)、MPS版の現状・手動確認手順は[legacy/mps/README.md](legacy/mps/README.md)、現行仕様は[docs/LANGUAGE_SPEC.md](docs/LANGUAGE_SPEC.md)、残項目は[docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md)を参照してください。
 
 ## 方針（2026-12-30決定）
 
@@ -72,7 +72,7 @@
 6. 利用可能な環境でMPSのMake・モデル検査。不正例は通常のSandboxに残さないでください。
 7. 関数の前方・再帰参照、別File／入れ子除外、呼び出し個数・型不一致、論理式のBool制約、elseのスコープ隔離。
 
-JDK 17以降の`java`／`javac`とPython 3を用意し、プロジェクトルートで次を実行できます（PowerShell。Python 3のコマンド名は環境に合わせます）。`.ln`の変更は、まず`bin/lunet --allow-files --allow-run tests/run.ln`で確かめます。Javaテストと`examples/`の実行は`python tests/run_tests.py`でまとめて行えます（個別の手順はREADMEの「検証状況と確認項目」）。
+JDK 17以降の`java`／`javac`とPython 3を用意し、プロジェクトルートで次を実行できます（PowerShell。Python 3のコマンド名は環境に合わせます）。`.ln`の変更は、まず`bin/lunet --allow-files --allow-run tests/run.ln`で確かめます。Javaテストと`examples/`の実行は`python tests/run_tests.py`でまとめて行えます（個別の手順は[MPS版の説明](legacy/mps/README.md)の「検証状況と確認項目」）。
 
 ```powershell
 python java/run.py legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps

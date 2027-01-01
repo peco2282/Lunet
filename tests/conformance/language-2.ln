@@ -50,11 +50,11 @@ print(r)
 //---
 val n = 1
 print($"a ${1a}")
-//! language-2.ln:2:7: Invalid number: 1a
+//! language-2.ln:2:13: Invalid number: 1a
 //---
 val n = 1
 print($"${nope}")
-//! language-2.ln:2:7: Unknown variable: nope
+//! language-2.ln:2:11: Unknown variable: nope
 //---
 }
 fn f(): Int = 1

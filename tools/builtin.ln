@@ -1,41 +1,123 @@
-// 組み込みの型のメンバーの書き方。補完と説明に使います。実際の型の決まりは members.ln です
+// 組み込みの型のメンバーの書き方と説明。補完と、docs/LIBRARY.md に使います。実際の型の決まりは members.ln です
 import "../compiler/node.ln"
 
-private val arrayMembers = ["length: Int", "size: Int", "sum(axis: Int…): T", "min(axis: Int…): T", "max(axis: Int…): T",
-    "mean(axis: Int…): Double", "variance(axis: Int…): Double", "std(axis: Int…): Double", "median(axis: Int…): Double",
-    "reversed(): Array<T>", "distinct(): Array<T>", "sorted(): Array<T>", "sortedBy(f: (T) -> K): Array<T>",
-    "map(f: (T) -> R): Array<R>", "filter(f: (T) -> Bool): Array<T>", "any(f: (T) -> Bool): Bool", "all(f: (T) -> Bool): Bool",
-    "find(f: (T) -> Bool): T?", "count(f: (T) -> Bool): Int", "fold(initial: R, f: (R, T) -> R): R", "reduce(f: (T, T) -> T): T",
-    "join(separator: String): String", "append(value: T): Array<T>", "concat(other: Array<T>): Array<T>",
-    "updated(index: Int, value: T): Array<T>", "slice(start: Int, end: Int): Array<T>", "indexOf(value: T): Int",
-    "contains(value: T): Bool", "take(size: Int): Array<T>", "drop(size: Int): Array<T>", "cumsum(axis: Int…): Array<T>",
-    "product(axis: Int…): T", "argmax(axis: Int…): Int", "argmin(axis: Int…): Int", "toDouble(): Array<Double>", "dot(other: Array<T>): T", "pow(exponent: Double): Array<Double>",
-    "abs(): Array<T>", "sqrt(): Array<Double>", "exp(): Array<Double>", "log(): Array<Double>", "sin(): Array<Double>",
-    "cos(): Array<Double>", "toInt(): Array<Int>", "floor(): Array<Int>", "ceil(): Array<Int>", "round(): Array<Int>",
-    "flatten(): Array<T>", "reshape(size: Int…): Array<…>", "transpose(axis: Int…): Array<…>", "select(mask: Array<Bool>): Array<T>",
-    "column(index: Int): Array<T>", "columns(indexes: Array<Int>): Array<Array<T>>", "toString(): String"]
-private val stringMembers = ["length(): Int", "trim(): String", "lowercase(): String", "uppercase(): String", "isBlank(): Bool",
-    "chars(): Array<String>", "startsWith(text: String): Bool", "endsWith(text: String): Bool", "contains(text: String): Bool",
-    "removePrefix(text: String): String", "removeSuffix(text: String): String", "repeat(count: Int): String",
-    "split(separator: String): Array<String>", "indexOf(text: String): Int", "reversed(): String", "toInt(): Int", "toDouble(): Double",
-    "toIntOrNull(): Int?", "toDoubleOrNull(): Double?", "toString(): String"]
-private val doubleMembers = ["abs(): Double", "sqrt(): Double", "exp(): Double", "log(): Double", "sin(): Double", "cos(): Double",
-    "toInt(): Int", "floor(): Int", "ceil(): Int", "round(): Int", "pow(exponent: Double): Double", "format(digits: Int): String",
-    "toString(): String"]
-private val intMembers = ["toDouble(): Double", "abs(): Int", "sign(): Int", "toString(): String"]
-private val resultMembers = ["map(f: (T) -> R): Result<R, E>", "mapError(f: (E) -> F): Result<T, F>",
-    "flatMap(f: (T) -> Result<R, E>): Result<R, E>", "unwrapOr(fallback: T): T", "toString(): String"]
+private val arrayMembers = [
+    "length: Int // 長さ。多次元なら、いちばん外側の数",
+    "size: Int // length と同じ",
+    "map(f: (T) -> R): Array<R> // 要素ごとに f を使った結果",
+    "filter(f: (T) -> Bool): Array<T> // 条件に合う要素",
+    "any(f: (T) -> Bool): Bool // 条件に合う要素があるか",
+    "all(f: (T) -> Bool): Bool // すべての要素が条件に合うか",
+    "find(f: (T) -> Bool): T? // 条件に合う最初の要素。なければ null",
+    "count(f: (T) -> Bool): Int // 条件に合う要素の数。Bool の配列では f を省けて、真の数",
+    "fold(initial: R, f: (R, T) -> R): R // initial から始めて、前から順にまとめた値",
+    "reduce(f: (T, T) -> T): T // 最初の要素から始めて、順にまとめた値。空ならエラー",
+    "contains(value: T): Bool // その値があるか",
+    "indexOf(value: T): Int // その値の最初の位置。なければ -1",
+    "take(size: Int): Array<T> // 前から size 個。足りなければ、あるだけ",
+    "drop(size: Int): Array<T> // 前の size 個を除いた残り",
+    "slice(start: Int, end: Int): Array<T> // start から end の手前まで。xs[start ..< end] と同じ",
+    "append(value: T): Array<T> // 後ろに1つ足した新しい配列",
+    "concat(other: Array<T>): Array<T> // 後ろに other をつないだ新しい配列",
+    "updated(index: Int, value: T): Array<T> // 1つだけ替えた新しい配列",
+    "reversed(): Array<T> // 逆の順",
+    "distinct(): Array<T> // 重複を除いたもの。順は最初に出た順",
+    "sorted(): Array<T> // 小さい順。数と文字列の配列で使える",
+    "sortedBy(f: (T) -> K): Array<T> // f の結果の小さい順。同じなら元の順",
+    "join(separator: String): String // separator を挟んでつないだ文字列",
+    "sum(axis: Int…): T // 合計。軸を書くと、その軸ごと",
+    "product(axis: Int…): T // すべて掛けた値",
+    "min(axis: Int…): T // 最小値",
+    "max(axis: Int…): T // 最大値",
+    "mean(axis: Int…): Double // 平均",
+    "variance(axis: Int…): Double // 分散。要素数で割る",
+    "std(axis: Int…): Double // 標準偏差",
+    "median(axis: Int…): Double // 中央値",
+    "argmax(axis: Int…): Int // 最大値の位置。軸は1つまで",
+    "argmin(axis: Int…): Int // 最小値の位置。軸は1つまで",
+    "cumsum(axis: Int…): Array<T> // そこまでの合計。軸は1つまで",
+    "toDouble(): Array<Double> // 全要素を Double に",
+    "toInt(): Array<Int> // 全要素を Int に。0 に近いほうへ切る",
+    "floor(): Array<Int> // 全要素を切り下げ",
+    "ceil(): Array<Int> // 全要素を切り上げ",
+    "round(): Array<Int> // 全要素を四捨五入。ちょうど半分なら大きいほう",
+    "abs(): Array<T> // 全要素の絶対値",
+    "sqrt(): Array<Double> // 全要素の平方根",
+    "exp(): Array<Double> // 全要素の指数関数",
+    "log(): Array<Double> // 全要素の自然対数",
+    "sin(): Array<Double> // 全要素の正弦",
+    "cos(): Array<Double> // 全要素の余弦",
+    "pow(exponent: Double): Array<Double> // 全要素のべき乗",
+    "dot(other: Array<T>): T // ベクトルの内積か、行列の積",
+    "flatten(): Array<T> // 1次元にしたもの",
+    "reshape(size: Int…): Array<…> // 形を変えたもの。1つだけ -1 にすると、残りから決まる",
+    "transpose(axis: Int…): Array<…> // 軸の順を変えたもの。書かなければ逆の順",
+    "select(mask: Array<Bool>): Array<T> // mask が真のところを、1次元で",
+    "column(index: Int): Array<T> // 行列の1列",
+    "columns(indexes: Array<Int>): Array<Array<T>> // 行列のいくつかの列。範囲も渡せる",
+    "toString(): String // 文字列にしたもの"]
+private val stringMembers = [
+    "length(): Int // 長さ",
+    "trim(): String // 前後の空白を除いたもの",
+    "lowercase(): String // 小文字にしたもの",
+    "uppercase(): String // 大文字にしたもの",
+    "reversed(): String // 逆の順",
+    "isBlank(): Bool // 空か、空白だけか",
+    "contains(text: String): Bool // text を含むか",
+    "startsWith(text: String): Bool // text で始まるか",
+    "endsWith(text: String): Bool // text で終わるか",
+    "indexOf(text: String): Int // text の最初の位置。なければ -1",
+    "removePrefix(text: String): String // text で始まっていれば、除いたもの",
+    "removeSuffix(text: String): String // text で終わっていれば、除いたもの",
+    "repeat(count: Int): String // count 回くり返したもの",
+    "split(separator: String): Array<String> // separator で分けたもの",
+    "chars(): Array<String> // 1文字ずつに分けたもの",
+    "toInt(): Int // 整数として読んだ値。読めなければエラー",
+    "toIntOrNull(): Int? // 整数として読んだ値。読めなければ null",
+    "toDouble(): Double // 小数として読んだ値。読めなければエラー",
+    "toDoubleOrNull(): Double? // 小数として読んだ値。読めなければ null",
+    "toString(): String // そのままの文字列"]
+private val doubleMembers = [
+    "abs(): Double // 絶対値",
+    "sqrt(): Double // 平方根",
+    "pow(exponent: Double): Double // べき乗",
+    "exp(): Double // 指数関数",
+    "log(): Double // 自然対数",
+    "sin(): Double // 正弦",
+    "cos(): Double // 余弦",
+    "toInt(): Int // 0 に近いほうへ切った整数",
+    "floor(): Int // 切り下げ",
+    "ceil(): Int // 切り上げ",
+    "round(): Int // 四捨五入。ちょうど半分なら大きいほう",
+    "format(digits: Int): String // 小数点の後を digits 桁にした文字列",
+    "toString(): String // 文字列にしたもの"]
+private val intMembers = [
+    "toDouble(): Double // Double にしたもの",
+    "abs(): Int // 絶対値",
+    "sign(): Int // 正なら 1、負なら -1、0 なら 0",
+    "toString(): String // 文字列にしたもの"]
+private val resultMembers = [
+    "map(f: (T) -> R): Result<R, E> // 成功なら、値に f を使ったもの",
+    "mapError(f: (E) -> F): Result<T, F> // 失敗なら、失敗の値に f を使ったもの",
+    "flatMap(f: (T) -> Result<R, E>): Result<R, E> // 成功なら、f の結果",
+    "unwrapOr(fallback: T): T // 成功なら値、失敗なら fallback",
+    "toString(): String // 文字列にしたもの"]
 
-/** この型の組み込みのメンバー。`map(f: (T) -> R): Array<R>` のように書いてあります */
+/** この型の組み込みのメンバー。`map(f: (T) -> R): Array<R> // 説明` のように書いてあります */
 fn builtInMembers(kind: Kind): Array<String> = match kind {
     ArrayType => arrayMembers
-    IntRangeType => ["toArray(): Array<Int>"].concat(arrayMembers)
+    IntRangeType => ["toArray(): Array<Int> // 配列にしたもの"].concat(arrayMembers)
     StringType => stringMembers
     DoubleType => doubleMembers
     IntType => intMembers
     ResultType => resultMembers
-    else => ["toString(): String"]
+    else => ["toString(): String // 文字列にしたもの"]
 }
 
 /** `map(f: …)` の `map` */
 fn memberName(member: String): String = member.split("(")[0].split(":")[0]
+
+/** 説明を除いた、`map(f: (T) -> R): Array<R>` */
+fn memberCode(member: String): String = member.split(" // ")[0]
+
+fn memberNote(member: String): String = member.split(" // ")[1]

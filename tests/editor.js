@@ -3,6 +3,7 @@
 const Module = require('module');
 const path = require('path');
 const assert = require('assert');
+const { pathToFileURL } = require('url');
 
 const lunet = path.resolve(process.argv[2] || 'bin/lunet');
 const handlers = {};
@@ -22,13 +23,15 @@ const vscode = {
     Diagnostic: plain('range', 'message', 'severity'), CompletionItem: plain('label', 'kind'), Hover: plain('contents', 'range'),
     MarkdownString: plain('value'), SignatureHelp: plain(), SignatureInformation: plain('label', 'documentation'),
     ParameterInformation: plain('label'), TextEdit: { replace: (range, text) => ({ range, text }) }, DiagnosticSeverity: { Error: 0 },
-    Uri: { parse: uri },
+    Uri: { parse: uri }, CodeAction: plain('title', 'kind'), CodeActionKind: { QuickFix: 'quickfix' },
+    WorkspaceEdit: class { constructor() { this.all = []; } replace(at, range, text) { this.all.push([at.toString(), range, text]); } },
     commands: { registerCommand: (name, run) => { handlers[name] = run; return { dispose() { } }; } },
     window: {
         createOutputChannel: () => ({ appendLine() { }, dispose() { } }),
         showErrorMessage: (text) => messages.push(text)
     },
     workspace: {
+        workspaceFolders: [{ uri: uri(pathToFileURL(path.resolve(__dirname, '..', 'stdlib')).href) }],
         textDocuments: documents, getConfiguration: () => ({ get: () => lunet }),
         onDidOpenTextDocument: on('open'), onDidChangeTextDocument: on('change'), onDidCloseTextDocument: on('close'),
         onDidChangeConfiguration: on('configuration')
@@ -38,7 +41,8 @@ const vscode = {
         registerCompletionItemProvider: provide('completion'), registerHoverProvider: provide('hover'),
         registerDefinitionProvider: provide('definition'), registerReferenceProvider: provide('references'),
         registerDocumentSymbolProvider: provide('symbols'), registerDocumentFormattingEditProvider: provide('formatting'),
-        registerSignatureHelpProvider: provide('help')
+        registerSignatureHelpProvider: provide('help'), registerRenameProvider: provide('rename'),
+        registerCodeActionsProvider: provide('actions')
     }
 };
 const load = Module._load;
@@ -86,10 +90,31 @@ async function main() {
     assert.strictEqual((await providers.references.provideReferences(document, at, { includeDeclaration: true })).length, 2);
     assert.strictEqual((await providers.references.provideReferences(document, at, { includeDeclaration: false })).length, 1);
     assert.deepStrictEqual((await providers.symbols.provideDocumentSymbols(document)).map((each) => [each.name, each.kind]), [['area', 11]]);
+    assert.deepStrictEqual(await providers.rename.prepareRename(document, at), new Range(2, 6, 2, 10));
+    assert.deepStrictEqual((await providers.rename.provideRenameEdits(document, at, 'size')).all,
+        [[name, new Range(1, 3, 1, 7), 'size'], [name, new Range(2, 6, 2, 10), 'size']]);
+    await assert.rejects(providers.rename.provideRenameEdits(document, at, 'val'), /'val' cannot be a name/);
+    await assert.rejects(providers.rename.prepareRename(document, type('print(1)|\n')), /cannot be changed/);
     const help = await providers.help.provideSignatureHelp(document, type('fn area(w: Int, h: Int): Int = w * h\nprint(area(1, |'));
     assert.deepStrictEqual([help.signatures[0].parameters[1].label, help.activeParameter], ['h: Int', 1]);
     type('val x=1\n');
     assert.strictEqual((await providers.formatting.provideDocumentFormattingEdits(document))[0].text, 'val x = 1\n');
+
+    // 保存する場所のあるファイルでは、import のファイル名と、足りない import を教える
+    const other = { ...document, uri: uri(pathToFileURL(path.resolve(__dirname, '..', 'stdlib', 'new.ln')).href), text: 'import "fi' };
+    documents.push(other);
+    handlers.open(other);
+    const files = await providers.completion.provideCompletionItems(other, { line: 0, character: 10 }, null, { triggerKind: 0 });
+    const item = files.find((each) => each.label === 'files.ln');
+    assert.deepStrictEqual([item.range, item.insertText], [new Range(0, 8, 0, 10), 'files.ln']);
+    shown.clear();
+    other.text = 'print(readFile("a"))\n';
+    handlers.change({ document: other });
+    await until(() => shown.get(other.uri.toString())?.length === 1);
+    const actions = await providers.actions.provideCodeActions(other, null, { diagnostics: shown.get(other.uri.toString()) });
+    assert.deepStrictEqual(actions.map((each) => [each.title, each.edit.all[0][2]]), [['Add import "files.ln"', 'import "files.ln"\n']]);
+    handlers.close(other);
+    documents.pop();
 
     // 止まったら起動し直して、開いているファイルを伝え直す
     type('print(z)\n');

@@ -2,7 +2,7 @@
   "name": "lunet",
   "displayName": "Lunet",
   "description": "Errors, completion, navigation, formatting and syntax highlighting for Lunet (.ln)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "lunet",
   "engines": {
     "vscode": "^1.60.0"

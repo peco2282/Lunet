@@ -65,6 +65,8 @@ class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, va
         var textOrder: Bool, var ofResult: Bool, var note: Int,
         // `private` な宣言
         var hidden: Bool = false) {
+    /** 呼び出しに書いてあった `x = 1` の形の引数。並べ直すと木から消えるので、エディタのために残します */
+    var given: Array<Node>? = null
 
     /** その役割の子すべて。なければ空 */
     fn children(role: Role): Array<Node> {

@@ -577,7 +577,7 @@ print(counts.size())         // 0
 
 ## ファイルの読み書き
 
-`stdlib/files.ln`に`readFile`、`writeFile`、`appendFile`、`fileExists`、`listFiles`、`deleteFile`、`createDirectory`（1段だけ作る。あれば何もしない）、`deleteDirectory`（空のフォルダだけ）、`temporaryDirectory`（新しい一時フォルダを作って場所を返す。消すのは自分で行う）があります。`--allow-files`を付けて実行したときだけ動き、付けないと呼び出した時点でエラーになります。付けた場合、プログラムは実行した人が触れるファイルをすべて読み書きできます。信頼できないプログラムには付けないでください。
+`stdlib/files.ln`に`readFile`、`writeFile`、`appendFile`、`fileExists`、`directoryExists`（フォルダがあるか）、`listFiles`、`deleteFile`、`createDirectory`（1段だけ作る。あれば何もしない）、`deleteDirectory`（空のフォルダだけ）、`temporaryDirectory`（新しい一時フォルダを作って場所を返す。消すのは自分で行う）があります。`--allow-files`を付けて実行したときだけ動き、付けないと呼び出した時点でエラーになります。付けた場合、プログラムは実行した人が触れるファイルをすべて読み書きできます。信頼できないプログラムには付けないでください。
 
 ```powershell
 .\bin\lunet.exe --allow-files main.ln

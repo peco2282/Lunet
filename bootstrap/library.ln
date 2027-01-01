@@ -1,0 +1,75 @@
+// 組み込みのメンバーと標準ライブラリの一覧（docs/LIBRARY.md）を、ソースのコメントから作ります
+//   bin/lunet --allow-files bootstrap/library.ln
+// --check を付けると、一覧が新しいかだけを調べます
+import "../compiler/node.ln"
+import "../stdlib/files.ln"
+import "../stdlib/io.ln"
+import "../tools/analysis.ln"
+import "../tools/builtin.ln"
+
+val path = "docs/LIBRARY.md"
+val files = [Pair("prelude.ln", "importしなくても使えます。"), Pair("array.ln", ""), Pair("map.ln", ""), Pair("set.ln", ""), Pair("numeric.ln", ""),
+    Pair("plot.ln", ""), Pair("std.ln", ""), Pair("text.ln", ""), Pair("io.ln", ""), Pair("files.ln", ""),
+    Pair("system.ln", "")]
+val kinds = [Pair(Kind.ArrayType, "`Array<T>`"), Pair(Kind.StringType, "`String`"), Pair(Kind.IntType, "`Int`"), Pair(Kind.DoubleType, "`Double`"),
+    Pair(Kind.ResultType, "`Result<T, E>`")]
+
+/** 表の中の `|` は、列の区切りと間違えられます */
+fn cell(text: String): String = text.split("\n").join(" ").split("|").join("\\|")
+
+fn row(code: String, note: String): String = "| `" + cell(code) + "` | " + cell(note) + " |\n"
+
+fn described(program: Examined, node: Node): String = row(signature(node), program.comment(node))
+
+fn members(program: Examined, node: Node): String {
+    val methods = node.children(Role.Methods).filter { !it.hidden }
+    if methods.length == 0 { return "" }
+    return "\n`" + nameOf(node) + "`のメソッド:\n\n| メソッド | 内容 |\n| --- | --- |\n" + methods.map { described(program, it) }.join("")
+}
+
+/** 宣言の前の、見出しにする `// …` の行。なければ "" */
+fn heading(lines: Array<String>, from: Int, to: Int): String {
+    val found = lines[from ..< to].filter { it.startsWith("// ") }.map { it.removePrefix("// ").removePrefix("---- ").removeSuffix(" ----") }
+    return if found.length == 0 then "" else found[found.length - 1]
+}
+
+fn library(name: String, more: String): String {
+    val program = examine("stdlib/" + name, [])
+    // ファイルの説明の後の空行までは、見出しではありません
+    val lines = program.text(0).split("\r\n").join("\n").split("\n")
+    // 初めの行は、ファイルの説明です
+    var result = "\n## `stdlib/" + name + "`\n\n" + lines[0].removePrefix("// ") + "\n" + (more == "" ? "" : "\n" + more + "\n")
+    var open = false
+    var last = lines.indexOf("")
+    var classes = ""
+    val all = program.modules.parsers[0].file.children(Role.Statements).filter { !it.hidden && it.line > last && !nameOf(it).startsWith("?") }.sortedBy { it.line }
+    for node in all {
+        val title = heading(lines, last, if node.line > last then node.line - 1 else last)
+        if title != "" {
+            result += classes + "\n" + title + ":\n"
+            classes = ""
+            open = false
+        }
+        if !open { result += "\n| 宣言 | 内容 |\n| --- | --- |\n" }
+        open = true
+        result += described(program, node)
+        classes += members(program, node)
+        last = node.line
+    }
+    return result + classes
+}
+
+var text = "# 組み込みのメンバーと標準ライブラリ\n\n`bootstrap/library.ln`がソースのコメントから作る一覧です。直接は編集しません。使い方の説明は[テキスト構文](TEXT_SYNTAX.md)にあります。\n" +
+    "\n## 組み込みのメンバー\n\n範囲（`0 ..< n`）でも、配列のメンバーと`toArray()`を使えます。`axis: Int…`は、省くか、軸の番号を書くところです。\n"
+for (kind, name) in kinds {
+    text += "\n### " + name + "\n\n| メンバー | 内容 |\n| --- | --- |\n" + builtInMembers(kind).map { row(memberCode(it), memberNote(it)) }.join("")
+}
+for (name, more) in files { text += library(name, more) }
+val checks = args().length > 0 && args()[0] == "--check"
+if !checks {
+    writeFile(path, text)
+    print("written")
+} else {
+    val same = fileExists(path) && readFile(path).split("\r\n").join("\n") == text
+    print(if same then "ok" else path + " is out of date; run bin/lunet --allow-files bootstrap/library.ln")
+}

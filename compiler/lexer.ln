@@ -5,7 +5,11 @@ import "../stdlib/text.ln"
 enum TokenKind { Name, Int, Double, String, Template, Symbol, End }
 
 /** column は UTF-16 で数えます。newline と space は、直前に改行や空白があったか */
-record Token(kind: TokenKind, text: String, line: Int, column: Int, newline: Bool, space: Bool) {
+/**
+ * lead は、`$"` などの始まりから text までの字数で、text が次の行から始まるなら 0。margin は、text のどの行からも除いた字下げの数です。
+ * どちらも、テンプレートの中の式の場所を知るのに使います
+ */
+record Token(kind: TokenKind, text: String, line: Int, column: Int, newline: Bool, space: Bool, lead: Int = 2, margin: Int = 0) {
     /** その記号か単語か。`")"` のような文字列は含みません */
     fn reads(symbol: String): Bool = (this.kind == TokenKind.Symbol || this.kind == TokenKind.Name) && this.text == symbol
 }
@@ -28,9 +32,9 @@ fn indentation(line: String): Int {
 }
 
 /** `"""` で囲んだ文字列から、どの行にもある字下げと、`"""` だけの行を除いたもの */
-fn dedented(raw: String): String {
+fn dedented(raw: String): Dedented {
     val lines = raw.split("\r\n").join("\n").split("\n")
-    if lines.length == 1 { return raw }
+    if lines.length == 1 { return Dedented(raw, 4, 0) }
     val blank = lines.map((line) => indentation(line) == line.length())
     val first = if blank[0] then 1 else 0
     val last = lines.length - 1
@@ -43,7 +47,26 @@ fn dedented(raw: String): String {
         val from = if i == 0 then 0 else if shared < lines[i].length() then shared else lines[i].length()
         result = result.append(lines[i][from ..< lines[i].length()])
     }
-    return result.join("\n")
+    return Dedented(result.join("\n"), first == 1 ? 0 : 4, shared)
+}
+
+record Dedented(text: String, lead: Int, margin: Int)
+
+record Spot(line: Int, column: Int)
+
+/** テンプレートの token の、text の offset 文字目の場所。raw は text の文字です */
+fn spotIn(token: Token, raw: Array<Int>, offset: Int): Spot {
+    var line = token.lead == 0 ? token.line + 1 : token.line
+    var start = 0
+    for i in 0 ..< offset {
+        if raw[i] == '\n' {
+            line += 1
+            start = i + 1
+        }
+    }
+    val before = if start == 0 && token.lead > 0 then token.column + token.lead else token.margin + 1
+    // 列は UTF-16 の数なので、絵文字などは2つです
+    return Spot(line, before + offset - start + raw[start ..< offset].count((c) => c > 0xFFFF))
 }
 
 fn isHexDigit(c: Int): Bool = isDigitCode(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
@@ -197,9 +220,9 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
         }
         if this.tripled(0) || (c == '$' && this.tripled(1)) {
             this.at += if c == '$' then 4 else 3
-            val text = dedented(this.lines(line, column, c == '$')?)
+            val (text, lead, margin) = dedented(this.lines(line, column, c == '$')?)
             this.at += 3
-            if c == '$' { return Success(Token(TokenKind.Template, text, line, column, newline, space)) }
+            if c == '$' { return Success(Token(TokenKind.Template, text, line, column, newline, space, lead, margin)) }
             val all = codes(text)
             var value: Array<Int> = []
             var i = 0

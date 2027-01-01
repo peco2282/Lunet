@@ -601,20 +601,20 @@ print($"$n { } \${n}")
 //---
 print($"${zz}")
 print(yy)
-//! parser-1.ln:1:7: Unknown variable: zz
+//! parser-1.ln:1:11: Unknown variable: zz
 //! parser-1.ln:2:7: Unknown variable: yy
 //---
 print($"${1 2}")
-//! parser-1.ln:1:7: Unexpected text inside ${}
+//! parser-1.ln:1:13: Unexpected text inside ${}
 //---
 print($"${}")
-//! parser-1.ln:1:7: Expected a value
+//! parser-1.ln:1:11: Expected a value
 //---
 print($"${1a}")
-//! parser-1.ln:1:7: Invalid number: 1a
+//! parser-1.ln:1:11: Invalid number: 1a
 //---
 print($"${"\q"}")
-//! parser-1.ln:1:7: Unknown escape in string
+//! parser-1.ln:1:11: Unknown escape in string
 //---
 print($"\q")
 //! parser-1.ln:1:7: Unknown escape in string

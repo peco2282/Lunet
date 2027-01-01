@@ -2,10 +2,10 @@ print($"${[1, 2].map((x) => { return x }).length}")
 //> 2
 //---
 print($"${(1}")
-//! parser-2.ln:1:7: Expected ')'
+//! parser-2.ln:1:13: Expected ')'
 //---
   print($"${1 +\n 2}")
-//! parser-2.ln:1:9: Unexpected character: \
+//! parser-2.ln:1:16: Unexpected character: \
 //---
 while true { val f = () => { }
  break }

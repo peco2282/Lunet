@@ -598,8 +598,8 @@ public final class SourceParserRuntimeTest {
         fails("val a = 1 \"}\"", "Line 1, column 11: Expected a new line");
         value("fn f(): Result<Int, String> = Success(1)\nfn g(b: Bool): Result<Int, String> { return Success(if b then f()? else 2) }\nval r = g(true)",
                 "r", "Success(1)");
-        fails("val n = 1\nprint($\"a ${1a}\")", "Line 2, column 7: Invalid number: 1a");
-        fails("val n = 1\nprint($\"${nope}\")", "Line 2, column 7: Unknown variable: nope");
+        fails("val n = 1\nprint($\"a ${1a}\")", "Line 2, column 13: Invalid number: 1a");
+        fails("val n = 1\nprint($\"${nope}\")", "Line 2, column 11: Unknown variable: nope");
         fails("}\nfn f(): Int = 1", "Line 1, column 1: Expected a statement");
     }
 

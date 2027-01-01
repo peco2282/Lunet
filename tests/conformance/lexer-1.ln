@@ -173,10 +173,10 @@ $"${'😀'}" a
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
 //---
 $"${''}" a
-//! lexer-1.ln:1:1: Expected one character between ' and '
+//! lexer-1.ln:1:5: Expected one character between ' and '
 //---
 $"${'a}" a
-//! lexer-1.ln:1:1: Expected one character between ' and '
+//! lexer-1.ln:1:5: Expected one character between ' and '
 //---
 $"it's ${"it's"}" a
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
@@ -353,7 +353,7 @@ $""
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
 //---
 $"a${b}c" d
-//! lexer-1.ln:1:1: Unknown variable: b
+//! lexer-1.ln:1:6: Unknown variable: b
 //---
 $"a${"b"}c" d
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
@@ -362,7 +362,7 @@ $"${"}"}"
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
 //---
 $"${ {a} }"
-//! lexer-1.ln:1:1: Expected a value
+//! lexer-1.ln:1:6: Expected a value
 //---
 $"a{b}"
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
@@ -397,7 +397,7 @@ $"$"
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
 //---
 $"$${a}"
-//! lexer-1.ln:1:1: Unknown variable: a
+//! lexer-1.ln:1:6: Unknown variable: a
 //---
 $"😀${"😀"}" a
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)

@@ -137,10 +137,13 @@ fn languageServer(folder: String) {
         // 書きかけの文
         change + "import \\\"lib.ln\\\"\\nval n = (\\\"a\\\".\\nval m = 1\\n\"}]}}",
         "{\"id\":4,\"method\":\"textDocument/completion\"," + place + "13}}}",
+        change + "import \\\"lib.ln\\\"\\nval n = $\\\"${twice(1)}\\\"\\n\"}]}}",
+        "{\"id\":7,\"method\":\"textDocument/rename\"," + place + "14},\"newName\":\"dbl\"}}",
         "{\"id\":5,\"method\":\"nothing\"}", "{\"id\":6,\"method\":\"shutdown\"}", "{\"method\":\"exit\"}"]
     val wanted = ["\"completionProvider\"",
         "\"start\":{\"line\":1,\"character\":17},\"end\":{\"line\":1,\"character\":23}}", "Unknown function: twicee", "\"diagnostics\":[]",
         "fn twice(n: Int): Int", "2倍", "/lib.ln\",\"range\":{\"start\":{\"line\":1,\"character\":3}", "\"label\":\"uppercase\"",
+        "\"id\":7,\"result\":{\"changes\":{", "/lib.ln\":[{\"range\":{\"start\":{\"line\":1,\"character\":3}",
         "Unknown method: nothing", "\"id\":6,\"result\":null"]
     val result = output([lunet, "--language-server"], messages.map((each) => packed(each)).join(""))
     var rest = result.text
@@ -192,7 +195,7 @@ languageServer(folder)
 layout(folder)
 updating(folder)
 building(folder)
-for command in [["bootstrap/prelude.ln", "--check"], ["tests/messages.ln"]] {
+for command in [["bootstrap/prelude.ln", "--check"], ["bootstrap/library.ln", "--check"], ["tests/messages.ln"]] {
     val result = output([lunet, "--allow-files"].concat(command))
     report(command.join(" "), plain(result.text) == "ok\n", result.text + result.errors)
 }

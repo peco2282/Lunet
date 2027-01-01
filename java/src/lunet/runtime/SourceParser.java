@@ -39,7 +39,15 @@ public final class SourceParser {
 
     enum Kind { NAME, INT, DOUBLE, STRING, TEMPLATE, SYMBOL, END }
 
-    record Token(Kind kind, String text, int line, int column, boolean newlineBefore, boolean spaceBefore) {
+    /**
+     * `lead` counts the characters from the start of a template to its text, and is 0 when the text begins on the next
+     * line; `margin` is the indentation taken off every line. Both tell where the expressions in a template are.
+     */
+    record Token(Kind kind, String text, int line, int column, boolean newlineBefore, boolean spaceBefore, int lead, int margin) {
+        Token(Kind kind, String text, int line, int column, boolean newlineBefore, boolean spaceBefore) {
+            this(kind, text, line, column, newlineBefore, spaceBefore, 2, 0);
+        }
+
         /** Whether this is the symbol or word; a string such as ")" is neither. */
         boolean is(String symbol) {
             return (kind == Kind.SYMBOL || kind == Kind.NAME) && text.equals(symbol);
@@ -615,7 +623,8 @@ public final class SourceParser {
                         else if (!quoted && braces > 0 && next == '\'') index = Math.max(index, characterEnd(source, index - 1));
                     }
                 }
-                text = dedented(source.substring(from, index));
+                int[] shape = {4, 0};
+                text = dedented(source.substring(from, index), shape);
                 index += 3;
                 if (kind == Kind.STRING) {
                     StringBuilder value = new StringBuilder();
@@ -624,7 +633,7 @@ public final class SourceParser {
                     }
                     text = value.toString();
                 }
-                result.add(new Token(kind, text, startLine, column, newline, space || newline));
+                result.add(new Token(kind, text, startLine, column, newline, space || newline, shape[0], shape[1]));
                 newline = false;
                 space = false;
                 continue;
@@ -681,7 +690,7 @@ public final class SourceParser {
 
     /** Where a character literal such as 'a' or '\n' that begins here ends, or -1. */
     /** The text between triple quotes without the indentation that all its lines share, nor the lines of the quotes. */
-    private static String dedented(String raw) {
+    private static String dedented(String raw, int[] shape) {
         String[] lines = raw.replace("\r\n", "\n").split("\n", -1);
         if (lines.length == 1) return raw;
         int first = indentation(lines[0]) == lines[0].length() ? 1 : 0, last = lines.length - 1;
@@ -691,6 +700,8 @@ public final class SourceParser {
             int indentation = indentation(lines[i]);
             if (indentation < lines[i].length() || i == last) shared = Math.min(shared, indentation);
         }
+        shape[0] = first == 1 ? 0 : 4;
+        shape[1] = shared;
         List<String> result = new ArrayList<>();
         for (int i = first; i <= (closing ? last - 1 : last); i++) {
             result.add(i == 0 ? lines[i] : lines[i].substring(Math.min(shared, lines[i].length())));
@@ -1649,7 +1660,7 @@ public final class SourceParser {
     }
 
     private SourceNode function(boolean isNative) {
-        int start = position, name = extension(position);
+        int start = position, name = peek().kind == Kind.NAME ? extension(position) : -1;
         String prefix = name < 0 ? "" : (ownTypeParameter(peek().text, name + 1) ? "*" : peek().text) + ".";
         if (name > 0) position = name;
         SourceNode function = ownFunctions.get(prefix + peek().text);
@@ -2867,7 +2878,7 @@ public final class SourceParser {
                 }
                 if (end >= raw.length()) throw error(token, "Unterminated ${ in a string");
                 template.add("parts", new SourceNode("TemplateExpression").add("expression",
-                        embedded(raw.substring(i + 2, end), token)));
+                        embedded(raw.substring(i + 2, end), token, raw, i + 2)));
                 i = end;
             } else if (c == '$' && i + 1 < raw.length() && isNameStart(raw.charAt(i + 1))) {
                 if (text.length() > 0) template.add("parts", new SourceNode("TemplateText").with("value", text.toString()));
@@ -2875,7 +2886,7 @@ public final class SourceParser {
                 int end = i + 1;
                 while (end < raw.length() && isNamePart(raw.charAt(end))) end++;
                 template.add("parts", new SourceNode("TemplateExpression").add("expression",
-                        embedded(raw.substring(i + 1, end), token)));
+                        embedded(raw.substring(i + 1, end), token, raw, i + 1)));
                 i = end - 1;
             } else {
                 text.append(c);
@@ -2886,7 +2897,17 @@ public final class SourceParser {
     }
 
     /** An expression inside a template, read with the same names as the text around it. */
-    private SourceNode embedded(String source, Token at) {
+    private SourceNode embedded(String source, Token template, String raw, int offset) {
+        int firstLine = template.lead == 0 ? template.line + 1 : template.line, lineStart = 0;
+        for (int i = 0; i < offset; i++) {
+            if (raw.charAt(i) != '\n') continue;
+            firstLine++;
+            lineStart = i + 1;
+        }
+        int line = firstLine, margin = template.margin;
+        int column = (lineStart == 0 && template.lead > 0 ? template.column + template.lead : margin + 1) + offset - lineStart;
+        // from the second line of an expression on, only the indentation is missing
+        java.util.function.IntBinaryOperator columnOf = (row, at) -> row == 1 ? column + at - 1 : margin + at;
         List<Token> inner = new ArrayList<>();
         List<Token> found;
         try {
@@ -2894,10 +2915,13 @@ public final class SourceParser {
         } catch (RuntimeError error) {
             // its position is counted from the start of the expression
             Matcher position = POSITION.matcher(error.getMessage());
-            throw position.matches() ? error(at, position.group(3)) : error;
+            if (!position.matches()) throw error;
+            int row = Integer.parseInt(position.group(1)), at = Integer.parseInt(position.group(2));
+            throw error(line + row - 1, columnOf.applyAsInt(row, at), position.group(3));
         }
         for (Token t : found) {
-            inner.add(new Token(t.kind, t.text, at.line, at.column, false, t.spaceBefore));
+            inner.add(new Token(t.kind, t.text, line + t.line - 1, columnOf.applyAsInt(t.line, t.column), false, t.spaceBefore,
+                    t.lead, t.margin + margin));
         }
         List<Token> outer = tokens;
         int start = position, depth = parentheses;
@@ -2906,7 +2930,7 @@ public final class SourceParser {
         parentheses = 1;
         try {
             SourceNode result = expression();
-            if (peek().kind != Kind.END) throw error(at, "Unexpected text inside ${}");
+            if (peek().kind != Kind.END) throw error(peek(), "Unexpected text inside ${}");
             return result;
         } finally {
             tokens = outer;

@@ -341,6 +341,13 @@ public final class NativeLibrary {
                     Files.delete(path);
                     return new Value.BoolValue(true);
                 }),
+                file(allowed, "io.directoryExists", List.of(STRING), BOOL, a -> {
+                    try {
+                        return new Value.BoolValue(!s(a, 0).isEmpty() && Files.isDirectory(Path.of(s(a, 0))));
+                    } catch (java.nio.file.InvalidPathException none) {
+                        return new Value.BoolValue(false);
+                    }
+                }),
                 file(allowed, "io.createDirectory", List.of(STRING), BOOL, a -> {
                     if (s(a, 0).isEmpty()) throw new RuntimeError("createDirectory failed: ");
                     Path path = Path.of(s(a, 0));

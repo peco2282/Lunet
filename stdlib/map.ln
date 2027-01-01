@@ -1,12 +1,17 @@
 // キーと値の対応表。順序は追加順です。検索・追加・上書きの速さは件数にほとんど依存しません。
 
+/** `Map<String, Int>()` のように作ります */
 class Map<K, V>(var keys: Array<K> = [], var held: Array<V> = []) {
+    /** 組の数 */
     fn size(): Int = this.keys.length
 
+    /** 1つもないか */
     fn isEmpty(): Bool = this.keys.length == 0
 
+    /** キーがあるか */
     fn has(key: K): Bool = this.keys.contains(key)
 
+    /** キーが何番目か。なければ -1 */
     fn position(key: K): Int = this.keys.indexOf(key)
 
     /** 値だけを追加順に並べた配列 */
@@ -15,6 +20,7 @@ class Map<K, V>(var keys: Array<K> = [], var held: Array<V> = []) {
     /** キーと値の組を追加順に並べた配列。`for (key, value) in map.entries()` と書けます */
     fn entries(): Array<Pair<K, V>> = this.keys.zip(this.held)
 
+    /** キーの値。なければ null。`map[key]` とも書けます */
     fn get(key: K): V? {
         val at = this.keys.indexOf(key)
         return if at < 0 then null else this.held[at]
@@ -29,6 +35,7 @@ class Map<K, V>(var keys: Array<K> = [], var held: Array<V> = []) {
     /** `for (key, value) in map` */
     fn toArray(): Array<Pair<K, V>> = this.entries()
 
+    /** 入れるか上書きして、組の数を返します */
     fn put(key: K, value: V): Int {
         val at = this.keys.indexOf(key)
         if at < 0 {
@@ -76,12 +83,14 @@ class Map<K, V>(var keys: Array<K> = [], var held: Array<V> = []) {
         return before - kept.length
     }
 
+    /** すべて消します */
     fn clear() {
         this.keys = []
         this.held = []
     }
 }
 
+/** 空の Map */
 fn emptyMap<K, V>(): Map<K, V> = Map<K, V>()
 
 /** 組の配列から作ります。同じキーは後の値が残ります */

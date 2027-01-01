@@ -612,3 +612,43 @@ print([[1, 2], [3, 4]].product(0, 0))
 print([[1e308, 1e308]].cumsum(1))
 //! Double overflow
 //!   at types-1.ln:1:24
+//---
+val a = 1
+print($"x${a + "b"} $zz ${a.foo}")
+print($"""
+    one ${a}
+      two ${zz2 +
+        yy}
+    ${[1].map((x) => x + "")}
+    """)
+print($"""a ${qq}""")
+print($"${$"in ${ww}"}")
+print($"${a b}")
+print($"${'ab'}")
+//! types-1.ln:2:22: Unknown variable: zz
+//! types-1.ln:5:13: Unknown variable: zz2
+//! types-1.ln:9:15: Unknown variable: qq
+//! types-1.ln:10:18: Unknown variable: ww
+//! types-1.ln:11:13: Unexpected text inside ${}
+//! types-1.ln:12:11: Expected one character between ' and '
+//---
+val a = 1
+print($"""
+    one ${a}
+      two ${[a,
+        1 / (a - 1)]}
+    """)
+//! Division by zero
+//!   at types-1.ln:5:11
+//---
+print($"😀 ${zz} 😀$yy ${"😀" + zz}")
+//! types-1.ln:1:14: Unknown variable: zz
+//---
+val a = 1
+print($"x${a + "b"} ${a.foo} $a")
+print($"${$"in ${a + ""}"}")
+//! types-1.ln:2:12: Left side of + must be String, not Int
+//! types-1.ln:3:18: Left side of + must be String, not Int
+//---
+fn |<A>.zip<A>(o: Int): Int = 1
+//! types-1.ln:1:4: Expected a name

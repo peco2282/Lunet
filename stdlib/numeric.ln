@@ -1,18 +1,23 @@
 // 数値計算の関数。Lunet 自身で書いています。分散などは要素数で割ります
 
+/** message を誤りとして、プログラムを止めます */
 native fn fail(message: String): Bool = "core.fail"
+/** 0 以上 1 未満の乱数を size 個 */
 native fn randomUniform(seed: Int, size: Int): Array<Double> = "array.random"
+/** 平均 0、標準偏差 1 の正規分布の乱数を size 個 */
 native fn randomNormal(seed: Int, size: Int): Array<Double> = "array.randomNormal"
-native fn tableLines(text: String): Array<String> = "string.lines"
-native fn tableNumber(text: String): Double = "string.toDouble"
+private native fn tableLines(text: String): Array<String> = "string.lines"
+private native fn tableNumber(text: String): Double = "string.toDouble"
 
 // 等間隔の列
+/** start から end まで（end を含む）を等間隔に分けた count 個 */
 fn linspace(start: Double, end: Double, count: Int): Array<Double> {
     if count < 2 { return count == 1 ? [start] : [] as Array<Double> }
     val step = (end - start) / (count - 1).toDouble()
     return (0 ..< count).map((i) => i == count - 1 ? end : start + step * i.toDouble())
 }
 
+/** start から step ずつ増やした、end の手前までの数 */
 fn arange(start: Double, end: Double, step: Double): Array<Double> {
     if step == 0.0 { fail("arange needs a step other than 0") }
     val count = ((end - start) / step).ceil()
@@ -20,16 +25,19 @@ fn arange(start: Double, end: Double, step: Double): Array<Double> {
 }
 
 // 要素ごと
+/** 小さいほう */
 fn minimum(a: Array<Double>, b: Array<Double>): Array<Double> {
     if a.length != b.length { fail("Array lengths differ") }
     return (0 ..< a.length).map((i) => a[i] < b[i] ? a[i] : b[i])
 }
 
+/** 大きいほう */
 fn maximum(a: Array<Double>, b: Array<Double>): Array<Double> {
     if a.length != b.length { fail("Array lengths differ") }
     return (0 ..< a.length).map((i) => a[i] > b[i] ? a[i] : b[i])
 }
 
+/** lower から upper に収めた値 */
 fn clip(values: Array<Double>, lower: Double, upper: Double): Array<Double> =
     values.map((v) => v < lower ? lower : v > upper ? upper : v)
 
@@ -45,12 +53,14 @@ fn percentile(values: Array<Double>, q: Double): Double {
     return ordered[below] + (ordered[above] - ordered[below]) * (position - below.toDouble())
 }
 
+/** 共分散 */
 fn covariance(a: Array<Double>, b: Array<Double>): Double {
     if a.length != b.length { fail("Array lengths differ") }
     val products = (a - a.mean()) * (b - b.mean())
     return products.mean()
 }
 
+/** 相関係数 */
 fn correlation(a: Array<Double>, b: Array<Double>): Double {
     val spread = a.std() * b.std()
     if spread == 0.0 { fail("correlation needs values that differ") }
@@ -73,12 +83,12 @@ fn fitLine(x: Array<Double>, y: Array<Double>): Array<Double> {
 }
 
 // 線形代数
-fn checkSquare(m: Array<Array<Double>>) {
+private fn checkSquare(m: Array<Array<Double>>) {
     if m.any((row) => row.length != m.length) { fail("The matrix must be square") }
 }
 
 /** 掃き出し法。左の n 列を単位行列にした表を返します。解けなければエラーです */
-fn eliminate(table: Array<Array<Double>>, n: Int): Array<Array<Double>> {
+private fn eliminate(table: Array<Array<Double>>, n: Int): Array<Array<Double>> {
     var rows = table
     for column in 0 ..< n {
         var pivot = column
@@ -103,6 +113,7 @@ fn solve(a: Array<Array<Double>>, b: Array<Double>): Array<Double> {
     return eliminate(table, a.length).column(a.length)
 }
 
+/** 逆行列 */
 fn inverse(m: Array<Array<Double>>): Array<Array<Double>> {
     checkSquare(m)
     val n = m.length
@@ -110,6 +121,7 @@ fn inverse(m: Array<Array<Double>>): Array<Array<Double>> {
     return eliminate(table, n).map((row) => row.drop(n))
 }
 
+/** 行列式 */
 fn det(m: Array<Array<Double>>): Double {
     checkSquare(m)
     var rows = m
@@ -134,7 +146,8 @@ fn det(m: Array<Array<Double>>): Double {
     return result
 }
 
-// CSV の形の文字列を数の表にします。header が真なら 1 行目を読み飛ばします
+// 表
+/** CSV の形の文字列を数の表にします。header が真なら 1 行目を読み飛ばします */
 fn parseTable(text: String, header: Bool): Array<Array<Double>> {
     val rows = tableLines(text.trim())
     val body = header ? rows.drop(1) : rows

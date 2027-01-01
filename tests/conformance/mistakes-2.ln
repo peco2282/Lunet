@@ -297,7 +297,7 @@ print(f { 1 })
 //! mistakes-2.ln:2:9: Wrong parameter count for this function type
 //---
 print($"$nothing")
-//! mistakes-2.ln:1:7: Unknown variable: nothing
+//! mistakes-2.ln:1:10: Unknown variable: nothing
 //---
 val a = 1
 a++
