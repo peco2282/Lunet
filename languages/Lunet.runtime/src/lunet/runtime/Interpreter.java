@@ -322,6 +322,8 @@ public final class Interpreter {
             for (Node source : visible) {
                 // a file may declare a name of the prelude itself
                 if ("prelude.ln".equals(source.property("source"))) continue;
+                // the parser of .ln knows more about names: some are private, or come after the name of an import
+                if (module.getKey() instanceof SourceNode) continue;
                 for (Node declaration : source.children("statements")) {
                     if (declaringModules.get(declaration) != source) continue;
                     String kind = functions.contains(declaration) ? "fn " : "type ";
@@ -354,9 +356,13 @@ public final class Interpreter {
                     && modules.get(module).stream().noneMatch(imported -> imported == declaringModule)) {
                 throw new RuntimeError("Declaration is not imported: " + target.property("name"));
             }
-            if (variable && module != file && parents.get(target) == module) {
+            Node home = variable ? parents.get(target) : null;
+            if (variable && home == file && module != file) {
+                throw new RuntimeError("An imported File cannot use the variables of the File that runs: " + target.property("name"));
+            }
+            if (variable && home != file && (home == module || node instanceof SourceNode)) {
                 uses.computeIfAbsent(top, key -> new ArrayList<>()).add(target);
-                if (declaringModules.get(top) == module) needed.add(target);
+                if (module == file || declaringModules.get(top) == module) needed.add(target);
             }
         }
         findConstants(modules, uses, needed);
@@ -561,10 +567,10 @@ public final class Interpreter {
                     throw new RuntimeError("Assertion failed");
                 }
             }
-            case "BreakStatement" -> throw new LoopSignal(true);
+            case "BreakStatement" -> throw new LoopSignal(true, out(node));
             case "YieldStatement" -> emitYield(node, env);
             case "DeferStatement" -> throw new RuntimeError("defer requires a containing Block");
-            case "ContinueStatement" -> throw new LoopSignal(false);
+            case "ContinueStatement" -> throw new LoopSignal(false, out(node));
             case "IfStatement" -> {
                 boolean condition = bool(evaluateExpression(node.child("condition"), env));
                 Node branch = node.child(condition ? "body" : "elseBody");
@@ -593,7 +599,7 @@ public final class Interpreter {
                 do {
                     tick();
                     try { executeBlock(body, env); }
-                    catch (LoopSignal signal) { if (signal.breaking) break; }
+                    catch (LoopSignal signal) { if (signal.ends()) break; }
                 } while (bool(evaluateExpression(condition, env)));
             }
             default -> throw new RuntimeError("Unsupported statement: " + node.kind());
@@ -637,10 +643,12 @@ public final class Interpreter {
             try {
                 executeBlock(body, env);
             } catch (LoopSignal signal) {
-                if (signal.breaking) break;
+                if (signal.ends()) break;
             }
         }
     }
+
+    static int out(Node jump) { return jump.property("rank") == null ? 0 : Integer.parseInt(jump.property("rank")); }
 
     private void executeBlock(Node block, Environment parent) {
         require(block, "Block");
@@ -751,7 +759,7 @@ public final class Interpreter {
                     yield new Value.RangeValue(start, end);
                 }
                 case "VariableReference" -> {
-                    if (!visible(node, node.target())) throw new RuntimeError("Variable target is outside lexical scope");
+                    if (!visible(node, node.target()) && !constants.contains(node.target())) throw new RuntimeError("Variable target is outside lexical scope");
                     yield env.get(node.target());
                 }
                 case "BinaryExpression" -> arithmetic(node, env);
@@ -2639,7 +2647,7 @@ public final class Interpreter {
         try {
             executeBlock(body, iteration);
         } catch (LoopSignal signal) {
-            return signal.breaking;
+            return signal.ends();
         }
         return false;
     }
@@ -3399,10 +3407,19 @@ public final class Interpreter {
 
     private static final class LoopSignal extends RuntimeException {
         private final boolean breaking;
+        /** How many loops around the innermost one it leaves too. */
+        private final int out;
 
-        private LoopSignal(boolean breaking) {
+        private LoopSignal(boolean breaking, int out) {
             super(null, null, false, false);
             this.breaking = breaking;
+            this.out = out;
+        }
+
+        /** Whether the loop that it has reached ends; it goes on to the next one if it is meant for that. */
+        private boolean ends() {
+            if (out > 0) throw new LoopSignal(breaking, out - 1);
+            return breaking;
         }
     }
 }

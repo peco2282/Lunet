@@ -1,0 +1,181 @@
+// `tailrec fn`。最後に自分を呼ぶところを、ループの次の回にします。
+// 引数は変数に移し、どの回も、引数と同じ名前の val から始めます
+import "lexer.ln"
+import "node.ln"
+import "types.ln"
+
+/** 必ず return するか。while true は、break で抜けなければ終わりません */
+fn returns(node: Node?): Bool {
+    if node == null { return false }
+    val kind = node.kind
+    if kind == Kind.ReturnStatement || kind == Kind.YieldStatement { return true }
+    if kind == Kind.Block { return node.children(Role.Statements).any((each) => returns(each)) }
+    if kind == Kind.IfStatement || kind == Kind.IfValStatement { return returns(node.child(Role.Body)) && returns(node.child(Role.ElseBody)) }
+    if kind == Kind.WhenStatement {
+        return returns(node.child(Role.ElseBody)) &&
+            node.children(Role.Branches).all((branch) => returns(branch.child(Role.Body)))
+    }
+    if kind == Kind.MatchStatement {
+        // else がなければ、すべての場合が書いてあります
+        val otherwise = node.child(Role.ElseBody)
+        return node.children(Role.Cases).all((each) => returns(each.child(Role.Body))) &&
+            (otherwise == null || returns(otherwise))
+    }
+    if kind == Kind.DoWhileStatement { return returns(node.child(Role.Body)) }
+    if kind == Kind.WhileStatement {
+        val condition = node.child(Role.Condition)
+        return condition != null && condition.kind == Kind.BoolLiteral && condition.value == "true" &&
+            !breaks(node.child(Role.Body), 0)
+    }
+    return false
+}
+
+/** この本体を持つループを抜ける break があるか。内側のループの break は、内側だけを抜けます */
+fn breaks(node: Node?, inner: Int): Bool {
+    if node == null { return false }
+    val kind = node.kind
+    if kind == Kind.BreakStatement { return node.rank >= inner }
+    if kind == Kind.Block { return node.children(Role.Statements).any((each) => breaks(each, inner)) }
+    if kind == Kind.IfStatement || kind == Kind.IfValStatement || kind == Kind.WhenStatement || kind == Kind.MatchStatement {
+        return breaks(node.child(Role.Body), inner) || breaks(node.child(Role.ElseBody), inner) ||
+            node.children(Role.Branches).any((branch) => breaks(branch.child(Role.Body), inner)) ||
+            node.children(Role.Cases).any((each) => breaks(each.child(Role.Body), inner))
+    }
+    if kind == Kind.ForStatement || kind == Kind.WhileStatement || kind == Kind.DoWhileStatement {
+        return breaks(node.child(Role.Body), inner + 1)
+    }
+    return false
+}
+
+fn retarget(node: Node, from: Node, to: Node) {
+    if node.target == from { node.target = to }
+    for group in node.groups { for child in group.nodes { retarget(child, from, to) } }
+}
+
+/** node の中の、関数の呼び出し */
+fn callOf(node: Node, function: Node): Node? {
+    if node.target == function { return node }
+    for group in node.groups {
+        for child in group.nodes {
+            val found = callOf(child, function)
+            if found != null { return found }
+        }
+    }
+    return null
+}
+
+private fn at(kind: Kind, place: Node): Node = nodeAt(kind, place.line, place.column)
+
+private fn givenAt(place: Node, message: String): SourceError = SourceError(place.line, place.column, message)
+
+private fn child(node: Node, role: Role): Node = node.child(role) ?: node
+
+fn tailLoop(function: Node, start: Token): Result<Bool, SourceError> {
+    val parameters = function.children(Role.Params)
+    if function.kind != Kind.FunctionDeclaration || (parameters.length > 0 && parameters[0].name == "this") {
+        return Failure(SourceError(start.line, start.column, "tailrec is for functions that are no extensions"))
+    }
+    val type = function.child(Role.ReturnType)
+    if type == null { return Failure(SourceError(start.line, start.column, "Write the result type of a tailrec function")) }
+    val value = function.child(Role.ExpressionBody)
+    val body = if value == null then child(function, Role.Body) else at(Kind.Block, value)
+    val outer = at(Kind.Block, body)
+    val round = at(Kind.Block, body)
+    var variables: Array<Node> = []
+    for each in parameters {
+        val written = child(each, Role.TypeAnnotation)
+        val variable = at(Kind.MutableVariableDeclaration, each).named("?" + (each.name ?: ""))
+            .add(Role.TypeAnnotation, copyType(written)).add(Role.Value, at(Kind.VariableReference, each).to(each))
+        val current = at(Kind.VariableDeclaration, each).named(each.name)
+            .add(Role.TypeAnnotation, copyType(written)).add(Role.Value, at(Kind.VariableReference, each).to(variable))
+        retarget(value ?: body, each, current)
+        outer.add(Role.Statements, variable)
+        round.add(Role.Statements, current)
+        variables = variables.append(variable)
+    }
+    val complete = value != null || returns(body)
+    if value != null { body.add(Role.Statements, lastStep(value, function, variables, 0)?) }
+    else { lastSteps(body, function, variables, 0, type.kind == Kind.UnitType)? }
+    val rest = callOf(body, function)
+    if rest != null {
+        return Failure(givenAt(rest, "This call of '" + (function.name ?: "") + "' is not the last step, so tailrec does not work"))
+    }
+    round.addAll(Role.Statements, body.children(Role.Statements))
+    if !complete { round.add(Role.Statements, at(Kind.BreakStatement, body)) }
+    function.remove(Role.ExpressionBody)
+    function.remove(Role.Body)
+    function.add(Role.Body, outer.add(Role.Statements, at(Kind.WhileStatement, body)
+        .add(Role.Condition, at(Kind.BoolLiteral, body).valued("true")).add(Role.Body, round)))
+    return Success(true)
+}
+
+/** 値を返す文。関数の呼び出しなら、次の回を始めます */
+fn lastStep(value: Node, function: Node, variables: Array<Node>, loops: Int): Result<Node, SourceError> {
+    if callOf(value, function) == null { return Success(at(Kind.ReturnStatement, value).add(Role.Value, value)) }
+    val message = "A tailrec call gives every parameter one argument"
+    if value.target == function {
+        val block = at(Kind.Block, value)
+        val arguments = value.children(Role.Arguments)
+        var given: Array<Node> = []
+        for i, each in arguments {
+            val named = each.kind == Kind.NamedArgument
+            val place = if named then variables.map((variable) => variable.name ?: "").indexOf("?" + (each.name ?: "")) else i
+            if place < 0 || place >= variables.length || given.contains(variables[place]) { return Failure(givenAt(value, message)) }
+            val argument = if named then child(each, Role.Value) else each
+            given = given.append(variables[place])
+            block.add(Role.Statements, at(Kind.AssignmentStatement, argument)
+                .add(Role.Target, at(Kind.VariableReference, argument).to(variables[place])).add(Role.Value, argument))
+        }
+        if arguments.length != variables.length { return Failure(givenAt(value, message)) }
+        val next = at(Kind.ContinueStatement, value)
+        next.rank = loops
+        return Success(block.add(Role.Statements, next))
+    }
+    val isAnd = value.operator == "&&"
+    val test = child(value, if value.kind == Kind.LogicalBinaryExpression then Role.Left else Role.Condition)
+    if value.kind == Kind.LogicalBinaryExpression && callOf(test, function) == null {
+        val known = at(Kind.BoolLiteral, value).valued(if isAnd then "false" else "true")
+        val right = at(Kind.Block, value).add(Role.Statements, lastStep(child(value, Role.Right), function, variables, loops)?)
+        val settled = at(Kind.Block, value).add(Role.Statements, at(Kind.ReturnStatement, value).add(Role.Value, known))
+        return Success(at(Kind.IfStatement, value).add(Role.Condition, test)
+            .add(Role.Body, if isAnd then right else settled).add(Role.ElseBody, if isAnd then settled else right))
+    }
+    if (value.kind == Kind.IfExpression || value.kind == Kind.ConditionalExpression) && callOf(test, function) == null {
+        val yes = lastStep(child(value, Role.TrueValue), function, variables, loops)?
+        val no = lastStep(child(value, Role.FalseValue), function, variables, loops)?
+        return Success(at(Kind.IfStatement, value).add(Role.Condition, test)
+            .add(Role.Body, at(Kind.Block, value).add(Role.Statements, yes))
+            .add(Role.ElseBody, at(Kind.Block, value).add(Role.Statements, no)))
+    }
+    return Success(at(Kind.ReturnStatement, value).add(Role.Value, value))
+}
+
+/** 文の中の return について、同じことをします。end なら、最後の文の後でも関数が終わります */
+fn lastSteps(node: Node, function: Node, variables: Array<Node>, loops: Int, end: Bool): Result<Bool, SourceError> {
+    val kind = node.kind
+    if kind == Kind.Block {
+        val statements = node.children(Role.Statements)
+        var result: Array<Node> = []
+        for i, statement in statements {
+            val following = if i + 1 < statements.length then statements[i + 1] else null
+            val ends = end && (following == null ||
+                (following.kind == Kind.ReturnStatement && child(following, Role.Value).kind == Kind.UnitLiteral))
+            if statement.kind == Kind.ReturnStatement ||
+                (ends && statement.kind == Kind.ExpressionStatement && child(statement, Role.Value).target == function) {
+                result = result.append(lastStep(child(statement, Role.Value), function, variables, loops)?)
+            } else {
+                lastSteps(statement, function, variables, loops, ends)?
+                result = result.append(statement)
+            }
+        }
+        node.remove(Role.Statements)
+        node.addAll(Role.Statements, result)
+    } else if kind == Kind.ForStatement || kind == Kind.WhileStatement || kind == Kind.DoWhileStatement {
+        lastSteps(child(node, Role.Body), function, variables, loops + 1, false)?
+    } else if [Kind.IfStatement, Kind.IfValStatement, Kind.WhenStatement, Kind.MatchStatement, Kind.WhenBranch, Kind.EnumCase].contains(kind) {
+        for role in [Role.Body, Role.ElseBody, Role.Branches, Role.Cases] {
+            for each in node.children(role) { lastSteps(each, function, variables, loops, end)? }
+        }
+    }
+    return Success(true)
+}

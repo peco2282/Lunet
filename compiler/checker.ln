@@ -7,6 +7,7 @@ import "narrowing.ln"
 import "inference.ln"
 import "members.ln"
 import "parser.ln"
+import "tail.ln"
 
 val maxTreeDepth = 128
 val maxMistakes = 20
@@ -32,12 +33,24 @@ fn checkedProgram(path: String, text: String? = null): Result<Array<Node>, Strin
     return Success(files)
 }
 
+fn importedFirst(file: Node, before: Array<Node>): Array<Node> {
+    var found = before
+    if file.note == 1 { return found }
+    file.note = 1
+    for statement in file.children(Role.Statements) {
+        val target = statement.target
+        if statement.kind == Kind.ImportDeclaration && target != null { found = importedFirst(target, found) }
+    }
+    return found.append(file)
+}
+
 /** import 先を先に調べ、使う側では宣言が完成しているようにします */
 fn checkFiles(files: Array<Node>): Result<Bool, String> {
     val root = Scope(null, noBindings(), noBindings(), true)
     val checker = Checker(null, null, false, [], "", root, [], [], null, null, [], false)
     var declarations: Array<Node> = []
-    for file in files.reversed() {
+    val ordered = importedFirst(files[0], [])
+    for file in ordered {
         link(file, null, 0).mapError((error) => errorText(file.value ?: "", error))?
         for statement in file.children(Role.Statements) {
             if typeDeclarations.contains(statement.kind) { declarations = declarations.append(statement) }
@@ -45,10 +58,10 @@ fn checkFiles(files: Array<Node>): Result<Bool, String> {
     }
     checker.declarations(declarations)
     if checker.errors.length == 0 {
-        for file in files.reversed() {
+        for file in ordered {
             for statement in file.children(Role.Statements) { if untyped(statement) { checker.infer(statement) } }
         }
-        for file in files.reversed() {
+        for file in ordered {
             checker.file = file.value ?: ""
             for statement in file.children(Role.Statements) {
                 if !isVariable(statement) { checker.check(statement, root) }
@@ -153,46 +166,6 @@ fn charactersOf(text: Node): Node {
     val result = nodeAt(Kind.StringChars, text.line, text.column)
     attach(result, Role.Operand, text)
     return result
-}
-
-/** 決して文の後ろに進まないか */
-fn returns(node: Node?): Bool {
-    if node == null { return false }
-    val kind = node.kind
-    if kind == Kind.ReturnStatement || kind == Kind.YieldStatement { return true }
-    if kind == Kind.Block { return node.children(Role.Statements).any((each) => returns(each)) }
-    if kind == Kind.IfStatement || kind == Kind.IfValStatement { return returns(node.child(Role.Body)) && returns(node.child(Role.ElseBody)) }
-    if kind == Kind.WhenStatement {
-        return returns(node.child(Role.ElseBody)) &&
-            node.children(Role.Branches).all((branch) => returns(branch.child(Role.Body)))
-    }
-    if kind == Kind.MatchStatement {
-        // else がなければ、すべての場合が書いてあります
-        val otherwise = node.child(Role.ElseBody)
-        return node.children(Role.Cases).all((each) => returns(each.child(Role.Body))) &&
-            (otherwise == null || returns(otherwise))
-    }
-    if kind == Kind.DoWhileStatement { return returns(node.child(Role.Body)) }
-    if kind == Kind.WhileStatement {
-        val condition = node.child(Role.Condition)
-        return condition != null && condition.kind == Kind.BoolLiteral && condition.value == "true" &&
-            !breaks(node.child(Role.Body))
-    }
-    return false
-}
-
-/** この本体を持つループを抜ける break があるか。内側のループの break は、内側だけを抜けます */
-fn breaks(node: Node?): Bool {
-    if node == null { return false }
-    val kind = node.kind
-    if kind == Kind.BreakStatement { return true }
-    if kind == Kind.Block { return node.children(Role.Statements).any((each) => breaks(each)) }
-    if kind == Kind.IfStatement || kind == Kind.IfValStatement || kind == Kind.WhenStatement || kind == Kind.MatchStatement {
-        return breaks(node.child(Role.Body)) || breaks(node.child(Role.ElseBody)) ||
-            node.children(Role.Branches).any((branch) => breaks(branch.child(Role.Body))) ||
-            node.children(Role.Cases).any((each) => breaks(each.child(Role.Body)))
-    }
-    return false
 }
 
 fn bareNull(node: Node): Bool = node.kind == Kind.NullLiteral && !node.has(Role.Type)
@@ -606,7 +579,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val imported = statement.target
             if statement.kind == Kind.ImportDeclaration && imported != null {
                 for each in imported.children(Role.Statements) {
-                    if isExtension(each) && !names.has(nameOf(each)) { names.put(nameOf(each), each) }
+                    if isExtension(each) && !each.hidden && !names.has(nameOf(each)) { names.put(nameOf(each), each) }
                 }
             } else if isExtension(statement) { names.put(nameOf(statement), statement) }
         }
@@ -657,7 +630,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             if declaration.kind != Kind.MutableVariableDeclaration {
                 return wrong(node, "Cannot assign to the elements of '" + nameOf(declaration) + "'; declare it with var")
             }
-            return this.assign(node, this.declaredType(declaration, scope), "Value of '" + nameOf(declaration) + "'", scope)
+            return this.assign(node, this.declaredType(declaration, scope), "Value of '" + nameOf(declaration).removePrefix("?") + "'", scope)
         }
         if kind == Kind.NullCoalescingAssignment {
             val declared = this.declaredType(need(need(node, Role.Target)?, null)?, scope)
@@ -942,6 +915,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val field = fieldOf(declaration, name)?
         if field == null { return wrong(node, nameOf(declaration) + " has no field '" + name + "'") }
         if field.kind != Kind.MutableField { return wrong(node, "Cannot assign the immutable field '" + name + "'") }
+        reachable(node, field)?
         node.target = field
         var type = this.memberType(base, field.child(Role.TypeAnnotation))
         if node.kind == Kind.NullCoalescingFieldAssignment {

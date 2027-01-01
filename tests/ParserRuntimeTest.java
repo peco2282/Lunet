@@ -87,10 +87,19 @@ public final class ParserRuntimeTest {
             "val a = (1\nval b = 2\nprint(b)", "fn f(): Int { val a = ( }\nfn g(): Int { return zz }\nprint(yy)", "val a = [1, }\nval b = ]\nprint(c)", "val a = zz\nprint(a)\nval b = a\nprint(b)\nprint(zz)", "print(1))\nelse\nprint(q)",
             "val a = '", "val a = 'ab'", "val a = ''", "print($\"${1)", "print($\"${1", "print($\"${\"a\")",
             "fn f(): Result<Bool, Int> = Success(true)\nfn g(): Result<Bool, Int> { if f()? { return f() }; while f()? { break }; for x in [f()?] { }; return f() }",
+            // labels, tail calls, private and names of imports
+            "class C { var x = [1] }",
+            "a: for i in [1] { b: while true { do { continue a } while true; break a; break b; break } }", "a: while true { break c }", "a: val x = 1", "a: while true { val f = () => { a: do { break a } while true } }", "while true { break\na }",
+            "tailrec fn f(n: Int, m: Int): Int = n == 0 ? m : f(m = n, n = n - 1)\nprint(f(1, 2))", "tailrec fn f(n: Int) = f(n)", "tailrec fn Int.f(): Int = this.f()", "tailrec fn f(n: Int): Int = f()", "tailrec fn f(n: Int): Int = f(1, 2)", "tailrec fn f(n: Int): Int = f(n = 1, n = 2)", "tailrec fn f(n: Int): Int = f(m = 1)",
+            "tailrec fn f(n: Int): Int = f(f(n))", "tailrec fn f(n: Int): Bool = n > 1 || f(n + 1)", "tailrec fn f(n: Int): Bool = n > 1 && f(n + 1)", "tailrec fn f(n: Int) { if n > 1 { f(n - 1) } else { for i in [1] { f(i) } } }", "tailrec fn f(n: Int) { if n > 1 { f(n - 1) } else { for i in [1] { return f(i) } } }",
+            "tailrec fn f(n: Int): Int { match Success(1) { Success(a) => { return f(a) } Failure => { return 1 } } }", "{ tailrec fn f(n: Int): Int = f(n) }", "tailrec val a = 1", "{ private val a = 1 }", "private val a = 1\nprint(a)\nprivate fn f() = a\nprivate record R(private a: Int) { private fn g() = a }\nprivate typealias T = Int\nval b: T = f()", "private class C { private val a = 1; private fn f() = a }", "private",
+            "import \"space.ln\" as s\nval a: s.T = s.b + s.f() + s.R(1).a\nval r: s.R = s.R(1)", "import \"space.ln\" as s\ns.g()", "import \"space.ln\" as s\ns.x", "import \"space.ln\" as s\nval a: s.X = 1", "import \"space.ln\" as s\nval a: s.H = 1", "import \"space.ln\" as s\nf()", "import \"space.ln\" as s\nval s = R2(1)",
+            "import \"space.ln\"\nprint(b + f())\nval a: T = g()", "import \"space.ln\"\nval a: H = 1", "import \"space.ln\"\nprint(h)", "import \"space.ln\" as 1", "import \"space.ln\" as val", "import \"space.ln\" as a; import \"good.ln\" as a", "import \"space.ln\"; import \"same.ln\"\nprint(b)", "import \"space.ln\"; import \"same.ln\" as s\nprint(b + s.b)", "import \"space.ln\" as s\nval s = 1\nprint(s)",
             "1a", "/* a", "val a = \"", "record A() record B()", "val a = 1 // x\nval b = /* y */ 2");
     private static final Map<String, String> HELPERS = Map.of("good.ln", "val hidden = 2\nfn good(a: Int): Int = a * hidden\nrecord Good(a: Int)",
             "other.ln", "fn good(): Int = 1", "bad.ln", "val a = b\nval c = d\nprint(a)", "broken.ln", "val a = \"", "cycle.ln", "import \"cycle2.ln\"\nfn cycle(): Int = 1",
-            "cycle2.ln", "import \"cycle.ln\"\nfn cycle2(): Int = cycle()", "twice.ln", "fn a(): Int = 1\nfn a(): Int = 2");
+            "cycle2.ln", "import \"cycle.ln\"\nfn cycle2(): Int = cycle()", "twice.ln", "fn a(): Int = 1\nfn a(): Int = 2",
+            "space.ln", "val b = 1\nprivate val h = 2\nfn f(): Int = g() + h\nprivate fn g(): Int = 1\nrecord R(a: Int)\nprivate record H(a: Int)\ntypealias T = Int", "same.ln", "val b = 2");
     private static final Pattern PIECE = Pattern.compile("\\w+|\\s+|.", Pattern.DOTALL);
 
     public static void main(String[] args) throws Exception {
@@ -345,7 +354,7 @@ public final class ParserRuntimeTest {
         String value = value(node);
         if (value != null) line.append(" value=").append(quoted(value));
         for (String operator : List.of("operator", "operation")) if (node.property(operator) != null) line.append(" operator=").append(node.property(operator));
-        for (String flag : List.of("broadcast", "safe", "call", "override")) if (node.property(flag) != null) line.append(" ").append(flag);
+        for (String flag : List.of("broadcast", "safe", "call", "override", "hidden")) if (node.property(flag) != null) line.append(" ").append(flag);
         // what only the type checker writes
         for (String name : List.of("rank", "element")) if (node.property(name) != null) line.append(" ").append(name).append("=").append(node.property(name));
         for (String flag : List.of("textOrder", "result")) if (node.property(flag) != null) line.append(" ").append(flag);

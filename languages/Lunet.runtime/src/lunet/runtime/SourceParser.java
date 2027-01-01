@@ -58,6 +58,14 @@ public final class SourceParser {
     /** Where the name of each `typealias` is. */
     private final Map<String, Integer> aliases = new LinkedHashMap<>();
     private boolean named;
+    private final Map<String, SourceNode> ownValues = new LinkedHashMap<>();
+    /** What `private` keeps from other files. */
+    private final Set<String> hidden = new java.util.HashSet<>();
+    /** The files imported with `as`, whose names come after that name and a dot. */
+    private final Map<String, SourceParser> spaces = new LinkedHashMap<>();
+    /** The labels of the loops around, as far as they have one. */
+    private final List<String> labels = new ArrayList<>();
+    private String label;
     private Deque<Map<String, SourceNode>> scopes = new ArrayDeque<>();
     private Deque<Map<String, SourceNode>> typeScopes = new ArrayDeque<>();
     private SourceNode owner;
@@ -165,6 +173,7 @@ public final class SourceParser {
             }
             parser.imports.add(open(imported, modules));
             at += 2;
+            if (parser.tokens.get(at).is("as")) at += 2;
             if (parser.tokens.get(at).is(";")) at++;
         }
         return parser;
@@ -179,9 +188,17 @@ public final class SourceParser {
         }
         List<SourceNode> files = new ArrayList<>();
         // imported files are bound first, so their declarations are complete when the entry file uses them
-        for (int i = modules.size() - 1; i >= 0; i--) files.add(modules.get(i).file);
+        importedFirst(entry.file, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()), files);
         SourceBinder.bind(files);
         return entry.file;
+    }
+
+    private static void importedFirst(SourceNode file, Set<Node> seen, List<SourceNode> files) {
+        if (!seen.add(file)) return;
+        for (Node statement : file.children("statements")) {
+            if (statement.kind().equals("ImportDeclaration")) importedFirst((SourceNode) statement.target(), seen, files);
+        }
+        files.add(file);
     }
 
     private static final Pattern POSITION = Pattern.compile("Line (\\d+), column (\\d+): (.*)", Pattern.DOTALL);
@@ -197,19 +214,30 @@ public final class SourceParser {
 
     /** Finds the top-level declarations, so that they can be used before they are written. */
     private void scan() {
-        int braces = 0;
+        int braces = 0, open = 0;
+        boolean secret = false;
         for (int i = 0; i + 1 < tokens.size(); i++) {
             Token token = tokens.get(i);
             if (token.kind == Kind.SYMBOL && token.is("{")) braces++;
             if (token.kind == Kind.SYMBOL && token.is("}")) braces = Math.max(0, braces - 1);
+            if (token.is("(") || token.is("[")) open++;
+            if (token.is(")") || token.is("]")) open = Math.max(0, open - 1);
             if (braces != 0 || token.kind != Kind.NAME) continue;
+            if (open == 0 && startsStatement(i)) secret = token.is("private");
             Token name = tokens.get(i + 1);
             if (name.kind != Kind.NAME || KEYWORDS.contains(name.text)) continue;
             String declared = name.text;
-            if (token.is("typealias") && startsStatement(i)) {
+            if (token.is("typealias") && open == 0 && (startsStatement(i) || tokens.get(i - 1).is("private"))) {
                 if (aliases.put(name.text, i + 1) != null || ownTypes.containsKey(name.text) || BUILT_IN_TYPES.contains(name.text)) {
                     throw error(name, "Duplicate type name: " + name.text);
                 }
+                if (secret) hidden.add(name.text);
+                continue;
+            }
+            if (token.is("val") && open == 0 && (startsStatement(i) || tokens.get(i - 1).is("private"))) {
+                SourceNode stub = new SourceNode("VariableDeclaration").at(name).with("name", declared);
+                // a second one of the same name is reported where it is declared
+                if (ownValues.putIfAbsent(declared, stub) == null && secret) hidden.add(declared);
                 continue;
             }
             if (token.is("fn") && extension(i + 1) > 0) {
@@ -230,6 +258,10 @@ public final class SourceParser {
             SourceNode stub = new SourceNode(kind).with("name", declared);
             stub.line = name.line;
             stub.column = name.column;
+            if (secret) {
+                stub.with("hidden", "true");
+                hidden.add(declared);
+            }
             Map<String, SourceNode> names = token.is("fn") ? ownFunctions : ownTypes;
             if (names.put(declared, stub) != null
                     || names == ownTypes && (BUILT_IN_TYPES.contains(name.text) || aliases.containsKey(name.text))) {
@@ -281,9 +313,20 @@ public final class SourceParser {
     /** Collects the names of types and functions from this file and the files that it imports. */
     private void names() {
         if (named) return;
-        for (SourceParser module : imports) {
-            module.ownTypes.forEach((name, type) -> importName(types, name, type));
-            module.ownFunctions.forEach((name, function) -> importName(functions, name, function));
+        for (int i = 0, at = 0; i < imports.size(); i++) {
+            SourceParser module = imports.get(i);
+            at += 2;
+            boolean apart = tokens.get(at).is("as");
+            if (apart) {
+                Token space = tokens.get(at + 1);
+                if (space.kind != Kind.NAME || KEYWORDS.contains(space.text)) throw error(space, "Expected a name");
+                if (spaces.put(space.text, module) != null) throw error(space, "Duplicate name of an import: " + space.text);
+                at += 2;
+            }
+            if (tokens.get(at).is(";")) at++;
+            if (apart) continue;
+            module.ownTypes.forEach((name, type) -> { if (!module.hidden.contains(name)) importName(types, name, type); });
+            module.ownFunctions.forEach((name, function) -> { if (!module.hidden.contains(name)) importName(functions, name, function); });
         }
         ownTypes.forEach((name, type) -> importName(types, name, type));
         ownFunctions.forEach((name, function) -> importName(functions, name, function));
@@ -294,8 +337,38 @@ public final class SourceParser {
     private SourceParser aliasing(String name) {
         if (aliases.containsKey(name)) return this;
         if (types.containsKey(name)) return null;
-        for (SourceParser module : imports) if (module.aliases.containsKey(name)) return module;
+        for (SourceParser module : imports) {
+            if (module.aliases.containsKey(name) && !module.hidden.contains(name) && !spaces.containsValue(module)) return module;
+        }
         return null;
+    }
+
+    /** The file that `name` before a dot stands for, with that dot behind us; null if it is no such name. */
+    private SourceParser space(Token name) {
+        SourceParser result = name.kind == Kind.NAME ? spaces.get(name.text) : null;
+        if (result == null || !peek().is(".")) return null;
+        advance();
+        return result;
+    }
+
+    /** A val of an imported file, or null. */
+    private SourceNode importedValue(Token name) {
+        SourceNode result = null;
+        for (SourceParser module : imports) {
+            SourceNode value = spaces.containsValue(module) || module.hidden.contains(name.text) ? null : module.ownValues.get(name.text);
+            if (value == null) continue;
+            if (result != null) throw error(name, "'" + name.text + "' is in more than one imported file; import one of them with as");
+            result = value;
+        }
+        return result;
+    }
+
+    /** A name that is nowhere, or that an imported file keeps to itself. */
+    private RuntimeError unknown(Token name, String message) {
+        for (SourceParser module : imports) {
+            if (module.hidden.contains(name.text)) return error(name, "'" + name.text + "' is private in " + module.file.property("source"));
+        }
+        return error(name, message);
     }
 
     /** What the alias stands for, with the type arguments that follow its name here. */
@@ -304,7 +377,7 @@ public final class SourceParser {
         typeArguments(given);
         List<Node> arguments = given.children("typeArguments");
         enter();
-        home.names();
+        if (home != this) home.names();
         int outer = home.position, outerNesting = home.nesting;
         Deque<Map<String, SourceNode>> outerTypes = home.typeScopes;
         home.nesting = nesting;
@@ -354,6 +427,7 @@ public final class SourceParser {
             if (target.kind != Kind.STRING) throw error(target, "import needs a file name in quotes");
             if (imported >= imports.size()) throw error(keyword, "import is only available when running a file");
             file.add("statements", new SourceNode("ImportDeclaration").at(keyword).to(imports.get(imported++).file));
+            if (peek().is("as")) position += 2;
             endStatement();
         }
         if (prelude != null) {
@@ -364,6 +438,7 @@ public final class SourceParser {
         while (peek().kind != Kind.END) {
             int start = position;
             try {
+                if (peek().is("private") && next(1).is("typealias")) advance();
                 if (peek().is("typealias") && next(1).kind == Kind.NAME) alias();
                 else add(file, statement(true));
                 for (SourceNode each : defaults) file.add("statements", each);
@@ -395,6 +470,8 @@ public final class SourceParser {
         inFunction = false;
         plain = null;
         ready = null;
+        label = null;
+        labels.clear();
         head = -1;
         more.clear();
         defaults.clear();
@@ -668,6 +745,24 @@ public final class SourceParser {
             if (!topLevel) throw error(token, "Functions and types can only be declared at the top level");
             return declaration();
         }
+        if (word.equals("tailrec") && next(1).is("fn")) {
+            if (!topLevel) throw error(token, "Functions and types can only be declared at the top level");
+            advance();
+            SourceNode function = declaration();
+            looped(function, token);
+            return function;
+        }
+        if (word.equals("private") && next(1).kind == Kind.NAME) {
+            if (!topLevel) throw error(token, "private is for the declarations of a file and the members of a type");
+            advance();
+            return statement(true);
+        }
+        if (token.kind == Kind.NAME && next(1).is(":") && Set.of("for", "while", "do").contains(next(2).text) && !KEYWORDS.contains(word)) {
+            advance();
+            advance();
+            label = word;
+            return statement(false);
+        }
         if (token.kind == Kind.SYMBOL && token.is("{")) return block();
         enter();
         SourceNode result = switch (word) {
@@ -769,7 +864,15 @@ public final class SourceParser {
         Token token = advance();
         if (!token.is("return")) {
             if (loops == 0) throw error(token, token.text + " is only allowed inside a loop");
-            return new SourceNode(token.is("break") ? "BreakStatement" : "ContinueStatement").at(token);
+            SourceNode jump = new SourceNode(token.is("break") ? "BreakStatement" : "ContinueStatement").at(token);
+            Token target = peek();
+            if (target.kind != Kind.NAME || target.newlineBefore || KEYWORDS.contains(target.text)) return jump;
+            advance();
+            // how many loops around the innermost one it leaves too
+            int out = 0;
+            while (out < loops && !target.text.equals(labels.get(labels.size() - 1 - out))) out++;
+            if (out == loops) throw error(target, "No loop around has the label " + target.text);
+            return out == 0 ? jump : jump.with("rank", Integer.toString(out));
         }
         if (!inFunction) throw error(token, "return is only allowed inside a function");
         Token after = peek();
@@ -976,6 +1079,9 @@ public final class SourceParser {
         }
         Token name = name();
         SourceNode declaration = new SourceNode(kind).at(name).with("name", name.text);
+        SourceNode stub = ownValues.get(name.text);
+        // other files may have referred to it already
+        if (scopes.size() == 1 && stub != null && stub.line == name.line && stub.column == name.column) declaration = stub;
         if (accept(":")) declaration.add("typeAnnotation", type());
         expect("=");
         // The initial value is parsed first, so a declaration cannot refer to itself.
@@ -1230,18 +1336,26 @@ public final class SourceParser {
 
     private SourceNode whileStatement() {
         Token keyword = advance();
+        String name = label;
+        label = null;
         SourceNode statement = new SourceNode("WhileStatement").at(keyword).add("condition", beforeBlock(this::expression));
+        return statement.add("body", repeated(name));
+    }
+
+    private SourceNode repeated(String name) {
         loops++;
-        statement.add("body", block());
+        labels.add(name);
+        SourceNode body = block();
+        labels.remove(labels.size() - 1);
         loops--;
-        return statement;
+        return body;
     }
 
     private SourceNode doStatement() {
         Token keyword = advance();
-        loops++;
-        SourceNode body = block();
-        loops--;
+        String name = label;
+        label = null;
+        SourceNode body = repeated(name);
         if (!peek().is("while")) throw error(peek(), "Expected 'while' after a do block");
         advance();
         return new SourceNode("DoWhileStatement").at(keyword).add("body", body).add("condition", expression());
@@ -1250,6 +1364,8 @@ public final class SourceParser {
     /** `for x in xs`, `for i, x in xs` with the number of the round, and `for i in a ..< b step s`. */
     private SourceNode forStatement() {
         Token keyword = advance();
+        String label = this.label;
+        this.label = null;
         // `for (x in xs)` works as well
         boolean enclosed = peek().is("(") && next(2).is("in");
         int outerHead = head;
@@ -1287,8 +1403,7 @@ public final class SourceParser {
         List<SourceNode> parts = List.of();
         if (names != null) parts = parts(variable, names);
         else declare(name, variable);
-        loops++;
-        SourceNode body = block();
+        SourceNode body = repeated(label);
         if (names != null) {
             SourceNode inner = body;
             body = made("Block", inner);
@@ -1296,7 +1411,6 @@ public final class SourceParser {
             for (Node each : inner.children("statements")) body.add("statements", (SourceNode) each);
         }
         statement.add("body", body);
-        loops--;
         scopes.pop();
         return statement;
     }
@@ -1542,6 +1656,136 @@ public final class SourceParser {
         block.add("statements", end.add("value", new SourceNode("UnitLiteral")));
     }
 
+    /**
+     * `tailrec fn`: the calls of itself that are the last step become further rounds of a loop. The parameters are
+     * copied into variables, and each round begins with vals of their names.
+     */
+    private void looped(SourceNode function, Token at) {
+        List<Node> parameters = function.children("params");
+        if (!function.kind.equals("FunctionDeclaration") || !parameters.isEmpty() && parameters.get(0).property("name").equals("this")) {
+            throw error(at, "tailrec is for functions that are no extensions");
+        }
+        if (function.child("returnType") == null) throw error(at, "Write the result type of a tailrec function");
+        SourceNode value = function.node("expressionBody"), body = value == null ? function.node("body") : made("Block", value);
+        List<SourceNode> variables = new ArrayList<>();
+        SourceNode outer = made("Block", body), round = made("Block", body);
+        for (Node parameter : parameters) {
+            SourceNode each = (SourceNode) parameter;
+            SourceNode variable = made("MutableVariableDeclaration", each).with("name", "?" + each.property("name"))
+                    .add("typeAnnotation", SourceNode.copy(each.child("typeAnnotation"))).add("value", made("VariableReference", each).to(each));
+            SourceNode current = made("VariableDeclaration", each).with("name", each.property("name"))
+                    .add("typeAnnotation", SourceNode.copy(each.child("typeAnnotation"))).add("value", made("VariableReference", each).to(variable));
+            retarget(value == null ? body : value, each, current);
+            outer.add("statements", variable);
+            round.add("statements", current);
+            variables.add(variable);
+        }
+        boolean unit = function.child("returnType").kind().equals("UnitType");
+        boolean complete = value != null || SourceBinder.returns(body);
+        if (value != null) body.add("statements", last(value, function, variables, 0));
+        else lastOf(body, function, variables, 0, unit);
+        Node rest = calling(body, function);
+        if (rest != null) throw error(rest.line(), rest.column(), "This call of '" + function.property("name") + "' is not the last step, so tailrec does not work");
+        for (Node statement : body.children("statements")) round.add("statements", statement);
+        if (!complete) round.add("statements", made("BreakStatement", body));
+        SourceNode loop = made("WhileStatement", body).add("condition", made("BoolLiteral", body).with("value", "true")).add("body", round);
+        function.children.remove("expressionBody");
+        function.children.remove("body");
+        function.add("body", outer.add("statements", loop));
+    }
+
+    private static void retarget(SourceNode node, Node from, Node to) {
+        if (node.target == from) node.target = to;
+        for (List<Node> children : node.children.values()) for (Node child : children) retarget((SourceNode) child, from, to);
+    }
+
+    /** A call of the function somewhere in the node, or null. */
+    private static Node calling(Node node, Node function) {
+        if (node.target() == function) return node;
+        for (List<Node> children : ((SourceNode) node).children.values()) {
+            for (Node child : children) {
+                Node found = calling(child, function);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** The statement that returns the value, or begins the next round if it is a call of the function. */
+    private SourceNode last(SourceNode value, SourceNode function, List<SourceNode> variables, int loops) {
+        if (calling(value, function) == null) return made("ReturnStatement", value).add("value", value);
+        if (value.target == function) {
+            SourceNode block = made("Block", value);
+            List<Node> arguments = value.children("arguments");
+            SourceNode[] given = new SourceNode[variables.size()];
+            for (int i = 0; i < arguments.size(); i++) {
+                SourceNode argument = (SourceNode) arguments.get(i);
+                int at = i;
+                if (argument.kind.equals("NamedArgument")) {
+                    at = 0;
+                    while (at < given.length && !variables.get(at).property("name").equals("?" + argument.property("name"))) at++;
+                    argument = argument.node("value");
+                }
+                if (at >= given.length || given[at] != null) {
+                    throw error(value.line, value.column, "A tailrec call gives every parameter one argument");
+                }
+                given[at] = argument;
+                block.add("statements", made("AssignmentStatement", argument)
+                        .add("target", made("VariableReference", argument).to(variables.get(at))).add("value", argument));
+            }
+            if (arguments.size() != given.length) throw error(value.line, value.column, "A tailrec call gives every parameter one argument");
+            SourceNode next = made("ContinueStatement", value);
+            return block.add("statements", loops == 0 ? next : next.with("rank", Integer.toString(loops)));
+        }
+        boolean and = "&&".equals(value.property("operator"));
+        if (value.kind.equals("LogicalBinaryExpression") && calling(value.child("left"), function) == null) {
+            SourceNode known = made("BoolLiteral", value).with("value", and ? "false" : "true");
+            SourceNode right = made("Block", value).add("statements", last(value.node("right"), function, variables, loops));
+            SourceNode settled = made("Block", value).add("statements", made("ReturnStatement", value).add("value", known));
+            return made("IfStatement", value).add("condition", value.node("left")).add("body", and ? right : settled).add("elseBody", and ? settled : right);
+        }
+        if (Set.of("IfExpression", "ConditionalExpression").contains(value.kind) && calling(value.child("condition"), function) == null) {
+            return made("IfStatement", value).add("condition", value.node("condition"))
+                    .add("body", made("Block", value).add("statements", last(value.node("trueValue"), function, variables, loops)))
+                    .add("elseBody", made("Block", value).add("statements", last(value.node("falseValue"), function, variables, loops)));
+        }
+        return made("ReturnStatement", value).add("value", value);
+    }
+
+    /** The same for the returns in the statements; with `end`, the function also ends after the last of them. */
+    private void lastOf(SourceNode node, SourceNode function, List<SourceNode> variables, int loops, boolean end) {
+        if (node == null) return;
+        switch (node.kind) {
+            case "Block" -> {
+                List<Node> statements = node.children("statements");
+                List<Node> result = new ArrayList<>();
+                for (int i = 0; i < statements.size(); i++) {
+                    SourceNode statement = (SourceNode) statements.get(i);
+                    boolean ends = end && (i == statements.size() - 1 || statements.get(i + 1).kind().equals("ReturnStatement")
+                            && statements.get(i + 1).child("value").kind().equals("UnitLiteral"));
+                    if (statement.kind.equals("ReturnStatement") || ends && statement.kind.equals("ExpressionStatement")
+                            && statement.node("value").target == function) {
+                        result.add(last(statement.node("value"), function, variables, loops));
+                    } else {
+                        lastOf(statement, function, variables, loops, ends);
+                        result.add(statement);
+                    }
+                }
+                node.children.remove("statements");
+                for (Node statement : result) node.add("statements", statement);
+            }
+            case "IfStatement", "IfValStatement", "WhenStatement", "MatchStatement", "WhenBranch", "EnumCase" -> {
+                lastOf(node.node("body"), function, variables, loops, end);
+                lastOf(node.node("elseBody"), function, variables, loops, end);
+                for (String role : List.of("branches", "cases")) {
+                    for (Node each : node.children(role)) lastOf((SourceNode) each, function, variables, loops, end);
+                }
+            }
+            case "ForStatement", "WhileStatement", "DoWhileStatement" -> lastOf(node.node("body"), function, variables, loops + 1, false);
+            default -> { }
+        }
+    }
+
     /** `{ ... }`, `= expression` or `=> expression`. */
     private void body(SourceNode function) {
         boolean outerFunction = inFunction;
@@ -1561,6 +1805,8 @@ public final class SourceParser {
         if (!peek().is(")")) {
             do {
                 String kind = "RecordField";
+                boolean secret = peek().is("private") && next(1).kind == Kind.NAME;
+                if (secret) advance();
                 if (peek().is("var")) {
                     if (!allowMutable) throw error(peek(), "Record fields cannot be var");
                     advance();
@@ -1569,6 +1815,7 @@ public final class SourceParser {
                 Token name = name();
                 expect(":");
                 SourceNode field = new SourceNode(kind).at(name).with("name", name.text).add("typeAnnotation", type());
+                if (secret) field.with("hidden", "true");
                 if (accept("=")) defaultOf(field, declaration.property("name"), declaration.children("typeParameters"));
                 declaration.add("fields", field);
             } while (accept(","));
@@ -1598,19 +1845,22 @@ public final class SourceParser {
     private void methods(SourceNode declaration) {
         if (!accept("{")) return;
         while (!accept("}")) {
-            boolean override = false, isAbstract = false;
-            while (peek().is("override") || peek().is("abstract")) {
-                if (advance().is("override")) override = true;
+            boolean override = false, isAbstract = false, secret = false;
+            while (peek().is("override") || peek().is("abstract") || peek().is("private")) {
+                Token word = advance();
+                if (word.is("override")) override = true;
+                else if (word.is("private")) secret = true;
                 else isAbstract = true;
             }
             if (declaration.kind.endsWith("ClassDeclaration") && !override && !isAbstract && (peek().is("val") || peek().is("var"))) {
-                bodyField(declaration);
+                bodyField(declaration, secret);
                 continue;
             }
             expectWord("fn");
             Token name = name();
             SourceNode method = new SourceNode("MethodDeclaration").at(name).with("name", name.text);
             if (override) method.with("override", "true");
+            if (secret) method.with("hidden", "true");
             typeParameters(method);
             scopes.push(new HashMap<>());
             List<Node> all = new ArrayList<>(declaration.children("typeParameters"));
@@ -1636,10 +1886,11 @@ public final class SourceParser {
     }
 
     /** `var count = 0` inside a class: a field that no construction gives a value. */
-    private void bodyField(SourceNode declaration) {
+    private void bodyField(SourceNode declaration, boolean secret) {
         String kind = advance().is("var") ? "MutableField" : "RecordField";
         Token name = name();
         SourceNode field = new SourceNode(kind).at(name).with("name", name.text).with("safe", "true");
+        if (secret) field.with("hidden", "true");
         Node type = accept(":") ? type() : null;
         expect("=");
         if (type == null) {
@@ -1757,6 +2008,16 @@ public final class SourceParser {
 
     private SourceNode namedType(Token token) {
         if (token.kind != Kind.NAME) throw error(token, "Expected a type");
+        SourceParser space = space(token);
+        if (space != null) {
+            Token name = advance();
+            SourceParser home = space.aliases.containsKey(name.text) ? space : null;
+            if (space.hidden.contains(name.text)) throw error(name, "'" + name.text + "' is private in " + space.file.property("source"));
+            if (home != null) return expanded(name, home);
+            SourceNode declaration = space.ownTypes.get(name.text);
+            if (declaration == null) throw error(name, "'" + token.text + "' has no type " + name.text);
+            return typeOf(declaration, name);
+        }
         switch (token.text) {
             case "Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing", "Double", "Unit" -> {
                 return new SourceNode(token.text + "Type").at(token);
@@ -1781,7 +2042,11 @@ public final class SourceParser {
         SourceParser home = aliasing(token.text);
         if (home != null) return expanded(token, home);
         SourceNode declaration = types.get(token.text);
-        if (declaration == null) throw error(token, "Expected a type, but '" + token.text + "' is not one");
+        if (declaration == null) throw unknown(token, "Expected a type, but '" + token.text + "' is not one");
+        return typeOf(declaration, token);
+    }
+
+    private SourceNode typeOf(SourceNode declaration, Token token) {
         String kind = switch (declaration.kind) {
             case "RecordDeclaration" -> "RecordType";
             case "EnumDeclaration" -> "EnumType";
@@ -2286,7 +2551,29 @@ public final class SourceParser {
         }
         if (types.containsKey(token.text) || aliasing(token.text) != null) return typeValue(token);
         SourceNode function = functions.get(token.text);
-        if (function != null) {
+        if (function != null) return call(token, function);
+        SourceParser space = space(token);
+        if (space != null) {
+            Token name = name();
+            if (space.hidden.contains(name.text)) throw error(name, "'" + name.text + "' is private in " + space.file.property("source"));
+            if (space.ownTypes.containsKey(name.text) || space.aliases.containsKey(name.text)) {
+                position -= 2;
+                return typeValue(token);
+            }
+            SourceNode value = space.ownValues.get(name.text);
+            if (value != null) return new SourceNode("VariableReference").at(name).to(value);
+            if (!space.ownFunctions.containsKey(name.text)) throw error(name, "'" + token.text + "' has no " + name.text);
+            return call(name, space.ownFunctions.get(name.text));
+        }
+        SourceNode value = importedValue(token);
+        if (value != null) return new SourceNode("VariableReference").at(token).to(value);
+        // inside a type or an extension it can only be a member of `this`
+        if (owner != null || receiver != null) return member(thisExpression(token), token, false);
+        if (peek().is("(")) throw unknown(token, "Unknown function: " + token.text);
+        throw unknown(token, "Unknown variable: " + token.text);
+    }
+
+    private SourceNode call(Token token, SourceNode function) {
             SourceNode call = new SourceNode("FunctionCall").at(token).to(function);
             if (peek().is("<")) {
                 typeArguments(call);
@@ -2297,11 +2584,6 @@ public final class SourceParser {
             if (!lambda) arguments(call, true);
             if (lambdaFollows()) call.add("arguments", trailingLambda());
             return call;
-        }
-        // inside a type or an extension it can only be a member of `this`
-        if (owner != null || receiver != null) return member(thisExpression(token), token, false);
-        if (peek().is("(")) throw error(token, "Unknown function: " + token.text);
-        throw error(token, "Unknown variable: " + token.text);
     }
 
     private boolean hasField(String name) {

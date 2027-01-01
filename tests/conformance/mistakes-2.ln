@@ -524,3 +524,45 @@ print(c.t)
 print(c.b.v)
 //> P(2)
 //> [2]
+//---
+class A(private val x: Int) { private fn f() = x
+fn same(o: A) = x == o.x && f() == o.f() }
+print(A(1).x)
+print(A(1).f())
+print(A(1).same(A(1)))
+//! mistakes-2.ln:3:12: 'x' is private in A
+//! mistakes-2.ln:4:12: 'f' is private in A
+//---
+class A(private var x: Int) { private var y = 1 }
+val a = A(1)
+a.x = 2
+a.y = 2
+a.x += 1
+//! mistakes-2.ln:3:1: 'x' is private in A
+//! mistakes-2.ln:4:1: 'y' is private in A
+//! mistakes-2.ln:5:1: 'x' is private in A
+//---
+a: for i in [1] { break b }
+//! mistakes-2.ln:1:25: No loop around has the label b
+//---
+fn f(): Int { a: while true { while true { break a } } }
+//! mistakes-2.ln:1:4: Function 'f' may finish without return
+//---
+fn f(): Int { a: while true { while true { break } } }
+//---
+fn f(): Int { a: while true { for i in [1] { continue a } } }
+//---
+tailrec fn f(n: Int): Int = n == 0 ? 0 : f("a")
+//! mistakes-2.ln:1:44: Value of 'n' must be Int, not String
+//---
+tailrec fn f(n: Int): Int = n == 0 ? 0 : 1 + f(n - 1)
+//! mistakes-2.ln:1:46: This call of 'f' is not the last step, so tailrec does not work
+//---
+tailrec fn f(n: Int): Int { if n > 1 { return f(n - 1) } }
+//! mistakes-2.ln:1:12: Function 'f' may finish without return
+//---
+tailrec fn f(n: Int) { n = 2 }
+//! mistakes-2.ln:1:24: Cannot assign to 'n'; declare it with var
+//---
+tailrec fn f(n: Int): String { return n == 0 ? 1 : f(n - 1) }
+//! mistakes-2.ln:1:48: Return value must be String, not Int

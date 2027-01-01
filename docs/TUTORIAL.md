@@ -94,15 +94,21 @@ fn Int.squared() = this * this                              // 既存の型に�
 print(5.squared())                                          // 25
 
 class Counter(var count: Int = 0) {
-    fn add(by: Int = 1) { this.count += by }
+    fn add(by: Int = 1) { count += by }
 }
 val counter = Counter()
 counter.add()
 counter.add(by = 10)
 print(counter.count)                                        // 11
 
+print(high.map { it * 2 })                                  // 最後の引数のラムダは外に書ける。[18, 24]
+
+record V(x: Int, y: Int) { fn plus(o: V) = V(x + o.x, y + o.y) }
+print(V(1, 2) + V(3, 4))                                    // plusがあれば + を使える。V(4, 6)
+
 var xs = [1, 2, 3]
 xs[0] = 10                                                  // varなら要素を書き換えられる
+xs[xs > 9] = 10                                             // 条件に合う要素をまとめて書き換える
 for (x, name) in xs.zip(["a", "b", "c"]) { print($"${name}=${x}") }     // a=10 b=2 c=3を1行ずつ
 ```
 
@@ -117,6 +123,8 @@ val x = [0.0, 1.0, 2.0]
 val line = fitLine(x, x * 2.0 + 1.0)
 print(line)                             // [2.0, 1.0]
 ```
+
+自分で分けたファイルも同じように使えます。`import "shapes.ln" as shapes`なら、`shapes.area(…)`のように名前を付けて呼びます。外に見せない関数や`val`には`private`を付けます。
 
 ## 次に読むもの
 

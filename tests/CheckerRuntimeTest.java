@@ -28,7 +28,8 @@ import lunet.runtime.VmRuntime;
 public final class CheckerRuntimeTest {
     /** Programs with mistakes between lines of ---; each statement is checked on its own, so one program tells several. */
     private static final Path CASES = Path.of("tests/samples/mistakes.txt");
-    private static final Map<String, String> HELPERS = Map.of(
+    private static final Map<String, String> HELPERS = Map.of("secret.ln", "private fn Int.inner(): Int = 1\nprivate fn hidden(): Int = 2\nrecord Shown(a: Int)\nfn open(): Int = hidden() + 1.inner()",
+            
             "wrong.ln", "val a: Int = true\nfn wrong(): Int = \"\"", "abstract.ln", "class Bad { override fn f(): Int = 1 }\ninterface Shape { fn area(): Double }",
             "box.ln", "class Box<T>(var value: T) { fn get(): T = this.value }\nfn boxed<T>(value: T): Box<T> = Box(value)");
     /** What a tree made by the parser cannot lead to; saved models can, or an earlier check says it first. */

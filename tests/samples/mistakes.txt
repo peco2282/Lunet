@@ -2094,3 +2094,42 @@ c.b.v[0] = 2
 c.t += P(1)
 print(c.t)
 print(c.b.v)
+---
+class A(private val x: Int) { private fn f() = x
+fn same(o: A) = x == o.x && f() == o.f() }
+print(A(1).x)
+print(A(1).f())
+print(A(1).same(A(1)))
+---
+class A(private var x: Int) { private var y = 1 }
+val a = A(1)
+a.x = 2
+a.y = 2
+a.x += 1
+---
+a: for i in [1] { break b }
+---
+fn f(): Int { a: while true { while true { break a } } }
+---
+fn f(): Int { a: while true { while true { break } } }
+---
+fn f(): Int { a: while true { for i in [1] { continue a } } }
+---
+tailrec fn f(n: Int): Int = n == 0 ? 0 : f("a")
+---
+tailrec fn f(n: Int): Int = n == 0 ? 0 : 1 + f(n - 1)
+---
+tailrec fn f(n: Int): Int { if n > 1 { return f(n - 1) } }
+---
+tailrec fn f(n: Int) { n = 2 }
+---
+tailrec fn f(n: Int): String { return n == 0 ? 1 : f(n - 1) }
+---
+import "secret.ln"
+print(open())
+print(1.inner())
+---
+import "secret.ln" as s
+val a: s.Shown = s.Shown(1)
+val b: Int = s.Shown(1)
+print(s.open("a"))

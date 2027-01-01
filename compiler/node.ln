@@ -59,7 +59,9 @@ class Children(val role: Role, var nodes: Array<Node>) {
 class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, var value: String?, var operator: String?,
         var target: Node?, var groups: Array<Children>, var broadcast: Bool, var safe: Bool, var called: Bool, var overrides: Bool,
         var parent: Node?, var type: Node?, var assignments: Array<Node>, var rank: Int, var element: Kind?,
-        var textOrder: Bool, var ofResult: Bool, var note: Int) {
+        var textOrder: Bool, var ofResult: Bool, var note: Int,
+        // `private` な宣言
+        var hidden: Bool = false) {
 
     /** その役割の子すべて。なければ空 */
     fn children(role: Role): Array<Node> {
@@ -160,6 +162,7 @@ class TreeLines(var lines: Array<String>) {
         if node.safe { line = line + " safe" }
         if node.called { line = line + " call" }
         if node.overrides { line = line + " override" }
+        if node.hidden { line = line + " hidden" }
         if node.rank > 0 { line = line + $" rank=${node.rank}" }
         val element = node.element
         if element != null { line = line + " element=" + kindText(element) }

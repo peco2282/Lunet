@@ -1,0 +1,12 @@
+// ほかのファイルの名前を読むサンプル（imports.ln）が使うファイル
+import "module-base.ln"
+val unit = base * 2
+private val secret = 5
+val names = ["a", "b"]
+private fn helper(x: Int) = x + secret
+fn twice(x: Int) = helper(x) * unit
+typealias Pairs = Array<Pair2>
+record Pair2(a: Int, b: Int) { fn sum() = a + b }
+enum Color { Red, Blue }
+fn Int.doubled() = this * 2
+private fn Int.tripled() = this * 3

@@ -2,6 +2,22 @@
 
 更新日: 2027-01-01。コード実装、Java検証、MPS実機確認を分離する。
 
+## ライブラリ以外の残りの文法（2027-01-01、`native-c`ブランチ）
+
+- `.ln`に次の書き方を加えた。Java版とLunet版の両方で使え、書き方は[テキスト構文](TEXT_SYNTAX.md)に書いた。
+  - 後ろのラムダ`xs.map { it * 2 }`、型の中での`this.`の省略、`i++`、`"""`の文字列、16進・2進の数、`$"$name"`
+  - 範囲・条件・番号の配列での読み書き`a[a > 2] = 0`
+  - 自分の型の演算子（`plus`、`get`など）、`p.copy(x = 1)`、`typealias`、クラス本体のフィールド
+  - ラベル付きの`break`と`continue`、`tailrec fn`
+  - `import "x.ln" as x`、`private`、import先の`val`の直接の参照
+- `tailrec`は構文解析の直後に`while true`へ書き換える（Java版は`SourceParser.looped`、Lunet版は`compiler/tail.ln`）。命令は増やしていない。
+- ラベルは、構文解析で「いくつ外側のループか」の数（`rank`）に直す。実行する側は名前を見ない。
+- importした順に調べる順番を、読み込んだ順の逆から、依存の順（import先が先）に変えた。
+- `compiler/`が`private`を使うので、`bootstrap/lunet.c`を書き出し直した。
+- サンプルは`tests/samples/`の`shorthand`、`selections`、`operators`、`containers`、`loops`、`imports`。
+- 検証（Windows、clang 22）: `tests/run_tests.py`は、古い仕様を確かめていた`ImportedConstantRuntimeTest`だけが失敗（75/76）。このテストを新しい仕様に直して単独で成功させた。Javaを使わない`tests/run.ln`はすべて成功。 壊したソースを増やした比較は、型検査2,484件、Cの出力1,448件、構文解析1,070件、字句解析691件で一致した。新しい`bootstrap/lunet.c`から作った`bin/lunet`が、同じ`bootstrap/lunet.c`を書き出すことも確かめた。
+- 未確認: LinuxとmacOSでの実行、MPS（文法は`.ln`だけに加えた。`Interpreter`は共用だが、保存済みモデルの結果は`SandboxRoundTripTest`などで変わっていない）。
+
 ## 短く書くための文法、プレリュード、速い辞書（2027-01-01、`native-c`ブランチ）
 
 - `.ln`に次の書き方を加えた。Java版とLunet版の両方で使え、書き方は[テキスト構文](TEXT_SYNTAX.md)に書いた。

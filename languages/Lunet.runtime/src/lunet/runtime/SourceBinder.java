@@ -484,7 +484,7 @@ final class SourceBinder {
         if (operated(node, declared, env)) node.properties.remove("operator");
         SourceNode value = node.node("value");
         if (node.property("operator") == null) {
-            require(value, declared, expression(value, declared, env), "Value of '" + declaration.property("name") + "'");
+            require(value, declared, expression(value, declared, env), "Value of '" + declaration.property("name").replace("?", "") + "'");
         } else {
             compound(node, declared, value, env);
         }
@@ -575,6 +575,7 @@ final class SourceBinder {
         Node field = field(base.target(), name);
         if (field == null) throw error(node, base.target().property("name") + " has no field '" + name + "'");
         if (!"MutableField".equals(field.kind())) throw error(node, "Cannot assign the immutable field '" + name + "'");
+        open(node, field);
         node.target = field;
         Node type = memberType(base, field.child("typeAnnotation"));
         if (node.kind.equals("NullCoalescingFieldAssignment")) {
@@ -784,7 +785,7 @@ final class SourceBinder {
     }
 
     /** Whether control can never fall past this statement or block. */
-    private static boolean returns(Node node) {
+    static boolean returns(Node node) {
         return switch (node.kind()) {
             case "ReturnStatement", "YieldStatement" -> true;
             case "Block" -> node.children("statements").stream().anyMatch(SourceBinder::returns);
@@ -797,22 +798,23 @@ final class SourceBinder {
                     && (node.child("elseBody") == null || returns(node.child("elseBody")));
             case "DoWhileStatement" -> returns(node.child("body"));
             case "WhileStatement" -> "BoolLiteral".equals(node.child("condition").kind())
-                    && "true".equals(node.child("condition").property("value")) && !breaks(node.child("body"));
+                    && "true".equals(node.child("condition").property("value")) && !breaks(node.child("body"), 0);
             default -> false;
         };
     }
 
     /** Whether a break leaves the loop whose body this is; a nested loop keeps its own breaks. */
-    private static boolean breaks(Node node) {
+    private static boolean breaks(Node node, int inner) {
         if (node == null) return false;
         return switch (node.kind()) {
-            case "BreakStatement" -> true;
-            case "Block" -> node.children("statements").stream().anyMatch(SourceBinder::breaks);
-            case "IfStatement", "IfValStatement" -> breaks(node.child("body")) || breaks(node.child("elseBody"));
-            case "WhenStatement" -> breaks(node.child("elseBody"))
-                    || node.children("branches").stream().anyMatch(b -> breaks(b.child("body")));
-            case "MatchStatement" -> breaks(node.child("elseBody"))
-                    || node.children("cases").stream().anyMatch(c -> breaks(c.child("body")));
+            case "BreakStatement" -> (node.property("rank") == null ? 0 : Integer.parseInt(node.property("rank"))) >= inner;
+            case "Block" -> node.children("statements").stream().anyMatch(each -> breaks(each, inner));
+            case "IfStatement", "IfValStatement" -> breaks(node.child("body"), inner) || breaks(node.child("elseBody"), inner);
+            case "WhenStatement" -> breaks(node.child("elseBody"), inner)
+                    || node.children("branches").stream().anyMatch(b -> breaks(b.child("body"), inner));
+            case "MatchStatement" -> breaks(node.child("elseBody"), inner)
+                    || node.children("cases").stream().anyMatch(c -> breaks(c.child("body"), inner));
+            case "ForStatement", "WhileStatement", "DoWhileStatement" -> breaks(node.child("body"), inner + 1);
             default -> false;
         };
     }
@@ -2183,6 +2185,7 @@ final class SourceBinder {
         for (Node candidate : owners(base)) {
             Node field = field(candidate.target(), name);
             if (field != null) {
+                open(node, field);
                 unnamed(node);
                 if (called) return fieldCall(node, receiver, candidate, field, safe, env);
                 node.kind = safe ? "SafeFieldAccess" : "RecordFieldAccess";
@@ -2192,12 +2195,21 @@ final class SourceBinder {
             }
             Node method = method(candidate.target(), name);
             if (method != null) {
+                open(node, method);
                 if (!called) throw error(node, "Call '" + name + "' with (), or refer to it with ::");
                 return methodCall(node, candidate, method, safe, expected, env);
             }
         }
         if (safe) return ifPresent(node, receiver, type, env);
         return outside(node, receiver, base, expected, env);
+    }
+
+    /** A private member is only there inside the type that declares it. */
+    private void open(Node node, Node member) {
+        if (member.property("hidden") == null) return;
+        Node owner = parents.get(member);
+        for (Node at = node; at != null; at = parents.get(at)) if (at == owner) return;
+        throw error(node, "'" + member.property("name") + "' is private in " + owner.property("name"));
     }
 
     /** A member that is not declared in the type itself: an extension or a built-in one. */
@@ -2262,7 +2274,7 @@ final class SourceBinder {
         result = new java.util.HashMap<>();
         for (Node statement : file.children("statements")) {
             if (statement.kind().equals("ImportDeclaration")) {
-                for (Node each : statement.target().children("statements")) if (isExtension(each)) result.putIfAbsent(each.property("name"), each);
+                for (Node each : statement.target().children("statements")) if (isExtension(each) && each.property("hidden") == null) result.putIfAbsent(each.property("name"), each);
             } else if (isExtension(statement)) result.put(statement.property("name"), statement);
         }
         extensions.put(file, result);

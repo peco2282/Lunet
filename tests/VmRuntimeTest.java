@@ -49,7 +49,7 @@ public final class VmRuntimeTest {
 
     /** Ways of writing that are shortened to what there was before; the samples have the details. */
     private static void shorter() throws Exception {
-        for (String name : java.util.List.of("values", "destructuring", "defaults", "extensions", "prelude", "prelude-shadowed")) {
+        for (String name : java.util.List.of("values", "destructuring", "defaults", "extensions", "prelude", "prelude-shadowed", "loops")) {
             same(java.nio.file.Files.readString(java.nio.file.Path.of("tests/samples/" + name + ".ln")));
         }
         same("var a = [1, 2, 3]\nval b = a\na[0] = 9\na[1] += 5\nprint(a)\nprint(b)\na[3] = 1");

@@ -307,10 +307,12 @@ fn importedConstants(files: Array<Node>, nodes: Array<Node>): Result<Array<Node>
     val declaring = [Kind.FunctionDeclaration, Kind.NativeFunctionDeclaration, Kind.RecordDeclaration, Kind.EnumDeclaration,
         Kind.ClassDeclaration, Kind.AbstractClassDeclaration, Kind.InterfaceDeclaration, Kind.FunctionalInterfaceDeclaration]
     var pending: Array<Node> = []
-    for i in 1 ..< files.length {
+    for i in 0 ..< files.length {
         for statement in files[i].children(Role.Statements) {
             // val が使うものは、その val が要るときだけ要ります
-            if declaring.contains(statement.kind) { pending = topVariables(statement, files[i], pending) }
+            if i == 0 || declaring.contains(statement.kind) {
+                pending = pending.concat(topVariables(statement, []).filter((each) => i > 0 || each.parent != files[0]))
+            }
         }
     }
     var needed: Array<Node> = []
@@ -319,11 +321,13 @@ fn importedConstants(files: Array<Node>, nodes: Array<Node>): Result<Array<Node>
         pending = pending[0 ..< pending.length - 1]
         if needed.contains(variable) { continue }
         needed = needed.append(variable)
+        if variable.parent == files[0] {
+            return Failure(Refusal.Wrong("An imported File cannot use the variables of the File that runs: " + (variable.name ?: "")))
+        }
         if variable.kind != Kind.VariableDeclaration {
             return Failure(Refusal.Wrong("Imported declarations cannot use a top-level var: " + (variable.name ?: "")))
         }
-        val file = variable.parent
-        if file != null { pending = topVariables(variable, file, pending) }
+        pending = topVariables(variable, pending)
     }
     val order = Order([], [])
     if needed.length > 0 { order.visit(files[0], needed) }
@@ -344,15 +348,16 @@ class Order(var seen: Array<Node>, var constants: Array<Node>) {
 }
 
 /** 使っている、ファイル直下の変数 */
-fn topVariables(node: Node, file: Node, before: Array<Node>): Array<Node> {
+fn topVariables(node: Node, before: Array<Node>): Array<Node> {
     var found = before
     val target = node.target
-    if target != null && target.parent == file && node.kind != Kind.ImportDeclaration &&
+    val file = if target == null then null else target.parent
+    if target != null && file != null && file.kind == Kind.File && node.kind != Kind.ImportDeclaration &&
         (target.kind == Kind.VariableDeclaration || target.kind == Kind.MutableVariableDeclaration) {
         found = found.append(target)
     }
     for group in node.groups {
-        for child in group.nodes { found = topVariables(child, file, found) }
+        for child in group.nodes { found = topVariables(child, found) }
     }
     return found
 }
@@ -588,7 +593,8 @@ class Compiler(val program: Program, val typed: Bool, val nodes: Array<Node>, va
             var crossed = false
             var at = node.parent
             while at != null && at != home {
-                if declaresFunction(at) {
+                // import 先の val は、そのファイルごとの関数で計算します
+                if declaresFunction(at) || at.kind == Kind.File {
                     if home != null && home.kind == Kind.File { this.info(declaration).shared = true }
                     break
                 }
@@ -1323,8 +1329,8 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
                 this.failWith("Assertion failed")
                 this.mark(fine)
             }
-            BreakStatement => this.leaveLoop(true)
-            ContinueStatement => this.leaveLoop(false)
+            BreakStatement => this.leaveLoop(true, node.rank)
+            ContinueStatement => this.leaveLoop(false, node.rank)
             YieldStatement => this.yieldValue(the(node, Role.Value))
             IfStatement => {
                 val otherwise = newLabel()
@@ -1399,12 +1405,12 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
         }
     }
 
-    fn leaveLoop(breaks: Bool) {
-        if this.loops.length == 0 {
+    fn leaveLoop(breaks: Bool, out: Int) {
+        if this.loops.length <= out {
             this.failWith(this.forbidden() ? "Control flow cannot escape defer" : "Loop control outside loop")
             return
         }
-        val loop = this.loops[this.loops.length - 1]
+        val loop = this.loops[this.loops.length - 1 - out]
         this.unwind(loop.deferred)
         this.jumpTo(breaks ? loop.end : loop.next)
         this.unwound(loop.deferred)

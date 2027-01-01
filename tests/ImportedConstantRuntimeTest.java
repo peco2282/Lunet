@@ -40,7 +40,13 @@ public final class ImportedConstantRuntimeTest {
         prints("! Division by zero\n  at a.ln:1:11", Map.of("main.ln", "import \"a.ln\"\nprint(a())", "a.ln", "val a = 1 / 0\nfn a(): Int = a"));
         fails("Imported declarations cannot use a top-level var: n", Map.of("main.ln", "import \"a.ln\"\nprint(a())", "a.ln", "var n = 1\nfn a(): Int = n"));
         fails("Imported declarations cannot use a top-level var: n", Map.of("main.ln", "import \"a.ln\"\nprint(a())", "a.ln", "var n = 1\nval m = n\nfn a(): Int = m"));
-        fails("Unknown variable: n", Map.of("main.ln", "import \"a.ln\"\nprint(n)", "a.ln", "val n = 1\nfn a(): Int = n"));
+        // the entry file sees the vals as well, but no var and nothing private
+        prints("1\n3", Map.of("main.ln", "import \"a.ln\"\nprint(n)\nfn f(): Int = m\nprint(f())", "a.ln", "val n = 1\nval m = n + 2\nval unused = 1 / 0"));
+        prints("1\n5", Map.of("main.ln", "import \"a.ln\" as a\nval n = 5\nprint(a.n)\nprint(n)", "a.ln", "val n = 1"));
+        fails("Unknown variable: n", Map.of("main.ln", "import \"a.ln\"\nprint(n)", "a.ln", "var n = 1"));
+        fails("'n' is private in a.ln", Map.of("main.ln", "import \"a.ln\"\nprint(n)", "a.ln", "private val n = 1"));
+        fails("An imported File cannot use the variables of the File that runs: n", Map.of(
+                "main.ln", "import \"a.ln\"\nval n = 1\nprint(a())", "a.ln", "import \"main.ln\"\nfn a(): Int = n"));
         System.out.println("Imported constants: " + checks + " checks");
     }
 

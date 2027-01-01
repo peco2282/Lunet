@@ -3,6 +3,7 @@ import "lexer.ln"
 import "node.ln"
 import "types.ln"
 import "prelude.ln"
+import "tail.ln"
 import "numbers.ln"
 import "../stdlib/files.ln"
 import "../stdlib/text.ln"
@@ -202,6 +203,9 @@ fn newParser(source: String, tokens: Array<Token>): Parser =
  * parentheses は開いている括弧の数で、0なら改行で式が終わります。
  * scopes と typeScopes は、いちばん内側のスコープが最後です。owner は宣言中の型です。
  */
+class Space(val name: String, val home: Parser) {
+}
+
 class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         val ownTypes: Names, val ownFunctions: Names, val types: Names, val functions: Names,
         var imports: Array<Parser>, var scopes: Array<Names>, var typeScopes: Array<Names>, var owner: Node?,
@@ -222,27 +226,54 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         // `typealias` の名前。rank は、その名前の位置です
         val aliases: Names = noNames(), var collected: Bool = false) {
 
+    /** ファイル直下の val。import した側が先に参照することもあるので、先に作っておきます */
+    val ownValues: Names = noNames()
+    /** `private` な名前 */
+    val secrets: Names = noNames()
+    /** `import … as` の名前と、そのファイル。この名前と点の後ろで、そのファイルの名前を使います */
+    var spaces: Array<Space> = []
+    /** 囲んでいるループのラベル。なければ "" */
+    var labels: Array<String> = []
+    var label = ""
+
     // ---- ファイル ----
 
     /** ファイル直下の宣言を先に探し、書いた場所より前でも使えるようにします */
     fn scan(): Result<Bool, SourceError> {
         var braces = 0
+        var open = 0
+        var secret = false
         for i in 0 ..< this.tokens.length - 1 {
             val token = this.tokens[i]
             if token.kind == TokenKind.Symbol {
                 if token.text == "{" { braces += 1 }
                 if token.text == "}" && braces > 0 { braces -= 1 }
+                if token.text == "(" || token.text == "[" { open += 1 }
+                if (token.text == ")" || token.text == "]") && open > 0 { open -= 1 }
                 continue
             }
             if braces != 0 || token.kind != TokenKind.Name { continue }
+            val starts = open == 0 && (i == 0 || token.newline || this.tokens[i - 1].reads(";"))
+            if starts { secret = token.text == "private" }
+            val begins = starts || (open == 0 && this.follows(i, "private"))
             var name = this.tokens[i + 1]
             if name.kind != TokenKind.Name || keywords.contains(name.text) { continue }
             var declared = name.text
-            if token.text == "typealias" && (i == 0 || token.newline || this.tokens[i - 1].reads(";")) {
+            if token.text == "typealias" && begins {
                 val place = node(Kind.Holder, name)
                 place.rank = i + 1
                 if this.aliases.put(name.text, place) != null || this.ownTypes.has(name.text) || builtInTypes.contains(name.text) {
                     return fail(name, "Duplicate type name: " + name.text)
+                }
+                if secret { this.secrets.put(name.text, place) }
+                continue
+            }
+            if token.text == "val" && begins {
+                // 同じ名前の2つ目は、宣言のところで誤りになります
+                if !this.ownValues.has(declared) {
+                    val value = node(Kind.VariableDeclaration, name).named(declared)
+                    this.ownValues.put(declared, value)
+                    if secret { this.secrets.put(declared, value) }
                 }
                 continue
             }
@@ -253,6 +284,10 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             val kind = this.declarationKind(i)
             if kind == null { continue }
             val stub = node(kind, name).named(declared)
+            if secret {
+                stub.hidden = true
+                this.secrets.put(declared, stub)
+            }
             val isType = token.text != "fn"
             val previous = (isType ? this.ownTypes : this.ownFunctions).put(declared, stub)
             if previous != null || (isType && (builtInTypes.contains(name.text) || this.aliases.has(name.text))) {
@@ -354,12 +389,24 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     /** このファイルと、import したファイルの、型と関数の名前を集めます */
     fn gatherNames(): Result<Bool, SourceError> {
         if this.collected { return Success(true) }
+        var at = 0
         for module in this.imports {
-            this.importNames(this.types, module.ownTypes)?
-            this.importNames(this.functions, module.ownFunctions)?
+            at += 2
+            val apart = this.tokens[at].reads("as")
+            if apart {
+                val space = this.tokens[at + 1]
+                if space.kind != TokenKind.Name || keywords.contains(space.text) { return fail(space, "Expected a name") }
+                if this.spaces.any((each) => each.name == space.text) { return fail(space, "Duplicate name of an import: " + space.text) }
+                this.spaces = this.spaces.append(Space(space.text, module))
+                at += 2
+            }
+            if this.tokens[at].reads(";") { at += 1 }
+            if apart { continue }
+            this.importNames(this.types, module.ownTypes, module.secrets)?
+            this.importNames(this.functions, module.ownFunctions, module.secrets)?
         }
-        this.importNames(this.types, this.ownTypes)?
-        this.importNames(this.functions, this.ownFunctions)?
+        this.importNames(this.types, this.ownTypes, noNames())?
+        this.importNames(this.functions, this.ownFunctions, noNames())?
         this.collected = true
         return Success(true)
     }
@@ -368,9 +415,46 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     fn aliasing(name: String): Parser? {
         if this.aliases.has(name) { return this }
         if this.types.has(name) { return null }
-        for module in this.imports { if module.aliases.has(name) { return module } }
+        for module in this.imports {
+            if module.aliases.has(name) && !module.secrets.has(name) && !this.apart(module) { return module }
+        }
         return null
     }
+
+    /** `import … as` で読み込んだファイルか */
+    fn apart(module: Parser): Bool = this.spaces.any((each) => each.home == module)
+
+    /** 点の前の name が表すファイル。そうなら、点の後ろまで進みます */
+    fn space(name: Token): Parser? {
+        if name.kind != TokenKind.Name || !this.at(".") { return null }
+        val found = this.spaces.find((each) => each.name == name.text)
+        if found == null { return null }
+        this.advance()
+        return found.home
+    }
+
+    /** import したファイルの val */
+    fn importedValue(name: Token): Result<Node?, SourceError> {
+        var result: Node? = null
+        for module in this.imports {
+            val value = if this.apart(module) || module.secrets.has(name.text) then null else module.ownValues.find(name.text)
+            if value == null { continue }
+            if result != null {
+                return fail(name, "'" + name.text + "' is in more than one imported file; import one of them with as")
+            }
+            result = value
+        }
+        return Success(result)
+    }
+
+    /** どこにもない名前か、import したファイルが `private` にしている名前 */
+    fn unknown(name: Token, message: String): SourceError {
+        for module in this.imports { if module.secrets.has(name.text) { return this.secret(name, module) } }
+        return SourceError(name.line, name.column, message)
+    }
+
+    fn secret(name: Token, home: Parser): SourceError =
+        SourceError(name.line, name.column, "'" + name.text + "' is private in " + (home.file.value ?: ""))
 
     /** 別名が表す型。後ろの型引数を当てはめます */
     fn expanded(token: Token, home: Parser): Result<Node, SourceError> {
@@ -378,7 +462,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.typeArguments(given)?
         val arguments = given.children(Role.TypeArguments)
         this.enter()?
-        home.gatherNames()?
+        if home != this { home.gatherNames()? }
         val outer = home.position
         val outerNesting = home.nesting
         val outerTypes = home.typeScopes
@@ -422,6 +506,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             if imported >= this.imports.length { return fail(keyword, "import is only available when running a file") }
             this.file.add(Role.Statements, node(Kind.ImportDeclaration, keyword).to(this.imports[imported].file))
             imported += 1
+            if this.at("as") { this.position += 2 }
             this.endStatement()?
         }
         val prelude = this.prelude
@@ -446,8 +531,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         return false
     }
 
-    fn importNames(names: Names, added: Names): Result<Bool, SourceError> {
+    fn importNames(names: Names, added: Names, secrets: Names): Result<Bool, SourceError> {
         for i in 0 ..< added.keys.length {
+            if secrets.has(added.keys[i]) { continue }
             val previous = names.put(added.keys[i], added.nodes[i])
             if previous != null && previous != added.nodes[i] {
                 return Failure(SourceError(0, 0, "Duplicate declaration name among File and imports: " + added.keys[i]))
@@ -457,6 +543,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     }
 
     fn topStatement(): Result<Node?, SourceError> {
+        if this.at("private") && this.next(1).reads("typealias") { this.advance() }
         if this.at("typealias") && this.next(1).kind == TokenKind.Name {
             this.alias()?
             return Success(null)
@@ -475,6 +562,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.inFunction = false
         this.plain = null
         this.ready = null
+        this.label = ""
+        this.labels = []
         this.head = -1
         this.more = []
         this.defaults = []
@@ -511,6 +600,24 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         if declarationWords.contains(word) && (word != "fun" || this.next(1).reads("interface")) {
             if !topLevel { return fail(token, "Functions and types can only be declared at the top level") }
             return this.declaration()
+        }
+        if word == "tailrec" && this.next(1).reads("fn") {
+            if !topLevel { return fail(token, "Functions and types can only be declared at the top level") }
+            this.advance()
+            val function = this.declaration()?
+            tailLoop(function, token)?
+            return Success(function)
+        }
+        if word == "private" && this.next(1).kind == TokenKind.Name {
+            if !topLevel { return fail(token, "private is for the declarations of a file and the members of a type") }
+            this.advance()
+            return this.statement(true)
+        }
+        if word != "" && this.next(1).reads(":") && ["for", "while", "do"].contains(this.next(2).text) && !keywords.contains(word) {
+            this.advance()
+            this.advance()
+            this.label = word
+            return this.statement(false)
         }
         if token.reads("{") { return this.block() }
         this.enter()?
@@ -614,7 +721,14 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         val token = this.advance()
         if token.text != "return" {
             if this.loops == 0 { return fail(token, token.text + " is only allowed inside a loop") }
-            return Success(node(token.text == "break" ? Kind.BreakStatement : Kind.ContinueStatement, token))
+            val jump = node(token.text == "break" ? Kind.BreakStatement : Kind.ContinueStatement, token)
+            val target = this.peek()
+            if target.kind != TokenKind.Name || target.newline || keywords.contains(target.text) { return Success(jump) }
+            this.advance()
+            // いちばん内側のほかに、いくつのループを抜けるか
+            while jump.rank < this.loops && this.labels[this.labels.length - 1 - jump.rank] != target.text { jump.rank += 1 }
+            if jump.rank == this.loops { return fail(target, "No loop around has the label " + target.text) }
+            return Success(jump)
         }
         if !this.inFunction { return fail(token, "return is only allowed inside a function") }
         val after = this.peek()
@@ -770,7 +884,10 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             return Success(whole)
         }
         val name = this.name()?
-        val declaration = node(kind, name).named(name.text)
+        val stub = this.ownValues.find(name.text)
+        // ほかのファイルが、もう参照しているかもしれません
+        val declaration = if this.scopes.length == 1 && stub != null && stub.line == name.line && stub.column == name.column then stub
+            else node(kind, name).named(name.text)
         if this.accept(":") { declaration.add(Role.TypeAnnotation, this.type()?) }
         this.expect("=")?
         // 初期値を先に読むので、宣言は自分自身を参照できません
@@ -1033,18 +1150,30 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     }
 
     fn whileStatement(): Result<Node, SourceError> {
+        val label = this.takeLabel()
         val statement = node(Kind.WhileStatement, this.advance()).add(Role.Condition, this.beforeBlock()?)
+        return Success(statement.add(Role.Body, this.repeated(label)?))
+    }
+
+    fn takeLabel(): String {
+        val label = this.label
+        this.label = ""
+        return label
+    }
+
+    fn repeated(label: String): Result<Node, SourceError> {
         this.loops += 1
-        statement.add(Role.Body, this.block()?)
+        this.labels = this.labels.append(label)
+        val body = this.block()?
+        this.labels = this.labels[0 ..< this.labels.length - 1]
         this.loops -= 1
-        return Success(statement)
+        return Success(body)
     }
 
     fn doStatement(): Result<Node, SourceError> {
+        val label = this.takeLabel()
         val statement = node(Kind.DoWhileStatement, this.advance())
-        this.loops += 1
-        statement.add(Role.Body, this.block()?)
-        this.loops -= 1
+        statement.add(Role.Body, this.repeated(label)?)
         if !this.at("while") { return fail(this.peek(), "Expected 'while' after a do block") }
         this.advance()
         return Success(statement.add(Role.Condition, this.expression()?))
@@ -1053,6 +1182,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     /** `for x in xs`、何回目かも受け取る `for i, x in xs`、`for i in a ..< b step s` */
     fn forStatement(): Result<Node, SourceError> {
         val keyword = this.advance()
+        val label = this.takeLabel()
         // `for (x in xs)` とも書けます
         val enclosed = this.at("(") && this.next(2).reads("in")
         val outerHead = this.head
@@ -1089,11 +1219,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         if index != null { this.declare(first, index)? }
         var parts: Array<Node> = []
         if names != null { parts = this.parts(variable, names)? } else { this.declare(name, variable)? }
-        this.loops += 1
-        val body = this.block()?
+        val body = this.repeated(label)?
         statement.add(Role.Body, if parts.length == 0 then body else nodeAt(Kind.Block, body.line, body.column)
             .addAll(Role.Statements, parts).addAll(Role.Statements, body.children(Role.Statements)))
-        this.loops -= 1
         this.closeScope()
         return Success(statement)
     }
@@ -1352,6 +1480,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         if !this.at(")") {
             do {
                 var kind = Kind.RecordField
+                val secret = this.at("private") && this.next(1).kind == TokenKind.Name
+                if secret { this.advance() }
                 if this.at("var") {
                     if !allowMutable { return fail(this.peek(), "Record fields cannot be var") }
                     this.advance()
@@ -1362,6 +1492,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 val name = this.name()?
                 this.expect(":")?
                 val field = node(kind, name).named(name.text).add(Role.TypeAnnotation, this.type()?)
+                field.hidden = secret
                 if this.accept("=") { this.defaultOf(field, nameOf(declaration), declaration.children(Role.TypeParameters))? }
                 declaration.add(Role.Fields, field)
             } while this.accept(",")
@@ -1371,11 +1502,12 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     }
 
     /** クラスの中の `var count = 0`。構築するときに値を渡せないフィールドです */
-    fn bodyField(declaration: Node): Result<Bool, SourceError> {
+    fn bodyField(declaration: Node, secret: Bool): Result<Bool, SourceError> {
         val kind = if this.advance().text == "var" then Kind.MutableField else Kind.RecordField
         val name = this.name()?
         val field = node(kind, name).named(name.text)
         field.safe = true
+        field.hidden = secret
         var type: Node? = null
         if this.accept(":") { type = this.type()? }
         this.expect("=")?
@@ -1409,18 +1541,23 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         while !this.accept("}") {
             var overrides = false
             var isAbstract = false
-            while this.at("override") || this.at("abstract") {
-                if this.advance().text == "override" { overrides = true } else { isAbstract = true }
+            var secret = false
+            while this.at("override") || this.at("abstract") || this.at("private") {
+                val word = this.advance().text
+                if word == "override" { overrides = true }
+                else if word == "private" { secret = true }
+                else { isAbstract = true }
             }
             if (declaration.kind == Kind.ClassDeclaration || declaration.kind == Kind.AbstractClassDeclaration) &&
                 !overrides && !isAbstract && (this.at("val") || this.at("var")) {
-                this.bodyField(declaration)?
+                this.bodyField(declaration, secret)?
                 continue
             }
             this.expectWord("fn")?
             val name = this.name()?
             val method = node(Kind.MethodDeclaration, name).named(name.text)
             method.overrides = overrides
+            method.hidden = secret
             this.typeParameters(method)?
             this.openScope()
             this.parameters(method, Role.Params, nameOf(declaration) + "." + name.text,
@@ -1496,6 +1633,15 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
 
     fn namedType(token: Token): Result<Node, SourceError> {
         if token.kind != TokenKind.Name { return fail(token, "Expected a type") }
+        val space = this.space(token)
+        if space != null {
+            val name = this.advance()
+            if space.secrets.has(name.text) { return Failure(this.secret(name, space)) }
+            if space.aliases.has(name.text) { return this.expanded(name, space) }
+            val declaration = space.ownTypes.find(name.text)
+            if declaration == null { return fail(name, "'" + token.text + "' has no type " + name.text) }
+            return this.declaredType(declaration, name)
+        }
         val builtIn = builtInTypes.indexOf(token.text)
         if builtIn >= 0 { return Success(node(builtInKinds[builtIn], token)) }
         if token.text == "Array" {
@@ -1518,7 +1664,11 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         val home = this.aliasing(token.text)
         if home != null { return this.expanded(token, home) }
         val declaration = this.types.find(token.text)
-        if declaration == null { return fail(token, "Expected a type, but '" + token.text + "' is not one") }
+        if declaration == null { return Failure(this.unknown(token, "Expected a type, but '" + token.text + "' is not one")) }
+        return this.declaredType(declaration, token)
+    }
+
+    fn declaredType(declaration: Node, token: Token): Result<Node, SourceError> {
         val type = node(this.typeKind(declaration), token).to(declaration)
         this.typeArguments(type)?
         return Success(type)
@@ -1947,7 +2097,29 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         if this.hasField(token.text) && !(this.at("(") && this.functions.has(token.text)) { return this.memberNamed(this.thisExpression(token)?, token, false) }
         if this.types.has(token.text) || this.aliasing(token.text) != null { return this.typeValue(token) }
         val function = this.functions.find(token.text)
-        if function != null {
+        if function != null { return this.callNamed(token, function) }
+        val space = this.space(token)
+        if space != null {
+            val name = this.name()?
+            if space.secrets.has(name.text) { return Failure(this.secret(name, space)) }
+            if space.ownTypes.has(name.text) || space.aliases.has(name.text) {
+                this.position -= 2
+                return this.typeValue(token)
+            }
+            val value = space.ownValues.find(name.text)
+            if value != null { return Success(node(Kind.VariableReference, name).to(value)) }
+            val called = space.ownFunctions.find(name.text)
+            if called == null { return fail(name, "'" + token.text + "' has no " + name.text) }
+            return this.callNamed(name, called)
+        }
+        val value = this.importedValue(token)?
+        if value != null { return Success(node(Kind.VariableReference, token).to(value)) }
+        // 型や拡張関数の中では、`this` のメンバーのほかにありません
+        if this.owner != null || this.receiver != null { return this.memberNamed(this.thisExpression(token)?, token, false) }
+        return Failure(this.unknown(token, (this.at("(") ? "Unknown function: " : "Unknown variable: ") + token.text))
+    }
+
+    fn callNamed(token: Token, function: Node): Result<Node, SourceError> {
             val call = node(Kind.FunctionCall, token).to(function)
             if this.at("<") {
                 this.typeArguments(call)?
@@ -1958,10 +2130,6 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             if !lambda { this.arguments(call, true)? }
             if this.lambdaFollows() { call.add(Role.Arguments, this.trailingLambda()?) }
             return Success(call)
-        }
-        // 型や拡張関数の中では、`this` のメンバーのほかにありません
-        if this.owner != null || this.receiver != null { return this.memberNamed(this.thisExpression(token)?, token, false) }
-        return fail(token, (this.at("(") ? "Unknown function: " : "Unknown variable: ") + token.text)
     }
 
     /** 型の名前で始まる値。生成、列挙子、関数型インターフェースのラムダ */
@@ -2379,6 +2547,7 @@ class Modules(var paths: Array<String>, var parsers: Array<Parser>) {
             val imported = this.open(resolved(path, tokens[at + 1].text), null)?
             parser.imports = parser.imports.append(imported)
             at += 2
+            if tokens[at].reads("as") { at += 2 }
             if tokens[at].reads(";") { at += 1 }
         }
         return Success(parser)

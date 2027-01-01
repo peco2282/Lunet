@@ -305,7 +305,8 @@ public final class VmCompiler {
             Node declaration = node.target(), home = parents.get(declaration);
             boolean crossed = false;
             for (Node at = parents.get(node), below = node; at != null && at != home; below = at, at = parents.get(at)) {
-                if (declaresFunction(at)) {
+                // the constants of an imported file are computed in a function of their own
+                if (declaresFunction(at) || "File".equals(at.kind())) {
                     if (home != null && "File".equals(home.kind())) shared.add(declaration);
                     break;
                 }
@@ -1197,11 +1198,12 @@ public final class VmCompiler {
                     mark(fine);
                 }
                 case "BreakStatement", "ContinueStatement" -> {
-                    if (loops.isEmpty()) {
+                    int out = Interpreter.out(node);
+                    if (loops.size() <= out) {
                         emit(Op.FAIL, string(exit == FORBIDDEN ? "Control flow cannot escape defer" : "Loop control outside loop"));
                         break;
                     }
-                    Loop loop = loops.get(loops.size() - 1);
+                    Loop loop = loops.get(loops.size() - 1 - out);
                     unwind(loop.deferred);
                     jumpTo("BreakStatement".equals(node.kind()) ? loop.end : loop.next);
                     unwound(loop.deferred);

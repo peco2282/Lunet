@@ -1,0 +1,48 @@
+// import … as、import した val、private
+import "module-shapes.ln" as s
+import "module-base.ln"
+fn twice(x: Int) = x
+print(s.twice(1))
+print(twice(1))
+print(s.unit + base)
+print(s.Pair2(1, 2).sum())
+val ps: s.Pairs = [s.Pair2(3, 4)]
+print(ps[0].sum())
+print(s.Color.Red)
+print(s.names.map { it + "!" })
+print(3.doubled())
+print(clash())
+fn usesBase(): Int = base + s.names.length
+print(usesBase())
+class Account(private var money: Int) {
+  private val limit = 100
+  private fn check(x: Int) = x <= limit
+  fn add(x: Int): Bool { if check(x) { money += x; return true }
+    return false }
+  fn same(o: Account) = money == o.money
+  fn show() = $"$money"
+}
+val acc = Account(5)
+print(acc.add(10))
+print(acc.add(1000))
+print(acc.show())
+print(acc.same(Account(15)))
+class Tree(private val left: Tree?, private val size: Int) {
+  fn total(): Int = size + (left?.total() ?: 0)
+}
+print(Tree(Tree(null, 2), 3).total())
+//> 252
+//> 1
+//> 63
+//> 3
+//> 7
+//> Color.Red
+//> [a!, b!]
+//> 6
+//> base
+//> 23
+//> true
+//> false
+//> 15
+//> true
+//> 5

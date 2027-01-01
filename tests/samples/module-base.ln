@@ -1,0 +1,3 @@
+// module-shapes.ln も使う、値だけのファイル
+val base = 21
+fn clash() = "base"

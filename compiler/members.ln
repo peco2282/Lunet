@@ -97,6 +97,7 @@ fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<N
         val declaration = need(owner, null)?
         val field = fieldOf(declaration, name)?
         if field != null {
+            reachable(node, field)?
             unnamed(node)?
             if node.called { return fieldCall(checker, node, receiver, field, scope) }
             node.kind = node.safe ? Kind.SafeFieldAccess : Kind.RecordFieldAccess
@@ -105,12 +106,25 @@ fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<N
         }
         val method = checker.method(declaration, name)?
         if method != null {
+            reachable(node, method)?
             if !node.called { return wrong(node, "Call '" + name + "' with (), or refer to it with ::") }
             return methodCall(checker, node, owner, method, expected, scope)
         }
     }
     if node.safe { return ifPresent(checker, node, receiver, type, scope) }
     return outside(checker, node, receiver, base, expected, scope)
+}
+
+/** `private` なメンバーは、宣言した型の中だけで使えます */
+fn reachable(node: Node, member: Node): Result<Bool, SourceError> {
+    val owner = member.parent
+    if !member.hidden || owner == null { return Success(true) }
+    var at: Node? = node
+    while at != null {
+        if at == owner { return Success(true) }
+        at = at.parent
+    }
+    return wrong(node, "'" + nameOf(member) + "' is private in " + nameOf(owner))
 }
 
 /** 型の中で宣言していないメンバー。拡張関数か、組み込みの操作 */
