@@ -256,15 +256,17 @@ public final class CheckerRuntimeTest {
         finish.setAccessible(true);
         file.setAccessible(true);
         Map<Path, SourceParser> modules = new LinkedHashMap<>();
+        List<SourceParser> all;
         try {
             Object entry = open.invoke(null, path.toAbsolutePath().normalize(), modules);
-            finish.invoke(null, entry, List.copyOf(modules.values()));
+            all = ParserRuntimeTest.withPrelude(modules);
+            finish.invoke(null, entry, all);
         } catch (InvocationTargetException failure) {
             if (!(failure.getCause() instanceof RuntimeError error)) throw failure;
             return "error " + error.getMessage();
         }
         List<String> lines = new ArrayList<>();
-        for (SourceParser module : modules.values()) ParserRuntimeTest.show((Node) file.get(module), "", "", lines);
+        for (SourceParser module : all) ParserRuntimeTest.show((Node) file.get(module), "", "", lines);
         return String.join("\n", lines);
     }
 }

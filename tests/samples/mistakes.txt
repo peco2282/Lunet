@@ -1870,3 +1870,28 @@ print(p((x, y) => x))
 ---
 class A() { }
 print(A().let((x) => x))
+---
+print(3 ?: 4)
+---
+val a: Int? = 1
+val b: String? = "a"
+print(a ?: b)
+---
+print([].first())
+---
+print([1].first(2))
+---
+val p: Pair<Int, Int> = Pair(1, "a")
+---
+print("a".zip([1]))
+---
+[1, 2]
+print(1)
+---
+[1].map((x) => x)
+---
+"a"
+---
+-1
+---
+(1)

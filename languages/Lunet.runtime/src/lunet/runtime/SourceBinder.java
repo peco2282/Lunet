@@ -842,7 +842,14 @@ final class SourceBinder {
             case "ElvisExpression" -> {
                 Node left = expression(node.node("left"), null, env);
                 Node base = left == null ? expected : strip(left);
+                if (left != null && !Set.of("NullableType", "TypeParameterType").contains(left.kind())) {
+                    throw error(node, "The value before ?: is never null");
+                }
                 Node right = expression(node.node("right"), base, env);
+                if (left != null && right != null && right.kind().equals("NullableType")) {
+                    require(node.node("right"), nullable(base), right, "Right side of ?:");
+                    return firstPresent(node, nullable(base));
+                }
                 require(node.node("right"), base, right, "Right side of ?:");
                 return base != null ? base : right;
             }
@@ -1409,7 +1416,7 @@ final class SourceBinder {
     private Map<Node, Node> inferred(SourceNode node, SourceNode holder, List<Node> parameters, List<Node> declared, SourceNode[] values,
             boolean[] done, Node pattern, Node expected, Map<Node, Node> receiver, Environment env, Supplier<Map<Node, Node>> rule) {
         boolean waiting = false;
-        if (done != null) for (int i = 0; i < done.length; i++) waiting |= !done[i] && waits(values[i]);
+        if (done != null) for (int i = 0; i < done.length; i++) waiting |= !done[i] && (waits(values[i]) || openLambda(values[i]));
         RuntimeError problem = null;
         if (!waiting) {
             try {
@@ -1426,7 +1433,8 @@ final class SourceBinder {
         Map<Node, Node> found;
         for (;;) {
             List<Node> known = new ArrayList<>();
-            for (int i = 0; i < values.length; i++) known.add(done[i] ? values[i] : null);
+            // a lambda whose type is not known in a generic function tells nothing
+            for (int i = 0; i < values.length; i++) known.add(done[i] && values[i] != null && (!openLambda(values[i]) || values[i].type != null) ? values[i] : null);
             try {
                 found = TypeInference.known(parameters, formals, known, pattern, expected, receiver, env, parents);
             } catch (RuntimeError failure) {
@@ -1450,6 +1458,14 @@ final class SourceBinder {
             complete(values[i], null, env);
         }
         if (found.size() < parameters.size()) {
+            // inside a generic function the input of a lambda may have a type parameter as its type
+            if (waiting) {
+                try {
+                    return rule.get();
+                } catch (RuntimeError failure) {
+                    problem = failure;
+                }
+            }
             if (generic) return null;
             throw error(node, problem != null ? problem.getMessage() : "Cannot infer type argument; provide explicit type arguments");
         }
@@ -2091,6 +2107,29 @@ final class SourceBinder {
         for (Node argument : arguments) node.add("arguments", argument);
         complete.add(receiver);
         return call(node, expected, env);
+    }
+
+    /** `a ?: b` where `b` may be null as well becomes `a != null ? a : b`, reading `a` once. */
+    private Node firstPresent(SourceNode node, Node type) {
+        SourceNode left = node.node("left"), right = node.node("right");
+        SourceNode variable = made("VariableDeclaration", left).with("name", "?");
+        place(variable, "value", left);
+        place(variable, "typeAnnotation", SourceNode.copy(type));
+        SourceNode checked = made("VariableReference", left).to(variable), present = made("VariableReference", left).to(variable);
+        checked.type = type;
+        present.type = strip(type);
+        SourceNode check = made("NullCheckExpression", node).with("operator", "!="), choice = made("ConditionalExpression", node);
+        check.type = scalar("BoolType");
+        place(check, "operand", checked);
+        node.kind = "LetExpression";
+        node.children.clear();
+        place(node, "variable", variable);
+        place(node, "expression", choice);
+        place(choice, "condition", check);
+        place(choice, "trueValue", present);
+        place(choice, "falseValue", right);
+        choice.type = type;
+        return type;
     }
 
     /** `value?.length` on a built-in type becomes `value != null ? value.length : null`, reading the value once. */

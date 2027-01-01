@@ -16,7 +16,7 @@ print(f(1))
 //! mistakes-2.ln:2:7: Unknown function: f
 //---
 match 1 { 1 => 5, else => 6 }
-//! mistakes-2.ln:1:16: Expected a statement
+//! mistakes-2.ln:1:16: Expected a statement (a value on its own is not one; use print or val)
 //---
 val a = match 1 { 1 => 2, else => 3, else => 4 }
 //! mistakes-2.ln:1:38: Duplicate else
@@ -206,4 +206,40 @@ print(p((x, y) => x))
 //---
 class A() { }
 print(A().let((x) => x))
-//! mistakes-2.ln:2:11: A has no member 'let'
+//> <A instance>
+//---
+print(3 ?: 4)
+//! mistakes-2.ln:1:9: The value before ?: is never null
+//---
+val a: Int? = 1
+val b: String? = "a"
+print(a ?: b)
+//! mistakes-2.ln:3:12: Right side of ?: must be Int?, not String?
+//---
+print([].first())
+//! mistakes-2.ln:1:10: Cannot infer type argument; provide explicit type arguments
+//---
+print([1].first(2))
+//! mistakes-2.ln:1:11: Wrong argument count for 'first': expected 0, got 1
+//---
+val p: Pair<Int, Int> = Pair(1, "a")
+//! mistakes-2.ln:1:25: Value of 'p' must be Pair<Int, Int>, not Pair<Int, String>
+//---
+print("a".zip([1]))
+//! mistakes-2.ln:1:11: String has no member 'zip'
+//---
+[1, 2]
+print(1)
+//! mistakes-2.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+[1].map((x) => x)
+//! mistakes-2.ln:1:5: The result is not used; assign or print it
+//---
+"a"
+//! mistakes-2.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+-1
+//! mistakes-2.ln:1:1: Expected a statement
+//---
+(1)
+//! mistakes-2.ln:1:1: Expected a statement (a value on its own is not one; use print or val)

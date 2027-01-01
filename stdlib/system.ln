@@ -14,7 +14,7 @@ native fn capture(commands: Array<Array<String>>, inputs: Array<String>, togethe
  * seconds 秒で終わらなければ止めて、code を -2 にします。0 なら待ち続けます。始められなければ code は -1 です
  */
 fn outputs(commands: Array<Array<String>>, inputs: Array<String> = [], together: Int = 0, seconds: Int = 0): Array<Output> =
-    capture(commands, inputs, together, seconds).map((each) => Output(each[0].toInt() ?: -1, each[1], each[2]))
+    capture(commands, inputs, together, seconds).map((each) => Output(each[0].toInt(), each[1], each[2]))
 
 /** プログラムを1つ実行して、出力を受け取ります */
 fn output(command: Array<String>, input: String = ""): Output = outputs([command], [input])[0]

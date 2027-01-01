@@ -320,6 +320,8 @@ public final class Interpreter {
             List<Node> visible = new ArrayList<>(module.getValue());
             visible.add(module.getKey());
             for (Node source : visible) {
+                // a file may declare a name of the prelude itself
+                if ("prelude.ln".equals(source.property("source"))) continue;
                 for (Node declaration : source.children("statements")) {
                     if (declaringModules.get(declaration) != source) continue;
                     String kind = functions.contains(declaration) ? "fn " : "type ";

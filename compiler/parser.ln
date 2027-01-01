@@ -2,6 +2,7 @@
 import "lexer.ln"
 import "node.ln"
 import "types.ln"
+import "prelude.ln"
 import "numbers.ln"
 import "../stdlib/files.ln"
 import "../stdlib/text.ln"
@@ -189,7 +190,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         // フィールドやメソッドの引数を省いたときの値を作る関数。ファイルの直下に加えます
         var defaults: Array<Node>,
         // `fn Int.twice()` の中で `this` が表すもの
-        var receiver: Node?) {
+        var receiver: Node?,
+        // このファイルが名前を使っていれば、どのファイルでも使えるプレリュード
+        var prelude: Parser? = null) {
 
     // ---- ファイル ----
 
@@ -330,7 +333,26 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             imported += 1
             this.endStatement()?
         }
+        val prelude = this.prelude
+        if prelude != null {
+            for i, name in prelude.ownTypes.keys { if !this.types.has(name) { this.types.put(name, prelude.ownTypes.nodes[i]) } }
+            this.file.add(Role.Statements, nodeAt(Kind.ImportDeclaration, 0, 0).to(prelude.file))
+        }
         return Success(true)
+    }
+
+    /** プレリュードの名前を、型としてか、点の後ろで使っているか */
+    fn uses(prelude: Parser, members: Array<String>): Bool {
+        for i, token in this.tokens {
+            if token.kind != TokenKind.Name { continue }
+            if prelude.ownTypes.has(token.text) && !this.ownTypes.has(token.text) { return true }
+            if i == 0 || i + 1 == this.tokens.length { continue }
+            val before = this.tokens[i - 1]
+            val after = this.tokens[i + 1]
+            if (before.reads(".") || before.reads("?.")) && (after.reads("(") || after.reads("<")) &&
+                members.contains(token.text) { return true }
+        }
+        return false
     }
 
     fn importNames(names: Names, added: Names): Result<Bool, SourceError> {
@@ -525,10 +547,12 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     /** 代入か呼び出し。値だけの式は文にできません */
     fn expressionStatement(): Result<Node, SourceError> {
         val start = this.peek()
-        if this.plain != null && (start.kind != TokenKind.Name || start.text == "async" || start.text == "await") {
+        if this.plain != null && (start.reads("-") || start.reads("!") || start.reads("async") || start.reads("await")) {
             return Success(this.plainValue(start, this.expression()?))
         }
-        if start.kind != TokenKind.Name { return fail(start, "Expected a statement") }
+        // `[1, 2].forEach(f)`
+        val opens = if start.kind == TokenKind.Symbol then start.text == "[" || start.text == "(" else start.kind != TokenKind.End
+        if !opens { return fail(start, "Expected a statement") }
         val target = this.postfix(true)?
         val operator = this.peek()
         if operator.kind != TokenKind.Symbol || !assignments.contains(operator.text) {
@@ -2073,6 +2097,18 @@ fn expressionEnd(raw: Array<Int>, from: Int): Int {
 
 class Modules(var paths: Array<String>, var parsers: Array<Parser>) {
 
+    /** プレリュードの名前を使うファイルがあれば、それを読み込みます */
+    fn addPrelude(): Result<Bool, String> {
+        val tokens = tokenize(preludeText()).mapError((error) => errorText("prelude.ln", error))?
+        val prelude = newParser("prelude.ln", tokens)
+        prelude.scan().mapError((error) => errorText("prelude.ln", error))?
+        val members = prelude.ownFunctions.keys.map((name) => name.split(".")[1])
+        val users = this.parsers.filter((parser) => parser.uses(prelude, members))
+        for user in users { user.prelude = prelude }
+        if users.length > 0 { this.parsers = this.parsers.append(prelude) }
+        return Success(true)
+    }
+
     /** ファイルと、その import 先を読みます。構文解析は、すべてのファイルの宣言が分かってからです */
     fn open(path: String, text: String?): Result<Parser, String> {
         val existing = this.paths.indexOf(path)
@@ -2100,6 +2136,7 @@ class Modules(var paths: Array<String>, var parsers: Array<Parser>) {
 fn parseProgram(path: String, text: String? = null): Result<Array<Node>, String> {
     val modules = Modules([], [])
     modules.open(resolved("", path), text)?
+    modules.addPrelude()?
     var errors: Array<String> = []
     for parser in modules.parsers {
         for error in parser.parseFile() { errors = errors.append(errorText(parser.file.value ?: "", error)) }

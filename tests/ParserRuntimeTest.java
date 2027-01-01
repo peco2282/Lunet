@@ -273,6 +273,13 @@ public final class ParserRuntimeTest {
         if (!missing.isEmpty()) throw new AssertionError("No tree has these nodes: " + missing);
     }
 
+    @SuppressWarnings("unchecked")
+    static List<SourceParser> withPrelude(Map<Path, SourceParser> modules) throws Exception {
+        Method method = SourceParser.class.getDeclaredMethod("withPrelude", List.class);
+        method.setAccessible(true);
+        return (List<SourceParser>) method.invoke(null, List.copyOf(modules.values()));
+    }
+
     interface Part { void run(int from, int to) throws Exception; }
 
     /** A few parts at the same time; half of the processors are left alone. */
@@ -323,10 +330,11 @@ public final class ParserRuntimeTest {
             return "error " + error.getMessage();
         }
         List<String> errors = new ArrayList<>();
-        for (SourceParser module : modules.values()) parse.invoke(module, errors);
+        List<SourceParser> all = withPrelude(modules);
+        for (SourceParser module : all) parse.invoke(module, errors);
         if (!errors.isEmpty()) return "error " + String.join("\n", errors.subList(0, Math.min(errors.size(), 20)));
         List<String> lines = new ArrayList<>();
-        for (SourceParser module : modules.values()) show((Node) file.get(module), "", "", lines);
+        for (SourceParser module : all) show((Node) file.get(module), "", "", lines);
         return String.join("\n", lines);
     }
 

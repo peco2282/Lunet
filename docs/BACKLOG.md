@@ -98,8 +98,8 @@
 - [x] nullや`Result`を開くだけの`match`を短く書く（`if val x = …`）
 - [x] `if c then Success(1) else Failure("x")`の型を、期待する型がなくても決める
 - [x] 式の`match`のケースの`{ … }`で`yield`する
-- [ ] `a ?: b`の`b`が`T?`のときも使えるようにする（今は`T`だけ）
-- [ ] 配列の`flatMap`、数の`max`・`min`のメンバー
+- [x] `a ?: b`の`b`が`T?`のときも使えるようにする
+- [x] 配列の`flatMap`、数の`max`・`min`のメンバー（拡張関数とプレリュード）
 - [ ] importした側から`val`を直接使う（今は関数で包む）
 - [x] ファイル名の最後が`/`のときと、Windowsの`NUL`のような装置の名前で、`fileExists`の結果をJava版とCの実行ファイルでそろえる
 

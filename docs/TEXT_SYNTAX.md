@@ -358,6 +358,24 @@ val price = match item {
 - `x?`は`Result`の失敗をそのまま返します。`if c then f()? else 2`、`c ? f()? : 2`、`if f()? { … }`とも書けます。`f()?.name`と`f()?[0]`は、`f()`が失敗ならそれを返し、成功なら中身のメンバーや要素を読みます。条件式の`c ? [1] : [2]`は、`?`の前を空けます。
 - `collect as Array<Int> { yield 1 }`、`async 式`、`await t as Int`、`taskScope as Int { … yield v }`。
 
+- `a ?: b`は、`a`がnullなら`b`です。`b`もnullになれる値なら、全体も同じです（`x ?: y ?: 0`）。`a`がnullになれない値なら誤りです。
+
+### importなしで使えるメンバーと型
+
+次のものはLunetで書いた[プレリュード](../stdlib/prelude.ln)にあり、使ったファイルにだけ読み込まれます。同じ名前の型やメンバーを自分で宣言すると、そちらが優先されます。
+
+- どの値でも: `let(f)`（`f(値)`の結果）、`also(f)`（`f(値)`をして、値を返す）
+- 配列: `isEmpty() isNotEmpty() first() last() firstOrNull() lastOrNull() indexOfFirst(f) none(f) forEach(f) mapIndexed((i, x) => …) flatMap(f) zip(配列) takeWhile(f) dropWhile(f) partition(f) chunked(n) windowed(n) groupBy(f)`
+- `Int`と`Double`: `max(値) min(値) clamp(下限, 上限)`
+- 文字列: `isEmpty() isNotEmpty() take(n) drop(n) replace(前, 後) lines() padStart(幅, 文字列 = " ") padEnd(幅, 文字列 = " ")`
+- `Pair<A, B>(first, second)`: 2つの値の組。`zip`、`partition`、`groupBy`の結果に使います
+
+```
+for (name, score) in names.zip(scores) { print($"${name.padEnd(8)}${score}") }
+val (even, odd) = (1 .. 10).partition((x) => x % 2 == 0)
+for (key, words) in all.groupBy((w) => w.length()) { print(key) }
+```
+
 ### 組み込みのメンバー
 
 - 文字列: `trim() lowercase() uppercase() length() isBlank() startsWith(s) endsWith(s) contains(s) removePrefix(s) removeSuffix(s) repeat(n) split(s) chars()`。`indexOf(部分) reversed() toInt() toDouble()`は`.ln`だけで、読めない数はエラーです。`s[i]`は1文字、`s[a ..< b]`は部分文字列です（数え方は`length()`と同じ）

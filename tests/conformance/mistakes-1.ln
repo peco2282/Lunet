@@ -10,7 +10,7 @@ a ??= "x"
 //! mistakes-1.ln:2:7: Right side of ??= must be Int, not String
 //---
 1 + 1
-//! mistakes-1.ln:1:1: Expected a statement
+//! mistakes-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
 //---
 fn f(): Int { return "x" }
 //! mistakes-1.ln:1:22: Return value must be Int, not String
@@ -76,7 +76,17 @@ if true { d.b = 1 }
 fn g(x: C?) { x.b = 1 }
 fn h(x: C?) { if x != null { x.b = 1 } }
 1.b = 2
-//! mistakes-1.ln:19:1: Expected a statement
+//! mistakes-1.ln:4:1: Only a var field of a class can be assigned
+//! mistakes-1.ln:6:1: Cannot assign the immutable field 'a'
+//! mistakes-1.ln:7:7: Value of field 'b' must be Int, not String
+//! mistakes-1.ln:8:8: Right side of += must be Int, not String
+//! mistakes-1.ln:9:1: C has no field 'zz'
+//! mistakes-1.ln:10:1: ??= needs a nullable field
+//! mistakes-1.ln:11:9: Value of field 'c' must be Int, not String
+//! mistakes-1.ln:14:1: Left side of += must be Int, not Int?
+//! mistakes-1.ln:16:11: The object may be null
+//! mistakes-1.ln:17:15: The object may be null
+//! mistakes-1.ln:19:1: Only a var field of a class can be assigned
 //---
 for i in 1 { }
 for i: String in [1] { }
@@ -128,6 +138,7 @@ val b: String? = null
 print(b ?: null)
 val c = null ?: 1
 //! mistakes-1.ln:2:12: Right side of ?: must be Int, not String
+//! mistakes-1.ln:3:9: The value before ?: is never null
 //! mistakes-1.ln:5:12: Expected String, not null
 //! mistakes-1.ln:6:9: Write the type of this null: null as T?
 //---
@@ -269,8 +280,7 @@ print((2.0).isNaN())
 //! mistakes-1.ln:15:17: Argument of pow must be Double, not Int
 //! mistakes-1.ln:17:11: Int has no member 'pow'
 //! mistakes-1.ln:18:11: Int has no member 'pow'
-//! mistakes-1.ln:19:13: Double has no member 'min'
-//! mistakes-1.ln:20:11: Int has no member 'min'
+//! mistakes-1.ln:19:17: Argument 1 of 'min' must be Double, not Int
 //! mistakes-1.ln:22:13: Double has no member 'isNaN'
 //---
 val m = [[1, 2], [3, 4]]
@@ -825,7 +835,7 @@ print([].cumsum())
 print([].mean())
 //! mistakes-1.ln:1:14: Missing type argument
 //! mistakes-1.ln:2:17: Missing type argument
-//! mistakes-1.ln:4:10: Array<unknown> has no member 'first'
+//! mistakes-1.ln:4:10: Cannot infer type argument; provide explicit type arguments
 //! mistakes-1.ln:9:10: toDouble needs an array of Int or Double, not Array<unknown>
 //! mistakes-1.ln:10:10: cumsum needs a one-dimensional array of numbers, not Array<unknown>
 //! mistakes-1.ln:11:10: mean needs an array of Int or Double, not Array<unknown>
@@ -875,13 +885,13 @@ print(s.join("x"))
 //! mistakes-1.ln:17:9: String has no member 'toUpperCase'
 //! mistakes-1.ln:18:9: String has no member 'upper'
 //! mistakes-1.ln:20:17: Argument of indexOf must be String, not Int
-//! mistakes-1.ln:21:9: String has no member 'replace'
-//! mistakes-1.ln:22:9: String has no member 'replace'
+//! mistakes-1.ln:21:22: Argument 2 of 'replace' must be String, not Int
 //! mistakes-1.ln:23:20: Argument of startsWith must be String, not Int
 //! mistakes-1.ln:26:9: Wrong argument count for 'toInt': expected 0, got 1
 //! mistakes-1.ln:27:16: Argument of repeat must be Int, not String
 //! mistakes-1.ln:29:9: String has no member 'codeAt'
 //! mistakes-1.ln:30:9: String has no member 'codeAt'
+//! mistakes-1.ln:31:9: String has no member 'charAt'
 //---
 val r: Result<Int, String> = Success(1)
 print(r.map((x) => x + 1))
@@ -1200,6 +1210,7 @@ val j = () => e
 //! mistakes-1.ln:6:9: Cannot infer the type of ?; the operand needs a Result<T, E> type
 //! mistakes-1.ln:7:12: Array<unknown> has no member 'y'
 //! mistakes-1.ln:8:9: Cannot infer expression type; provide explicit type arguments: Member
+//! mistakes-1.ln:9:11: The value before ?: is never null
 //! mistakes-1.ln:10:9: Elvis requires nullable input
 //---
 val a: Int?? = null
@@ -1817,7 +1828,6 @@ print(([1] > 0).select(1, [[2]]))
 //! mistakes-1.ln:5:7: > needs an array of Int or Double, not Array<String>
 //! mistakes-1.ln:6:13: > needs an array of Int or Double, not Array<String>
 //! mistakes-1.ln:10:13: Right side of < must be Double, not Int
-//! mistakes-1.ln:12:14: Right side of ?: must be String, not String?
 //! mistakes-1.ln:13:14: Expected String, not null
 //! mistakes-1.ln:21:7: Left side of & must be Array<Bool>, not Array<Int>
 //! mistakes-1.ln:24:11: Wrong argument count for 'select': expected 1, got 2

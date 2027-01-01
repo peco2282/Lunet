@@ -240,6 +240,33 @@ fn isExtension(function: Node): Bool {
         (function.kind == Kind.FunctionDeclaration || function.kind == Kind.NativeFunctionDeclaration)
 }
 
+/** `a ?: b` の `b` もnullになれるときは、`a` を1度だけ読む `a != null ? a : b` に直します */
+fn firstPresent(node: Node, type: Node): Node {
+    val choice = nodeAt(Kind.ConditionalExpression, node.line, node.column)
+    for left in node.children(Role.Left) {
+        val variable = nodeAt(Kind.VariableDeclaration, left.line, left.column).named("?")
+        attach(variable, Role.Value, left)
+        attach(variable, Role.TypeAnnotation, copyType(type))
+        val checked = nodeAt(Kind.VariableReference, left.line, left.column).to(variable)
+        val present = nodeAt(Kind.VariableReference, left.line, left.column).to(variable)
+        checked.type = type
+        present.type = strip(type)
+        val check = nodeAt(Kind.NullCheckExpression, node.line, node.column)
+        check.operator = "!="
+        check.type = simple(Kind.BoolType)
+        attach(check, Role.Operand, checked)
+        attach(choice, Role.Condition, check)
+        attach(choice, Role.TrueValue, present)
+        for right in node.children(Role.Right) { attach(choice, Role.FalseValue, right) }
+        node.kind = Kind.LetExpression
+        node.groups = []
+        attach(node, Role.Variable, variable)
+        attach(node, Role.Expression, choice)
+    }
+    choice.type = type
+    return type
+}
+
 fn unnamed(node: Node): Result<Bool, SourceError> {
     for each in node.children(Role.Arguments) {
         if each.kind == Kind.NamedArgument { return wrong(each, "Named arguments work only when calling a function by name") }
@@ -1179,8 +1206,16 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if kind == Kind.ElvisExpression {
             val left = this.expression(need(node, Role.Left)?, null, scope)?
             val base = if left == null then expected else strip(left)
+            if left != null && left.kind != Kind.NullableType && left.kind != Kind.TypeParameterType {
+                return wrong(node, "The value before ?: is never null")
+            }
             val second = need(node, Role.Right)?
             val right = this.expression(second, base, scope)?
+            if left != null && right != null && right.kind == Kind.NullableType {
+                val type = nullable(base)
+                require(second, type, right, "Right side of ?:")?
+                return Success(firstPresent(node, type ?: left))
+            }
             require(second, base, right, "Right side of ?:")?
             return Success(if base != null then base else right)
         }
@@ -1542,7 +1577,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         var waiting = false
         for i in 0 ..< done.length {
             val value = values[i]
-            if !done[i] && value != null && waits(value) { waiting = true }
+            if !done[i] && value != null && (waits(value) || openLambda(value)) { waiting = true }
         }
         var reason: String? = null
         if !waiting {
@@ -1560,7 +1595,10 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         var found = Unknowns(parameters, receiver, noBindings(), scope)
         while true {
             var known: Array<Node?> = []
-            for i in 0 ..< values.length { known = known.append(if done[i] then values[i] else null) }
+            // generic な関数の中では、ラムダの型が分からないこともあります
+            for i, value in values {
+                known = known.append(if done[i] && value != null && (!openLambda(value) || value.type != null) then value else null)
+            }
             match knownArguments(parameters, declared, known, pattern, expected, receiver, scope) {
                 Success(next) => found = next
                 Failure(error) => {
@@ -1593,6 +1631,13 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             done = done.updated(i, true)
         }
         if !found.complete() {
+            // generic な関数の中では、ラムダの入力の型が型引数のこともあります
+            if waiting {
+                match rule() {
+                    Success(bindings) => return Success(Inferred(bindings, done))
+                    Failure(error) => reason = error.message
+                }
+            }
             if this.generic { return Success(Inferred(null, done)) }
             return wrong(node, reason ?: "Cannot infer type argument; provide explicit type arguments")
         }

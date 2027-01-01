@@ -60,6 +60,8 @@ public final class SourceParser {
     private SourceNode owner;
     /** What `this` is in `fn Int.twice()`. */
     private SourceNode receiver;
+    /** The file whose names every file can use, if this one does. */
+    private SourceParser prelude;
     private int position;
     private int parentheses;
     private int nesting;
@@ -91,6 +93,36 @@ public final class SourceParser {
         SourceParser parser = new SourceParser(null, tokenize(source));
         parser.scan();
         return finish(parser, List.of(parser));
+    }
+
+    /** The files, and after them the prelude if one of them uses its names. */
+    private static List<SourceParser> withPrelude(List<SourceParser> modules) {
+        if (modules.stream().anyMatch(each -> each.prelude != null)) return modules;
+        SourceParser prelude = new SourceParser(null, tokenize(Prelude.SOURCE));
+        prelude.file.with("source", "prelude.ln");
+        prelude.scan();
+        boolean used = false;
+        for (SourceParser module : modules) {
+            if (!module.uses(prelude)) continue;
+            module.prelude = prelude;
+            used = true;
+        }
+        if (!used) return modules;
+        List<SourceParser> result = new ArrayList<>(modules);
+        result.add(prelude);
+        return result;
+    }
+
+    /** Whether a name of the prelude is there as a type or after a dot. */
+    private boolean uses(SourceParser prelude) {
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            Token token = tokens.get(i);
+            if (token.kind != Kind.NAME) continue;
+            if (prelude.ownTypes.containsKey(token.text) && !ownTypes.containsKey(token.text)) return true;
+            if (i == 0 || !tokens.get(i - 1).is(".") && !tokens.get(i - 1).is("?.") || !tokens.get(i + 1).is("(") && !tokens.get(i + 1).is("<")) continue;
+            for (String name : prelude.ownFunctions.keySet()) if (name.endsWith("." + token.text)) return true;
+        }
+        return false;
     }
 
     private static SourceParser open(Path path, Map<Path, SourceParser> modules) {
@@ -133,6 +165,7 @@ public final class SourceParser {
     }
 
     private static Node finish(SourceParser entry, List<SourceParser> modules) {
+        modules = withPrelude(modules);
         List<String> errors = new ArrayList<>();
         for (SourceParser module : modules) module.parseFile(errors);
         if (!errors.isEmpty()) {
@@ -244,6 +277,10 @@ public final class SourceParser {
             if (imported >= imports.size()) throw error(keyword, "import is only available when running a file");
             file.add("statements", new SourceNode("ImportDeclaration").at(keyword).to(imports.get(imported++).file));
             endStatement();
+        }
+        if (prelude != null) {
+            prelude.ownTypes.forEach(types::putIfAbsent);
+            file.add("statements", new SourceNode("ImportDeclaration").to(prelude.file));
         }
         Set<String> lost = new java.util.HashSet<>();
         while (peek().kind != Kind.END) {
@@ -617,8 +654,10 @@ public final class SourceParser {
     /** An assignment; a value on its own is not a statement. */
     private SourceNode expressionStatement() {
         Token start = peek();
-        if (plain != null && (start.kind != Kind.NAME || start.is("async") || start.is("await"))) return plainValue(start, expression());
-        if (start.kind != Kind.NAME) throw error(start, "Expected a statement");
+        if (plain != null && (start.is("-") || start.is("!") || start.is("async") || start.is("await"))) return plainValue(start, expression());
+        // `[1, 2].forEach(f)`
+        boolean opens = start.kind == Kind.SYMBOL ? start.is("[") || start.is("(") : start.kind != Kind.END;
+        if (!opens) throw error(start, "Expected a statement");
         SourceNode target = postfix(true);
         Token operator = peek();
         boolean assigns = operator.kind == Kind.SYMBOL

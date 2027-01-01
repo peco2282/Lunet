@@ -312,7 +312,7 @@ match E.A(1) { A(n) => print(n + true) }
 //---
 enum E { A }
 match E.A { A => 1 }
-//! language-1.ln:2:18: Expected a statement
+//! language-1.ln:2:18: Expected a statement (a value on its own is not one; use print or val)
 //---
 match 1 { A => print(1) }
 //! language-1.ln:1:1: match needs an enum or a Result, not Int
@@ -657,7 +657,7 @@ if true { print(1)
 //! language-1.ln:3:1: Missing '}'
 //---
 1 + 2
-//! language-1.ln:1:1: Expected a statement
+//! language-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
 //---
 val a: Text = 1
 //! language-1.ln:1:8: Expected a type, but 'Text' is not one
