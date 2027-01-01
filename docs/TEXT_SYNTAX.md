@@ -173,6 +173,25 @@ val counter = Counter(step = 2)
 counter.add(times = 3)
 ```
 
+## 拡張関数
+
+`fn 型.名前(…)`と書くと、その型の値に`.名前(…)`で呼べる関数を足せます。中の`this`が、点の前の値です。
+
+```
+fn Int.twice() = this * 2
+fn Array<T>.second<T>(or: T): T = if this.length > 1 then this[1] else or
+fn T.let<T, R>(f: (T) -> R): R = f(this)      // どの型にも使える
+
+print(3.twice())
+print(["a"].second(or = "b"))
+print("abc".let((s) => s.length() + 1))
+```
+
+- 点の前には、組み込みの型、レコード、クラス、`interface`、`enum`、関数の型引数を書けます。型引数は名前の後ろに並べます。nullになれる型には書けません（`x?.twice()`と呼びます）。
+- 型の中で宣言したフィールドとメソッドが先で、次が拡張関数、最後が組み込みの操作です。親クラスと`interface`への拡張も使えます。
+- 使えるのは、同じファイルと、直接importしたファイルの拡張関数です。同じ型に同じ名前のものは1つだけです（`Array<Int>`と`Array<String>`も同じ型と数えます）。
+- どの拡張関数を呼ぶかは、実行前の型で決まります。`::`での参照はできません。
+
 ## 戻り値のない関数
 
 本体が`{ … }`の関数で結果の型を省略すると、`Unit`を返す関数になります。途中で抜けるには、値のない`return`を使います。

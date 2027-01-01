@@ -109,9 +109,63 @@ fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<N
             return methodCall(checker, node, owner, method, expected, scope)
         }
     }
-    unnamed(node)?
     if node.safe { return ifPresent(checker, node, receiver, type, scope) }
+    return outside(checker, node, receiver, base, expected, scope)
+}
+
+/** 型の中で宣言していないメンバー。拡張関数か、組み込みの操作 */
+fn outside(checker: Checker, node: Node, receiver: Node, base: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+    val name = nameOf(node)
+    val function = extensionOf(checker, node, base)?
+    if function != null {
+        if !node.called { return wrong(node, "Call '" + name + "' with ()") }
+        val whole = if base.kind == Kind.IntRangeType then rangeAsArray(node, receiver) else receiver
+        return extensionCall(checker, node, whole, function, expected, scope)
+    }
+    unnamed(node)?
     return builtIn(checker, node, receiver, boundedType(node, base)?, scope)
+}
+
+fn extensionOf(checker: Checker, node: Node, base: Node): Result<Node?, SourceError> {
+    var heads: Array<String> = []
+    for owner in ownersOf(base) {
+        val declaration = need(owner, null)?
+        val line = lineage(declaration).mapError((error) => SourceError(node.line, node.column, error.message))?
+        val all = interfaces(declaration).mapError((error) => SourceError(node.line, node.column, error.message))?
+        heads = heads.concat(line.reversed().map((each) => nameOf(each))).concat(all.map((each) => nameOf(each)))
+    }
+    val bounded = widen(base)
+    if base.kind == Kind.IntRangeType { heads = heads.append("Array") }
+    else if bounded != null && bounded.target == null { heads = heads.append(typeText(bounded).split("<")[0]) }
+    for head in heads.append("*") {
+        val found = checker.extension(node, head + "." + nameOf(node))
+        if found != null { return Success(found) }
+    }
+    return Success(null)
+}
+
+fn extensionCall(checker: Checker, node: Node, receiver: Node, function: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+    checker.resultOf(function, node)?
+    val arguments = node.children(Role.Arguments)
+    node.kind = Kind.FunctionCall
+    node.target = function
+    node.name = null
+    node.called = false
+    node.remove(Role.Receiver)
+    node.remove(Role.Arguments)
+    attach(node, Role.Arguments, receiver)
+    node.addAll(Role.Arguments, arguments)
+    return checker.call(node, expected, scope)
+}
+
+/** `(0 ..< 5).map(…)` のように、範囲は配列としても使えます */
+fn rangeAsArray(node: Node, receiver: Node): Node {
+    val array = nodeAt(Kind.ArrayExtra, node.line, node.column)
+    array.operator = "toArray"
+    attach(array, Role.Array, receiver)
+    keepResult(array, arrayOf(simple(Kind.IntType)))
+    array.parent = node
+    return array
 }
 
 /** 組み込みの操作を探す型。型引数なら境界で、toString() だけは何にでもあります */
@@ -162,7 +216,7 @@ fn ifPresent(checker: Checker, node: Node, receiver: Node, type: Node, scope: Sc
         attach(node, Role.Variable, variable)
         attach(node, Role.Expression, choice)
     }
-    val found = builtIn(checker, inner, present, boundedType(inner, strip(type) ?: type)?, scope)?
+    val found = outside(checker, inner, present, strip(type) ?: type, null, scope)?
     if found == null { return wrong(node, "Cannot tell the type of this value; check for null first") }
     inner.type = found
     val absent = nodeAt(Kind.NullLiteral, node.line, node.column)
@@ -217,7 +271,7 @@ fn methodCall(checker: Checker, node: Node, owner: Node, method: Node, expected:
     if isGeneric {
         val known = bindings ?: noBindings()
         val values = arguments.map((value) => value as Node?)
-        done = explicit ? [] : checker.ready(values, scope)?
+        done = explicit ? [] : checker.ready(values, 0, scope)?
         val inferred = checker.inferred(node, node, method.children(Role.TypeParameters), parameters, values, done,
             method.child(Role.ReturnType), expected, known, scope, () => callArguments(node, known, scope, 0))?
         done = inferred.done
@@ -286,13 +340,7 @@ fn builtIn(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scop
             becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
             return Success(keepResult(node, integers))
         }
-        // `(0 ..< 5).map(…)` のように、範囲は配列としても使えます
-        val array = nodeAt(Kind.ArrayExtra, node.line, node.column)
-        array.operator = "toArray"
-        attach(array, Role.Array, receiver)
-        keepResult(array, integers)
-        array.parent = node
-        return arrayMember(checker, node, array, integers, scope)
+        return arrayMember(checker, node, rangeAsArray(node, receiver), integers, scope)
     }
     if kind == Kind.ArrayType { return arrayMember(checker, node, receiver, type, scope) }
     if kind == Kind.DoubleType && (name == "pow" || name == "format") {

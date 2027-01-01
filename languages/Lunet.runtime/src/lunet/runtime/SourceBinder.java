@@ -1247,6 +1247,7 @@ final class SourceBinder {
     private SourceNode[] matched(SourceNode node, String name, List<Node> parameters) {
         List<Node> arguments = node.children("arguments");
         SourceNode[] matched = new SourceNode[parameters.size()];
+        int own = !parameters.isEmpty() && parameters.get(0).property("name").equals("this") ? 1 : 0;
         int next = 0;
         boolean named = false;
         for (Node argument : arguments) {
@@ -1264,13 +1265,13 @@ final class SourceBinder {
             } else if (named) {
                 throw error(argument, "A positional argument cannot follow a named one");
             }
-            if (at >= parameters.size()) throw error(node, argumentCount(name, parameters.size(), arguments.size()));
+            if (at >= parameters.size()) throw error(node, argumentCount(name, parameters.size() - own, arguments.size() - own));
             if (matched[at] != null) throw error(argument, "Argument given twice: " + parameters.get(at).property("name"));
             matched[at] = value;
         }
         for (int i = 0; i < matched.length; i++) {
             if (matched[i] == null && parameters.get(i).child("defaultValue") == null && parameters.get(i).target() == null) {
-                throw error(node, argumentCount(name, parameters.size(), arguments.size()));
+                throw error(node, argumentCount(name, parameters.size() - own, arguments.size() - own));
             }
         }
         return matched;
@@ -1355,7 +1356,8 @@ final class SourceBinder {
     private Node call(SourceNode node, Node expected, Environment env) {
         Node function = node.target();
         List<Node> parameters = function.children("params");
-        String name = function.property("name");
+        int own = isExtension(function) ? 1 : 0;
+        String name = function.property("name").substring(own == 0 ? 0 : function.property("name").indexOf('.') + 1);
         SourceNode[] matched = matched(node, name, parameters);
         boolean isGeneric = !function.children("typeParameters").isEmpty();
         if (!isGeneric && !node.children("typeArguments").isEmpty()) throw error(node, "'" + name + "' is not generic");
@@ -1374,7 +1376,7 @@ final class SourceBinder {
             Node declared = parameters.get(i).child("typeAnnotation");
             Node type = isGeneric ? substitute(bindings, declared, env) : declared;
             Node actual = complete.contains(value) ? typeOf(value, env) : expression(value, type, env);
-            require(value, type, actual, "Argument " + (i + 1) + " of '" + name + "'");
+            require(value, type, actual, own > i ? "Value before '." + name + "'" : "Argument " + (i + 1 - own) + " of '" + name + "'");
         }
         Node result = function.child("returnType");
         return isGeneric ? substitute(bindings, result, env) : result;
@@ -1388,7 +1390,8 @@ final class SourceBinder {
         boolean[] result = new boolean[values.length];
         for (int i = 0; i < values.length; i++) {
             result[i] = values[i] == null || !waits(values[i]) && !openLambda(values[i]);
-            if (values[i] != null && result[i]) complete(values[i], null, env);
+            if (values[i] != null && complete.contains(values[i])) result[i] = true;
+            else if (values[i] != null && result[i]) complete(values[i], null, env);
         }
         return result;
     }
@@ -1414,7 +1417,7 @@ final class SourceBinder {
             } catch (RuntimeError failure) {
                 problem = failure;
             }
-            if (done == null || expected == null) {
+            if (done == null) {
                 if (generic) return null;
                 throw error(node, problem.getMessage());
             }
@@ -2014,13 +2017,80 @@ final class SourceBinder {
                 return methodCall(node, candidate, method, safe, expected, env);
             }
         }
-        unnamed(node);
         if (safe) return ifPresent(node, receiver, type, env);
+        return outside(node, receiver, base, expected, env);
+    }
+
+    /** A member that is not declared in the type itself: an extension or a built-in one. */
+    private Node outside(SourceNode node, SourceNode receiver, Node base, Node expected, Environment env) {
         Node bounded = widen(base);
+        String name = node.property("name");
+        Node extension = extension(node, base, bounded, name);
+        if (extension != null) {
+            if (node.property("call") == null) throw error(node, "Call '" + name + "' with ()");
+            if (base.kind().equals("IntRangeType")) receiver = rangeAsArray(node, receiver);
+            return extensionCall(node, receiver, extension, expected, env);
+        }
+        unnamed(node);
         // everything has a text
         if (bounded == null && name.equals("toString")) bounded = base;
         if (bounded == null) throw error(node, name(base) + " has no member '" + name + "'");
         return builtIn(node, receiver, bounded, env);
+    }
+
+    /** The function `fn Array<T>.first<T>()` for `values.first()`, from the file itself or one that it imports. */
+    private Node extension(Node node, Node base, Node bounded, String name) {
+        Node file = node;
+        while (parents.get(file) != null) file = parents.get(file);
+        List<String> heads = new ArrayList<>();
+        for (Node owner : owners(base)) {
+            List<Node> line = ObjectSupport.lineage(owner.target());
+            for (int i = line.size() - 1; i >= 0; i--) heads.add(line.get(i).property("name"));
+            for (Node each : ObjectSupport.interfaces(owner.target())) heads.add(each.property("name"));
+        }
+        if (base.kind().equals("IntRangeType")) heads.add("Array");
+        else if (bounded != null && bounded.target() == null) heads.add(bounded.kind().replace("Type", ""));
+        heads.add("*");
+        for (String head : heads) {
+            Node found = extensions(file).get(head + "." + name);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private final Map<Node, Map<String, Node>> extensions = new IdentityHashMap<>();
+
+    private Map<String, Node> extensions(Node file) {
+        Map<String, Node> result = extensions.get(file);
+        if (result != null) return result;
+        result = new java.util.HashMap<>();
+        for (Node statement : file.children("statements")) {
+            if (statement.kind().equals("ImportDeclaration")) {
+                for (Node each : statement.target().children("statements")) if (isExtension(each)) result.putIfAbsent(each.property("name"), each);
+            } else if (isExtension(statement)) result.put(statement.property("name"), statement);
+        }
+        extensions.put(file, result);
+        return result;
+    }
+
+    /** Whether its first parameter is `this`. */
+    private static boolean isExtension(Node function) {
+        List<Node> parameters = function.children("params");
+        return function.kind().endsWith("FunctionDeclaration") && !parameters.isEmpty() && parameters.get(0).property("name").equals("this");
+    }
+
+    private Node extensionCall(SourceNode node, SourceNode receiver, Node function, Node expected, Environment env) {
+        resultOf(function, node);
+        List<Node> arguments = node.children("arguments");
+        node.kind = "FunctionCall";
+        node.target = function;
+        node.properties.clear();
+        node.children.remove("receiver");
+        node.children.remove("arguments");
+        place(node, "arguments", receiver);
+        for (Node argument : arguments) node.add("arguments", argument);
+        complete.add(receiver);
+        return call(node, expected, env);
     }
 
     /** `value?.length` on a built-in type becomes `value != null ? value.length : null`, reading the value once. */
@@ -2057,10 +2127,7 @@ final class SourceBinder {
             place(node, "variable", variable);
             place(node, "expression", choice);
         }
-        Node base = strip(type), bounded = widen(base);
-        if (bounded == null && "toString".equals(member.property("name"))) bounded = base;
-        if (bounded == null) throw error(node, name(base) + " has no member '" + member.property("name") + "'");
-        member.type = builtIn(member, present, bounded, env);
+        member.type = outside(member, present, strip(type), null, env);
         if (member.type == null) throw error(node, "Cannot tell the type of this value; check for null first");
         SourceNode absent = made("NullLiteral", node);
         place(absent, "type", SourceNode.copy(nullable(member.type)));

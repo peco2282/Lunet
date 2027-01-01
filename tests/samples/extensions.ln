@@ -1,0 +1,58 @@
+// 拡張関数: 既存の型に関数を足す
+record Point(x: Int, y: Int)
+fn Point.len(): Double = (this.x * this.x + this.y * this.y).toDouble().sqrt()
+print(Point(3, 4).len())
+fn Array<T>.first<T>(): T = this[0]
+fn Array<T>.second<T>(or: T): T = if this.length > 1 then this[1] else or
+print([5, 6].first())
+print(["a"].second("z") + ["a"].second(or = "y"))
+fn Int.twice() = this * 2
+fn Int.max(other: Int): Int = if this > other then this else other
+print(3.twice().max(7))
+fn Array<T>.flatMap<T, R>(f: (T) -> Array<R>): Array<R> = collect as Array<R> {
+  for x in this { for y in f(x) { yield y } }
+}
+print([1, 2].flatMap((n) => [n, n * 10]))
+print((0 ..< 3).flatMap((n) => [n.toString()]))
+fn T.let<T, R>(f: (T) -> R): R = f(this)
+print("abc".let((s) => s.length()))
+print(Point(1, 2).let((p) => p.x + p.y))
+val n: Int? = 4
+print(n?.twice())
+val none: Int? = null
+print(none?.max(3) ?: -1)
+fn Array<Int>.total(): Int {
+  var sum = 0
+  for x in this { sum += x }
+  return sum
+}
+print([1, 2, 3].total())
+interface Named { fn name(): String }
+class A(val n: String = "me") implements Named { override fn name(): String = this.n }
+fn Named.shout(mark: String = "!"): String = this.name() + mark
+val a: Named = A()
+print(a.shout() + A("you").shout(mark = "?"))
+fn String.isEmpty(): Bool = this.length() == 0
+print("".isEmpty())
+fn Array<T>.both<T>(f: (T) -> Bool, g: (T) -> Bool): Array<T> = this.filter((x) => f(x) && g(x))
+print([1, 2, 3, 4, 5, 6].both((x) => x > 2, (x) => x < 6))
+fn use<T: Named>(x: T): String = x.shout()
+print(use(A("t")))
+fn let2<T, R>(x: T, f: (T) -> R): R = f(x)
+print(let2("abc", (s) => s.length()) + let2([1], (s) => s.length))
+//> 5.0
+//> 5
+//> zy
+//> 7
+//> [1, 10, 2, 20]
+//> [0, 1, 2]
+//> 3
+//> 3
+//> 8
+//> -1
+//> 6
+//> me!you?
+//> true
+//> [3, 4, 5]
+//> t!
+//> 4

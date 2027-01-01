@@ -233,6 +233,13 @@ fn bodyOf(name: String): String {
     return if name.startsWith("?") then "Default value of '" + parts[parts.length - 1] + "'" else "Body of '" + name + "'"
 }
 
+/** 最初の引数が `this` の関数か */
+fn isExtension(function: Node): Bool {
+    val parameters = function.children(Role.Params)
+    return parameters.length > 0 && nameOf(parameters[0]) == "this" &&
+        (function.kind == Kind.FunctionDeclaration || function.kind == Kind.NativeFunctionDeclaration)
+}
+
 fn unnamed(node: Node): Result<Bool, SourceError> {
     for each in node.children(Role.Arguments) {
         if each.kind == Kind.NamedArgument { return wrong(each, "Named arguments work only when calling a function by name") }
@@ -405,7 +412,9 @@ fn sideOf(type: Node, name: String): Node? {
  */
 class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, var errors: Array<String>, var file: String,
         val root: Scope, var owners: Array<Node>, var known: Array<Array<Node>>, var answers: Array<Node>?,
-        var yielded: Array<Node>?, var examined: Array<Node>, var finding: Bool) {
+        var yielded: Array<Node>?, var examined: Array<Node>, var finding: Bool,
+        // ファイルと、そこから見える拡張関数
+        var files: Array<Node> = [], var extensions: Array<Names> = []) {
 
     // ---- 誤り ----
 
@@ -543,6 +552,30 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             if method.target == null { return wrong(method, "Nothing to override: " + nameOf(method)) }
         }
         return Success(true)
+    }
+
+    /** `values.first()` なら "Array.first" という、node のファイルから見える拡張関数 */
+    fn extension(node: Node, name: String): Node? {
+        var file = node
+        while true {
+            val parent = file.parent
+            if parent == null { break }
+            file = parent
+        }
+        val at = this.files.indexOf(file)
+        if at >= 0 { return this.extensions[at].find(name) }
+        val names = noNames()
+        for statement in file.children(Role.Statements) {
+            val imported = statement.target
+            if statement.kind == Kind.ImportDeclaration && imported != null {
+                for each in imported.children(Role.Statements) {
+                    if isExtension(each) && !names.has(nameOf(each)) { names.put(nameOf(each), each) }
+                }
+            } else if isExtension(statement) { names.put(nameOf(statement), statement) }
+        }
+        this.files = this.files.append(file)
+        this.extensions = this.extensions.append(names)
+        return names.find(name)
     }
 
     /** 宣言で使えるメソッド。何度も探すので控えておきます */
@@ -1455,7 +1488,9 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
 
     fn call(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
         val function = need(node, null)?
-        val name = nameOf(function)
+        // 拡張関数の最初の引数は点の前の値で、もう調べてあります
+        val own = if isExtension(function) then 1 else 0
+        val name = if own == 1 then nameOf(function).split(".")[1] else nameOf(function)
         val parameters = function.children(Role.Params)
         val arguments = node.children(Role.Arguments)
         val matched = this.matchedArguments(node, name, parameters, arguments)?
@@ -1465,7 +1500,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         var bindings: Bindings? = null
         var done: Array<Bool> = []
         if isGeneric {
-            if !explicit { done = this.ready(matched, scope)? }
+            if !explicit { done = this.ready(matched, own, scope)? }
             val inferred = this.inferred(node, node, function.children(Role.TypeParameters), parameters, matched, done,
                 function.child(Role.ReturnType), expected, noBindings(), scope, () => callArguments(node, noBindings(), scope, 0))?
             bindings = inferred.bindings
@@ -1477,18 +1512,19 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             if value == null { continue }
             val declared = parameters[i].child(Role.TypeAnnotation)
             val type = if isGeneric then substitute(bindings, declared, scope) else declared
-            this.argument(value, type, done.length > 0 && done[i], $"Argument ${i + 1} of '${name}'", scope)?
+            this.argument(value, type, i < own || (done.length > 0 && done[i]),
+                if i < own then "Value before '." + name + "'" else $"Argument ${i + 1 - own} of '${name}'", scope)?
         }
         val result = function.child(Role.ReturnType)
         return Success(if isGeneric then substitute(bindings, result, scope) else result)
     }
 
     /** 推論が読めるよう、自分の型が分かる引数を先に完成させ、どれがそうかを返します */
-    fn ready(values: Array<Node?>, scope: Scope): Result<Array<Bool>, SourceError> {
+    fn ready(values: Array<Node?>, own: Int, scope: Scope): Result<Array<Bool>, SourceError> {
         var result: Array<Bool> = []
-        for value in values {
-            val ready = value == null || (!waits(value) && !openLambda(value))
-            if value != null && ready { this.expression(value, null, scope)? }
+        for i, value in values {
+            val ready = value == null || i < own || (!waits(value) && !openLambda(value))
+            if value != null && ready && i >= own { this.expression(value, null, scope)? }
             result = result.append(ready)
         }
         return Success(result)
@@ -1514,7 +1550,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
                 Success(found) => return Success(Inferred(found, done))
                 Failure(error) => {
                     reason = error.message
-                    if holder.has(Role.TypeArguments) || expected == null {
+                    if holder.has(Role.TypeArguments) {
                         if this.generic { return Success(Inferred(null, done)) }
                         return wrong(node, error.message)
                     }
@@ -1575,6 +1611,8 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     /** 引数を、宣言した順に並べます。省いた引数は null です */
     fn matchedArguments(node: Node, name: String, parameters: Array<Node>, arguments: Array<Node>): Result<Array<Node?>, SourceError> {
         var matched: Array<Node?> = parameters.map((parameter) => null as Node?)
+        val own = if parameters.length > 0 && nameOf(parameters[0]) == "this" then 1 else 0
+        val count = argumentCount(name, parameters.length - own, arguments.length - own)
         var named = false
         for i in 0 ..< arguments.length {
             var at = i
@@ -1586,13 +1624,13 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
                 value.target = parameters[at]
                 value = need(value, Role.Value)?
             } else if named { return wrong(value, "A positional argument cannot follow a named one") }
-            if at >= parameters.length { return wrong(node, argumentCount(name, parameters.length, arguments.length)) }
+            if at >= parameters.length { return wrong(node, count) }
             if matched[at] != null { return wrong(arguments[i], "Argument given twice: " + nameOf(parameters[at])) }
             matched = matched.updated(at, value)
         }
         for i in 0 ..< matched.length {
             if matched[i] == null && !parameters[i].has(Role.DefaultValue) && parameters[i].target == null {
-                return wrong(node, argumentCount(name, parameters.length, arguments.length))
+                return wrong(node, count)
             }
         }
         return Success(matched)
@@ -1613,7 +1651,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val parameters = declaration.children(Role.TypeParameters)
             val outer = strip(expected)
             val same = if outer != null && outer.target == declaration then outer else null
-            val inferred = this.inferred(node, type, parameters, all, values, this.ready(values, scope)?, itself(declaration, type.kind),
+            val inferred = this.inferred(node, type, parameters, all, values, this.ready(values, 0, scope)?, itself(declaration, type.kind),
                 same, noBindings(), scope, () => constructionType(node, type, scope).flatMap((found) =>
                     typeBindings(declaration, if found == null then [] as Array<Node> else found.children(Role.TypeArguments))))?
             done = inferred.done

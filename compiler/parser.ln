@@ -171,7 +171,7 @@ fn returnNothing(function: Node) {
 
 fn newParser(source: String, tokens: Array<Token>): Parser =
     Parser(tokens, 0, nodeAt(Kind.File, 0, 0).named("main").valued(source),
-        noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false, null, null, [], [])
+        noNames(), noNames(), noNames(), noNames(), [], [], [], null, 0, 0, 0, false, null, null, [], [], null)
 
 /**
  * parentheses は開いている括弧の数で、0なら改行で式が終わります。
@@ -187,7 +187,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         // `val (a, b) = …` の2つ目からの宣言。同じブロックに続けて入れます
         var more: Array<Node>,
         // フィールドやメソッドの引数を省いたときの値を作る関数。ファイルの直下に加えます
-        var defaults: Array<Node>) {
+        var defaults: Array<Node>,
+        // `fn Int.twice()` の中で `this` が表すもの
+        var receiver: Node?) {
 
     // ---- ファイル ----
 
@@ -202,18 +204,58 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 continue
             }
             if braces != 0 || token.kind != TokenKind.Name { continue }
-            val name = this.tokens[i + 1]
+            var name = this.tokens[i + 1]
             if name.kind != TokenKind.Name || keywords.contains(name.text) { continue }
+            var declared = name.text
+            if token.text == "fn" && this.extension(i + 1) > 0 {
+                name = this.tokens[this.extension(i + 1)]
+                declared = this.extended(i + 1) + name.text
+            }
             val kind = this.declarationKind(i)
             if kind == null { continue }
-            val stub = node(kind, name).named(name.text)
+            val stub = node(kind, name).named(declared)
             val isType = token.text != "fn"
-            val previous = (isType ? this.ownTypes : this.ownFunctions).put(name.text, stub)
+            val previous = (isType ? this.ownTypes : this.ownFunctions).put(declared, stub)
             if previous != null || (isType && builtInTypes.contains(name.text)) {
                 return fail(name, "Duplicate " + (isType ? "type" : "function") + " name: " + name.text)
             }
         }
         return Success(true)
+    }
+
+    /** at が `fn Array<T>.first<T>()` の `Array` のとき、`first` の位置。ふつうの関数なら -1 */
+    fn extension(at: Int): Int {
+        var after = at + 1
+        if this.tokens[after].reads("<") {
+            var open = 0
+            do {
+                val token = this.tokens[after]
+                if token.reads("<") { open += 1 }
+                if token.reads(">") { open -= 1 }
+                if token.reads("{") || token.kind == TokenKind.End { return -1 }
+                after += 1
+            } while open > 0
+        }
+        return if this.tokens[after].reads(".") && this.tokens[after + 1].kind == TokenKind.Name then after + 1 else -1
+    }
+
+    /** 拡張関数の名前の、点までの部分。型引数そのものへの拡張なら `*.` です */
+    fn extended(at: Int): String {
+        val name = this.tokens[at].text
+        var place = this.extension(at) + 1
+        if !this.tokens[place].reads("<") { return name + "." }
+        var open = 0
+        while this.tokens[place].kind != TokenKind.End {
+            val token = this.tokens[place]
+            if token.reads("<") { open += 1 }
+            if token.reads(">") {
+                open -= 1
+                if open == 0 { return name + "." }
+            }
+            if open == 1 && (token.reads("<") || token.reads(",")) && this.tokens[place + 1].reads(name) { return "*." }
+            place += 1
+        }
+        return name + "."
     }
 
     fn declarationKind(at: Int): Kind? {
@@ -312,6 +354,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.scopes = [this.scopes[0]]
         this.typeScopes = []
         this.owner = null
+        this.receiver = null
         this.inFunction = false
         this.plain = null
         this.ready = null
@@ -943,13 +986,17 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         if word == "native" { this.expectWord("fn")? }
         if word == "abstract" { this.expectWord("class")? }
         if word == "fun" { this.expectWord("interface")? }
-        val name = this.name()?
         val isFunction = word == "fn" || word == "native"
-        val declaration = (isFunction ? this.ownFunctions : this.ownTypes).find(name.text)
+        val start = this.position
+        val extends = isFunction && this.peek().kind == TokenKind.Name && this.extension(start) > 0
+        val prefix = if extends then this.extended(start) else ""
+        if extends { this.position = this.extension(start) }
+        val name = this.name()?
+        val declaration = (isFunction ? this.ownFunctions : this.ownTypes).find(prefix + name.text)
         if declaration == null { return fail(name, "Expected a name") }
         this.typeParameters(declaration)?
         if isFunction {
-            this.function(declaration, word == "native")?
+            this.function(declaration, word == "native", if extends then start else -1)?
         } else if word == "enum" {
             this.entries(declaration)?
         } else {
@@ -1069,8 +1116,20 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         return this.expect(")")
     }
 
-    fn function(function: Node, isNative: Bool): Result<Bool, SourceError> {
+    /** 拡張関数なら、extended はその型の位置です */
+    fn function(function: Node, isNative: Bool, extended: Int): Result<Bool, SourceError> {
         this.openScope()
+        if extended >= 0 {
+            // 点の前の型は、名前の後ろの型引数を使えます。`this` は最初の引数です
+            val after = this.position
+            this.position = extended
+            val receiver = node(Kind.Parameter, this.peek()).named("this")
+            receiver.add(Role.TypeAnnotation, this.type()?)
+            if !this.at(".") { return fail(this.peek(), "Expected '.'") }
+            function.add(Role.Params, receiver)
+            this.receiver = receiver
+            this.position = after
+        }
         this.parameters(function, Role.Params, null, [])?
         if isNative {
             this.expect(":")?
@@ -1092,6 +1151,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             this.body(function)?
             returnNothing(function)
         }
+        this.receiver = null
         this.closeScope()
         return Success(true)
     }
@@ -1660,6 +1720,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     }
 
     fn thisExpression(token: Token): Result<Node, SourceError> {
+        val receiver = this.receiver
+        if receiver != null { return Success(node(Kind.VariableReference, token).to(receiver)) }
         val owner = this.owner
         if owner == null { return fail(token, "this is only available inside a class, record or interface") }
         val type = node(this.typeKind(owner), token).to(owner)

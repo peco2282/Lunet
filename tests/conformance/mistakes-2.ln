@@ -152,3 +152,58 @@ C().f(b = 2)
 record B<T>(a: Int = [1 as T].length)
 print(B<Int>())
 //! mistakes-2.ln:1:28: Expected a type, but 'T' is not one
+//---
+fn Int.f(): Int = this
+print("a".f())
+//! mistakes-2.ln:2:11: String has no member 'f'
+//---
+fn Int.f(x: Int): Int = this
+print(1.f())
+//! mistakes-2.ln:2:9: Wrong argument count for 'f': expected 1, got 0
+//---
+fn Int.f(x: Int): Int = this
+print(1.f("a"))
+//! mistakes-2.ln:2:11: Argument 1 of 'f' must be Int, not String
+//---
+fn Array<Int>.f(): Int = 1
+print(["a"].f())
+//! mistakes-2.ln:2:7: Value before '.f' must be Array<Int>, not Array<String>
+//---
+fn Int.f(): Int = 1
+fn Int.f(): Int = 2
+//! mistakes-2.ln:2:8: Duplicate function name: f
+//---
+fn Int.f(): Int = 1
+print(1.f)
+//! mistakes-2.ln:2:9: Call 'f' with ()
+//---
+fn Foo.f(): Int = 1
+//! mistakes-2.ln:1:4: Expected a type, but 'Foo' is not one
+//---
+fn Array<T>.f(): Int = 1
+//! mistakes-2.ln:1:10: Expected a type, but 'T' is not one
+//---
+fn Int?.f(): Int = 1
+//! mistakes-2.ln:1:7: Expected '('
+//---
+fn Int.f<T: Array<Int>, U>(x: T, y: U): Int = this
+print(1.f([2], 3))
+//> 1
+//---
+fn Array<{.f(): Int = 1
+//! mistakes-2.ln:1:10: Expected a name
+//---
+fn Int.f(): Int = this
+//---
+class A(b: Int) { }
+class B<T>(a: Int) extends A { }
+print(B(1, 2))
+//! mistakes-2.ln:3:7: Cannot infer type arguments of an inheriting class; provide explicit type arguments
+//---
+fn p<T, U>(f: (T) -> U): Int = 1
+print(p((x, y) => x))
+//! mistakes-2.ln:2:7: Function lambda parameter count mismatch
+//---
+class A() { }
+print(A().let((x) => x))
+//! mistakes-2.ln:2:11: A has no member 'let'

@@ -58,6 +58,8 @@ public final class SourceParser {
     private Deque<Map<String, SourceNode>> scopes = new ArrayDeque<>();
     private Deque<Map<String, SourceNode>> typeScopes = new ArrayDeque<>();
     private SourceNode owner;
+    /** What `this` is in `fn Int.twice()`. */
+    private SourceNode receiver;
     private int position;
     private int parentheses;
     private int nesting;
@@ -164,6 +166,12 @@ public final class SourceParser {
             if (braces != 0 || token.kind != Kind.NAME) continue;
             Token name = tokens.get(i + 1);
             if (name.kind != Kind.NAME || KEYWORDS.contains(name.text)) continue;
+            String declared = name.text;
+            if (token.is("fn") && extension(i + 1) > 0) {
+                declared = (ownTypeParameter(name.text, extension(i + 1) + 1) ? "*" : name.text) + ".";
+                name = tokens.get(extension(i + 1));
+                declared += name.text;
+            }
             String previous = i == 0 ? "" : tokens.get(i - 1).text;
             String kind = switch (token.text) {
                 case "record" -> "RecordDeclaration";
@@ -174,14 +182,41 @@ public final class SourceParser {
                 default -> null;
             };
             if (kind == null) continue;
-            SourceNode stub = new SourceNode(kind).with("name", name.text);
+            SourceNode stub = new SourceNode(kind).with("name", declared);
             stub.line = name.line;
             stub.column = name.column;
             Map<String, SourceNode> names = token.is("fn") ? ownFunctions : ownTypes;
-            if (names.put(name.text, stub) != null || (names == ownTypes && BUILT_IN_TYPES.contains(name.text))) {
+            if (names.put(declared, stub) != null || (names == ownTypes && BUILT_IN_TYPES.contains(name.text))) {
                 throw error(name, "Duplicate " + (names == ownTypes ? "type" : "function") + " name: " + name.text);
             }
         }
+    }
+
+    /** Where the name is in `fn Array<T>.first<T>()`, when `at` is the place of `Array`; -1 for an ordinary function. */
+    private int extension(int at) {
+        int after = at + 1;
+        if (tokens.get(after).is("<")) {
+            int open = 0;
+            do {
+                if (tokens.get(after).is("<")) open++;
+                if (tokens.get(after).is(">")) open--;
+                if (tokens.get(after).is("{") || tokens.get(after).kind == Kind.END) return -1;
+                after++;
+            } while (open > 0);
+        }
+        return tokens.get(after).is(".") && tokens.get(after + 1).kind == Kind.NAME ? after + 1 : -1;
+    }
+
+    /** Whether the name is among the type parameters that begin at the given place. */
+    private boolean ownTypeParameter(String name, int at) {
+        if (!tokens.get(at).is("<")) return false;
+        int open = 0;
+        for (; tokens.get(at).kind != Kind.END; at++) {
+            if (tokens.get(at).is("<")) open++;
+            if (tokens.get(at).is(">") && --open == 0) return false;
+            if (open == 1 && (tokens.get(at).is("<") || tokens.get(at).is(",")) && tokens.get(at + 1).is(name)) return true;
+        }
+        return false;
     }
 
     /** Parses the file, noting one mistake per top-level statement and going on with the next one. */
@@ -240,6 +275,7 @@ public final class SourceParser {
         while (scopes.size() > 1) scopes.pop();
         typeScopes.clear();
         owner = null;
+        receiver = null;
         inFunction = false;
         plain = null;
         ready = null;
@@ -1086,10 +1122,10 @@ public final class SourceParser {
     private SourceNode declaration() {
         Token token = advance();
         return switch (token.text) {
-            case "fn" -> function(ownFunctions.get(peek().text), false);
+            case "fn" -> function(false);
             case "native" -> {
                 expectWord("fn");
-                yield function(ownFunctions.get(peek().text), true);
+                yield function(true);
             }
             case "record" -> record(ownTypes.get(peek().text));
             case "enum" -> enumeration(ownTypes.get(peek().text));
@@ -1228,10 +1264,23 @@ public final class SourceParser {
         expect(")");
     }
 
-    private SourceNode function(SourceNode function, boolean isNative) {
+    private SourceNode function(boolean isNative) {
+        int start = position, name = extension(position);
+        String prefix = name < 0 ? "" : (ownTypeParameter(peek().text, name + 1) ? "*" : peek().text) + ".";
+        if (name > 0) position = name;
+        SourceNode function = ownFunctions.get(prefix + peek().text);
         name();
         typeParameters(function);
         scopes.push(new HashMap<>());
+        if (name > 0) {
+            // the type before the dot may use the type parameters after the name; `this` is the first parameter
+            int after = position;
+            position = start;
+            receiver = new SourceNode("Parameter").at(peek()).with("name", "this").add("typeAnnotation", type());
+            if (!peek().is(".")) throw error(peek(), "Expected '.'");
+            function.add("params", receiver);
+            position = after;
+        }
         parameters(function, null, List.of());
         if (isNative) {
             expect(":");
@@ -1245,6 +1294,7 @@ public final class SourceParser {
             body(function);
             returnNothing(function);
         }
+        receiver = null;
         scopes.pop();
         typeScopes.pop();
         return function;
@@ -1949,6 +1999,7 @@ public final class SourceParser {
     }
 
     private SourceNode thisExpression(Token token) {
+        if (receiver != null) return new SourceNode("VariableReference").at(token).to(receiver);
         if (owner == null) throw error(token, "this is only available inside a class, record or interface");
         String kind = owner.kind.equals("RecordDeclaration") ? "RecordType"
                 : owner.kind.endsWith("ClassDeclaration") ? "ClassType" : "InterfaceType";

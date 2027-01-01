@@ -1322,7 +1322,8 @@ class A(b: Int) { }
 class B<T>(a: T) extends A { }
 print(B(1, 2))
 print(B<Int>(1, 2))
-//! mistakes-1.ln:3:7: Cannot infer type arguments of an inheriting class; provide explicit type arguments
+//> <B instance>
+//> <B instance>
 //---
 record P(a: Int?, b: Int?, next: P?)
 fn a1(p: P): Int { if p.a != null { return p.b }; return 0 }
@@ -1592,10 +1593,10 @@ print(def(1, 2))
 print(def<Int>(1, c = "x"))
 print(pair<Int, String>(1, (x) => "x", "y"))
 print(pair<Int>(1, (x) => "x", "y"))
-//! mistakes-1.ln:9:7: Function lambda signature mismatch
-//! mistakes-1.ln:10:7: Function lambda signature mismatch
-//! mistakes-1.ln:13:7: Function lambda signature mismatch
-//! mistakes-1.ln:15:7: Function lambda signature mismatch
+//! mistakes-1.ln:9:22: Lambda body must be Int, not String
+//! mistakes-1.ln:10:24: Lambda body must be String, not Int
+//! mistakes-1.ln:13:23: Lambda body must be Int, not String
+//! mistakes-1.ln:15:23: Lambda body must be Bool, not Int
 //! mistakes-1.ln:16:7: Cannot infer lambda parameter type; add annotations or explicit type arguments
 //! mistakes-1.ln:19:24: Right side of + must be String, not Int
 //! mistakes-1.ln:20:7: Conflicting inferred type arguments
@@ -1890,7 +1891,6 @@ print(same<Array<Any>>([1]))
 //! mistakes-1.ln:9:9: I has no member 'zz'
 //! mistakes-1.ln:10:9: Call 'f' with (), or refer to it with ::
 //! mistakes-1.ln:12:9: Wrong argument count for 'f': expected 0, got 1
-//! mistakes-1.ln:16:7: Cannot infer expression type; provide explicit type arguments: Member
 //! mistakes-1.ln:17:7: Generic functions cannot be referenced as values
 //! mistakes-1.ln:18:7: Generic functions cannot be referenced as values
 //! mistakes-1.ln:19:7: Conflicting inferred type arguments

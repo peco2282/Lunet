@@ -1829,3 +1829,44 @@ C().f(b = 2)
 ---
 record B<T>(a: Int = [1 as T].length)
 print(B<Int>())
+---
+fn Int.f(): Int = this
+print("a".f())
+---
+fn Int.f(x: Int): Int = this
+print(1.f())
+---
+fn Int.f(x: Int): Int = this
+print(1.f("a"))
+---
+fn Array<Int>.f(): Int = 1
+print(["a"].f())
+---
+fn Int.f(): Int = 1
+fn Int.f(): Int = 2
+---
+fn Int.f(): Int = 1
+print(1.f)
+---
+fn Foo.f(): Int = 1
+---
+fn Array<T>.f(): Int = 1
+---
+fn Int?.f(): Int = 1
+---
+fn Int.f<T: Array<Int>, U>(x: T, y: U): Int = this
+print(1.f([2], 3))
+---
+fn Array<{.f(): Int = 1
+---
+fn Int.f(): Int = this
+---
+class A(b: Int) { }
+class B<T>(a: Int) extends A { }
+print(B(1, 2))
+---
+fn p<T, U>(f: (T) -> U): Int = 1
+print(p((x, y) => x))
+---
+class A() { }
+print(A().let((x) => x))
