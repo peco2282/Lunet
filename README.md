@@ -63,7 +63,7 @@ print(prices.select(prices > prices.mean()))         // 平均より高い値
 
 | 項目 | 方針 |
 | --- | --- |
-| 本体 | テキスト版`.ln`。MPS版は現状で凍結し、新機能は`.ln`だけに追加する |
+| 本体 | テキスト版`.ln`。MPS版は凍結して`legacy/mps/`に残し、新機能は`.ln`だけに追加する |
 | 開発の中心 | LunetとC（2027-01-01決定）。コンパイラと道具はLunetで書き、実行時の土台だけをCで書く。Java版は当面、結果を照合するために残す |
 | 優先する用途 | 数値計算を先に実用にする。汎用の言語を目指すことは変えない |
 | 実行方式 | 当面はインタプリタ。将来はインタプリタでもバイナリでも動くようにしたい（独自バイナリも検討対象。未着手・方式未定） |
@@ -452,18 +452,18 @@ for i in 0..<5 {
 
 依存の向きは`cli` → `tools` → `compiler` → `stdlib`です。`compiler/`から`tools/`や`cli/`を`import`しません。`runtime/`は、Lunet版とJava版のどちらが作るCにも入ります。
 
-次はMPS版です。
+次はMPS版です。開発からは外し、記録として`legacy/mps/`に残しています。
 
 | パス | 役割 |
 | --- | --- |
-| `languages/Lunet/Lunet.mpl` | 言語モジュール定義 |
-| `languages/Lunet/models/Lunet.structure.mps` | Concept・プロパティ・子要素・参照・型の定義 |
-| `languages/Lunet/models/Lunet.editor.mps` | 表示・編集セルの定義 |
-| `languages/Lunet/models/Lunet.constraints.mps` | 変数・関数スコープ、shadowing、独自参照候補名 |
-| `languages/Lunet/models/Lunet.typesystem.mps` | 型推論・注釈・return・呼び出し・算術／比較／論理演算・if条件・重複名診断 |
-| `languages/Lunet/generator/templates/` | Generatorの雛形（実行用変換は未実装） |
-| `languages/Lunet.runtime/` | MPSからJava版を使うためのモジュールと`build_jar.py` |
-| `languages/Lunet.sandbox/models/Lunet.sandbox.mps` | サンプルAST |
+| `legacy/mps/languages/Lunet/Lunet.mpl` | 言語モジュール定義 |
+| `legacy/mps/languages/Lunet/models/Lunet.structure.mps` | Concept・プロパティ・子要素・参照・型の定義 |
+| `legacy/mps/languages/Lunet/models/Lunet.editor.mps` | 表示・編集セルの定義 |
+| `legacy/mps/languages/Lunet/models/Lunet.constraints.mps` | 変数・関数スコープ、shadowing、独自参照候補名 |
+| `legacy/mps/languages/Lunet/models/Lunet.typesystem.mps` | 型推論・注釈・return・呼び出し・算術／比較／論理演算・if条件・重複名診断 |
+| `legacy/mps/languages/Lunet/generator/templates/` | Generatorの雛形（実行用変換は未実装） |
+| `legacy/mps/languages/Lunet.runtime/` | MPSからJava版を使うためのモジュールと`build_jar.py` |
+| `legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps` | サンプルAST |
 
 ## 式の入力
 
@@ -500,7 +500,7 @@ MPS版のSandboxで使っている文法は、すべてテキストで書けま�
 初回とランタイムの変更後は、jarを作り直してからMPSでRebuildします（引数はMPSのインストール先）。jarはGitに含めません。
 
 ```powershell
-python languages/Lunet.runtime/build_jar.py "<MPSのインストール先>"
+python legacy/mps/languages/Lunet.runtime/build_jar.py "<MPSのインストール先>"
 ```
 
 `Lunet.runtime`モジュールは`lib/lunet-runtime.jar`をライブラリとして参照します。インテンションを追加・更新した後に一覧へ出ない場合は、MPSを再起動してください。
@@ -510,7 +510,7 @@ python languages/Lunet.runtime/build_jar.py "<MPSのインストール先>"
 JDK 17以降（`java`と`javac`をPATHに設定）とPython 3が必要です。プロジェクトルートで実行します。
 
 ```sh
-python3 java/run.py languages/Lunet.sandbox/models/Lunet.sandbox.mps
+python3 java/run.py legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
 ```
 
 追加例を含むSandboxに対するCLI実行を確認済みです。任意の第2引数でFile名を指定でき、省略時は`main`です。`print`の出力後、`Main`はFile直下の変数を`name = value`形式で表示し、`RuntimeError`では終了コード1、引数誤りでは2を返します。
@@ -535,7 +535,7 @@ live `SNode`アダプター、MPS Run Configurationは未実装です（テキ�
 
 ## MPSで開く・確認する
 
-1. JetBrains MPSを用意し、このプロジェクトのディレクトリを開きます。
+1. JetBrains MPSを用意し、`legacy/mps`フォルダをプロジェクトとして開きます（この場所へ移した後の動作は未確認。うまく開けないときは、移す前のタグ`mps-last`を使います）。
 2. `Lunet`、`Lunet.runtime`、`Lunet.sandbox`の各モジュールが読み込まれていることを確認します。
 3. プロジェクトのMakeとモデル検査を実行します。
 4. `Lunet.sandbox`モデルの`main`を開き、表示・補完・参照移動を確認します。
@@ -552,23 +552,23 @@ JavaテストはJDK 17以降で実行します。PowerShellでは次のように
 New-Item -ItemType Directory -Force .build/runtime-tests | Out-Null
 $runtimeSources = Get-ChildItem java/src -Recurse -Filter *.java
 javac -encoding UTF-8 --release 17 -d .build/runtime-tests $runtimeSources.FullName (Get-ChildItem tests -Filter *.java).FullName
-java -cp .build/runtime-tests RuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests RuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
 java -cp .build/runtime-tests OopRuntimeTest
 java -cp .build/runtime-tests ArrayTypeRuleTest
-java -cp .build/runtime-tests Phase2RuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests GenericRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests TypeBoundRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests InferredGenericRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests GenericLocalTypeRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests FunctionValueRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests SafeFunctionRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests SafeClassFieldRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests NullCoalescingFieldRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests SafeMethodRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests SmartCastRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests BoundedMemberRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests GenericNamedArgumentRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
-java -cp .build/runtime-tests GenericRecordRuntimeTest languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests Phase2RuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests GenericRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests TypeBoundRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests InferredGenericRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests GenericLocalTypeRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests FunctionValueRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests SafeFunctionRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests SafeClassFieldRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests NullCoalescingFieldRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests SafeMethodRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests SmartCastRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests BoundedMemberRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests GenericNamedArgumentRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
+java -cp .build/runtime-tests GenericRecordRuntimeTest legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
 ```
 
 まとめて実行するには`python tests/run_tests.py`を使います（`examples/`の出力を`tests/expected/`と比べます。出力を意図して変えた場合は`--update`）。以前のPythonの構造テストは削除しました。以前の保存型規則の限定評価テストは現在の構成にはありません。JavaテストはMPSのMake・型検査を代替しません。`run.py`は保存モデルを実行するランチャーとして保持しています。

@@ -13,7 +13,7 @@ def main():
     home = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("MPS_HOME", ""))
     openapi = home / "lib" / "mps-openapi.jar"
     if not openapi.is_file():
-        print("Usage: python languages/Lunet.runtime/build_jar.py <MPS install directory>  (or set MPS_HOME)",
+        print("Usage: python legacy/mps/languages/Lunet.runtime/build_jar.py <MPS install directory>  (or set MPS_HOME)",
               file=sys.stderr)
         return 2
     # モジュールの外にある Java版のソースも一緒に入れる

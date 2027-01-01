@@ -154,7 +154,7 @@ phase2Coalesced ??= (1 / 0)
 ## 実行方法
 
 ```sh
-python java/run.py languages/Lunet.sandbox/models/Lunet.sandbox.mps
+python java/run.py legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps
 ```
 
 ## 注目する例

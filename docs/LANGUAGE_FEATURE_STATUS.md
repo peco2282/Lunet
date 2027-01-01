@@ -28,7 +28,7 @@ Phase 1は2026-11-01時点でコード実装完了。Phase 2は部分実装（An
 
 | 対象 | 元ソースと調査結果 |
 | --- | --- |
-| Language / Concept | `languages/Lunet/models/Lunet.structure.mps`。Statement / Expression / Typeと宣言・式・型を定義。IValueDeclarationを介して宣言identityを参照する |
+| Language / Concept | `legacy/mps/languages/Lunet/models/Lunet.structure.mps`。Statement / Expression / Typeと宣言・式・型を定義。IValueDeclarationを介して宣言identityを参照する |
 | 継承 | PipelineCallはFunctionCallを再利用。class / abstract class / interface / functional interface / recordとメソッドの定義あり。型宣言の実行時検査はObjectSupportに集約 |
 | Editor | `Lunet.editor.mps`。既存機能のセル、参照セル、optional child表示条件あり。作成アクションと表示条件は別 |
 | Constraints / Scoping | `Lunet.constraints.mps`。lexical scope、先行変数、shadowing、Parameter、関数、型・メンバー候補。メンバーのレシーバー型による絞り込み不足 |
@@ -37,7 +37,7 @@ Phase 1は2026-11-01時点でコード実装完了。Phase 2は部分実装（An
 | Generator / TextGen | Generatorはmapping configurationの雛形。独自TextGenモデルは存在しない。実行に生成Javaを要求しない |
 | Java Interpreter | `java/src/lunet/runtime/`のNode / Value / Environment / Interpreter / ObjectSupport / SavedModel / RuntimeError / Main |
 | CLI | `java/run.py`がJavaを一時コンパイルしMainを起動。ユーザーによる独立したコンパイル操作は不要だがJDKは必要 |
-| Sandbox | `languages/Lunet.sandbox/models/Lunet.sandbox.mps`。既存の配列・関数・nullable・OOP・非同期等の例を保持 |
+| Sandbox | `legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps`。既存の配列・関数・nullable・OOP・非同期等の例を保持 |
 | テスト | `tests/`。RuntimeTest.java、OopRuntimeTest.java。Pythonの保存XML／型規則限定評価テストは削除済み |
 | ビルド | `.mpl` / `.msd`あり。runtimeのJavaソースはMPS Makeに未統合。製品MPSバージョン未固定、独立CLIビルド手順なし |
 | 作業環境 | Python・javac・javaで検証可能。この作業ディレクトリではgit statusが「not a git repository」を返すため、Gitによる基準差分比較は不可 |

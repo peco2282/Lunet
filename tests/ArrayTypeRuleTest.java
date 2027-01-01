@@ -20,7 +20,7 @@ public final class ArrayTypeRuleTest {
         var factory = DocumentBuilderFactory.newInstance();
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         var model = factory.newDocumentBuilder().parse(Path.of(
-                "languages/Lunet/models/Lunet.typesystem.mps").toFile());
+                "legacy/mps/languages/Lunet/models/Lunet.typesystem.mps").toFile());
         var xpath = XPathFactory.newInstance().newXPath();
         String lambdaCheck = "/model/node[@id='6p7Cx00071b']";
         require((Boolean) xpath.evaluate(lambdaCheck
@@ -35,7 +35,7 @@ public final class ArrayTypeRuleTest {
                 model, XPathConstants.BOOLEAN), "Unresolved lambda error remains anchored to parameter");
         // Duplicate BaseLanguage locals generate invalid Java and prevent the new
         // language (including unrelated new concepts) from being loaded by MPS.
-        var behaviorModel = factory.newDocumentBuilder().parse(Path.of("languages/Lunet/models/Lunet.behavior.mps").toFile());
+        var behaviorModel = factory.newDocumentBuilder().parse(Path.of("legacy/mps/languages/Lunet/models/Lunet.behavior.mps").toFile());
         var statementLists = new ArrayList<Object>();
         // MPS renames import indices when it saves a model, so read the behavior model's from the imports
         String behaviorImport = xpath.evaluate("/model/imports/import[contains(@ref,'(Lunet.behavior)')]/@index", model);
@@ -76,7 +76,7 @@ public final class ArrayTypeRuleTest {
         require((Boolean) xpath.evaluate(safeFieldRule + "//node[@concept='2$JKZl']/node[@role='2$JKZa']//node[@concept='3JPx81']",
                 model, XPathConstants.BOOLEAN), "Safe field traversal terminates on inheritance cycles");
         var safeFieldScope = factory.newDocumentBuilder().parse(Path.of(
-                "languages/Lunet/models/Lunet.constraints.mps").toFile());
+                "legacy/mps/languages/Lunet/models/Lunet.constraints.mps").toFile());
         require((Boolean) xpath.evaluate("/model/node[@id='6p2Sf000000']//node[@concept='2$JKZl']"
                 + "//ref[@to='3ktp:e1JcMvOOCL2']", safeFieldScope, XPathConstants.BOOLEAN),
                 "Safe field completion includes inherited class fields");
@@ -167,7 +167,7 @@ public final class ArrayTypeRuleTest {
         var genericCall = xpath.evaluate("/model/node[property[@value='typeof_GenericFunctionCall']]", model, XPathConstants.NODE);
         require((Boolean) xpath.evaluate("count(.//ref[@to='" + behaviorImport + ":6prSu000074']) >= 2",
                 genericCall, XPathConstants.BOOLEAN), "Return and parameter types use the shared substitution");
-        var behavior = factory.newDocumentBuilder().parse(Path.of("languages/Lunet/models/Lunet.behavior.mps").toFile());
+        var behavior = factory.newDocumentBuilder().parse(Path.of("legacy/mps/languages/Lunet/models/Lunet.behavior.mps").toFile());
         String substitute = "//node[@id='6prSu000074']";
         for (String target : new String[] {"6p3Gt000010"}) {
             require((Boolean) xpath.evaluate(substitute + "//ref[@to='3ktp:" + target + "']",
@@ -236,7 +236,7 @@ public final class ArrayTypeRuleTest {
                 + "count(.//node[@concept='3cmrfG']/property[@value='0']) = 1",
                 contextualLoop, XPathConstants.BOOLEAN), "Only an empty initializer receives the annotation");
         var scopes = factory.newDocumentBuilder().parse(Path.of(
-                "languages/Lunet/models/Lunet.constraints.mps").toFile());
+                "legacy/mps/languages/Lunet/models/Lunet.constraints.mps").toFile());
         for (String concept : new String[] {"7cY1JcMvR40", "cY1JcMvRFU0"}) {
             var scope = xpath.evaluate("/model/node[ref[@to='3ktp:" + concept + "']]", scopes, XPathConstants.NODE);
             require(scope != null, "Missing field scope " + concept);
@@ -386,7 +386,7 @@ public final class ArrayTypeRuleTest {
         }
         // Pre-generation failures reported by MPS: a property is not a child/reference link.
         var structure = factory.newDocumentBuilder().parse(Path.of(
-                "languages/Lunet/models/Lunet.structure.mps").toFile());
+                "legacy/mps/languages/Lunet/models/Lunet.structure.mps").toFile());
         var links = (NodeList) xpath.evaluate("//ref[@role='3Tt5mk' or @role='3TtcxE' or @role='arrayLink']",
                 model, XPathConstants.NODESET);
         for (int i = 0; i < links.getLength(); i++) {
@@ -450,7 +450,7 @@ public final class ArrayTypeRuleTest {
                 model, XPathConstants.BOOLEAN), "Range expression needs a first-class type");
         require((Boolean) xpath.evaluate("/model/node[@id='6p2Rg000001']/ref[@role='1TJDcQ'][@node='7cY1JcMvw00']",
                 structure, XPathConstants.BOOLEAN), "IntRangeType must extend Lunet Type");
-        var editors = factory.newDocumentBuilder().parse(Path.of("languages/Lunet/models/Lunet.editor.mps").toFile());
+        var editors = factory.newDocumentBuilder().parse(Path.of("legacy/mps/languages/Lunet/models/Lunet.editor.mps").toFile());
         require((Boolean) xpath.evaluate("/model/node[ref[@to='3ktp:6p2Rg000001']]//property[@value='IntRange']",
                 editors, XPathConstants.BOOLEAN), "Range type needs an editor");
         Set<String> concepts = new HashSet<>();

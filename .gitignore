@@ -12,16 +12,16 @@ __pycache__/
 *.log
 
 # IDE の個人設定
-.mps/workspace.xml
-.mps/shelf/
-.mps/discord.xml
-.mps/material_theme_project_new.xml
+legacy/mps/.mps/workspace.xml
+legacy/mps/.mps/shelf/
+legacy/mps/.mps/discord.xml
+legacy/mps/.mps/material_theme_project_new.xml
 .idea/workspace.xml
 .idea/shelf/
-.mps/git_toolbox_prj.xml
+legacy/mps/.mps/git_toolbox_prj.xml
 
 # MPSへ取り込むランタイムjar（build_jar.pyで作る）
-languages/Lunet.runtime/lib/
+legacy/mps/languages/Lunet.runtime/lib/
 
 # .ln を単独で実行するjar（build_cli.pyで作る）
 java/dist/

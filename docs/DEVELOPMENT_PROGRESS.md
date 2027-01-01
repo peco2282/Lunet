@@ -12,11 +12,12 @@
 | `languages/Lunet.runtime/src/lunet/runtime/lunet.c`、`compiler/machine.c` | `runtime/` |
 | `compiler/`の`server`、`analysis`、`builtin`、`json`、`format`、`repl`、`testing` | `tools/` |
 | `compiler/lunet.ln` | `cli/lunet.ln` |
+| `.mps/`、`languages/`、`tests/mps/` | `legacy/mps/` |
 
-- MPS版（`.mps`と`languages/`）は、まだ移していない。MPSを閉じてから`legacy/mps/`へ移す予定。
+- MPS版は、`.mps`と`languages/`の位置関係を変えずに移したので、`legacy/mps`をプロジェクトとして開ける見込み。MPSでの確認は未実施。モデルの中身は変えていない。
 - 移す前の状態には、タグ`mps-last`を付けた。
-- `build_jar.py`は、`java/src`を読むように直した。jarの作り直しは未実施。
-- 検証（Windows、clang 22）: `tests/run_tests.py`は76/76、`tests/run.ln`はすべて成功。`build_jar.py`が使うソースは、MPSのライブラリを使ってコンパイルできることだけを確かめた。
+- `build_jar.py`は、`java/src`を読むように直した。
+- 検証（Windows、clang 22）: `tests/run_tests.py`は76/76、`tests/run.ln`はすべて成功。`build_jar.py`は写しの上で動かし、できたjarで`legacy/mps/tests/`の2つも成功。
 
 ## 言語サーバー（2027-01-01、`native-c`ブランチ）
 

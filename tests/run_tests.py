@@ -8,7 +8,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parent.parent
-SANDBOX = "languages/Lunet.sandbox/models/Lunet.sandbox.mps"
+SANDBOX = "legacy/mps/languages/Lunet.sandbox/models/Lunet.sandbox.mps"
 # examples/<名前>.ln に渡す引数と標準入力。期待する出力は tests/expected/<名前>.txt
 EXAMPLES = {"greet": (["Hi"], "Alice\n3\nBob\n4\n\n")}
 
