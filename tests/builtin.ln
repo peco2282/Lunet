@@ -1,0 +1,20 @@
+// 補完に出す組み込みのメンバー（compiler/builtin.ln）が、型検査の知っているもの（compiler/members.ln）と合うかを確かめます
+import "../compiler/node.ln"
+import "../compiler/members.ln"
+import "../compiler/builtin.ln"
+
+fn compare(kind: Kind, known: Array<String>) {
+    val told = builtInMembers(kind).map { memberName(it) }
+    for name in known { if !told.contains(name) { print($"${kindText(kind)}: ${name} is missing") } }
+    for name in told { if !known.contains(name) { print($"${kindText(kind)}: ${name} is unknown") } }
+}
+
+val any = ["toString"]
+val arrays = arrayNames.concat(shapeNames).concat(extraNames).concat(mathNames).concat(statisticNames).concat(["pow", "columns"]).concat(any)
+compare(Kind.ArrayType, arrays)
+compare(Kind.IntRangeType, arrays.append("toArray"))
+compare(Kind.StringType, stringNames.concat(pairNames).concat(textNames).concat(any))
+compare(Kind.DoubleType, mathNames.concat(["pow", "format"]).concat(any))
+compare(Kind.IntType, ["toDouble", "abs", "sign"].concat(any))
+compare(Kind.ResultType, resultNames.concat(any))
+print("ok")

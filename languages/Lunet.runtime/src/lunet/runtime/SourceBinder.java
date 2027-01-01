@@ -2328,6 +2328,7 @@ final class SourceBinder {
         }
         if (base.kind().equals("IntRangeType")) heads.add("Array");
         else if (bounded != null && bounded.target() == null) heads.add(bounded.kind().replace("Type", ""));
+        else if (bounded != null && bounded.kind().equals("EnumType")) heads.add(bounded.target().property("name"));
         heads.add("*");
         for (String head : heads) {
             Node found = extensions(file).get(head + "." + name);

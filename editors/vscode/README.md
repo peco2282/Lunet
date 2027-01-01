@@ -1,5 +1,5 @@
 # Lunet for VS Code
 
-`.ln`ファイルの色分け、コメント切り替え、括弧の補完だけを行います。補完や診断はありません。
+`.ln`ファイルの誤りの表示、補完、説明、定義への移動、整形、色分けを行います。`lunet --language-server`を使うので、`bin/lunet`が要ります。
 
-このフォルダを `%USERPROFILE%\\.vscode\\extensions\\lunet-0.1.0`（Windows以外は`~/.vscode/extensions/lunet-0.1.0`）へコピーして、VS Codeを再起動します。
+入れ方と使い方は[エディタで使う](../../docs/EDITOR.md)にあります。

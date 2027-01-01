@@ -1,0 +1,568 @@
+// エディタのための解析。プログラムを調べ、どの場所の名前が何を指すか、そこで何が書けるかを答えます。
+// 通信は server.ln です。ここの行と列は1から数え、列は UTF-16 の数です
+import "lexer.ln"
+import "node.ln"
+import "types.ln"
+import "parser.ln"
+import "checker.ln"
+import "members.ln"
+import "builtin.ln"
+import "prelude.ln"
+import "../stdlib/text.ln"
+
+/** line が 0 なら、ファイル全体の誤り */
+record Mistake(path: String, line: Int, column: Int, message: String)
+
+/** column の字から始まる名前が、node を表します。target は、それが指す宣言です */
+class Mark(val file: Int, val line: Int, val column: Int, val length: Int, val node: Node, val target: Node?) {
+}
+
+/** 宣言のある場所。file は Examined の中のファイルの番号です */
+record Place(file: Int, line: Int, column: Int, length: Int)
+
+private val declaring = [Kind.VariableDeclaration, Kind.MutableVariableDeclaration, Kind.FunctionDeclaration,
+    Kind.NativeFunctionDeclaration, Kind.RecordDeclaration, Kind.EnumDeclaration, Kind.ClassDeclaration, Kind.AbstractClassDeclaration,
+    Kind.InterfaceDeclaration, Kind.FunctionalInterfaceDeclaration, Kind.MethodDeclaration, Kind.AbstractMethodDeclaration,
+    Kind.TypeParameter, Kind.OutTypeParameter, Kind.InTypeParameter, Kind.Parameter, Kind.RecordField, Kind.MutableField, Kind.EnumEntry]
+
+private val sharing = [Kind.TypeParameter, Kind.OutTypeParameter, Kind.InTypeParameter, Kind.Parameter, Kind.RecordField,
+    Kind.MutableField, Kind.EnumEntry]
+
+/** UTF-16 での長さ */
+fn wideLength(text: String): Int = text.length() + codes(text).count((c) => c > 0xFFFF)
+
+/** `Array.first` の `first` */
+fn simpleName(node: Node): String {
+    val parts = nameOf(node).split(".")
+    return parts[parts.length - 1]
+}
+
+/** 調べた後のプログラム。0 番のファイルが、調べるよう頼んだものです */
+class Examined(val modules: Modules, val mistakes: Array<Mistake>, val checker: Checker?) {
+    /** import 先は正しく、最後まで調べてあるか */
+    fn sound(): Bool = checker != null && checker.finished && mistakes.all((each) => each.path == path(0))
+
+    var marked: Array<Int> = []
+    var marks: Array<Array<Mark>> = []
+
+    fn tokens(file: Int): Array<Token> = file < modules.parsers.length ? modules.parsers[file].tokens : []
+
+    /** プレリュードは、paths の外の最後のファイルです */
+    fn path(file: Int): String = file < modules.paths.length ? modules.paths[file] : "prelude.ln"
+
+    fn text(file: Int): String = file < modules.texts.length ? modules.texts[file] : preludeText()
+
+    /** そこから始まるトークンの番号。なければ -1 */
+    fn tokenAt(file: Int, line: Int, column: Int): Int {
+        val at = lastToken(tokens(file), line, column)
+        if at < 0 { return -1 }
+        val token = tokens(file)[at]
+        return token.line == line && token.column == column ? at : -1
+    }
+
+    /** ファイルの中の、宣言と参照のすべて */
+    fn marksOf(file: Int): Array<Mark> {
+        val at = marked.indexOf(file)
+        if at >= 0 { return marks[at] }
+        val finder = Finder(this, file)
+        if file < modules.parsers.length { finder.walk(modules.parsers[file].file) }
+        marked = marked.append(file)
+        marks = marks.append(finder.found)
+        return finder.found
+    }
+
+    /** その場所の名前。宣言を指すものを、型だけが分かるものより先に選びます */
+    fn markAt(file: Int, line: Int, column: Int): Mark? {
+        val near = marksOf(file).filter((mark) => mark.line == line && mark.column <= column && column <= mark.column + mark.length)
+        // 名前のすぐ後ろでは、次の名前が始まっていれば、そちらです
+        val inside = near.filter((mark) => column < mark.column + mark.length)
+        val all = if inside.length > 0 then inside else near
+        return all.find((mark) => mark.target != null) ?: all.firstOrNull()
+    }
+
+    /** 宣言のあるファイルの番号。分からなければ -1 */
+    fn home(declaration: Node): Int {
+        var at = declaration
+        while true {
+            val parent = at.parent
+            if parent == null { break }
+            at = parent
+        }
+        for i, parser in modules.parsers {
+            if parser.file == at || parser.ownFunctions.nodes.contains(at) || parser.ownTypes.nodes.contains(at) ||
+                    parser.ownValues.nodes.contains(at) { return i }
+        }
+        return -1
+    }
+
+    fn placeOf(declaration: Node): Place? {
+        val file = home(declaration)
+        if file < 0 { return null }
+        if declaration.kind == Kind.File { return Place(file, 1, 1, 0) }
+        return Place(file, declaration.line, declaration.column, wideLength(simpleName(declaration)))
+    }
+
+    /** 宣言のすぐ前の説明のコメント */
+    fn comment(declaration: Node): String {
+        val file = home(declaration)
+        if file < 0 || declaration.line < 2 || declaration.kind == Kind.File { return "" }
+        val lines = text(file).split("\n").take(declaration.line - 1).map { it.trim() }
+        val last = lines.length - 1
+        if !lines[last].endsWith("*/") { return "" }
+        // 引数やフィールドは、ほかの宣言と同じ行にあれば、その宣言の説明を借りません
+        if sharing.contains(declaration.kind) {
+            val at = tokenAt(file, declaration.line, declaration.column)
+            val first = (0 .. at).find { tokens(file)[it].line == declaration.line } ?: 0
+            val alone = (first ..< at).all { ["val", "var", "private"].contains(tokens(file)[it].text) }
+            if !alone { return "" }
+        }
+        var first = last
+        while first > 0 && !lines[first].contains("/*") { first-- }
+        if !lines[first].startsWith("/**") { return "" }
+        return lines.drop(first).join("\n").removePrefix("/**").removeSuffix("*/").split("\n")
+            .map { it.trim().removePrefix("* ").removePrefix("*").trim() }.join("\n").trim()
+    }
+}
+
+/** そこか、その前から始まる最後のトークンの番号。なければ -1 */
+fn lastToken(tokens: Array<Token>, line: Int, column: Int): Int {
+    var low = -1
+    var high = tokens.length
+    while high - low > 1 {
+        val middle = (low + high) / 2
+        val token = tokens[middle]
+        if token.line < line || token.line == line && token.column <= column { low = middle } else { high = middle }
+    }
+    return low
+}
+
+/** 構文木をたどって、名前のあるところを集めます。型検査が作ったノードは、書いてある名前と合うものだけが残ります */
+private class Finder(val program: Examined, val file: Int) {
+    var found: Array<Mark> = []
+
+    fn tokens(): Array<Token> = program.tokens(file)
+
+    fn keep(at: Int, node: Node, target: Node?) {
+        val token = tokens()[at]
+        val length = wideLength(token.text) + (token.kind == TokenKind.String ? 2 : 0)
+        found = found.append(Mark(file, token.line, token.column, length, node, target))
+    }
+
+    /** `colors.Shape.Circle` のように、点で続く名前の中から探します */
+    fn named(from: Int, name: String): Int {
+        var at = from
+        while at < tokens().length && tokens()[at].kind == TokenKind.Name {
+            if tokens()[at].text == name { return at }
+            if at + 2 >= tokens().length || !tokens()[at + 1].reads(".") { return -1 }
+            at += 2
+        }
+        return -1
+    }
+
+    fn walk(node: Node) {
+        val at = if node.line > 0 then program.tokenAt(file, node.line, node.column) else -1
+        if at >= 0 { look(node, at) }
+        for group in node.groups { for child in group.nodes { walk(child) } }
+    }
+
+    fn look(node: Node, at: Int) {
+        val target = node.target
+        if node.kind == Kind.ImportDeclaration {
+            if target != null && at + 1 < tokens().length { keep(at + 1, node, target) }
+            return
+        }
+        // 上書きするメソッドの target は、上書きされるメソッドです
+        val aim = if declaring.contains(node.kind) then node else target
+        if aim != null {
+            val place = named(at, simpleName(aim))
+            if place >= 0 { keep(place, node, aim) }
+        }
+        if node.type != null && tokens()[at].kind == TokenKind.Name { keep(at, node, null) }
+    }
+}
+
+// ---- 調べる ----
+
+/** 場所を付けた誤り。message は、ファイルの場所と行と列で始まります */
+private fn placed(message: String, paths: Array<String>): Mistake {
+    for path in paths.append("prelude.ln") {
+        if !message.startsWith(path + ":") { continue }
+        val rest = message.removePrefix(path + ":").split(":")
+        val line = rest[0].toIntOrNull()
+        val column = rest.length > 2 ? rest[1].toIntOrNull() : null
+        if line == null || column == null { return Mistake(path, 0, 0, shortened(rest.join(":").trim(), paths)) }
+        return Mistake(path, line, column, shortened(rest.drop(2).join(":").trim(), paths))
+    }
+    return Mistake(paths.firstOrNull() ?: "", 0, 0, message)
+}
+
+/** 説明の中のファイルは、名前だけにします */
+private fn shortened(message: String, paths: Array<String>): String =
+    paths.fold(message, (text, path) => text.split(" in " + path).join(" in " + fileName(path)))
+
+/** before の、path のほかのファイルを、そのまま使えるようにします。1つでも変わっていれば、初めから調べます */
+private fn reuse(modules: Modules, path: String, before: Examined) {
+    val old = before.modules
+    if before.path(0) != path { return }
+    val root = old.parsers[0]
+    for i in 1 ..< old.paths.length {
+        if old.parsers[i].imports.contains(root) || !modules.exists(old.paths[i]) || modules.read(old.paths[i]) != old.texts[i] { return }
+    }
+    modules.ready = old.parsers.drop(1)
+    modules.readyPaths = old.paths.drop(1)
+    modules.readyTexts = old.texts.drop(1)
+    if old.parsers.length > old.paths.length { modules.readyPrelude = old.parsers[old.paths.length] }
+}
+
+/** 誤りがあっても、分かるところまで調べます。before は、同じファイルを前に調べた結果です */
+fn examine(path: String, drafts: Array<Draft>, before: Examined? = null): Examined {
+    val modules = Modules([], [])
+    modules.drafts = drafts
+    modules.wholePaths = true
+    if before != null { reuse(modules, path, before) }
+    match modules.open(path, null) {
+        Success => { }
+        Failure(message) => return Examined(modules, message.split("\n").map { placed(it, modules.paths.append(path)) }, null)
+    }
+    match modules.addPrelude() {
+        Success => { }
+        Failure => { }
+    }
+    var errors: Array<String> = []
+    for parser in modules.parsers {
+        if modules.ready.contains(parser) { continue }
+        for error in parser.parseFile() { errors = errors.append(errorText(parser.file.value ?: "", error)) }
+    }
+    val checker: Checker? = match examined(modules.parsers.map { it.file }, modules.ready.flatMap { it.file.children(Role.Statements) }) {
+        Success(found) => found
+        Failure(message) => {
+            if errors.length == 0 { errors = [message] }
+            yield null
+        }
+    }
+    // 構文の誤りがあるときの型の誤りは、たいていそのせいです
+    if errors.length == 0 && checker != null { errors = checker.errors }
+    return Examined(modules, errors.take(maxErrors).map { placed(it, modules.paths) }, checker)
+}
+
+// ---- 宣言の書き方 ----
+
+private fn typesText(declaration: Node): String {
+    val parameters = declaration.children(Role.TypeParameters)
+    if parameters.length == 0 { return "" }
+    return "<" + parameters.map((parameter) => {
+        val bound = parameter.child(Role.UpperBound)
+        val before = parameter.kind == Kind.OutTypeParameter ? "out " : parameter.kind == Kind.InTypeParameter ? "in " : ""
+        return before + nameOf(parameter) + (bound == null ? "" : ": " + typeText(bound))
+    }).join(", ") + ">"
+}
+
+/** 変数や引数の型。書いていなければ、調べて分かった型で、それも分からなければ "" */
+fn typeOfDeclaration(declaration: Node): String {
+    val value = declaration.child(Role.Value)
+    val type = declaration.child(Role.TypeAnnotation) ?: declaration.type ?: value?.type
+    return if type == null then "" else typeText(type)
+}
+
+private fn typed(before: String, declaration: Node): String {
+    val type = typeOfDeclaration(declaration)
+    return before + nameOf(declaration) + (type == "" ? "" : ": " + type)
+}
+
+/** `x: Int = …` */
+fn parameterText(parameter: Node): String = typed("", parameter) + (parameter.has(Role.DefaultValue) ? " = …" : "")
+
+/** 呼ぶときに渡す引数。拡張関数の `this` は入りません */
+fn parametersOf(declaration: Node): Array<Node> {
+    val kind = declaration.kind
+    val fields = kind == Kind.RecordDeclaration || kind == Kind.ClassDeclaration || kind == Kind.AbstractClassDeclaration || kind == Kind.EnumEntry
+    return declaration.children(fields ? Role.Fields : Role.Params).filter((each) => nameOf(each) != "this")
+}
+
+private fn fieldText(field: Node): String =
+    (field.kind == Kind.MutableField ? "var " : field.parent?.kind == Kind.ClassDeclaration ? "val " : "") + parameterText(field)
+
+/** 宣言を、本体を除いて1行で書いたもの */
+fn signature(declaration: Node): String {
+    val name = nameOf(declaration)
+    val kind = declaration.kind
+    val parameters = "(" + parametersOf(declaration).map { parameterText(it) }.join(", ") + ")"
+    val fields = "(" + declaration.children(Role.Fields).map { fieldText(it) }.join(", ") + ")"
+    return match kind {
+        VariableDeclaration => typed("val ", declaration)
+        MutableVariableDeclaration => typed("var ", declaration)
+        Parameter => parameterText(declaration)
+        RecordField => fieldText(declaration)
+        MutableField => fieldText(declaration)
+        RecordDeclaration => "record " + name + typesText(declaration) + fields
+        ClassDeclaration => "class " + name + typesText(declaration) + fields
+        AbstractClassDeclaration => "abstract class " + name + typesText(declaration) + fields
+        InterfaceDeclaration => "interface " + name + typesText(declaration)
+        FunctionalInterfaceDeclaration => "fun interface " + name + typesText(declaration)
+        EnumDeclaration =>
+            "enum " + name + typesText(declaration) + " { " + declaration.children(Role.Entries).map { entryText(it) }.join(", ") + " }"
+        EnumEntry => (declaration.parent?.name ?: "") + "." + entryText(declaration)
+        TypeParameter => "type " + name
+        OutTypeParameter => "type " + name
+        InTypeParameter => "type " + name
+        File => "\"" + fileName(declaration.value ?: "") + "\""
+        else => {
+            val result = declaration.child(Role.ReturnType)
+            val receiver = declaration.children(Role.Params).find((each) => nameOf(each) == "this")
+            val before = if receiver == null then "" else typeOfDeclaration(receiver) + "."
+            yield "fn " + before + simpleName(declaration) + typesText(declaration) + parameters +
+                (result == null || result.kind == Kind.UnitType ? "" : ": " + typeText(result))
+        }
+    }
+}
+
+private fn entryText(entry: Node): String =
+    nameOf(entry) + (entry.has(Role.Fields) ? "(" + entry.children(Role.Fields).map { parameterText(it) }.join(", ") + ")" : "")
+
+/** 名前の説明。宣言の書き方か、値の型です */
+fn told(mark: Mark): String {
+    val target = mark.target
+    val type = mark.node.type
+    if target == null { return tokenless(mark.node) + (type == null ? "" : typeText(type)) }
+    // 変数の型は、null の検査などで、宣言より狭くなっていることがあります
+    if type != null && mark.node.kind == Kind.VariableReference {
+        val word = target.kind == Kind.VariableDeclaration ? "val " : target.kind == Kind.MutableVariableDeclaration ? "var " : ""
+        return word + nameOf(target) + ": " + typeText(type)
+    }
+    return signature(target)
+}
+
+private fn tokenless(node: Node): String {
+    val name = node.name
+    return if name == null || name == "" then "" else name + ": "
+}
+
+// ---- 補完 ----
+
+/** node は、宣言があるときだけ入ります。rank は並べる順で、小さいほど先です */
+record Choice(name: String, told: String, node: Node?, kind: Kind, rank: Int)
+
+private val otherWords = ["typealias", "private", "tailrec", "step", "fun"]
+private val otherTypes = ["Array", "Result"]
+
+/** カーソルに仮の名前を入れて調べたもの。token はその名前のトークンの番号で、文字列やコメントの中なら -1 */
+class Probe(val program: Examined, val token: Int, val quoted: Bool) {
+
+    fn parser(): Parser? = program.modules.parsers.firstOrNull()
+
+    fn before(back: Int): Token? = if token - back >= 0 then program.tokens(0)[token - back] else null
+
+    /** 点の後ろか */
+    fn afterPoint(): Bool {
+        val point = before(1)
+        return point != null && (point.reads(".") || point.reads("?.") || point.reads("::"))
+    }
+
+    fn useful(): Bool {
+        val checker = program.checker
+        val parser = this.parser()
+        if quoted { return parser != null && parser.sight != null || checker != null && checker.seen != null }
+        return if afterPoint() then checker != null && checker.seen != null || owner() != null else parser != null && parser.sight != null
+    }
+
+    /** `Shape.` や `colors.` のように、点の前が型かファイルなら、その宣言。ファイルは Kind.File です */
+    fn owner(): Node? {
+        val name = before(2)
+        val parser = this.parser()
+        if name == null || parser == null || name.kind != TokenKind.Name { return null }
+        val space = parser.spaces.find((each) => each.name == name.text)
+        if space != null { return space.home.file }
+        val home = before(4)
+        val outer = if home != null && (before(3)?.reads(".") ?: false) then parser.spaces.find((each) => each.name == home.text) else null
+        return (outer?.home?.ownTypes ?: parser.types).find(name.text)
+    }
+}
+
+private val openers = ["(", "[", "{"]
+private val closers = [")", "]", "}"]
+
+/** 開いたままの括弧を閉じる文字。字句として読めなければ null */
+private fn closing(text: String): String? = match tokenize(text) {
+    Success(tokens) => {
+        var open: Array<String> = []
+        for token in tokens {
+            if token.kind != TokenKind.Symbol { continue }
+            val at = openers.indexOf(token.text)
+            if at >= 0 { open = open.append(closers[at]) }
+            else if closers.contains(token.text) && open.length > 0 { open = open.take(open.length - 1) }
+        }
+        yield open.reversed().join("")
+    }
+    Failure => null
+}
+
+/** 次の、行の初めから始まる文から後ろ */
+private fn nextStatement(after: String): String {
+    val lines = after.split("\n")
+    for i in 1 ..< lines.length {
+        val first = lines[i].take(1)
+        if first != "" && ![" ", "\t", "\r", "}", ")", "]"].contains(first) { return "\n" + lines.drop(i).join("\n") }
+    }
+    return ""
+}
+
+private fn probeOf(path: String, text: String, drafts: Array<Draft>, before: Examined): Probe {
+    val program = examine(path, drafts.filter((each) => each.path != path).append(Draft(path, text)), before)
+    var at = -1
+    var quoted = false
+    for i, token in program.tokens(0) {
+        if token.kind == TokenKind.Name && token.text == cursorName { at = i }
+        if token.kind == TokenKind.Template && token.text.contains(cursorName) { quoted = true }
+    }
+    return Probe(program, at, quoted)
+}
+
+/**
+ * before と after の間のカーソルで、何が見えるかを調べます。書きかけで読めず、enough を満たさないときは、
+ * カーソルより後ろの、同じ宣言の残りを除き、括弧を閉じて試します
+ */
+fn probe(path: String, before: String, after: String, drafts: Array<Draft>, known: Examined, enough: (Probe) -> Bool): Probe {
+    val first = probeOf(path, before + cursorName + after, drafts, known)
+    if enough(first) || first.token < 0 && !first.quoted && first.program.modules.parsers.length > 0 { return first }
+    val closed = closing(before + cursorName)
+    if closed == null { return first }
+    var last = first
+    for middle in ["", " {}", " else 0", " then 0 else 0"] {
+        last = probeOf(path, before + cursorName + middle + closed + nextStatement(after), drafts, known)
+        if enough(last) { return last }
+    }
+    return last
+}
+
+private fn declared(nodes: Array<Node>, rank: Int): Array<Choice> =
+    nodes.filter { it.name != null && isNameStart(codes(simpleName(it) + "?")[0]) }.map { Choice(simpleName(it), signature(it), it, it.kind, rank) }
+
+/** 型の中で宣言したメンバーと、拡張関数と、組み込みの操作 */
+private fn membersOf(probe: Probe, type: Node, library: Parser): Array<Choice> {
+    val checker = probe.program.checker
+    val parser = probe.parser()
+    val place = if checker == null then null else checker.seenAt
+    if parser == null || place == null { return [] }
+    var nodes: Array<Node> = []
+    for owner in ownersOf(type) {
+        val declaration = owner.target
+        if declaration == null { continue }
+        if !isInterface(declaration) { nodes = nodes.concat(fields(declaration).unwrapOr([])) }
+        nodes = nodes.concat(methods(declaration).unwrapOr([]))
+    }
+    var found = declared(nodes.filter((node) => match reachable(place, node) { Success => true, Failure => false }), 0)
+    val heads = headsOf(place, type).unwrapOr([])
+    for names in [parser.functions, library.ownFunctions] {
+        for i, key in names.keys {
+            val parts = key.split(".")
+            if parts.length == 2 && heads.contains(parts[0]) { found = found.concat(declared([names.nodes[i]], 1)) }
+        }
+    }
+    if type.kind == Kind.RecordType { found = found.append(Choice("copy", "copy(field = value…): " + typeText(type), null, Kind.MethodDeclaration, 1)) }
+    val base = widen(type) ?: type
+    return distinctChoices(found.concat(builtInMembers(base.kind)
+        .map { Choice(memberName(it), it, null, it.contains("(") ? Kind.MethodDeclaration : Kind.RecordField, 2) }))
+}
+
+/** 同じ名前なら、先のものだけを残します */
+private fn distinctChoices(choices: Array<Choice>): Array<Choice> {
+    var names: Array<String> = []
+    return choices.filter((each) => {
+        if names.contains(each.name) { return false }
+        names = names.append(each.name)
+        return true
+    })
+}
+
+/** ファイルの直下の名前。拡張関数は、値の後ろだけで使えます */
+private fn topLevel(names: Names, rank: Int): Array<Choice> {
+    var nodes: Array<Node> = []
+    for i, key in names.keys { if !key.contains(".") { nodes = nodes.append(names.nodes[i]) } }
+    return declared(nodes, rank)
+}
+
+private fn aliasesOf(parser: Parser): Array<Choice> =
+    parser.aliases.keys.map { Choice(it, "typealias " + it, null, Kind.RecordDeclaration, 1) }
+
+private fn typeChoices(parser: Parser): Array<Choice> {
+    val own = topLevel(parser.types, 1).concat(aliasesOf(parser))
+    val spaces = parser.spaces.map { Choice(it.name, "import … as " + it.name, null, Kind.File, 1) }
+    return own.concat(spaces).concat(builtInTypes.concat(otherTypes).map { Choice(it, it, null, Kind.IntType, 2) })
+}
+
+/** そこで書ける名前。library はプレリュードです */
+fn choices(probe: Probe, library: Parser): Array<Choice> {
+    val parser = probe.parser()
+    val checker = probe.program.checker
+    if parser == null || probe.token < 0 && !probe.quoted { return [] }
+    val seen = if checker == null then null else checker.seen
+    if seen != null { return membersOf(probe, seen, library) }
+    if !probe.quoted && probe.afterPoint() {
+        val owner = probe.owner()
+        if owner == null { return [] }
+        if owner.kind == Kind.EnumDeclaration { return declared(owner.children(Role.Entries), 0) }
+        if owner.kind != Kind.File { return [] }
+        val home = parser.spaces.find((each) => each.home.file == owner)
+        if home == null { return [] }
+        val space = home.home
+        return topLevel(space.ownTypes, 0).concat(topLevel(space.ownFunctions, 0)).concat(topLevel(space.ownValues, 0))
+            .filter { !space.secrets.has(it.name) }
+    }
+    val previous = probe.before(1)
+    if previous != null && !probe.quoted {
+        // 新しい名前を付けるところ
+        if ["val", "var", "fn", "class", "record", "enum", "interface", "typealias", "as"].contains(previous.text) &&
+                previous.kind == TokenKind.Name && parser.sight == null { return previous.text == "as" ? typeChoices(parser) : [] }
+        if parser.sight == null && [":", "<", "->", "is"].contains(previous.text) { return typeChoices(parser) }
+    }
+    var found = declared(parser.sight ?: [], 0)
+    for module in parser.imports { if !parser.apart(module) { found = found.concat(topLevel(module.ownValues, 1).filter { !module.secrets.has(it.name) }) } }
+    found = found.concat(topLevel(parser.functions, 1)).concat(typeChoices(parser)).concat(topLevel(library.ownTypes, 2))
+    return distinctChoices(found.concat(keywords.concat(otherWords).map { Choice(it, it, null, Kind.NullLiteral, 3) }))
+}
+
+// ---- 引数の案内 ----
+
+/** cursor を囲む呼び出しの、名前のトークンの番号と、何番目の引数か。呼び出しの中でなければ null */
+fn callBefore(tokens: Array<Token>, cursor: Int): Pair<Int, Int>? {
+    var at = cursor - 1
+    var depth = 0
+    var commas = 0
+    while at > 0 {
+        val token = tokens[at]
+        if token.kind == TokenKind.Symbol {
+            if closers.contains(token.text) { depth++ }
+            else if openers.contains(token.text) {
+                if depth == 0 {
+                    if token.text != "(" { return null }
+                    break
+                }
+                depth--
+            } else if token.text == "," && depth == 0 { commas++ }
+        }
+        at--
+    }
+    return if at <= 0 || tokens[at - 1].kind != TokenKind.Name then null else Pair(at - 1, commas)
+}
+
+/** 呼び出しの括弧の中なら、呼ぶものと、何番目の引数か */
+fn callAround(probe: Probe): Pair<Node, Int>? {
+    val call = callBefore(probe.program.tokens(0), probe.token)
+    if call == null { return null }
+    val name = probe.program.tokens(0)[call.first]
+    val mark = probe.program.markAt(0, name.line, name.column)
+    val target = if mark == null then null else mark.target
+    return if target == null || parametersOf(target).length == 0 then null else Pair(target, call.second)
+}
+
+/** プレリュードを、1つのファイルとして読んだもの */
+fn readPrelude(): Parser {
+    val modules = Modules([], [])
+    match modules.open("prelude.ln", preludeText()) {
+        Success(parser) => {
+            parser.parseFile()
+            return parser
+        }
+        Failure => return newParser("prelude.ln", [])
+    }
+}

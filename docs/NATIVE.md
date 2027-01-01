@@ -128,6 +128,7 @@ LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 | ソースも書かない | [対話実行](TEXT_SYNTAX.md#対話実行) |
 | `--compile` | 一時フォルダに実行ファイルを作って動かし、終わったら消す |
 | `--format` | [整形](TEXT_SYNTAX.md#整形)する |
+| `--language-server` | エディタに[補完や誤りを答える](EDITOR.md) |
 | `--check` | エラーだけを調べる |
 | `--native <出力>` | 実行ファイルを作る |
 | `--emit-c <出力.c>` | Cのソースを書き出す |
@@ -169,6 +170,7 @@ LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 - `bootstrap/lunet.c`から作った`lunet`と`bin/lunet`が、今のコンパイラを1バイトも違わないCにすること。
 - `examples/`の出力が`tests/expected/`と同じこと。
 - `tests/samples/`と`tests/conformance/`が、そのまま動かしても、Cにしても、期待どおりに動くこと。
+- 言語サーバーの答え。Node.jsがあれば、VS Codeの拡張も模型の上で動かす。
 - 対話実行と整形の結果。`compiler/`、`stdlib/`、`examples/`が整形済みであること。
 
 `tests/conformance/`は、Javaのテストで使っているプログラム（正しいものと、間違いのあるもの）に、構文木で実行した結果を書き足したものです。手で直さず、Java版の結果から作り直します。`tests/ConformanceTest.java`は、保存したものが今の結果と同じかを調べ、`--update`を渡すと書き直します。import、入力、時間に頼るものや、実行の上限で終わるものは含みません。
@@ -207,7 +209,7 @@ Java版の時間には、JVMの起動と準備が含まれます。
 | 型検査 | `checker.ln`（メンバーは`members.ln`、型の規則は`types.ln`、推論は`inference.ln`、絞り込みは`narrowing.ln`） | `CheckerRuntimeTest` | `check.ln` |
 | 命令列 | `instructions.ln`（命令の表は`program.ln`、標準関数の型は`natives.ln`） | `CompilerRuntimeTest`（Cと一緒に比べる） | |
 | Cの出力 | `c.ln` | `CompilerRuntimeTest` | `emit.ln` |
-| コマンド | `lunet.ln`（Cコンパイラを呼ぶところは`build.ln`、`--test`は`testing.ln`、対話実行は`repl.ln`、整形は`format.ln`） | `SelfCompileTest` | |
+| コマンド | `lunet.ln`（Cコンパイラを呼ぶところは`build.ln`、`--test`は`testing.ln`、対話実行は`repl.ln`、整形は`format.ln`、言語サーバーは`server.ln`、`analysis.ln`、`builtin.ln`、`json.ln`） | `SelfCompileTest` | |
 
 - 比べる対象は、ほかのテストのプログラム、リポジトリの`.ln`、`tests/samples/`、ランダムに壊したり語を置き換えたりしたソースです。Java版のエラーの文、ノードの種類、命令、補助関数が、（`.ln`からは出ないものを除き）すべて比較に出ることも確かめます。
 - `SelfCompileTest`は、Java版が作った`lunet.ln`のCと、それをコンパイルした実行ファイルが作った`lunet.ln`のCが、1バイトも違わないことを確かめます。つまり、何世代作り直しても同じものになります。

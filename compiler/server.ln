@@ -1,0 +1,476 @@
+// 言語サーバー。エディタと標準入出力で話し（Language Server Protocol）、誤り、補完、説明、定義の場所などを答えます。
+// 調べるのは analysis.ln です。通信では、行と列を0から数えます
+import "json.ln"
+import "lexer.ln"
+import "node.ln"
+import "parser.ln"
+import "analysis.ln"
+import "format.ln"
+import "../stdlib/files.ln"
+import "../stdlib/io.ln"
+import "../stdlib/system.ln"
+import "../stdlib/text.ln"
+
+// ---- 場所の書き方 ----
+
+private fn utf8(text: String): Array<Int> = collect as Array<Int> {
+    for c in codes(text) {
+        if c < 0x80 { yield c }
+        else if c < 0x800 {
+            yield 0xC0 + c / 64
+            yield 0x80 + c % 64
+        } else {
+            if c < 0x10000 { yield 0xE0 + c / 4096 }
+            else {
+                yield 0xF0 + c / 262144
+                yield 0x80 + c / 4096 % 64
+            }
+            yield 0x80 + c / 64 % 64
+            yield 0x80 + c % 64
+        }
+    }
+}
+
+private val digits = codes("0123456789ABCDEF")
+private val unquoted = codes("-._~/:")
+
+/** `D:/a b.ln` を `file:///D:/a%20b.ln` に */
+fn uriOf(path: String): String {
+    if path.contains("://") || path.startsWith("untitled:") { return path }
+    var all: Array<Int> = []
+    for c in utf8(path) {
+        if isAsciiLetter(c) || isDigitCode(c) || unquoted.contains(c) { all = all.append(c) }
+        else { all = all.append('%').append(digits[c / 16]).append(digits[c % 16]) }
+    }
+    return (path.startsWith("/") ? "file://" : "file:///") + fromCodes(all, 0, all.length)
+}
+
+private fn hexValue(c: Int): Int = digits.indexOf(c >= 'a' && c <= 'f' ? c - 32 : c)
+
+fn pathOf(uri: String): String {
+    if !uri.startsWith("file://") { return uri }
+    val all = codes(uri.removePrefix("file://"))
+    var result: Array<Int> = []
+    var at = 0
+    // % の後の数は UTF-8 のバイトなので、そろってから1字にします
+    var code = 0
+    var left = 0
+    while at < all.length {
+        if all[at] != '%' || at + 2 >= all.length || hexValue(all[at + 1]) < 0 || hexValue(all[at + 2]) < 0 {
+            result = result.append(all[at])
+            at++
+            continue
+        }
+        val byte = hexValue(all[at + 1]) * 16 + hexValue(all[at + 2])
+        at += 3
+        if byte < 0x80 { result = result.append(byte) }
+        else if byte >= 0xC0 {
+            left = byte >= 0xF0 ? 3 : byte >= 0xE0 ? 2 : 1
+            code = byte % (byte >= 0xF0 ? 8 : byte >= 0xE0 ? 16 : 32)
+        } else if left > 0 {
+            code = code * 64 + byte % 64
+            left--
+            if left == 0 { result = result.append(code) }
+        }
+    }
+    // `/d:/a.ln` を `D:/a.ln` に。同じファイルは、いつも同じ書き方にします
+    if result.length > 2 && result[0] == '/' && isAsciiLetter(result[1]) && result[2] == ':' {
+        return fromCodes(result, 1, 2).uppercase() + fromCodes(result, 2, result.length)
+    }
+    return fromCodes(result, 0, result.length)
+}
+
+private fn position(line: Int, column: Int): Json =
+    jsonOf([Pair("line", jsonNumber((line - 1).max(0))), Pair("character", jsonNumber((column - 1).max(0)))])
+
+private fn range(line: Int, column: Int, endLine: Int, endColumn: Int): Json =
+    jsonOf([Pair("start", position(line, column)), Pair("end", position(endLine, endColumn))])
+
+private fn word(text: String): Json = Json.Text(text)
+
+/** 書いてあるときの長さ。文字列は、引用符の中だけでは分かりません */
+private fn writtenLength(token: Token): Int =
+    token.kind == TokenKind.End ? 1 : wideLength(token.text) + (token.kind == TokenKind.String || token.kind == TokenKind.Template ? 2 : 0)
+
+private fn markdown(code: String, comment: String): Json =
+    jsonOf([Pair("kind", word("markdown")), Pair("value", word("```lunet\n" + code + "\n```" + (comment == "" ? "" : "\n\n" + comment)))])
+
+// ---- 種類の番号 ----
+
+private fn choiceKind(kind: Kind): Int = match kind {
+    FunctionDeclaration => 3
+    NativeFunctionDeclaration => 3
+    MethodDeclaration => 2
+    AbstractMethodDeclaration => 2
+    RecordField => 5
+    MutableField => 5
+    RecordDeclaration => 22
+    ClassDeclaration => 7
+    AbstractClassDeclaration => 7
+    InterfaceDeclaration => 8
+    FunctionalInterfaceDeclaration => 8
+    EnumDeclaration => 13
+    EnumEntry => 20
+    TypeParameter => 25
+    File => 9
+    IntType => 7
+    NullLiteral => 14
+    else => 6
+}
+
+/** 見出しにする宣言の番号。見出しにしないものは 0 */
+private fn symbolKind(kind: Kind): Int = match kind {
+    FunctionDeclaration => 12
+    NativeFunctionDeclaration => 12
+    MethodDeclaration => 6
+    AbstractMethodDeclaration => 6
+    RecordField => 8
+    MutableField => 8
+    RecordDeclaration => 23
+    ClassDeclaration => 5
+    AbstractClassDeclaration => 5
+    InterfaceDeclaration => 11
+    FunctionalInterfaceDeclaration => 11
+    EnumDeclaration => 10
+    EnumEntry => 22
+    VariableDeclaration => 14
+    MutableVariableDeclaration => 13
+    else => 0
+}
+
+// ---- 開いているファイル ----
+
+/** uses は、前に調べたときに読んだファイルです */
+class Document(val uri: String, val path: String, var text: String) {
+    var uses: Array<String> = []
+    /** import 先も含めて調べ終えた、前の結果 */
+    var before: Examined? = null
+}
+
+/** known は、今の中身で調べた結果です。どれかが変わると、すべて調べ直します */
+class Server(val version: String, val library: Parser) {
+    var documents: Array<Document> = []
+    var known: Array<Examined> = []
+    var closing = false
+
+    fn drafts(): Array<Draft> = documents.map { Draft(it.path, it.text) }
+
+    fn program(document: Document): Examined {
+        val found = known.find { it.path(0) == document.path }
+        if found != null { return found }
+        val result = examine(document.path, drafts(), document.before)
+        // import 先まで正しく読めたものだけを、次に使います
+        if result.sound() { document.before = result }
+        known = known.append(result)
+        document.uses = result.modules.paths
+        return result
+    }
+
+    fn document(message: Json): Document? {
+        val uri = message.at("params.textDocument.uri").text()
+        return documents.find { it.uri == uri }
+    }
+
+    // ---- 送る ----
+
+    fn send(message: Array<Pair<String, Json>>) {
+        val text = jsonText(jsonOf([Pair("jsonrpc", word("2.0"))].concat(message)))
+        write($"Content-Length: ${utf8(text).length}\r\n\r\n" + text)
+    }
+
+    fn publish(document: Document, diagnostics: Array<Json>) {
+        send([Pair("method", word("textDocument/publishDiagnostics")),
+            Pair("params", jsonOf([Pair("uri", word(document.uri)), Pair("diagnostics", Json.Items(diagnostics))]))])
+    }
+
+    fn examineAgain(document: Document) { publish(document, program(document).mistakes.map { diagnostic(document, it) }) }
+
+    fn diagnostic(document: Document, mistake: Mistake): Json {
+        var line = mistake.line
+        var column = mistake.column
+        var message = mistake.message
+        if mistake.path != document.path || line == 0 {
+            // ほかのファイルの誤りは、それを読み込むところに付けます
+            val name = fileName(mistake.path == document.path ? message : mistake.path)
+            val lines = document.text.split("\n")
+            val exact = lines.indexOfFirst { it.startsWith("import") && (it.contains("/" + name + "\"") || it.contains("\"" + name + "\"")) }
+            if mistake.path != document.path { message = name + (line > 0 ? $":${line}:${column}: " : ": ") + message }
+            line = (exact >= 0 ? exact : lines.indexOfFirst { it.startsWith("import") }.max(0)) + 1
+            column = 1
+            return problem(line, column, line, wideLength(lines[line - 1].trim()) + 1, message)
+        }
+        val tokens = program(document).tokens(0)
+        val at = lastToken(tokens, line, column)
+        val length = if at >= 0 && tokens[at].line == line && tokens[at].column == column then writtenLength(tokens[at]) else 1
+        return problem(line, column, line, column + length, message)
+    }
+
+    fn problem(line: Int, column: Int, endLine: Int, endColumn: Int, message: String): Json =
+        jsonOf([Pair("range", range(line, column, endLine, endColumn)), Pair("severity", jsonNumber(1)),
+            Pair("source", word("lunet")), Pair("message", word(message))])
+
+    // ---- 受け取る ----
+
+    /** 変わったファイルと、それを読み込んでいるファイルを調べ直します */
+    fn changed(path: String) {
+        known = []
+        for document in documents { if document.path == path || document.uses.contains(path) { examineAgain(document) } }
+    }
+
+    fn notified(method: String, message: Json) {
+        if method == "textDocument/didOpen" {
+            val uri = message.at("params.textDocument.uri").text()
+            val opened = Document(uri, resolved("", pathOf(uri)), message.at("params.textDocument.text").text())
+            documents = documents.filter { it.uri != uri }.append(opened)
+            changed(opened.path)
+        }
+        val document = document(message)
+        if document == null { return }
+        if method == "textDocument/didChange" {
+            val changes = message.at("params.contentChanges").items()
+            if changes.length == 0 { return }
+            document.text = changes[changes.length - 1].at("text").text()
+            changed(document.path)
+        } else if method == "textDocument/didClose" {
+            documents = documents.filter { it != document }
+            publish(document, [])
+            // ここからは、保存してある中身を使います
+            changed(document.path)
+        }
+    }
+
+    fn abilities(): Json = jsonOf([
+        Pair("capabilities", jsonOf([
+            Pair("textDocumentSync", jsonOf([Pair("openClose", Json.Flag(true)), Pair("change", jsonNumber(1))])),
+            Pair("completionProvider", jsonOf([Pair("triggerCharacters", Json.Items([word(".")]))])),
+            Pair("signatureHelpProvider", jsonOf([Pair("triggerCharacters", Json.Items([word("("), word(",")]))])),
+            Pair("hoverProvider", Json.Flag(true)),
+            Pair("definitionProvider", Json.Flag(true)),
+            Pair("referencesProvider", Json.Flag(true)),
+            Pair("documentSymbolProvider", Json.Flag(true)),
+            Pair("documentFormattingProvider", Json.Flag(true))])),
+        Pair("serverInfo", jsonOf([Pair("name", word("lunet")), Pair("version", word(version))]))])
+
+    /** 答え。知らない頼みなら null */
+    fn answer(method: String, message: Json): Json? {
+        if method == "initialize" { return abilities() }
+        if method == "shutdown" {
+            closing = true
+            return Json.Null
+        }
+        if !method.startsWith("textDocument/") { return null }
+        val document = document(message)
+        val empty = ["completion", "references", "documentSymbol", "formatting"].contains(method.removePrefix("textDocument/"))
+        if document == null { return empty ? Json.Items([]) : Json.Null }
+        val line = message.at("params.position.line").int() + 1
+        val column = message.at("params.position.character").int() + 1
+        return match method {
+            "textDocument/hover" => hover(program(document), line, column)
+            "textDocument/definition" => definition(program(document), line, column)
+            "textDocument/references" => references(document, line, column, message.at("params.context.includeDeclaration"))
+            "textDocument/documentSymbol" => outline(program(document))
+            "textDocument/formatting" => formatting(document)
+            "textDocument/completion" => completion(document, line, column)
+            "textDocument/signatureHelp" => help(document, line, column)
+            else => null
+        }
+    }
+
+    // ---- 場所を尋ねるもの ----
+
+    fn hover(program: Examined, line: Int, column: Int): Json {
+        val mark = program.markAt(0, line, column)
+        if mark == null { return Json.Null }
+        val target = mark.target
+        val text = told(mark)
+        if text == "" { return Json.Null }
+        return jsonOf([Pair("contents", markdown(text, target == null ? "" : program.comment(target))),
+            Pair("range", range(mark.line, mark.column, mark.line, mark.column + mark.length))])
+    }
+
+    /** ファイルの場所。プレリュードは、この lunet と並べてあれば、それを使います */
+    fn locationPath(program: Examined, file: Int): String {
+        if file < program.modules.paths.length { return program.path(file) }
+        val parts = programPath().split("\\").join("/").split("/")
+        val path = parts.take(parts.length - 1).append("stdlib/prelude.ln").join("/")
+        return if fileExists(path) then path else ""
+    }
+
+    fn uriFor(path: String): String = documents.find { it.path == path }?.uri ?: uriOf(path)
+
+    fn location(program: Examined, place: Place): Json? {
+        val path = locationPath(program, place.file)
+        if path == "" { return null }
+        return jsonOf([Pair("uri", word(uriFor(path))),
+            Pair("range", range(place.line, place.column, place.line, place.column + place.length))])
+    }
+
+    fn definition(program: Examined, line: Int, column: Int): Json {
+        val target = program.markAt(0, line, column)?.target
+        val place = target == null ? null : program.placeOf(target)
+        return if place == null then Json.Null else location(program, place) ?: Json.Null
+    }
+
+    /** 開いているファイルと、そこから読み込むファイルの中で探します */
+    fn references(document: Document, line: Int, column: Int, declaration: Json): Json {
+        val program = program(document)
+        val target = program.markAt(0, line, column)?.target
+        val place = target == null ? null : program.placeOf(target)
+        if target == null || place == null { return Json.Items([]) }
+        val path = program.path(place.file)
+        val includes = match declaration { Flag(value) => value, else => true }
+        var seen: Array<String> = []
+        var found: Array<Json> = []
+        for other in documents {
+            val examined = this.program(other)
+            val home = (0 ..< examined.modules.parsers.length).find { examined.path(it) == path }
+            if home == null { continue }
+            for file in 0 ..< examined.modules.parsers.length {
+                if seen.contains(examined.path(file)) { continue }
+                seen = seen.append(examined.path(file))
+                var last = ""
+                for mark in examined.marksOf(file) {
+                    val aim = mark.target
+                    if aim == null || aim.line != target.line || aim.column != target.column || aim.kind != target.kind { continue }
+                    if nameOf(aim) != nameOf(target) || examined.home(aim) != home { continue }
+                    val here = $"${mark.line}:${mark.column}"
+                    val own = file == home && mark.line == target.line && mark.column == target.column
+                    if here == last || own && !includes { continue }
+                    last = here
+                    val result = location(examined, Place(file, mark.line, mark.column, mark.length))
+                    if result != null { found = found.append(result) }
+                }
+            }
+        }
+        return Json.Items(found)
+    }
+
+    // ---- ファイル全体 ----
+
+    fn outline(program: Examined): Json {
+        if program.modules.parsers.length == 0 { return Json.Items([]) }
+        return Json.Items(program.modules.parsers[0].file.children(Role.Statements).flatMap { symbol(program, it) })
+    }
+
+    fn symbol(program: Examined, node: Node): Array<Json> {
+        val kind = symbolKind(node.kind)
+        val name = node.name ?: ""
+        val at = program.tokenAt(0, node.line, node.column)
+        if kind == 0 || at < 0 || name == "" || name.startsWith("?") { return [] }
+        val inner = [Role.Entries, Role.Fields, Role.Methods].flatMap((role) => node.children(role))
+        val last = program.tokens(0)[declarationEnd(program.tokens(0), at)]
+        return [jsonOf([Pair("name", word(name)), Pair("detail", word(signature(node))), Pair("kind", jsonNumber(kind)),
+            Pair("range", range(node.line, node.column, last.line, last.column + writtenLength(last))),
+            Pair("selectionRange", range(node.line, node.column, node.line, node.column + wideLength(simpleName(node)).min(writtenLength(last)))),
+            Pair("children", Json.Items(node.kind == Kind.EnumEntry ? [] : inner.flatMap { symbol(program, it) }))])]
+    }
+
+    fn formatting(document: Document): Json {
+        val unix = document.text.split("\r\n").join("\n")
+        val valid = match tokenize(unix) { Success => true, Failure => false }
+        if !valid { return Json.Items([]) }
+        val result = formatted(unix)
+        if result == unix || !sameTokens(unix, result) { return Json.Items([]) }
+        val lines = unix.split("\n")
+        return Json.Items([jsonOf([Pair("range", range(1, 1, lines.length, wideLength(lines[lines.length - 1]) + 1)),
+            Pair("newText", word(document.text.contains("\r\n") ? result.split("\n").join("\r\n") : result))])])
+    }
+
+    // ---- 書いているところ ----
+
+    /** カーソルの前と後ろ。names なら、カーソルのところの名前を除きます */
+    fn around(document: Document, line: Int, column: Int, names: Bool): Pair<String, String> {
+        val lines = document.text.split("\n")
+        if line > lines.length { return Pair(document.text, "") }
+        val here = codes(lines[line - 1])
+        var at = 0
+        var wide = 1
+        while at < here.length && wide < column {
+            wide += here[at] > 0xFFFF ? 2 : 1
+            at++
+        }
+        var start = at
+        if names {
+            while start > 0 && isNamePart(here[start - 1]) { start-- }
+            while at < here.length && isNamePart(here[at]) { at++ }
+        }
+        return Pair(lines.take(line - 1).append(fromCodes(here, 0, start)).join("\n"),
+            [fromCodes(here, at, here.length)].concat(lines.drop(line)).join("\n"))
+    }
+
+    fn completion(document: Document, line: Int, column: Int): Json {
+        val (before, after) = around(document, line, column, true)
+        val probe = probe(document.path, before, after, drafts(), program(document), (each) => each.useful())
+        return Json.Items(choices(probe, library).map((choice) => {
+            val node = choice.node
+            val comment = if node == null then "" else probe.program.comment(node)
+            val item = [Pair("label", word(choice.name)), Pair("kind", jsonNumber(choiceKind(choice.kind))),
+                Pair("sortText", word(choice.rank.toString() + choice.name))]
+            val detail = choice.told == choice.name ? [] : [Pair("detail", word(choice.told))]
+            return jsonOf(item.concat(detail).concat(comment == "" ? [] : [Pair("documentation", word(comment))]))
+        }))
+    }
+
+    fn help(document: Document, line: Int, column: Int): Json {
+        val (before, after) = around(document, line, column, true)
+        // 呼び出しの中でないことは、調べなくても分かります
+        val inside = match tokenize(before) { Success(tokens) => callBefore(tokens, tokens.length - 1) != null, Failure => true }
+        if !inside { return Json.Null }
+        val probe = probe(document.path, before, after, drafts(), program(document), (each) => callAround(each) != null)
+        val call = callAround(probe)
+        if call == null { return Json.Null }
+        val (target, at) = call
+        val parameters = parametersOf(target)
+        return jsonOf([Pair("signatures", Json.Items([jsonOf([Pair("label", word(signature(target))),
+                Pair("documentation", word(probe.program.comment(target))),
+                Pair("parameters", Json.Items(parameters.map { jsonOf([Pair("label", word(parameterText(it)))]) }))])])),
+            Pair("activeSignature", jsonNumber(0)), Pair("activeParameter", jsonNumber(at.min(parameters.length - 1)))])
+    }
+
+    fn receive(message: Json) {
+        val method = message.at("method").text()
+        val id = message.at("id")
+        if id.isNull() {
+            notified(method, message)
+            return
+        }
+        // エディタからの返事には、method がありません
+        if method == "" { return }
+        val result = answer(method, message)
+        if result == null {
+            send([Pair("id", id), Pair("error", jsonOf([Pair("code", jsonNumber(-32601)), Pair("message", word("Unknown method: " + method))]))])
+        } else { send([Pair("id", id), Pair("result", result)]) }
+    }
+}
+
+/** 宣言の最後のトークン。括弧がすべて閉じた後の、行の終わりまでです */
+private fn declarationEnd(tokens: Array<Token>, from: Int): Int {
+    var depth = 0
+    for at in from + 1 ..< tokens.length {
+        val token = tokens[at]
+        val symbol = token.kind == TokenKind.Symbol ? token.text : ""
+        if token.kind == TokenKind.End || depth == 0 && (token.newline || [",", ")", "}", ";"].contains(symbol)) { return at - 1 }
+        if ["(", "[", "{"].contains(symbol) { depth++ }
+        if [")", "]", "}"].contains(symbol) { depth-- }
+    }
+    return from
+}
+
+/** エディタが終わるまで答え続けます。答えは終了コード */
+fn serve(version: String): Int {
+    val server = Server(version, readPrelude())
+    while hasLine() {
+        var size = -1
+        while hasLine() {
+            val header = readLine()
+            if header == "" { break }
+            if header.lowercase().startsWith("content-length:") { size = header.split(":")[1].trim().toIntOrNull() ?: -1 }
+        }
+        if size < 0 { return 1 }
+        val message = parseJson(readText(size))
+        if message == null { continue }
+        if message.at("method").text() == "exit" { return server.closing ? 0 : 1 }
+        server.receive(message)
+    }
+    return 1
+}

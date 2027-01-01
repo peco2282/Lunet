@@ -294,6 +294,7 @@ public final class NativeLibrary {
                     }
                 }),
                 function("io.readLine", List.of(), STRING, a -> text(readLine(input))),
+                function("io.readText", List.of(INT), STRING, a -> text(readText(input, i(a, 0)))),
                 function("io.write", List.of(STRING), BOOL, a -> {
                     System.out.print(s(a, 0));
                     System.out.flush();
@@ -502,6 +503,27 @@ public final class NativeLibrary {
             }
             if (!line.isEmpty() && line.charAt(line.length() - 1) == '\r') line.setLength(line.length() - 1);
             return line.toString();
+        }
+    }
+
+    /** Text that takes this many bytes as UTF-8, which is how some programs say how long a message is. */
+    private static String readText(BufferedReader input, int size) {
+        if (size < 0 || size > MAX_INPUT) throw new RuntimeError("Cannot read " + size + " bytes at once");
+        synchronized (input) {
+            StringBuilder text = new StringBuilder();
+            try {
+                for (int left = size; left > 0;) {
+                    int c = input.read();
+                    if (c < 0) throw new RuntimeError("The input ended too early");
+                    text.append((char) c);
+                    // the two halves of a wide character are two bytes each
+                    left -= c < 0x80 ? 1 : c < 0x800 || Character.isSurrogate((char) c) ? 2 : 3;
+                    if (left < 0) throw new RuntimeError("The input is not UTF-8 text");
+                }
+            } catch (IOException e) {
+                throw new RuntimeError("Cannot read input: " + e.getMessage());
+            }
+            return text.toString();
         }
     }
 

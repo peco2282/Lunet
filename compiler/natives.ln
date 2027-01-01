@@ -45,6 +45,7 @@ val signatures = [
     "string.isDigits(String): Bool",
     "io.hasLine(): Bool",
     "io.readLine(): String",
+    "io.readText(Int): String",
     "io.args(): Array<String>",
     "io.write(String): Bool",
     "io.writeError(String): Bool",

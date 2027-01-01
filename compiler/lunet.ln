@@ -8,6 +8,7 @@ import "machine.ln"
 import "testing.ln"
 import "repl.ln"
 import "format.ln"
+import "server.ln"
 import "../stdlib/io.ln"
 import "../stdlib/files.ln"
 import "../stdlib/system.ln"
@@ -28,6 +29,8 @@ val usage = [
     "  --native <file>  build an executable instead of running",
     "  --portable       with --compile or --native: for any processor of this kind, not just this one",
     "  --emit-c <file>  write the C source instead of running",
+    "  --language-server",
+    "                   answer an editor over standard input and output (the Language Server Protocol)",
     "  --test           run the programs and compare what they print with their //> and //! lines",
     "  --machine <file> with --native or --emit-c: add this machine.c, as lunet itself has it",
     "  --runtime <file> where lunet.c is; otherwise next to this program",
@@ -66,7 +69,10 @@ fn optionsOf(words: Array<String>): Options {
         else if word == "--portable" { options.portable = true }
         else if word == "--allow-files" { options.files = true }
         else if word == "--allow-run" { options.programs = true }
-        else if word == "--version" {
+        else if word == "--language-server" {
+            if words.length > 1 { misused() }
+            exit(serve(version))
+        } else if word == "--version" {
             print("lunet " + version)
             exit(0)
         } else if word == "--help" {

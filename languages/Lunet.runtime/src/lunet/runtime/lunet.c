@@ -3037,6 +3037,24 @@ static V nat_io_readLine(void) {
     if (b->length == -2) fail("Input line is too long");
     return &new_string(b->p, b->length, -1)->h;
 }
+/* Text that takes this many bytes, which is how some programs say how long a message is. */
+static V nat_io_readText(V bytes) {
+    flush();
+    int32_t size = rt_unboxInt(bytes);
+    if (size < 0 || size > MAX_INPUT) fail("Cannot read %d bytes at once", size);
+    Buffer *b = (Buffer *) rt_buffer();
+    size_t got = 0;
+    char part[4096];
+    LOCKED(input_lock, while (got < (size_t) size) {
+        size_t wanted = (size_t) size - got < sizeof part ? (size_t) size - got : sizeof part;
+        size_t count = fread(part, 1, wanted, stdin);
+        if (count == 0) break;
+        put(b, part, (int) count);
+        got += count;
+    });
+    if (got < (size_t) size) fail("The input ended too early");
+    return &new_string(b->p, b->length, -1)->h;
+}
 static V nat_io_args(void);
 static V nat_io_write(V part) {
     String *s = string(part);

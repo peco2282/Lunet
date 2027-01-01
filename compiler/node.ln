@@ -36,6 +36,9 @@ enum Kind {
     ResultMap, ResultMapError, ResultFlatMap, ResultUnwrapOr
 }
 
+/** 言語サーバーが、エディタのカーソルの場所に入れる名前。構文解析と型検査は、そこで見えるものを控えます */
+val cursorName = "__cursor__"
+
 /** 子が親の中で果たす役割 */
 enum Role {
     Arguments, Array, BaseType, Bindings, Body, Branches, Cases, Condition, DefaultValue, ElementType, Elements,

@@ -2,6 +2,8 @@
 
 native fn hasLine(): Bool = "io.hasLine"
 native fn readLine(): String = "io.readLine"
+/** UTF-8 でちょうど bytes バイトの文字列。長さを先に伝える形の入力に使います */
+native fn readText(bytes: Int): String = "io.readText"
 /** 改行を付けずに書きます。入力を待つ前の案内に使います */
 native fn write(text: String): Bool = "io.write"
 /** 1行をエラー出力に書きます */

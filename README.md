@@ -86,7 +86,7 @@ python languages/Lunet.runtime/build_cli.py
 .\languages\Lunet.runtime\dist\lunet.cmd examples/tour.ln
 ```
 
-初めての場合は[入門](docs/TUTORIAL.md)から読みます。書き方、実行指定、標準ライブラリは[テキスト構文](docs/TEXT_SYNTAX.md)にあります。テストは次の1行で、JavaテストとExamplesの出力をまとめて確認します。
+初めての場合は[入門](docs/TUTORIAL.md)から読みます。書き方、実行指定、標準ライブラリは[テキスト構文](docs/TEXT_SYNTAX.md)、エディタでの補完や誤りの表示は[エディタで使う](docs/EDITOR.md)にあります。テストは次の1行で、JavaテストとExamplesの出力をまとめて確認します。
 
 ```powershell
 python tests/run_tests.py

@@ -1,8 +1,8 @@
 {
   "name": "lunet",
   "displayName": "Lunet",
-  "description": "Syntax highlighting for Lunet (.ln)",
-  "version": "0.1.0",
+  "description": "Errors, completion, navigation, formatting and syntax highlighting for Lunet (.ln)",
+  "version": "0.2.0",
   "publisher": "lunet",
   "engines": {
     "vscode": "^1.60.0"
@@ -10,6 +10,16 @@
   "categories": [
     "Programming Languages"
   ],
+  "activationEvents": [
+    "onLanguage:lunet"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  },
   "contributes": {
     "languages": [
       {
@@ -29,6 +39,24 @@
         "scopeName": "source.lunet",
         "path": "./syntaxes/lunet.tmLanguage.json"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "lunet.restart",
+        "title": "Restart Language Server",
+        "category": "Lunet"
+      }
+    ],
+    "configuration": {
+      "title": "Lunet",
+      "properties": {
+        "lunet.path": {
+          "type": "string",
+          "default": "lunet",
+          "scope": "machine",
+          "description": "Where the lunet program is, such as D:/Lunet/bin/lunet.exe. Without a folder, it is looked up on PATH."
+        }
+      }
+    }
   }
 }

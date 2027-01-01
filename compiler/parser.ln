@@ -241,6 +241,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     val secrets: Names = noNames()
     /** `import … as` の名前と、そのファイル。この名前と点の後ろで、そのファイルの名前を使います */
     var spaces: Array<Space> = []
+    /** カーソルの場所で見える変数と、`this.` を省けるメンバー。カーソルがなければ null */
+    var sight: Array<Node>? = null
     /** 囲んでいるループのラベル。なければ "" */
     var labels: Array<String> = []
     var label = ""
@@ -2150,7 +2152,23 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         return this.receiver == null && owner != null && owner.children(Role.Fields).any((field) => field.name == name)
     }
 
+    /** ここで使える変数とメンバー。内側で同じ名前のものがあれば、外側のものは入りません */
+    fn visible(): Array<Node> {
+        var all: Array<Node> = []
+        for scope in this.scopes.drop(1).reversed() { all = all.concat(scope.nodes) }
+        val owner = this.owner
+        if owner != null && this.receiver == null { all = all.concat(owner.children(Role.Fields)).concat(owner.children(Role.Methods)) }
+        val found = noNames()
+        for each in all.concat(this.scopes[0].nodes) { if !found.has(nameOf(each)) { found.put(nameOf(each), each) } }
+        return found.nodes
+    }
+
     fn named(token: Token): Result<Node, SourceError> {
+        if token.text == cursorName {
+            this.sight = this.visible()
+            // 型の分からない値にして、まわりの検査を続けます
+            return Success(node(Kind.VariableReference, token).to(node(Kind.Parameter, token).named(cursorName)))
+        }
         val variable = this.variableNamed(token.text)
         if variable != null { return Success(node(Kind.VariableReference, token).to(variable)) }
         if this.hasField(token.text) && !(this.at("(") && this.functions.has(token.text)) { return this.memberNamed(this.thisExpression(token)?, token, false) }
@@ -2575,10 +2593,50 @@ fn expressionEnd(raw: Array<Int>, from: Int): Int {
 
 // ---- ファイルとimport ----
 
+/** エディタで開いている、まだ保存していないかもしれないファイル */
+record Draft(path: String, text: String)
+
 class Modules(var paths: Array<String>, var parsers: Array<Parser>) {
+    /** ディスクのファイルの代わりに使うもの */
+    var drafts: Array<Draft> = []
+    /** paths のファイルの中身 */
+    var texts: Array<String> = []
+    /** もう調べ終えたファイル。readyPaths と readyTexts は、その場所と中身です */
+    var ready: Array<Parser> = []
+    var readyPaths: Array<String> = []
+    var readyTexts: Array<String> = []
+    var readyPrelude: Parser? = null
+    /** 誤りの説明に、ファイルの名前だけでなく、場所のすべてを書くか */
+    var wholePaths = false
+
+    /** 調べ終えたファイルを、その import 先と一緒に、そのまま使います */
+    fn adopt(parser: Parser): Parser {
+        val at = this.ready.indexOf(parser)
+        if this.parsers.contains(parser) { return parser }
+        this.paths = this.paths.append(this.readyPaths[at])
+        this.texts = this.texts.append(this.readyTexts[at])
+        this.parsers = this.parsers.append(parser)
+        for imported in parser.imports { this.adopt(imported) }
+        return parser
+    }
+
+    fn exists(path: String): Bool = this.drafts.any((each) => each.path == path) || fileExists(path)
+
+    fn read(path: String): String {
+        val draft = this.drafts.find((each) => each.path == path)
+        return if draft == null then readFile(path) else draft.text
+    }
 
     /** プレリュードの名前を使うファイルがあれば、それを読み込みます */
     fn addPrelude(): Result<Bool, String> {
+        val before = this.readyPrelude
+        if before != null {
+            // 使うかどうかは、読み直したファイルだけで調べます。調べ終えたファイルは、もう結び付いています
+            val members = before.ownFunctions.keys.map((name) => name.split(".")[1])
+            for parser in this.parsers { if !this.ready.contains(parser) && parser.uses(before, members) { parser.prelude = before } }
+            this.parsers = this.parsers.append(before)
+            return Success(true)
+        }
         val tokens = tokenize(preludeText()).mapError((error) => errorText("prelude.ln", error))?
         val prelude = newParser("prelude.ln", tokens)
         prelude.scan().mapError((error) => errorText("prelude.ln", error))?
@@ -2593,12 +2651,16 @@ class Modules(var paths: Array<String>, var parsers: Array<Parser>) {
     fn open(path: String, text: String?): Result<Parser, String> {
         val existing = this.paths.indexOf(path)
         if existing >= 0 { return Success(this.parsers[existing]) }
+        val done = this.readyPaths.indexOf(path)
+        if done >= 0 { return Success(this.adopt(this.ready[done])) }
         if this.paths.length >= maxFiles { return Failure("Too many imported Files") }
-        if text == null && !fileExists(path) { return Failure("Cannot read source file: " + path) }
-        val name = fileName(path)
-        val tokens = tokenize(text ?: readFile(path)).mapError((error) => errorText(name, error))?
+        if text == null && !this.exists(path) { return Failure("Cannot read source file: " + path) }
+        val name = this.wholePaths ? path : fileName(path)
+        val source = text ?: this.read(path)
+        val tokens = tokenize(source).mapError((error) => errorText(name, error))?
         val parser = newParser(name, tokens)
         this.paths = this.paths.append(path)
+        this.texts = this.texts.append(source)
         this.parsers = this.parsers.append(parser)
         parser.scan().mapError((error) => errorText(name, error))?
         var at = 0

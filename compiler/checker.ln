@@ -43,10 +43,15 @@ fn importedFirst(file: Node, before: Array<Node>): Array<Node> {
     return found.append(file)
 }
 
-/** import 先を先に調べ、使う側では宣言が完成しているようにします */
 fn checkFiles(files: Array<Node>): Result<Bool, String> {
+    val errors = (examined(files)?).errors
+    return if errors.length == 0 then Success(true) else Failure(errors.join("\n"))
+}
+
+/** 調べた後の Checker。done は、前に調べ終えたファイルの直下の文です。import 先を先に調べ、使う側では宣言が完成しているようにします */
+fn examined(files: Array<Node>, done: Array<Node> = []): Result<Checker, String> {
     val root = Scope(null, noBindings(), noBindings(), true)
-    val checker = Checker(null, null, false, [], "", root, [], [], null, null, [], false)
+    val checker = Checker(null, null, false, [], "", root, [], [], null, null, done, false)
     var declarations: Array<Node> = []
     val ordered = importedFirst(files[0], [])
     for file in ordered {
@@ -57,6 +62,7 @@ fn checkFiles(files: Array<Node>): Result<Bool, String> {
     }
     checker.declarations(declarations)
     if checker.errors.length == 0 {
+        checker.finished = true
         for file in ordered {
             for statement in file.children(Role.Statements) { if untyped(statement) { checker.infer(statement) } }
         }
@@ -71,7 +77,7 @@ fn checkFiles(files: Array<Node>): Result<Bool, String> {
             }
         }
     }
-    return if checker.errors.length == 0 then Success(true) else Failure(checker.errors.join("\n"))
+    return Success(checker)
 }
 
 /** 親と、変数への代入を記録します */
@@ -424,6 +430,11 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         var yielded: Array<Node>?, var examined: Array<Node>, var finding: Bool,
         // ファイルと、そこから見える拡張関数
         var files: Array<Node> = [], var extensions: Array<Names> = []) {
+    /** カーソルの前の `.` の、そのまた前の値の型 */
+    var seen: Node? = null
+    var seenAt: Node? = null
+    /** すべての文を調べたか。宣言に誤りがあれば、そこで止めます */
+    var finished = false
 
     // ---- 誤り ----
 

@@ -3,6 +3,7 @@
 import "../stdlib/io.ln"
 import "../stdlib/files.ln"
 import "../stdlib/system.ln"
+import "../stdlib/text.ln"
 
 fn windows(): Bool = env("OS") == "Windows_NT"
 
@@ -75,6 +76,52 @@ fn conversation() {
     report("conversation", result.code == 0 && lines.join("\n") == wanted.join("\n"), result.text + result.errors)
 }
 
+/** 言語サーバーへの1つの知らせ。長さは UTF-8 のバイト数です */
+fn packed(body: String): String {
+    val size = codes(body).map((c) => c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4).sum()
+    return $"Content-Length: ${size}\r\n\r\n" + body
+}
+
+/** 言語サーバーと話して、答えに wanted がこの順に現れるかを調べます */
+fn languageServer(folder: String) {
+    writeFile(folder + "/lib.ln", "/** 2倍 */\nfn twice(n: Int): Int = n * 2\n")
+    val path = folder.split("\\").join("/")
+    val uri = (path.startsWith("/") ? "file://" : "file:///") + path + "/main.ln"
+    val open = "{\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\""
+    val change = "{\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\""
+    val place = "\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":"
+    val messages = ["{\"id\":1,\"method\":\"initialize\",\"params\":{}}",
+        "{\"method\":\"initialized\",\"params\":{}}",
+        // 列は UTF-16 で数えるので、絵文字は2つです
+        open + "import \\\"lib.ln\\\"\\nval s = \\\"\\ud83d\\ude00😀\\\" + twicee(1)\\n\"}}}",
+        change + "import \\\"lib.ln\\\"\\nval n = twice(1)\\n\"}]}}",
+        "{\"id\":2,\"method\":\"textDocument/hover\"," + place + "10}}}",
+        "{\"id\":3,\"method\":\"textDocument/definition\"," + place + "10}}}",
+        // 書きかけの文
+        change + "import \\\"lib.ln\\\"\\nval n = (\\\"a\\\".\\nval m = 1\\n\"}]}}",
+        "{\"id\":4,\"method\":\"textDocument/completion\"," + place + "13}}}",
+        "{\"id\":5,\"method\":\"nothing\"}", "{\"id\":6,\"method\":\"shutdown\"}", "{\"method\":\"exit\"}"]
+    val wanted = ["\"completionProvider\"",
+        "\"start\":{\"line\":1,\"character\":17},\"end\":{\"line\":1,\"character\":23}}", "Unknown function: twicee", "\"diagnostics\":[]",
+        "fn twice(n: Int): Int", "2倍", "/lib.ln\",\"range\":{\"start\":{\"line\":1,\"character\":3}", "\"label\":\"uppercase\"",
+        "Unknown method: nothing", "\"id\":6,\"result\":null"]
+    val result = output([lunet, "--language-server"], messages.map((each) => packed(each)).join(""))
+    var rest = result.text
+    val missing = wanted.find((each) => {
+        val at = rest.indexOf(each)
+        if at >= 0 { rest = rest[at + each.length() ..< rest.length()] }
+        return at < 0
+    })
+    report("--language-server", result.code == 0 && missing == null, $"Missing: ${missing}\n" + result.text + result.errors)
+    val known = output([lunet, "tests/builtin.ln"])
+    report("completion of the built-in members", known.code == 0 && plain(known.text) == "ok\n", known.text + known.errors)
+    // Node.js があるときだけ、VS Code の拡張も動かします
+    if output(["node", "--version"]).code == 0 {
+        val editor = output(["node", "tests/editor.js", lunet])
+        report("the VS Code extension", editor.code == 0, editor.text + editor.errors)
+    } else { print("skipped the VS Code extension: there is no Node.js") }
+}
+
 /** 1つの関数の命令列が、文字列の長さの上限を超えるプログラム */
 fn writeLong(folder: String) {
     val file = folder + "/long.ln"
@@ -104,6 +151,7 @@ for name in ["tests/conformance", "tests/samples"] { saved(name + " (interpreted
 val folder = temporaryDirectory()
 conversation()
 writeLong(folder)
+languageServer(folder)
 layout(folder)
 val first = folder + "/first.exe"
 // 時間のかかるものを同時に動かします。1つ目のほかは、ほとんど CPU を1つしか使いません

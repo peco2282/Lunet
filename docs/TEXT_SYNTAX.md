@@ -56,7 +56,7 @@ Windows以外では`dist/lunet`を使います。ランタイムを変更した�
 - ランタイムの版が変わると形式が合わなくなる場合があります。作り直してください。
 - 読み込み時に型を検査し直さないので、自分で作ったファイルだけを実行してください。ファイル操作に`--allow-files`が必要なのは同じです。
 
-VS Codeの色分けは[editors/vscode](../editors/vscode/README.md)にあります。
+エディタでの補完や誤りの表示は[エディタで使う](EDITOR.md)にあります。
 
 ## 基本
 
@@ -226,7 +226,7 @@ print("abc".let((s) => s.length() + 1))
 ```
 
 - 点の前には、組み込みの型、レコード、クラス、`interface`、`enum`、関数の型引数を書けます。型引数は名前の後ろに並べます。nullになれる型には書けません（`x?.twice()`と呼びます）。
-- 型の中で宣言したフィールドとメソッドが先で、次が拡張関数、最後が組み込みの操作です。親クラスと`interface`への拡張も使えます。
+- 型の中で宣言したフィールドとメソッドが先で、次が拡張関数、最後が組み込みの操作です。親クラスと`interface`、`enum`への拡張も使えます。
 - 使えるのは、同じファイルと、直接importしたファイルの拡張関数です。同じ型に同じ名前のものは1つだけです（`Array<Int>`と`Array<String>`も同じ型と数えます）。
 - 中では`this.`を省けます（`fn P.area() = x * y`）。
 - どの拡張関数を呼ぶかは、実行前の型で決まります。`::`での参照はできません。
@@ -506,6 +506,7 @@ tailrec fn gcd(a: Int, b: Int): Int = if b == 0 then a else gcd(b, a % b)
 ```
 native fn hasLine(): Bool = "io.hasLine"        // まだ入力があるか
 native fn readLine(): String = "io.readLine"    // 1行読む（改行は含まない）
+native fn readText(bytes: Int): String = "io.readText"          // UTF-8でちょうどこのバイト数を読む
 native fn args(): Array<String> = "io.args"     // ファイル名の後ろに書いた引数
 native fn write(text: String): Bool = "io.write"                 // 改行を付けずに書く
 native fn printError(message: String): Bool = "io.writeError"   // 1行をエラー出力に書く
@@ -517,7 +518,7 @@ python languages/Lunet.runtime/run.py examples/greet.ln Hi
 
 - 入力が終わった後に`readLine()`を呼ぶと、実行中のエラーになります。先に`hasLine()`を確認します。
 - 入力の文字コードは、コンソールの既定のものです。
-- MPSの「Run Lunet File」や保存済みモデルの実行には、入出力をつながないため、この4つは使えません（`Unknown native function`になります）。
+- MPSの「Run Lunet File」や保存済みモデルの実行には、入出力をつながないため、これらは使えません（`Unknown native function`になります）。
 - 入力を繰り返し読むループも、ステップの上限を消費します。
 
 ## 標準ライブラリ

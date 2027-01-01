@@ -74,6 +74,10 @@ fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<N
         return wrong(node, "Cannot tell the type of the value before '." + name + "'; add a type annotation")
     }
     var type = found
+    if name == cursorName {
+        checker.seen = strip(type)
+        checker.seenAt = node
+    }
     if type.kind == Kind.NullableType && !node.safe {
         return wrong(node, "The value before '." + name + "' may be null; use ?. or check for null first")
     }
@@ -93,6 +97,7 @@ fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<N
         node.safe = type.kind == Kind.NullableType
     }
     val base = strip(type) ?: type
+    if name == cursorName { checker.seen = base }
     for owner in ownersOf(base) {
         val declaration = need(owner, null)?
         val field = fieldOf(declaration, name)?
@@ -159,7 +164,8 @@ fn copied(checker: Checker, node: Node, receiver: Node, scope: Scope): Result<No
     return checker.recordUpdate(node, scope)
 }
 
-fn extensionOf(checker: Checker, node: Node, base: Node, name: String): Result<Node?, SourceError> {
+/** この型への拡張関数の、点の前の名前。近いものから並びます */
+fn headsOf(node: Node, base: Node): Result<Array<String>, SourceError> {
     var heads: Array<String> = []
     for owner in ownersOf(base) {
         val declaration = need(owner, null)?
@@ -170,7 +176,12 @@ fn extensionOf(checker: Checker, node: Node, base: Node, name: String): Result<N
     val bounded = widen(base)
     if base.kind == Kind.IntRangeType { heads = heads.append("Array") }
     else if bounded != null && bounded.target == null { heads = heads.append(typeText(bounded).split("<")[0]) }
-    for head in heads.append("*") {
+    else if bounded != null && bounded.kind == Kind.EnumType { heads = heads.append(nameOf(need(bounded, null)?)) }
+    return Success(heads.append("*"))
+}
+
+fn extensionOf(checker: Checker, node: Node, base: Node, name: String): Result<Node?, SourceError> {
+    for head in headsOf(node, base)? {
         val found = checker.extension(node, head + "." + name)
         if found != null { return Success(found) }
     }
