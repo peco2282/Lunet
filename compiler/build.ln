@@ -30,14 +30,16 @@ fn writeLines(path: String, lines: Array<String>) {
     writeFile(path, "")
     var from = 0
     var size = 0
-    for i in 0 ..< lines.length {
-        size += lines[i].length() + 1
-        if size > 200_000 || i == lines.length - 1 {
-            appendFile(path, lines[from ..< i + 1].join("\n") + "\n")
-            from = i + 1
+    for i, line in lines {
+        val length = line.length() + 1
+        if size + length > 200_000 && i > from {
+            appendFile(path, lines[from ..< i].join("\n") + "\n")
+            from = i
             size = 0
         }
+        size += length
     }
+    if from < lines.length { appendFile(path, lines[from ..< lines.length].join("\n") + "\n") }
 }
 
 fn readLibrary(path: String): String = readFile(path).split("\r\n").join("\n").removeSuffix("\n")

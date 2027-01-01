@@ -2,6 +2,19 @@
 
 更新日: 2027-01-01。コード実装、Java検証、MPS実機確認を分離する。
 
+## 3次元以上の配列（2027-01-01、`native-c`ブランチ）
+
+- `.ln`の軸の指定を、何次元の配列にも使えるようにした（[書き方](TEXT_SYNTAX.md#多次元の配列)）。
+  - `sum`、`mean`、`min`、`max`、`variance`、`std`、`median`に、どの軸でも、いくつでも渡せる。
+  - `reshape`に大きさをいくつでも渡せる。1つは`-1`でよい。
+  - `transpose(0, 2, 1)`と軸の順を書ける。
+  - `t[1, .., 0 ..< 2]`と、軸ごとの位置で読み書きできる。
+- 変わった動作: 3次元以上の`transpose()`は、初めの2つの軸の入れ替えから、NumPyと同じ、すべての軸を逆にする動作になった。
+- 直した誤り: `bin/lunet`のそのままの実行が、とても長い関数のあるプログラムで`String is too long`になっていた。
+- 新しい命令はない。実行時の関数`site_axes`、`site_permute`、`site_putAxes`を加えた。Java版の処理は`ArrayShapes.java`。
+- 検証（Windows、clang 22）: `tests/run_tests.py`は76/76。`tests/run.ln`は適合テスト917件とサンプル28件が、そのままの実行とCの両方で通った。別に書いたPythonの参照実装とも、2〜5次元の乱数の例1,600件で一致した。
+- 未確認: NumPyとの直接の比較、LinuxとmacOSでの実行、MPS。
+
 ## Cコンパイラなしの実行、対話実行、整形（2027-01-01、`native-c`ブランチ）
 
 - Javaを使わない`bin/lunet`が、Cコンパイラなしで`.ln`を動かすようになった。命令列を自分で解釈する（`compiler/machine.c`と`machine.ln`。[仕組みと速さ](NATIVE.md#cコンパイラを使わずに動かす)）。既定がこれになり、今までのようにCにしてから動かすのは`--compile`。`--test`も同じ。

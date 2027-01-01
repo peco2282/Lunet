@@ -82,7 +82,14 @@ val calmKinds = [Kind.IntLiteral, Kind.DoubleLiteral, Kind.StringLiteral, Kind.B
 val calmRoles = [Role.Receiver, Role.Array, Role.Index, Role.Left, Role.Right, Role.Operand, Role.Condition, Role.TrueValue, Role.FalseValue]
 
 fn isCalm(node: Node): Bool =
-    !node.called && calmKinds.contains(node.kind) && calmRoles.all((role) => node.children(role).all((child) => isCalm(child)))
+    if listsAxes(node) then node.children(Role.Elements).all((child) => isCalm(child)) else !node.called && calmKinds.contains(node.kind) && calmRoles.all((role) => node.children(role).all((child) => isCalm(child)))
+
+fn accessOf(token: Token, array: Node, index: Node): Node {
+    val access = node(Kind.ArrayAccess, token).add(Role.Array, array).add(Role.Index, index)
+    // 何かをする位置は、フィールドの配列より先に計算します
+    if !isCalm(index) && isCalm(array) && innermostArray(array).kind == Kind.Member { access.operator = "late" }
+    return access
+}
 
 fn innermostArray(node: Node): Node {
     val array = node.child(Role.Array)
@@ -91,6 +98,7 @@ fn innermostArray(node: Node): Node {
 
 /** 2度評価しても、同じ結果になる式 */
 fn steady(node: Node, calm: Bool): Bool {
+    if listsAxes(node) { return node.children(Role.Elements).all((child) => steady(child, calm)) }
     if node.kind == Kind.IntLiteral { return true }
     if node.kind == Kind.BinaryExpression {
         return node.children(Role.Left).concat(node.children(Role.Right)).all((side) => steady(side, calm))
@@ -105,7 +113,8 @@ fn again(node: Node): Node {
     result.value = node.value
     result.operator = node.operator
     result.broadcast = node.broadcast
-    for role in [Role.Left, Role.Right] {
+    result.rank = node.rank
+    for role in [Role.Left, Role.Right, Role.Elements] {
         for child in node.children(role) { result.add(role, again(child)) }
     }
     for type in node.children(Role.Type) {
@@ -831,6 +840,21 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         if accesses.length > 1 || operator.text != "=" {
             for i, index in indexes {
                 if steady(index, calm) { continue }
+                if listsAxes(index) {
+                    val list = nodeAt(Kind.ArrayLiteral, index.line, index.column).named("Index")
+                    list.rank = index.rank
+                    for each in index.children(Role.Elements) {
+                        if steady(each, calm) {
+                            list.add(Role.Elements, each)
+                            continue
+                        }
+                        val variable = keptNode(each, before.length)
+                        before = before.append(variable)
+                        list.add(Role.Elements, nodeAt(Kind.VariableReference, each.line, each.column).to(variable))
+                    }
+                    indexes = indexes.updated(i, list)
+                    continue
+                }
                 val variable = keptNode(index, before.length)
                 before = before.append(variable)
                 indexes = indexes.updated(i, nodeAt(Kind.VariableReference, index.line, index.column).to(variable))
@@ -842,6 +866,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             var row = if field then nodeAt(Kind.Member, base.line, base.column).named(base.name).add(Role.Receiver, again(receiver)) else again(base)
             for i in 0 ..< level {
                 row = nodeAt(Kind.ArrayAccess, accesses[i].line, accesses[i].column).add(Role.Array, row).add(Role.Index, again(indexes[i]))
+                row.rank = accesses[i].rank
             }
             rows = rows.append(row)
         }
@@ -854,6 +879,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         for i in accesses.length - 1 .. 0 step -1 {
             val update = nodeAt(Kind.Member, accesses[i].line, accesses[i].column).named("updated")
             update.called = true
+            update.rank = accesses[i].rank
             // 配列は、それを変えるかもしれないものをすべて計算した後で見ます
             update.operator = "late"
             value = update.add(Role.Receiver, rows[i]).add(Role.Arguments, indexes[i]).add(Role.Arguments, value)
@@ -1799,14 +1825,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             } else if !sameLine {
                 return Success(result)
             } else if this.accept("[") {
-                this.parentheses += 1
-                val index = this.expression()?
-                this.parentheses -= 1
-                this.expect("]")?
-                val access = node(Kind.ArrayAccess, token).add(Role.Array, result).add(Role.Index, index)
-                // 何かをする位置は、フィールドの配列より先に計算します
-                if !isCalm(index) && isCalm(result) && innermostArray(result).kind == Kind.Member { access.operator = "late" }
-                result = access
+                result = this.indexed(token, result)?
             } else if this.at("(") {
                 result = node(Kind.FunctionValueCall, token).add(Role.Function, result)
                 this.arguments(result, false)?
@@ -1987,6 +2006,46 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             End => {}
         }
         return fail(token, "Expected a value")
+    }
+
+    /** `a[i]` か、軸ごとに位置を書いた `a[i, .., 0 ..< 2]` */
+    fn indexed(token: Token, array: Node): Result<Node, SourceError> {
+        var axes: Array<Node> = []
+        this.parentheses += 1
+        while true {
+            val start = this.peek()
+            if this.at("..") && start.kind == TokenKind.Symbol && (this.next(1).reads(",") || this.next(1).reads("]")) {
+                this.advance()
+                axes = axes.append(node(Kind.RangeExpression, start))
+            } else { axes = axes.append(this.expression()?) }
+            if !this.accept(",") { break }
+        }
+        this.parentheses -= 1
+        this.expect("]")?
+        // 範囲より前の1つずつの位置と、最後の軸は、順に取り出すだけです
+        var result = array
+        val last = axes.length - 1
+        var at = 0
+        while at <= last && (axes[at].kind != Kind.RangeExpression || at == last && axes[at].has(Role.Start)) {
+            result = accessOf(token, result, axes[at])
+            if at < last { result.rank = 1 }
+            at += 1
+        }
+        if at > last { return Success(result) }
+        val list = node(Kind.ArrayLiteral, token).named("Index")
+        list.rank = axes.length - at
+        for axis in axes.drop(at) {
+            val start = axis.child(Role.Start)
+            val end = axis.child(Role.End)
+            if start != null && end != null && axis.kind == Kind.RangeExpression {
+                list.add(Role.Elements, numberAt(axis, axis.operator == null ? "2" : "3")).add(Role.Elements, start).add(Role.Elements, end)
+            } else if axis.kind == Kind.RangeExpression {
+                for _ in 0 ..< 3 { list.add(Role.Elements, numberAt(axis, "0")) }
+            } else {
+                list.add(Role.Elements, numberAt(axis, "1")).add(Role.Elements, axis).add(Role.Elements, numberAt(axis, "0"))
+            }
+        }
+        return Success(accessOf(token, result, list))
     }
 
     fn array(token: Token): Result<Node, SourceError> {

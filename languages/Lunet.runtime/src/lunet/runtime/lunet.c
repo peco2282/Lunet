@@ -1877,16 +1877,146 @@ static Array *flattened(V v, int depth) {
     return joined((Array **) parts->data, parts->size);
 }
 static V site_flatten(V v, int rank) { return &flattened(v, rank)->h; }
-static V site_reshape(V v, V first, V second, int rank) {
-    Array *a = flattened(v, rank);
-    int32_t rows = rt_unboxInt(first), columns = rt_unboxInt(second);
-    if (rows < 0 || columns < 0 || (int64_t) rows * columns != a->size || rows > MAX_ARRAY) {
-        fail("Cannot reshape %d elements to %d x %d", (int) a->size, rows, columns);
+
+/* ---- arrays with any number of dimensions, which are arrays of arrays whose lengths have to agree ---- */
+
+static void verify_shape(Array *a, const int64_t *shape, int rank) {
+    if (a->size != shape[0]) fail("Array shapes differ");
+    if (rank > 1) for (int64_t i = 0; i < a->size; i++) verify_shape(array(element(a, i)), shape + 1, rank - 1);
+}
+/* How long the arrays are at every level; levels below an empty one count as empty. */
+static void shape_of(Array *a, int64_t *shape, int rank) {
+    Array *at = a;
+    for (int i = 0; i < rank; i++) {
+        shape[i] = at == NULL ? 0 : at->size;
+        at = i + 1 == rank || shape[i] == 0 ? NULL : array(element(at, 0));
     }
-    Array *out = new_items(rows);
-    for (int64_t row = 0; row < rows; row++) ITEMS(out)[row] = &part(a, row * columns, (row + 1) * columns)->h;
+    verify_shape(a, shape, rank);
+}
+/* The elements in the order that they have when the axes change places. */
+static Array *permuted(Array *flat, const int64_t *shape, const int *order, int rank) {
+    int64_t total = flat->size, strides[rank], counts[rank], size = 1, from = 0;
+    if (total == 0) return flat;
+    for (int i = rank - 1; i >= 0; i--) {
+        strides[i] = size;
+        size *= shape[i];
+        counts[i] = 0;
+    }
+    uint64_t kind = flat->h.tag;
+    Array *out = kind == T_INTS ? new_ints(total) : kind == T_DOUBLES ? new_doubles(total) : new_items(total);
+    int64_t inner = shape[order[rank - 1]], step = strides[order[rank - 1]];
+    for (int64_t to = 0; to < total; to += inner) {
+        if (kind == T_INTS) for (int64_t i = 0; i < inner; i++) INTS(out)[to + i] = INTS(flat)[from + i * step];
+        else if (kind == T_DOUBLES) for (int64_t i = 0; i < inner; i++) DOUBLES(out)[to + i] = DOUBLES(flat)[from + i * step];
+        else for (int64_t i = 0; i < inner; i++) ITEMS(out)[to + i] = ITEMS(flat)[from + i * step];
+        for (int i = rank - 2; i >= 0; i--) {
+            from += strides[order[i]];
+            if (++counts[i] < shape[order[i]]) break;
+            from -= strides[order[i]] * shape[order[i]];
+            counts[i] = 0;
+        }
+    }
+    return out;
+}
+static V nested_part(Array *flat, const int64_t *shape, int levels, int64_t from) {
+    if (levels == 1) return &part(flat, from, from + shape[0])->h;
+    int64_t size = 1;
+    for (int i = 1; i < levels; i++) size *= shape[i];
+    Array *out = new_items(shape[0]);
+    for (int64_t i = 0; i < shape[0]; i++) ITEMS(out)[i] = nested_part(flat, shape + 1, levels - 1, from + i * size);
     return &out->h;
 }
+static int32_t number_at(Array *a, int64_t i) { return rt_unboxInt(element(a, i)); }
+/* One of the sizes may be -1, which stands for what is left. */
+static V site_reshape(V v, V sizes, int rank) {
+    Array *a = flattened(v, rank), *given = array(sizes);
+    int n = (int) given->size, open = -1, good = 1;
+    int64_t shape[n], known = 1;
+    for (int i = 0; i < n; i++) {
+        shape[i] = number_at(given, i);
+        if (shape[i] == -1 && open < 0) open = i;
+        else if (shape[i] < 0) good = 0;
+        else if (good) good = (known *= shape[i]) <= MAX_ARRAY;
+    }
+    if (good && open >= 0) {
+        good = known > 0 && a->size % known == 0;
+        if (good) known *= shape[open] = a->size / known;
+    }
+    if (!good || known != a->size) {
+        Buffer *text = (Buffer *) rt_buffer();
+        for (int i = 0; i < n; i++) {
+            char digits[32];
+            int length = snprintf(digits, sizeof digits, i == 0 ? "%d" : " x %d", number_at(given, i));
+            put(text, digits, length);
+        }
+        put(text, "", 1);
+        fail("Cannot reshape %d elements to %s", (int) a->size, text->p);
+    }
+    return nested_part(a, shape, n, 0);
+}
+static void read_axes(V given, int *axes, int count, int rank) {
+    for (int i = 0; i < count; i++) {
+        axes[i] = is_array(given) ? number_at(A(given), i) : rt_unboxInt(given);
+        if (axes[i] < 0 || axes[i] >= rank) {
+            if (rank == 2) fail("Axis must be 0 or 1, not %d", axes[i]);
+            fail("Axis must be 0 to %d, not %d", rank - 1, axes[i]);
+        }
+        for (int k = 0; k < i; k++) if (axes[k] == axes[i]) fail("Axis %d is given twice", axes[i]);
+    }
+}
+static V site_permute(V v, V given) {
+    int rank = (int) array(given)->size, order[rank];
+    int64_t shape[rank], ordered[rank];
+    shape_of(array(v), shape, rank);
+    read_axes(given, order, rank, rank);
+    for (int i = 0; i < rank; i++) ordered[i] = shape[order[i]];
+    return nested_part(permuted(flattened(v, rank), shape, order, rank), ordered, rank, 0);
+}
+
+/* a[.., 0]: three numbers for every axis, which are 0 for all of it, 1 for one place, 2 for a ..< b or 3 for a .. b, then a and b */
+static int64_t chosen_from(Array *axes, int64_t i, int64_t size, int64_t *end) {
+    int32_t kind = number_at(axes, i);
+    int64_t from = kind == 0 ? 0 : number_at(axes, i + 1);
+    if (kind == 1) {
+        if (from < 0 || from >= size) fail("Array index out of bounds: %d", (int) from);
+        *end = from + 1;
+        return from;
+    }
+    *end = kind == 0 ? size : (int64_t) number_at(axes, i + 2) + (kind == 3);
+    if (from < 0 || from > *end || *end > size) fail("slice out of range: %lld to %lld", (long long) from, (long long) *end);
+    return from;
+}
+static V chosen_axes(V v, Array *axes, int64_t i) {
+    Array *a = array(v);
+    int64_t to, from = chosen_from(axes, i, a->size, &to);
+    int last = i + 3 == axes->size;
+    if (number_at(axes, i) == 1) return last ? element(a, from) : chosen_axes(element(a, from), axes, i + 3);
+    if (last) return &part(a, from, to)->h;
+    Array *out = new_items(to - from);
+    for (int64_t k = from; k < to; k++) ITEMS(out)[k - from] = chosen_axes(element(a, k), axes, i + 3);
+    return &unboxed(out)->h;
+}
+static V site_axes(V v, V axes) { return chosen_axes(v, array(axes), 0); }
+static V put_each(V v, V index, int rank, V one, Array *many, int64_t *at);
+/* `value` is for every chosen element, or an array with the shape of what is chosen. */
+static V put_axes(V v, Array *axes, int64_t i, V value, int single) {
+    Array *a = array(v);
+    int64_t to, from = chosen_from(axes, i, a->size, &to);
+    int whole = number_at(axes, i) == 1;
+    Array *many = single || whole ? NULL : array(value);
+    if (many != NULL && many->size != to - from) fail("Array lengths differ: %d and %d", (int) (to - from), (int) many->size);
+    if (from == to) return v;
+    if (i + 3 == axes->size) {
+        Array *places = new_ints(to - from);
+        for (int64_t k = from; k < to; k++) INTS(places)[k - from] = (int32_t) k;
+        int64_t count = 0;
+        return put_each(v, &places->h, 1, value, many, &count);
+    }
+    Array *out = copy_of(a);
+    for (int64_t k = from; k < to; k++) ITEMS(out)[k] = put_axes(ITEMS(a)[k], axes, i + 3, many == NULL ? value : element(many, k - from), single);
+    return &out->h;
+}
+static V site_putAxes(V axes, V value, V v, int single) { return put_axes(v, array(axes), 0, value, single); }
 
 /* Sorts keys by their bytes from the lowest; every pass keeps the order of the one before. Answers where the result is. */
 #define SORT_KEYS(name, K) \
@@ -2062,8 +2192,27 @@ static V site_transpose(V v) {
 }
 static V site_aggregate(V v, V axis, int operation, int doubles, int rank) {
     if (axis == NULL) return aggregate(flattened(v, rank), operation, doubles);
-    int32_t direction = rt_unboxInt(axis);
-    if (direction != 0 && direction != 1) fail("Axis must be 0 or 1, not %d", direction);
+    int taken = is_array(axis) ? (int) A(axis)->size : 1, axes[taken];
+    read_axes(axis, axes, taken, rank);
+    if (rank != 2 || taken != 1) {
+        // the axes that are left, and then the others, both from the outermost
+        int left = rank - taken, order[rank], at = 0;
+        int64_t shape[rank], ordered[rank], count = 1, size = 1;
+        shape_of(array(v), shape, rank);
+        for (int last = 0; last < 2; last++) for (int i = 0; i < rank; i++) {
+            int is = 0;
+            for (int k = 0; k < taken; k++) is |= axes[k] == i;
+            if (is == last) order[at++] = i;
+        }
+        for (int i = 0; i < rank; i++) {
+            ordered[i] = shape[order[i]];
+            if (i < left) count *= ordered[i]; else size *= ordered[i];
+        }
+        Array *flat = permuted(flattened(v, rank), shape, order, rank), *out = new_items(count);
+        for (int64_t i = 0; i < count; i++) ITEMS(out)[i] = aggregate(part(flat, i * size, (i + 1) * size), operation, doubles);
+        return left == 0 ? ITEMS(out)[0] : nested_part(unboxed(out), ordered, left, 0);
+    }
+    int32_t direction = axes[0];
     Array *rows = array(v);
     int64_t width = matrix_width(rows), n = direction == 1 ? rows->size : width;
     Array *out = new_items(n);

@@ -1,0 +1,11 @@
+val a = [[1]]
+print(a[0, ])
+//! mistakes-3.ln:2:12: Expected a value
+//---
+val a = [[1]]
+print(a[.. 1])
+//! mistakes-3.ln:2:9: Expected a value
+//---
+val a = [[1]]
+print(a[..
+//! mistakes-3.ln:2:9: Expected a value

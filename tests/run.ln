@@ -75,6 +75,16 @@ fn conversation() {
     report("conversation", result.code == 0 && lines.join("\n") == wanted.join("\n"), result.text + result.errors)
 }
 
+/** 1つの関数の命令列が、文字列の長さの上限を超えるプログラム */
+fn writeLong(folder: String) {
+    val file = folder + "/long.ln"
+    writeFile(file, "val xs = [\n")
+    for _ in 0 ..< 2 { appendFile(file, "1, 2, 3, 4, 5, 6, 7, 8, 9, 10,\n".repeat(5000)) }
+    appendFile(file, "]\nprint(xs.sum())\n")
+    val result = output([lunet, file])
+    report("a long program", result.code == 0 && plain(result.text) == "550000\n", result.text + result.errors)
+}
+
 fn layout(folder: String) {
     val sources = collect as Array<String> {
         for each in ["compiler", "stdlib", "examples"] {
@@ -93,6 +103,7 @@ fn layout(folder: String) {
 for name in ["tests/conformance", "tests/samples"] { saved(name + " (interpreted)", output(testing(name, false))) }
 val folder = temporaryDirectory()
 conversation()
+writeLong(folder)
 layout(folder)
 val first = folder + "/first.exe"
 // 時間のかかるものを同時に動かします。1つ目のほかは、ほとんど CPU を1つしか使いません

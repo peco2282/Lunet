@@ -566,3 +566,80 @@ tailrec fn f(n: Int) { n = 2 }
 //---
 tailrec fn f(n: Int): String { return n == 0 ? 1 : f(n - 1) }
 //! mistakes-2.ln:1:48: Return value must be String, not Int
+//---
+val t = [[[1, 2], [3, 4]]]
+val r = 0 ..< 1
+print(t.sum(0, 1, 2, 0))
+print(t.sum("x"))
+print(t.sum(0, 1.5))
+print(t.reshape())
+print(t.reshape(1, 2, "x"))
+print(t.transpose(0, 1))
+print(t.transpose(0, 1, true))
+print([1].transpose(0))
+print(t[r, 0])
+print(t[.., r])
+print(t[.., [0, 1]])
+print(t[.., r, 0])
+print(t[.., true])
+print(t[0, r, 0])
+print(t[0, 0, 0, 0])
+print(t[.., 0, 0, 0])
+print(t[[0], 0])
+print(t[1.5, ..])
+print(1[.., 0])
+print("abc"[0, 1])
+print("abc"[.., 1])
+val u: Array<Int> = t[.., 0, ..]
+val v: Array<Array<Int>> = t[.., 0]
+//! mistakes-2.ln:3:9: Array<Array<Array<Int>>> has 3 axes, not 4
+//! mistakes-2.ln:4:13: Axis of sum must be Int, not String
+//! mistakes-2.ln:5:16: Axis of sum must be Int, not Double
+//! mistakes-2.ln:6:9: Wrong argument count for 'reshape': expected 1, got 0
+//! mistakes-2.ln:7:23: Size of reshape must be Int, not String
+//! mistakes-2.ln:8:9: Wrong argument count for 'transpose': expected 3, got 2
+//! mistakes-2.ln:9:25: Axis of transpose must be Int, not Bool
+//! mistakes-2.ln:10:11: transpose needs a matrix, not Array<Int>
+//! mistakes-2.ln:11:9: Index must be Int, not IntRange
+//! mistakes-2.ln:12:13: Index must be Int, not IntRange
+//! mistakes-2.ln:13:13: Index must be Int, not Array<Int>
+//! mistakes-2.ln:14:13: Index must be Int, not IntRange
+//! mistakes-2.ln:15:13: Index must be Int, not Bool
+//! mistakes-2.ln:16:12: Index must be Int, not IntRange
+//! mistakes-2.ln:17:8: [] needs an array or a String, not Int
+//! mistakes-2.ln:18:8: Several indexes need an array, not Int
+//! mistakes-2.ln:19:9: Index must be Int, not Array<Int>
+//! mistakes-2.ln:20:9: Index must be Int, not Double
+//! mistakes-2.ln:21:8: Several indexes need an array, not Int
+//! mistakes-2.ln:22:12: Several indexes need an array, not String
+//---
+var t = [[[1, 2], [3, 4]]]
+val r = 0 ..< 1
+t[r, 0] = 1
+t[0, 0, 0] = "x"
+t[.., 0] = 1
+t[.., 0, 0] = "x"
+t[.., 0, 0] = [[1]]
+t[0, 0, 0, 0] = 1
+t[.., 0, 0, 0] = 1
+t[.., 0, 0] += 1.5
+//! mistakes-2.ln:3:3: Index must be Int, not IntRange
+//! mistakes-2.ln:4:14: Element of updated must be Int, not String
+//! mistakes-2.ln:5:12: Elements of updated must be Array<Int>, not Int
+//! mistakes-2.ln:6:15: Elements of updated must be Int, not String
+//! mistakes-2.ln:7:16: Array element must be Int, not Array<Int>
+//! mistakes-2.ln:8:2: Int has no member 'updated'
+//! mistakes-2.ln:9:2: Several indexes need an array, not Int
+//! mistakes-2.ln:10:16: Right side of + must be Int, not Double
+//---
+var t = [[1]]
+t[.., 0] ??= 1
+//! mistakes-2.ln:2:1: This cannot be assigned to
+//---
+class Grid(val n: Int) { fn get(i: Int): Int = i * n }
+val g = Grid(2)
+print(g[1])
+print(g[1, 2])
+print(g[.., 2])
+//! mistakes-2.ln:4:8: Several indexes need an array, not Grid
+//! mistakes-2.ln:5:8: Several indexes need an array, not Grid

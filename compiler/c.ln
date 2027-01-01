@@ -237,7 +237,7 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
             MaskNot => return $"site_not(${operand})"
             NumberOperation => return $"site_number(${operand}, N_${operation})"
             ArrayFlatten => return $"site_flatten(${array}, ${rank})"
-            ArrayReshape => return $"site_reshape(${array}, ${given(site, operands, Role.Start)}, ${given(site, operands, Role.End)}, ${rank})"
+            ArrayReshape => return $"site_reshape(${array}, ${value}, ${rank})"
             ArrayAggregate => return $"site_aggregate(${array}, ${value == "null" ? "NULL" : value}, G_${operation}, " +
                 $"${node.element == Kind.DoubleType ? 1 : 0}, ${rank == 0 ? 1 : rank})"
             ArraySelect => return $"site_select(${array}, ${value}, ${rank})"
@@ -266,12 +266,15 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
                     return $"site_${operation}(${array})"
                 }
                 if operation == "product" { return $"site_product(${array}, ${doubles})" }
-                if ["pow", "format", "columns", "take", "drop", "join", "pick"].contains(operation) {
+                if ["pow", "format", "columns", "take", "drop", "join", "pick", "axes", "permute"].contains(operation) {
                     return $"site_${operation}(${array}, ${value})"
                 }
                 if operation == "count" { return $"site_count(${array}, ${rank})" }
                 if operation == "put" {
                     return $"site_put(${given(site, operands, Role.Index)}, ${value}, ${array}, ${rank}, ${node.broadcast ? 1 : 0})"
+                }
+                if operation == "putAxes" {
+                    return $"site_putAxes(${given(site, operands, Role.Index)}, ${value}, ${array}, ${node.broadcast ? 1 : 0})"
                 }
                 if operation == "sortedBy" { return $"site_sortedBy(${array}, ${given(site, operands, Role.Function)})" }
                 if operation == "indexOf" { return $"site_find(${array}, ${value})" }

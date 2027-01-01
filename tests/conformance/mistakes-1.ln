@@ -316,7 +316,6 @@ print(m.transpose(1))
 //! mistakes-1.ln:5:16: Index of column must be Int, not String
 //! mistakes-1.ln:7:11: column needs a matrix, not Array<Int>
 //! mistakes-1.ln:8:9: Call 'column' with ()
-//! mistakes-1.ln:9:9: Wrong argument count for 'reshape': expected 2, got 1
 //! mistakes-1.ln:10:17: Size of reshape must be Int, not String
 //! mistakes-1.ln:12:9: Wrong argument count for 'flatten': expected 0, got 1
 //! mistakes-1.ln:14:9: Call 'reshape' with ()
@@ -328,7 +327,7 @@ print(m.transpose(1))
 //! mistakes-1.ln:24:9: Array<Array<Int>> has no member 'argMax'
 //! mistakes-1.ln:25:14: sum needs an array of Int or Double, not Array<Bool>
 //! mistakes-1.ln:28:11: transpose needs a matrix, not Array<Int>
-//! mistakes-1.ln:29:9: Wrong argument count for 'transpose': expected 0, got 1
+//! mistakes-1.ln:29:9: Wrong argument count for 'transpose': expected 2, got 1
 //---
 print([1] > "x")
 print(["x"] > 1)

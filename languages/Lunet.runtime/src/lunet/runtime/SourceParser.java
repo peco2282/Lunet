@@ -975,13 +975,21 @@ public final class SourceParser {
         for (SourceNode access : accesses) {
             SourceNode index = access.node("index");
             boolean once = accesses.size() == 1 && operator.is("=");
-            indexes.add(once || steady(index, calm) ? index : kept(index, before));
+            if (once || steady(index, calm)) indexes.add(index);
+            else if (listsAxes(index)) {
+                SourceNode list = made("ArrayLiteral", index).with("name", "Index").with("rank", index.property("rank"));
+                for (Node each : index.children("elements")) list.add("elements", steady(each, calm) ? each : kept((SourceNode) each, before));
+                indexes.add(list);
+            } else indexes.add(kept(index, before));
         }
         // what the array and each row in it hold before
         List<SourceNode> rows = new ArrayList<>();
         for (int level = 0; level <= accesses.size(); level++) {
             SourceNode row = field ? made("Member", base).with("name", base.property("name")).add("receiver", again(receiver)) : again(base);
-            for (int i = 0; i < level; i++) row = made("ArrayAccess", accesses.get(i)).add("array", row).add("index", again(indexes.get(i)));
+            for (int i = 0; i < level; i++) {
+                row = made("ArrayAccess", accesses.get(i)).add("array", row).add("index", again(indexes.get(i)));
+                if (accesses.get(i).property("rank") != null) row.with("rank", "1");
+            }
             rows.add(row);
         }
         if (!operator.is("=")) {
@@ -993,6 +1001,7 @@ public final class SourceParser {
             // the array is looked at last, after all that might change it
             value = made("Member", accesses.get(i)).with("name", "updated").with("call", "true").with("operator", "late").add("receiver", rows.get(i))
                     .add("arguments", indexes.get(i)).add("arguments", value);
+            if (accesses.get(i).property("rank") != null) value.with("rank", "1");
         }
         SourceNode result = field
                 ? new SourceNode("FieldAssignment").at(start).with("name", base.property("name")).add("receiver", receiver)
@@ -1019,6 +1028,47 @@ public final class SourceParser {
         return made("VariableReference", value).to(variable);
     }
 
+    /** `a[i]`, or `a[i, .., 0 ..< 2]` with one index for every axis. */
+    private SourceNode indexed(Token token, SourceNode array) {
+        List<SourceNode> axes = new ArrayList<>();
+        parentheses++;
+        do {
+            Token start = peek();
+            boolean whole = start.kind == Kind.SYMBOL && start.is("..") && next(1).kind == Kind.SYMBOL && (next(1).is(",") || next(1).is("]"));
+            if (whole) advance();
+            axes.add(whole ? new SourceNode("RangeExpression").at(start) : expression());
+        } while (accept(","));
+        parentheses--;
+        expect("]");
+        // single places before the first range are looked up one after the other, and so is the last axis
+        SourceNode result = array;
+        int at = 0, last = axes.size() - 1;
+        for (; at <= last && (at == last ? axes.get(at).child("start") != null || !axes.get(at).kind.equals("RangeExpression")
+                : !axes.get(at).kind.equals("RangeExpression")); at++) {
+            result = access(token, result, axes.get(at));
+            if (at < last) result.with("rank", "1");
+        }
+        if (at > last) return result;
+        SourceNode list = new SourceNode("ArrayLiteral").at(token).with("name", "Index").with("rank", Integer.toString(axes.size() - at));
+        for (SourceNode axis : axes.subList(at, axes.size())) {
+            boolean range = axis.kind.equals("RangeExpression"), whole = range && axis.child("start") == null;
+            list.add("elements", made("IntLiteral", axis).with("value", whole ? "0" : !range ? "1" : axis.property("operator") == null ? "2" : "3"));
+            list.add("elements", whole ? made("IntLiteral", axis).with("value", "0") : range ? axis.node("start") : axis);
+            list.add("elements", whole || !range ? made("IntLiteral", axis).with("value", "0") : axis.node("end"));
+        }
+        return access(token, result, list);
+    }
+
+    private static SourceNode access(Token token, SourceNode array, SourceNode index) {
+        SourceNode access = new SourceNode("ArrayAccess").at(token).add("array", array).add("index", index);
+        // an index that does something comes before the field that it looks into
+        if (!calm(index) && calm(array) && innermost(array).kind.equals("Member")) access.with("operator", "late");
+        return access;
+    }
+
+    /** The list that stands for several indexes. */
+    private static boolean listsAxes(Node node) { return node.kind().equals("ArrayLiteral") && node.property("rank") != null; }
+
     private static SourceNode innermost(SourceNode node) {
         while (node.kind.equals("ArrayAccess")) node = node.node("array");
         return node;
@@ -1026,6 +1076,7 @@ public final class SourceParser {
 
     /** Evaluating it changes no variable. */
     private static boolean calm(Node node) {
+        if (listsAxes(node)) return node.children("elements").stream().allMatch(SourceParser::calm);
         if (node.property("call") != null || !Set.of("IntLiteral", "DoubleLiteral", "StringLiteral", "BoolLiteral", "VariableReference",
                 "ThisExpression", "Member", "ArrayAccess", "BinaryExpression", "NegateExpression",
                 "ComparisonExpression", "ConditionalExpression", "IfExpression").contains(node.kind())) return false;
@@ -1037,6 +1088,7 @@ public final class SourceParser {
 
     /** It may be evaluated twice, with the same result. */
     private static boolean steady(Node node, boolean calm) {
+        if (listsAxes(node)) return node.children("elements").stream().allMatch(each -> steady(each, calm));
         return switch (node.kind()) {
             case "IntLiteral" -> true;
             case "VariableReference" -> calm || !node.target().kind().equals("MutableVariableDeclaration");
@@ -1049,7 +1101,7 @@ public final class SourceParser {
     static SourceNode again(SourceNode node) {
         SourceNode result = made(node.kind, node).to(node.target);
         result.properties.putAll(node.properties);
-        for (String role : List.of("left", "right")) if (node.child(role) != null) result.add(role, again(node.node(role)));
+        for (String role : List.of("left", "right", "elements")) for (Node child : node.children(role)) result.add(role, again((SourceNode) child));
         if (node.child("type") != null) {
             SourceNode type = made(node.node("type").kind, node).to(node.child("type").target());
             for (Node argument : node.child("type").children("typeArguments")) {
@@ -2210,14 +2262,7 @@ public final class SourceParser {
                 result = member(result, token.is("?."));
             } else if (token.kind == Kind.SYMBOL && token.is("[") && sameLine) {
                 advance();
-                parentheses++;
-                SourceNode index = expression();
-                parentheses--;
-                expect("]");
-                SourceNode access = new SourceNode("ArrayAccess").at(token).add("array", result).add("index", index);
-                // an index that does something comes before the field that it looks into
-                if (!calm(index) && calm(result) && innermost(result).kind.equals("Member")) access.with("operator", "late");
-                result = access;
+                result = indexed(token, result);
             } else if (token.kind == Kind.SYMBOL && token.is("(") && sameLine) {
                 SourceNode call = new SourceNode("FunctionValueCall").at(token).add("function", result);
                 arguments(call, false);

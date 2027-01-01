@@ -183,3 +183,12 @@ class TreeLines(var lines: Array<String>) {
 }
 
 fn nameOf(node: Node): String = node.name ?: ""
+
+/** 軸ごとの位置を並べたもの。1つの軸は3つの数で、初めの数は、0 なら全部、1 なら1つの位置、2 なら `a ..< b`、3 なら `a .. b` です */
+fn listsAxes(node: Node): Bool = node.kind == Kind.ArrayLiteral && node.rank > 0
+
+fn numberAt(place: Node, value: String): Node {
+    val number = nodeAt(Kind.IntLiteral, place.line, place.column)
+    number.value = value
+    return number
+}

@@ -2133,3 +2133,58 @@ import "secret.ln" as s
 val a: s.Shown = s.Shown(1)
 val b: Int = s.Shown(1)
 print(s.open("a"))
+---
+val t = [[[1, 2], [3, 4]]]
+val r = 0 ..< 1
+print(t.sum(0, 1, 2, 0))
+print(t.sum("x"))
+print(t.sum(0, 1.5))
+print(t.reshape())
+print(t.reshape(1, 2, "x"))
+print(t.transpose(0, 1))
+print(t.transpose(0, 1, true))
+print([1].transpose(0))
+print(t[r, 0])
+print(t[.., r])
+print(t[.., [0, 1]])
+print(t[.., r, 0])
+print(t[.., true])
+print(t[0, r, 0])
+print(t[0, 0, 0, 0])
+print(t[.., 0, 0, 0])
+print(t[[0], 0])
+print(t[1.5, ..])
+print(1[.., 0])
+print("abc"[0, 1])
+print("abc"[.., 1])
+val u: Array<Int> = t[.., 0, ..]
+val v: Array<Array<Int>> = t[.., 0]
+---
+var t = [[[1, 2], [3, 4]]]
+val r = 0 ..< 1
+t[r, 0] = 1
+t[0, 0, 0] = "x"
+t[.., 0] = 1
+t[.., 0, 0] = "x"
+t[.., 0, 0] = [[1]]
+t[0, 0, 0, 0] = 1
+t[.., 0, 0, 0] = 1
+t[.., 0, 0] += 1.5
+---
+var t = [[1]]
+t[.., 0] ??= 1
+---
+class Grid(val n: Int) { fn get(i: Int): Int = i * n }
+val g = Grid(2)
+print(g[1])
+print(g[1, 2])
+print(g[.., 2])
+---
+val a = [[1]]
+print(a[0, ])
+---
+val a = [[1]]
+print(a[.. 1])
+---
+val a = [[1]]
+print(a[..

@@ -1364,12 +1364,12 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     }
 
     fn arrayLiteral(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
-        val array = strip(expected)
+        val array = if listsAxes(node) then arrayOf(simple(Kind.IntType)) else strip(expected)
         val element = if array != null && array.kind == Kind.ArrayType then array.child(Role.ElementType) else null
         var found: Array<Kind> = []
         for value in node.children(Role.Elements) {
             val type = this.expression(value, element, scope)?
-            require(value, element, type, "Array element")?
+            require(value, element, type, listsAxes(node) ? nameOf(node) : "Array element")?
             if type != null && scalarKinds.contains(type.kind) { found = found.append(type.kind) }
         }
         if element != null { return Success(array) }
@@ -1526,6 +1526,20 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val position = widen(this.expression(index, null, scope)?)
         val ranged = position != null && position.kind == Kind.IntRangeType
         val holder = need(node, Role.Array)?
+        if node.rank > 0 || listsAxes(index) {
+            requireAxes(node, holder.type, index, position)?
+            if listsAxes(index) {
+                if array == null { return Success(null) }
+                val chosen = chosenAxes(node, array, index)?
+                node.kind = Kind.ArrayExtra
+                node.operator = "axes"
+                node.rank = rank(chosen)
+                node.groups = []
+                node.add(Role.Array, holder).add(Role.Value, index)
+                return Success(keepResult(node, chosen))
+            }
+            node.rank = 0
+        }
         if this.has(node, holder.type, "get")? { return this.asCall(node, "get", holder, index, expected, scope) }
         if array != null && position != null && array.kind == Kind.ArrayType && selects(position) {
             val mask = chosen(node, array, position)?

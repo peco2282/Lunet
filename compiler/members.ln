@@ -205,6 +205,38 @@ fn chosen(node: Node, array: Node, index: Node): Result<Bool, SourceError> {
     return Success(element != null && element.kind == Kind.BoolType)
 }
 
+/** `a[i, j]` は配列だけに使えます。最後のほかの位置は、1つの位置か、そこに書いた範囲です */
+fn requireAxes(node: Node, array: Node?, index: Node, position: Node?): Result<Bool, SourceError> {
+    if array != null && rank(widen(array)) == 0 { return wrong(node, "Several indexes need an array, not " + typeText(array)) }
+    if listsAxes(index) { return Success(true) }
+    return require(index, simple(Kind.IntType), position, "Index")
+}
+
+/** `a[.., 0]` の型。1つの位置を選ぶたびに、次元が1つ減ります */
+fn chosenAxes(node: Node, array: Node, list: Node): Result<Node, SourceError> {
+    val numbers = list.children(Role.Elements)
+    var part = array
+    var kept = 0
+    for i in 0 ..< list.rank {
+        if part.kind != Kind.ArrayType { return wrong(node, "Several indexes need an array, not " + typeText(part)) }
+        val element = part.child(Role.ElementType)
+        if element == null { return wrong(node, "Cannot tell the element type; add a type annotation") }
+        part = element
+        if numbers[3 * i].value != "1" { kept += 1 }
+    }
+    return Success(nested(part, kept))
+}
+
+/** 数を1つの配列にまとめます。subject は、それぞれの数の呼び名です */
+fn listed(checker: Checker, node: Node, numbers: Array<Node>, subject: String, scope: Scope): Result<Bool, SourceError> {
+    val list = nodeAt(Kind.ArrayLiteral, node.line, node.column).named(subject)
+    list.rank = numbers.length
+    for number in numbers { attach(list, Role.Elements, number) }
+    attach(node, Role.Value, list)
+    checker.expression(list, arrayOf(simple(Kind.IntType)), scope)?
+    return Success(true)
+}
+
 fn partOf(array: Node, depth: Int): Node {
     var type = array
     for _ in 0 ..< depth { type = type.child(Role.ElementType) ?: type }
@@ -217,23 +249,28 @@ fn put(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): 
     val value = arguments[1]
     val position = widen(checker.expression(arguments[0], null, scope)?)
     if position == null { return Success(null) }
+    val several = listsAxes(arguments[0])
+    if several || node.rank > 0 { requireAxes(node, type, arguments[0], position)? }
+    node.rank = 0
     val ranged = position.kind == Kind.IntRangeType
     if !ranged && !selects(position) { return Success(null) }
-    val depth = ranged ? 1 : rank(position)
-    if !ranged { chosen(node, type, position)? }
+    val depth = several ? arguments[0].rank : ranged ? 1 : rank(position)
+    val axes = if several then chosenAxes(node, type, arguments[0])? else type
+    if !ranged && !several { chosen(node, type, position)? }
     val index = if ranged then rangeAsArray(node, arguments[0]) else arguments[0]
     val part = partOf(type, depth)
+    val whole = if several then axes else arrayOf(part)
     var written = 0
     var at: Node? = value
     while at != null && at.kind == Kind.ArrayLiteral {
         at = at.child(Role.Elements)
         written += 1
     }
-    val found = checker.expression(value, if written > rank(part) then arrayOf(part) else part, scope)?
+    val found = checker.expression(value, if written > rank(part) then whole else part, scope)?
     val single = rank(found) <= rank(part)
-    require(value, if single then part else arrayOf(part), found, "Elements of updated")?
+    require(value, if single then part else whole, found, "Elements of updated")?
     node.kind = Kind.ArrayExtra
-    node.operator = "put"
+    node.operator = several ? "putAxes" : "put"
     node.rank = depth
     node.broadcast = single
     node.groups = []
@@ -508,7 +545,8 @@ fn arrayMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: 
     if extraNames.contains(name) || (name == "join" && element != null && element.kind != Kind.StringType) {
         return extra(checker, node, receiver, type, scope)
     }
-    if shapeNames.contains(name) || (aggregateNames.contains(name) && (node.has(Role.Arguments) || rank(type) > 1)) {
+    if shapeNames.contains(name) || (aggregateNames.contains(name) && (node.has(Role.Arguments) || rank(type) > 1)) ||
+            name == "transpose" && (node.has(Role.Arguments) || rank(type) > 2) {
         return shaped(checker, node, receiver, type, scope)
     }
     if mathNames.contains(name) { return mathOnArray(node, receiver, type) }
@@ -588,8 +626,13 @@ fn shaped(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope
     requireCalled(node)?
     val count = node.children(Role.Arguments).length
     val aggregate = aggregateNames.contains(name)
-    val values = valuesOf(node, if aggregate then (count > 0 ? 1 : 0) else name == "reshape" ? 2 : name == "flatten" ? 0 : 1)?
     val depth = rank(type)
+    if name == "transpose" && depth < 2 { return wrong(node, "transpose needs a matrix, not " + typeText(type)) }
+    val arity = if aggregate then count
+        else if name == "reshape" then (count > 0 ? count : 1)
+        else if name == "transpose" then (count > 0 ? depth : 0)
+        else name == "flatten" ? 0 : 1
+    val values = valuesOf(node, arity)?
     val whole = simple(Kind.IntType)
     val element = innermost(type)
     if element == null { return wrong(node, "Cannot tell the element type; add a type annotation") }
@@ -603,9 +646,11 @@ fn shaped(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope
         node.element = element.kind
         val result = if statisticNames.contains(name) then simple(Kind.DoubleType) else element
         if count == 0 { return Success(keepResult(node, result)) }
-        if depth != 2 { return wrong(node, name + " takes an axis only for a matrix, not " + typeText(type)) }
-        give(checker, node, Role.Value, values[0], whole, "Axis of " + name, scope)?
-        return Success(keepResult(node, arrayOf(result)))
+        if depth < 2 { return wrong(node, name + " takes an axis only for a matrix, not " + typeText(type)) }
+        if count > depth { return wrong(node, $"${typeText(type)} has ${depth} axes, not ${count}") }
+        if count == 1 { give(checker, node, Role.Value, values[0], whole, "Axis of " + name, scope)? }
+        else { listed(checker, node, values, "Axis of " + name, scope)? }
+        return Success(keepResult(node, nested(result, depth - count)))
     }
     if name == "column" {
         if depth != 2 { return wrong(node, "column needs a matrix, not " + typeText(type)) }
@@ -614,9 +659,15 @@ fn shaped(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope
     } else if name == "flatten" { node.kind = Kind.ArrayFlatten }
     else if name == "reshape" {
         node.kind = Kind.ArrayReshape
-        node.add(Role.Start, values[0]).add(Role.End, values[1])
-        for size in values { checker.fitting(size, whole, "Size of " + name, scope)? }
-        return Success(keepResult(node, nested(element, 2)))
+        listed(checker, node, values, "Size of " + name, scope)?
+        return Success(keepResult(node, nested(element, count)))
+    } else if name == "transpose" {
+        node.kind = Kind.ArrayExtra
+        node.operator = "permute"
+        // 何も書かなければ、軸を逆の順にします
+        val order = if count > 0 then values else (0 ..< depth).map((i) => numberAt(node, (depth - 1 - i).toString()))
+        listed(checker, node, order, "Axis of transpose", scope)?
+        return Success(keepResult(node, type))
     } else {
         node.kind = Kind.ArraySelect
         node.add(Role.Value, values[0])

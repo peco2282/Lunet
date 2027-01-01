@@ -42,6 +42,9 @@ private fn word(text: String): String = $"${utf8(text).length}:${text}"
 
 private fn listed(numbers: Array<Int>): String = numbers.length == 0 ? "" : " " + numbers.join(" ")
 
+/** 長くなるかもしれない並びは、行に分けます */
+private fn rows(numbers: Array<Int>): Array<String> = numbers.chunked(5000).map((row) => row.join(" "))
+
 /** machine.c が読む形。順番は read_program と同じです */
 fn instructionsOf(program: Program, files: Bool, runs: Bool): Result<Array<String>, String> {
     val writer = Writer(program, [], emptyMap<String, Int>(), null)
@@ -90,9 +93,10 @@ fn instructionsOf(program: Program, files: Bool, runs: Bool): Result<Array<Strin
             last = reader.places[i]
         }
         lines = lines.append($"${function.result} " + word(function.params.map((kind) => bankName(bankOf(kind))).join("")) +
-            $" ${function.ints} ${function.doubles} ${function.refs} ${function.code.length}" + listed(function.code) +
-            $" ${changes.length / 2}" + listed(changes) + $" ${function.handlers.length / 4}" + listed(function.handlers))
-        starts = starts.append($"${reader.steps.length + 1}" + listed(reader.steps.map((step) => step.pc)) + " -1")
+            $" ${function.ints} ${function.doubles} ${function.refs} ${function.code.length}")
+        lines = lines.concat(rows(function.code)).append((changes.length / 2).toString()).concat(rows(changes))
+        lines = lines.append((function.handlers.length / 4).toString()).concat(rows(function.handlers))
+        starts = starts.append((reader.steps.length + 1).toString()).concat(rows(reader.steps.map((step) => step.pc).append(-1)))
     }
     lines = lines.concat(starts).append(writer.places.size().toString())
     for place in writer.places.keys { lines = lines.append(word(place)) }

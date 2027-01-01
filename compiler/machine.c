@@ -103,7 +103,7 @@ static int matches(const Test *test, V v) {
 #define SITE(name, values, numbers) {#name, values, numbers, (void *) name},
 static const Operation OPERATIONS_[] = {
     SITE(rt_elementwise, 2, 1) SITE(site_negate, 1, 0) SITE(site_not, 1, 0) SITE(site_number, 1, 1) SITE(site_flatten, 1, 1)
-    SITE(site_reshape, 3, 1) SITE(site_aggregate, 2, 3) SITE(site_select, 2, 1) SITE(site_column, 2, 0) SITE(site_transpose, 1, 0)
+    SITE(site_reshape, 2, 1) SITE(site_axes, 2, 0) SITE(site_permute, 2, 0) SITE(site_putAxes, 3, 1) SITE(site_aggregate, 2, 3) SITE(site_select, 2, 1) SITE(site_column, 2, 0) SITE(site_transpose, 1, 0)
     SITE(site_slice, 3, 0) SITE(site_reverse, 1, 0) SITE(site_distinct, 1, 0) SITE(site_sorted, 1, 0) SITE(site_joinStrings, 2, 0)
     SITE(site_split, 2, 0) SITE(site_repeat, 2, 0) SITE(site_removePrefix, 2, 0) SITE(site_removeSuffix, 2, 0) SITE(site_trim, 1, 0)
     SITE(site_lowercase, 1, 0) SITE(site_uppercase, 1, 0) SITE(site_chars, 1, 0) SITE(site_mean, 1, 0) SITE(site_matmul, 2, 1)

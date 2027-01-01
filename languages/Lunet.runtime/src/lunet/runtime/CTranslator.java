@@ -290,7 +290,7 @@ public final class CTranslator {
             case "MaskNot" -> "site_not(" + operand + ")";
             case "NumberOperation" -> "site_number(" + operand + ", N_" + operation + ")";
             case "ArrayFlatten" -> "site_flatten(" + array + ", " + rank + ")";
-            case "ArrayReshape" -> "site_reshape(" + array + ", " + roles.get("start") + ", " + roles.get("end") + ", " + rank + ")";
+            case "ArrayReshape" -> "site_reshape(" + array + ", " + value + ", " + rank + ")";
             case "ArrayAggregate" -> "site_aggregate(" + array + ", " + (value == null ? "NULL" : value) + ", G_" + operation + ", "
                     + ("DoubleType".equals(site.property("element")) ? 1 : 0) + ", " + (rank == null ? "1" : rank) + ")";
             case "ArraySelect" -> "site_select(" + array + ", " + value + ", " + rank + ")";
@@ -318,9 +318,11 @@ public final class CTranslator {
             case "ArrayExtra" -> switch (operation) {
                 case "toArray", "cumsum", "argmax", "argmin" -> "site_" + operation + "(" + array + ")";
                 case "product" -> "site_product(" + array + ", " + doubles + ")";
-                case "pow", "format", "columns", "take", "drop", "join", "pick" -> "site_" + operation + "(" + array + ", " + value + ")";
+                case "pow", "format", "columns", "take", "drop", "join", "pick", "axes", "permute" -> "site_" + operation + "(" + array + ", " + value + ")";
                 case "count" -> "site_count(" + array + ", " + rank + ")";
                 case "put" -> "site_put(" + roles.get("index") + ", " + value + ", " + array + ", " + rank + ", "
+                        + ("true".equals(site.property("broadcast")) ? 1 : 0) + ")";
+                case "putAxes" -> "site_putAxes(" + roles.get("index") + ", " + value + ", " + array + ", "
                         + ("true".equals(site.property("broadcast")) ? 1 : 0) + ")";
                 case "sortedBy" -> "site_sortedBy(" + array + ", " + roles.get("function") + ")";
                 case "indexOf" -> "site_find(" + array + ", " + value + ")";

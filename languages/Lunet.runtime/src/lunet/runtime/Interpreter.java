@@ -2105,20 +2105,13 @@ public final class Interpreter {
         List<Value> values = flatten(evaluateExpression(node.child("array"), env),
                 Integer.parseInt(node.property("rank")));
         if ("ArrayFlatten".equals(node.kind())) return new Value.ArrayValue(values);
-        int rows = integer(evaluateExpression(node.child("start"), env));
-        int columns = integer(evaluateExpression(node.child("end"), env));
-        if (rows < 0 || columns < 0 || (long) rows * columns != values.size() || rows > MAX_ARRAY) {
-            throw new RuntimeError("Cannot reshape " + values.size() + " elements to " + rows + " x " + columns);
-        }
-        List<Value> result = new ArrayList<>(rows);
-        for (int row = 0; row < rows; row++) {
-            tick();
-            result.add(new Value.ArrayValue(values.subList(row * columns, (row + 1) * columns)));
-        }
-        return new Value.ArrayValue(result);
+        int[] sizes = ArrayShapes.sizes(evaluateExpression(node.child("value"), env), values.size(), MAX_ARRAY);
+        long parts = 1;
+        for (int i = 0; i + 1 < sizes.length; i++) tick(parts *= sizes[i]);
+        return ArrayShapes.nested(new Value.ArrayValue(values), sizes, sizes.length);
     }
 
-    /** sum, mean, min or max: of every element, or along one axis of a matrix (0 gives one value per column). */
+    /** sum, mean, min or max: of every element, or along some axes (0 gives one value per column of a matrix). */
     private Value aggregateArray(Node node, Environment env) {
         Value source = evaluateExpression(node.child("array"), env);
         String operation = node.property("operation");
@@ -2127,8 +2120,10 @@ public final class Interpreter {
         if (axisNode == null) {
             return aggregate(flatten(source, Integer.parseInt(node.property("rank"))), operation, doubles);
         }
-        int axis = integer(evaluateExpression(axisNode, env));
-        if (axis != 0 && axis != 1) throw new RuntimeError("Axis must be 0 or 1, not " + axis);
+        int rank = Integer.parseInt(node.property("rank"));
+        int[] axes = ArrayShapes.axes(evaluateExpression(axisNode, env), rank);
+        if (rank != 2 || axes.length != 1) return aggregateAxes(array(source), axes, rank, operation, doubles);
+        int axis = axes[0];
         List<Value> rows = array(source).values();
         int width = rows.isEmpty() ? 0 : array(rows.get(0)).values().size();
         for (Value row : rows) {
@@ -2150,6 +2145,17 @@ public final class Interpreter {
             }
         }
         return new Value.ArrayValue(result);
+    }
+
+    private Value aggregateAxes(Value.ArrayValue source, int[] axes, int rank, String operation, boolean doubles) {
+        int[] shape = ArrayShapes.shape(source, rank), order = ArrayShapes.last(axes, rank), ordered = ArrayShapes.ordered(shape, order);
+        List<Value> values = ArrayShapes.permuted(new Value.ArrayValue(flatten(source, rank)), shape, order).values();
+        int left = rank - axes.length, count = 1, size = 1;
+        for (int i = 0; i < left; i++) count *= ordered[i];
+        for (int i = left; i < rank; i++) size *= ordered[i];
+        List<Value> result = new ArrayList<>();
+        for (int i = 0; i < count; i++) result.add(aggregate(values.subList(i * size, (i + 1) * size), operation, doubles));
+        return left == 0 ? result.get(0) : ArrayShapes.nested(new Value.ArrayValue(result), ordered, left);
     }
 
     private Value aggregate(List<Value> values, String operation, boolean doubles) {
@@ -2267,6 +2273,13 @@ public final class Interpreter {
     private Value extraMember(Node node, Environment env) {
         String operation = node.property("operation");
         if (operation.equals("put")) return putArray(node, env);
+        if (operation.equals("putAxes")) {
+            List<Value> axes = array(evaluateExpression(node.child("index"), env)).values();
+            Value value = evaluateExpression(node.child("value"), env);
+            Value.ArrayValue target = array(evaluateExpression(node.child("array"), env));
+            tick(flatten(target, axes.size() / 3).size());
+            return ArrayShapes.replaced(target, axes, 0, value, node.property("broadcast") != null);
+        }
         Value receiver = evaluateExpression(node.child("array"), env);
         Node valueNode = node.child("value"), functionNode = node.child("function");
         Value argument = valueNode == null ? null : evaluateExpression(valueNode, env);
@@ -2290,6 +2303,18 @@ public final class Interpreter {
                 if (digits < 0 || digits > 100) throw new RuntimeError("format takes 0 to 100 digits");
                 return new Value.StringValue(new java.math.BigDecimal(number(receiver))
                         .setScale(digits, java.math.RoundingMode.HALF_UP).toPlainString());
+            }
+            case "axes" -> {
+                Value chosen = ArrayShapes.chosen(array(receiver), array(argument).values(), 0);
+                int left = Integer.parseInt(node.property("rank"));
+                if (left > 0) flatten(chosen, left);
+                return chosen;
+            }
+            case "permute" -> {
+                int rank = array(argument).size();
+                int[] shape = ArrayShapes.shape(array(receiver), rank), order = ArrayShapes.axes(argument, rank);
+                return ArrayShapes.nested(ArrayShapes.permuted(new Value.ArrayValue(flatten(receiver, rank)), shape, order),
+                        ArrayShapes.ordered(shape, order), rank);
             }
             case "pick" -> {
                 List<Value> items = array(receiver).values(), result = new ArrayList<>();

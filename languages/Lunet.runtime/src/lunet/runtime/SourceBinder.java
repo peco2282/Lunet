@@ -1012,6 +1012,20 @@ final class SourceBinder {
                 SourceNode index = node.node("index");
                 Node position = widen(expression(index, null, env));
                 boolean range = position != null && "IntRangeType".equals(position.kind());
+                if (node.property("rank") != null || listsAxes(index)) {
+                    requireAxes(node, node.node("array").type, index, position);
+                    if (listsAxes(index)) {
+                        if (array == null) return null;
+                        Node chosen = chosenAxes(node, array, index);
+                        SourceNode source = node.node("array");
+                        node.kind = "ArrayExtra";
+                        node.with("operation", "axes").with("rank", Integer.toString(rank(chosen)));
+                        node.children.clear();
+                        node.add("array", source).add("value", index);
+                        return resultType(node, chosen);
+                    }
+                    node.properties.remove("rank");
+                }
                 if (has(node, node.node("array").type, "get")) return asCall(node, "get", node.node("array"), index, expected, env);
                 if (isArray(array) && selects(position)) {
                     boolean mask = chosen(node, array, position);
@@ -1043,6 +1057,39 @@ final class SourceBinder {
         }
     }
 
+    private static boolean listsAxes(Node index) { return "ArrayLiteral".equals(index.kind()) && index.property("rank") != null; }
+
+    /** `a[i, j]` is for arrays only, and every index before the last is one place, or written as a range. */
+    private void requireAxes(Node node, Node array, Node index, Node position) {
+        if (array != null && !isArray(widen(array))) throw error(node, "Several indexes need an array, not " + name(array));
+        if (!listsAxes(index)) require(index, scalar("IntType"), position, "Index");
+    }
+
+    /** The type of `a[.., 0]`: every single place takes one dimension away. */
+    private Node chosenAxes(Node node, Node array, Node list) {
+        int axes = Integer.parseInt(list.property("rank")), kept = 0;
+        Node part = array;
+        for (int i = 0; i < axes; i++) {
+            if (!isArray(part)) throw error(node, "Several indexes need an array, not " + name(part));
+            part = part.child("elementType");
+            if (part == null) throw error(node, "Cannot tell the element type; add a type annotation");
+            if (!"1".equals(list.children("elements").get(3 * i).property("value"))) kept++;
+        }
+        return nested(part, kept);
+    }
+
+    /** The numbers as one array; `subject` is what each of them is called. */
+    private Node listed(SourceNode node, List<Node> numbers, String subject, Environment env) {
+        SourceNode list = made("ArrayLiteral", node).with("name", subject).with("rank", Integer.toString(numbers.size()));
+        for (Node number : numbers) {
+            list.add("elements", number);
+            parents.put(number, list);
+        }
+        node.add("value", list);
+        parents.put(list, node);
+        return expression(list, nested(scalar("IntType"), 1), env);
+    }
+
     /** Whether an index of this type stands for several elements: `a[a > 2]` or `a[[0, 2]]`. */
     private static boolean selects(Node index) {
         if (!isArray(index)) return false;
@@ -1069,21 +1116,26 @@ final class SourceBinder {
         SourceNode index = (SourceNode) node.children("arguments").get(0), value = (SourceNode) node.children("arguments").get(1);
         Node position = widen(expression(index, null, env));
         boolean range = position != null && "IntRangeType".equals(position.kind());
+        boolean several = listsAxes(index);
+        if (several || node.property("rank") != null) requireAxes(node, type, index, position);
+        node.properties.remove("rank");
         if (!range && !selects(position)) return null;
-        int depth = range ? 1 : rank(position);
+        int depth = several ? Integer.parseInt(index.property("rank")) : range ? 1 : rank(position);
+        Node chosen = several ? chosenAxes(node, type, index) : null;
         if (range) index = rangeAsArray(node, index);
-        else chosen(node, type, position);
+        else if (!several) chosen(node, type, position);
         Node part = part(type, depth);
+        if (!several) chosen = nested(part, 1);
         int written = 0;
         for (Node at = value; at != null && "ArrayLiteral".equals(at.kind()); written++) {
             at = at.children("elements").isEmpty() ? null : at.children("elements").get(0);
         }
-        Node found = expression(value, written > rank(part) ? nested(part, 1) : part, env);
+        Node found = expression(value, written > rank(part) ? chosen : part, env);
         boolean single = rank(found) <= rank(part);
-        require(value, single ? part : nested(part, 1), found, "Elements of updated");
+        require(value, single ? part : chosen, found, "Elements of updated");
         node.kind = "ArrayExtra";
         node.properties.remove("operator");
-        node.with("operation", "put").with("rank", Integer.toString(depth));
+        node.with("operation", several ? "putAxes" : "put").with("rank", Integer.toString(depth));
         if (single) node.with("broadcast", "true");
         node.children.clear();
         // the array is looked at last, after all that might change it
@@ -1106,12 +1158,12 @@ final class SourceBinder {
     }
 
     private Node arrayLiteral(SourceNode node, Node expected, Environment env) {
-        Node array = expected == null ? null : strip(expected);
+        Node array = listsAxes(node) ? nested(scalar("IntType"), 1) : expected == null ? null : strip(expected);
         Node element = array != null && "ArrayType".equals(array.kind()) ? array.child("elementType") : null;
         List<Node> found = new ArrayList<>();
         for (Node value : node.children("elements")) {
             Node type = expression((SourceNode) value, element, env);
-            require(value, element, type, "Array element");
+            require(value, element, type, listsAxes(node) ? node.property("name") : "Array element");
             if (type != null && SCALARS.contains(type.kind())) found.add(type);
         }
         if (element != null) return array;
@@ -1194,8 +1246,10 @@ final class SourceBinder {
         List<Node> values = node.children("arguments");
         if (node.property("call") == null) throw error(node, "Call '" + name + "' with ()");
         boolean aggregate = AGGREGATES.contains(name);
-        int arity = name.equals("reshape") ? 2 : name.equals("flatten") ? 0
-                : aggregate ? Math.min(values.size(), 1) : 1;
+        int dimensions = rank(type);
+        if (name.equals("transpose") && dimensions < 2) throw error(node, "transpose needs a matrix, not " + name(type));
+        int arity = name.equals("reshape") ? Math.max(values.size(), 1) : name.equals("flatten") ? 0
+                : name.equals("transpose") ? values.isEmpty() ? 0 : dimensions : aggregate ? values.size() : 1;
         if (values.size() != arity) throw error(node, argumentCount(name, arity, values.size()));
         int depth = rank(type);
         Node element = type;
@@ -1210,12 +1264,16 @@ final class SourceBinder {
             node.kind = "ArrayAggregate";
             node.with("operation", name).with("element", element.kind());
             result = STATISTICS.contains(name) ? new SourceNode("DoubleType") : element;
-            if (arity == 1) {
-                if (depth != 2) throw error(node, name + " takes an axis only for a matrix, not " + name(type));
+            if (arity > 0 && depth < 2) throw error(node, name + " takes an axis only for a matrix, not " + name(type));
+            if (arity > depth) throw error(node, name(type) + " has " + depth + " axes, not " + arity);
+            if (arity > 1) {
+                listed(node, values, "Axis of " + name, env);
+                result = nested(result, depth - arity);
+            } else if (arity == 1) {
                 node.add("value", values.get(0));
                 require(values.get(0), scalar("IntType"), expression((SourceNode) values.get(0), scalar("IntType"), env),
                         "Axis of " + name);
-                result = nested(result, 1);
+                result = nested(result, depth - 1);
             }
         } else if (name.equals("column")) {
             if (depth != 2) throw error(node, "column needs a matrix, not " + name(type));
@@ -1229,12 +1287,18 @@ final class SourceBinder {
             result = nested(element, 1);
         } else if (name.equals("reshape")) {
             node.kind = "ArrayReshape";
-            node.add("start", values.get(0));
-            node.add("end", values.get(1));
-            for (Node size : values) {
-                require(size, scalar("IntType"), expression((SourceNode) size, scalar("IntType"), env), "Size of " + name);
+            listed(node, values, "Size of " + name, env);
+            result = nested(element, arity);
+        } else if (name.equals("transpose")) {
+            node.kind = "ArrayExtra";
+            node.with("operation", "permute");
+            List<Node> order = values;
+            if (values.isEmpty()) {
+                order = new ArrayList<>();
+                for (int axis = depth - 1; axis >= 0; axis--) order.add(made("IntLiteral", node).with("value", Integer.toString(axis)));
             }
-            result = nested(element, 2);
+            listed(node, order, "Axis of transpose", env);
+            result = type;
         } else {
             SourceNode value = (SourceNode) values.get(0);
             node.add("value", value);
@@ -2656,7 +2720,8 @@ final class SourceBinder {
         boolean called = node.property("call") != null;
         List<Node> values = node.children("arguments");
         if (type.kind().equals("ArrayType") && (Set.of("flatten", "reshape", "select", "column", "variance", "std",
-                "median").contains(name) || AGGREGATES.contains(name) && (arguments > 0 || rank(type) > 1))) {
+                "median").contains(name) || AGGREGATES.contains(name) && (arguments > 0 || rank(type) > 1)
+                || name.equals("transpose") && (arguments > 0 || rank(type) > 2))) {
             return shaped(node, receiver, type, env);
         }
         if (type.kind().equals("ArrayType") && MATH.contains(name)) return mathOnArray(node, receiver, type);
