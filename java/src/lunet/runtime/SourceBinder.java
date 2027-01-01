@@ -55,6 +55,8 @@ final class SourceBinder {
         }
         // inside generic code a type parameter stands for itself
         binder.root.bindTypes(typeParameters);
+        for (SourceNode file : files) binder.typeArguments(file, null, file.property("source"));
+        binder.stop();
         binder.declarations(declarations);
         // statements cannot be checked against broken declarations
         binder.stop();
@@ -70,6 +72,40 @@ final class SourceBinder {
             }
         }
         binder.stop();
+    }
+
+    /** The forms that find missing type arguments from the values or the expected type. */
+    private static final Set<String> INFERRING = Set.of("RecordConstruction", "ClassConstruction", "EnumValue",
+            "LambdaExpression", "UnboundMethodReference");
+
+    /** Checks the number and the bounds of the type arguments of every written type. */
+    private void typeArguments(SourceNode node, Node parent, String source) {
+        List<Node> arguments = node.children("typeArguments");
+        String wrong = null;
+        if ("ResultType".equals(node.kind())) {
+            if (arguments.size() != 2) wrong = typeArgumentCount("Result", 2, arguments.size());
+        } else if (node.target != null && Set.of("RecordType", "ClassType", "InterfaceType", "EnumType").contains(node.kind())) {
+            List<Node> parameters = node.target.children("typeParameters");
+            boolean omitted = arguments.isEmpty() && parent != null && INFERRING.contains(parent.kind()) && parent.child("type") == node;
+            if (arguments.size() != parameters.size()) {
+                if (!omitted) wrong = typeArgumentCount(node.target.property("name"), parameters.size(), arguments.size());
+            } else if (!arguments.isEmpty() && !TypeArguments.mentionsTypeParameter(node, 0)) {
+                try {
+                    TypeArguments.bind(parameters, arguments, root);
+                } catch (RuntimeError problem) {
+                    wrong = problem.getMessage();
+                }
+            }
+        }
+        if (wrong != null) report(source, error(node, wrong));
+        for (List<Node> children : node.children.values()) {
+            for (Node child : children) typeArguments((SourceNode) child, node, source);
+        }
+    }
+
+    private static String typeArgumentCount(String name, int expected, int actual) {
+        return expected == 0 ? "'" + name + "' is not generic"
+                : "'" + name + "' needs " + expected + " type argument" + (expected == 1 ? "" : "s") + ", not " + actual;
     }
 
     private void stop() {
@@ -395,8 +431,16 @@ final class SourceBinder {
     private Node propagated(SourceNode node, Node operand, Environment env) {
         if (operand != null && !"ResultType".equals(operand.kind())) throw error(node, "? needs a Result, not " + name(operand));
         if (finding && answers == null) throw error(node, "Write the result type of a function that uses ?");
-        if (returnType != null && !"ResultType".equals(returnType.kind())) {
-            throw error(node, "? needs a function returning Result");
+        if (returnType == null) {
+            throw error(node, answers == null ? "? is only allowed inside a function; use match or unwrapOr here"
+                    : "Write the result type of a lambda that uses ?");
+        }
+        if (!"ResultType".equals(returnType.kind())) throw error(node, "? needs a function returning Result");
+        if (operand != null) {
+            Node failure = operand.children("typeArguments").get(1), passed = returnType.children("typeArguments").get(1);
+            if (!assignable(passed, failure)) {
+                throw error(node, "? passes on a failure of " + name(failure) + ", but the function fails with " + name(passed));
+            }
         }
         return typeOf(node, env);
     }
@@ -918,7 +962,7 @@ final class SourceBinder {
                 Node left = expression(node.node("left"), null, env);
                 Node base = left == null ? expected : strip(left);
                 // a variable or a field may only be known not to be null here
-                if (left != null && !Set.of("NullableType", "TypeParameterType").contains(left.kind())
+                if (emptyArray(node.node("left")) || left != null && !Set.of("NullableType", "TypeParameterType").contains(left.kind())
                         && !Set.of("VariableReference", "RecordFieldAccess", "IntLiteral", "DoubleLiteral", "StringLiteral", "BoolLiteral")
                                 .contains(node.node("left").kind)) {
                     throw error(node, "The value before ?: is never null");
@@ -1238,6 +1282,8 @@ final class SourceBinder {
     }
 
     private static final Set<String> AGGREGATES = Set.of("sum", "min", "max", "mean", "variance", "std", "median");
+    /** Calculated along an axis when one is given; all but product take a single one. */
+    private static final Set<String> ALONG = Set.of("product", "cumsum", "argmax", "argmin");
     private static final Set<String> STATISTICS = Set.of("mean", "variance", "std", "median");
 
     /** The array members whose result type depends on the shape of the array. */
@@ -1245,7 +1291,7 @@ final class SourceBinder {
         String name = node.property("name");
         List<Node> values = node.children("arguments");
         if (node.property("call") == null) throw error(node, "Call '" + name + "' with ()");
-        boolean aggregate = AGGREGATES.contains(name);
+        boolean along = ALONG.contains(name), aggregate = along || AGGREGATES.contains(name);
         int dimensions = rank(type);
         if (name.equals("transpose") && dimensions < 2) throw error(node, "transpose needs a matrix, not " + name(type));
         int arity = name.equals("reshape") ? Math.max(values.size(), 1) : name.equals("flatten") ? 0
@@ -1263,8 +1309,9 @@ final class SourceBinder {
             numericElement(node, type, name);
             node.kind = "ArrayAggregate";
             node.with("operation", name).with("element", element.kind());
-            result = STATISTICS.contains(name) ? new SourceNode("DoubleType") : element;
+            result = STATISTICS.contains(name) ? new SourceNode("DoubleType") : name.startsWith("arg") ? scalar("IntType") : element;
             if (arity > 0 && depth < 2) throw error(node, name + " takes an axis only for a matrix, not " + name(type));
+            if (arity > 1 && along && !name.equals("product")) throw error(node, name + " takes one axis, not " + arity);
             if (arity > depth) throw error(node, name(type) + " has " + depth + " axes, not " + arity);
             if (arity > 1) {
                 listed(node, values, "Axis of " + name, env);
@@ -1273,7 +1320,7 @@ final class SourceBinder {
                 node.add("value", values.get(0));
                 require(values.get(0), scalar("IntType"), expression((SourceNode) values.get(0), scalar("IntType"), env),
                         "Axis of " + name);
-                result = nested(result, depth - 1);
+                result = name.equals("cumsum") ? type : nested(result, depth - 1);
             }
         } else if (name.equals("column")) {
             if (depth != 2) throw error(node, "column needs a matrix, not " + name(type));
@@ -1433,6 +1480,9 @@ final class SourceBinder {
             return scalar("BoolType");
         }
         Node left = first, right = second;
+        for (Node side : java.util.Arrays.asList(left, right)) {
+            if (side != null && "FunctionType".equals(strip(side).kind())) throw error(node, "Functions cannot be compared");
+        }
         if (left != null && right != null && !assignable(strip(left), strip(right)) && !assignable(strip(right), strip(left))) {
             throw error(node, "Cannot compare " + name(left) + " with " + name(right));
         }
@@ -2030,12 +2080,18 @@ final class SourceBinder {
         for (int i = 0; i < parameters.size(); i++) {
             Node wanted = memberType(type, formals.get(i).child("typeAnnotation"));
             Node written = parameters.get(i).child("typeAnnotation");
-            if (written != null) require(parameters.get(i), written, wanted, "Lambda parameter");
-            else if (wanted != null) contextual.put(parameters.get(i), wanted);
+            if (written != null) {
+                // the parameter has to take what the interface gives it
+                if (wanted != null && !assignable(written, wanted)) {
+                    throw error(parameters.get(i), "Lambda parameter must be " + name(wanted) + ", not " + name(written));
+                }
+            } else if (wanted != null) contextual.put(parameters.get(i), wanted);
             ((SourceNode) parameters.get(i)).type = written != null ? written : wanted;
         }
         local.bindContextualTypes(contextual);
-        lambdaBody(implementation, memberType(type, contract.child("returnType")), local);
+        Node result = memberType(type, contract.child("returnType")), declared = implementation.child("returnType");
+        if (declared != null) require(implementation, result, declared, "Result of the lambda");
+        lambdaBody(implementation, result, local);
         return type;
     }
 
@@ -2189,8 +2245,10 @@ final class SourceBinder {
     private Node recordUpdate(SourceNode node, Environment env) {
         Node type = expression(node.node("receiver"), null, env);
         if (type == null || !"RecordType".equals(type.kind())) throw error(node, "with needs a record value");
+        Set<String> given = new java.util.HashSet<>();
         for (Node item : node.children("updates")) {
             SourceNode update = (SourceNode) item;
+            if (!given.add(update.property("name"))) throw error(update, "Field given twice: " + update.property("name"));
             Node field = field(type.target(), update.property("name"));
             if (field == null) throw error(update, "No field '" + update.property("name") + "'");
             update.target = field;
@@ -2539,6 +2597,22 @@ final class SourceBinder {
     private static final Set<String> EXTRAS = Set.of("cumsum", "product", "argmax", "argmin", "count", "contains",
             "take", "drop", "reduce", "sortedBy");
 
+    /** A function given to map and the like. A lambda takes its types from there, so only values and references are compared. */
+    private Node callback(SourceNode node, SourceNode value, Environment env) {
+        place(node, "function", value);
+        Node type = expression(value, null, env);
+        if (type != null && !"FunctionLambdaExpression".equals(value.kind())) {
+            Node wanted = null;
+            try {
+                wanted = FunctionTypes.expected(value, env, parents, 0);
+            } catch (RuntimeError unknown) {
+                // nothing to compare with
+            }
+            if (wanted != null) require(value, wanted, type, "Argument of " + node.property("name"));
+        }
+        return type;
+    }
+
     /** `cumsum`, `argmax`, `reduce` and the other members that share one node kind. */
     private Node extra(SourceNode node, SourceNode receiver, Node type, Environment env) {
         String name = node.property("name");
@@ -2573,8 +2647,7 @@ final class SourceBinder {
                     }
                     node.with("rank", Integer.toString(rank(type)));
                 } else {
-                    node.add("function", value);
-                    expression(value, null, env);
+                    callback(node, value, env);
                 }
                 result = scalar("IntType");
             }
@@ -2589,8 +2662,7 @@ final class SourceBinder {
                 result = type;
             }
             case "reduce", "sortedBy" -> {
-                node.add("function", value);
-                Node function = expression(value, null, env);
+                Node function = callback(node, value, env);
                 if (name.equals("sortedBy") && function != null && "FunctionType".equals(function.kind())) {
                     requireOrdered(node, function.child("returnType"), "sortedBy needs a key that can be ordered");
                 }
@@ -2713,6 +2785,10 @@ final class SourceBinder {
             return stringMember(node, receiver, env);
         }
         if (type.kind().equals("ArrayType") && name.equals("columns")) return columns(node, receiver, type, env);
+        if (type.kind().equals("ArrayType") && ALONG.contains(name)
+                && (!node.children("arguments").isEmpty() || name.equals("product") && rank(type) > 1)) {
+            return shaped(node, receiver, type, env);
+        }
         if (type.kind().equals("ArrayType") && (EXTRAS.contains(name) || name.equals("join")
                 && type.child("elementType") != null && !"StringType".equals(type.child("elementType").kind()))) {
             return extra(node, receiver, type, env);
@@ -2872,12 +2948,20 @@ final class SourceBinder {
             require(values.get(0), type, expression((SourceNode) values.get(0), type, env), "Argument of " + name);
         } else if (kind.equals("ArrayFold")) {
             node.add("initial", values.get(0));
-            node.add("function", values.get(1));
             expression((SourceNode) values.get(0), null, env);
-            expression((SourceNode) values.get(1), null, env);
+            callback(node, (SourceNode) values.get(1), env);
         } else if (arity == 1) {
-            node.add("function", values.get(0));
-            expression((SourceNode) values.get(0), null, env);
+            Node function = callback(node, (SourceNode) values.get(0), env);
+            Node answer = function == null ? null : function.child("returnType");
+            if (kind.equals("ResultFlatMap") && answer != null && !TypeArguments.mentionsTypeParameter(answer, 0)) {
+                if (!"ResultType".equals(answer.kind())) {
+                    throw error(values.get(0), "flatMap needs a function returning Result, not " + name(answer));
+                }
+                Node failure = type.children("typeArguments").get(1), passed = answer.children("typeArguments").get(1);
+                if (!"NothingType".equals(passed.kind()) && !assignable(passed, failure)) {
+                    throw error(values.get(0), "The function of flatMap must fail with " + name(failure) + ", not " + name(passed));
+                }
+            }
         }
         if (Set.of("sum", "min", "max").contains(name)) require(receiver, TypeInferenceTypes.array(reduced != null ? "DoubleType" : "IntType"), type, name);
         return typeOf(node, env);
@@ -3013,7 +3097,10 @@ final class SourceBinder {
     private static String name(Node type) {
         if (type == null) return "unknown";
         String kind = type.kind();
-        if (kind.equals("NullableType")) return name(type.child("baseType")) + "?";
+        if (kind.equals("NullableType")) {
+            Node base = type.child("baseType");
+            return base != null && "FunctionType".equals(base.kind()) ? "(" + name(base) + ")?" : name(base) + "?";
+        }
         if (kind.equals("ArrayType")) return "Array<" + name(type.child("elementType")) + ">";
         if (kind.equals("FunctionType")) {
             return "(" + String.join(", ", type.children("parameterTypes").stream().map(SourceBinder::name).toList())

@@ -31,3 +31,6 @@ Foreign type parameter in signature
 Generic value argument count mismatch
 Duplicate or unknown named argument
 Flow type inference nesting limit exceeded
+Repeated nullable wrapper is not supported
+Type argument count mismatch
+Supertype argument count mismatch

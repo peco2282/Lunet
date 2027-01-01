@@ -222,7 +222,12 @@ fn resultOperation(expression: Node, scope: Scope, depth: Int): Result<Node?, So
         return Success(sides[0])
     }
     val answer = resolveAny(lambdaResult(expression.child(Role.Function), scope, depth)?, scope)?
-    if expression.kind == Kind.ResultFlatMap { return Success(answer) }
+    if expression.kind == Kind.ResultFlatMap {
+        // 関数が失敗の型を決めなければ、元の失敗の型のままです
+        if answer == null || !isResult(answer) { return Success(answer) }
+        val after = answer.children(Role.TypeArguments)
+        return Success(if after[1].kind == Kind.NothingType then resultOf(after[0], sides[1]) else answer)
+    }
     val changed = known(answer)?
     return Success(expression.kind == Kind.ResultMap ? resultOf(changed, sides[1]) : resultOf(sides[0], changed))
 }
@@ -362,10 +367,12 @@ fn expectedFunction(lambda: Node, scope: Scope, depth: Int): Result<Node?, Sourc
             }
         }
     } else if kind == Kind.FunctionValueCall || kind == Kind.SafeFunctionValueCall {
+        val at = parent.children(Role.Arguments).indexOf(lambda)
+        // 書いたラムダをその場で呼ぶときは、ラムダ自身が型を決めます
+        if at < 0 { return Success(null) }
         val callee = resolveAny(typeOf(parent.child(Role.Function), scope, depth + 1)?, scope)?
         val function = if kind == Kind.SafeFunctionValueCall then strip(callee) else callee
-        val at = parent.children(Role.Arguments).indexOf(lambda)
-        if function != null && at >= 0 {
+        if function != null {
             val inputs = function.children(Role.ParameterTypes)
             if at < inputs.length { type = inputs[at] }
         }

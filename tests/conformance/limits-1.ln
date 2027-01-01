@@ -115,7 +115,10 @@ print(x is Array<Int?>)
 print(x is (Int) -> Int)
 print(x is Result<Int, Int>)
 print(x as Pair<Int, Int, Int>)
-//! Cannot translate to C: instructions do not cover type arguments here (Type argument count mismatch)
+//! limits-1.ln:12:9: 'Pair' needs 2 type arguments, not 1
+//! limits-1.ln:14:12: 'Pair' needs 2 type arguments, not 1
+//! limits-1.ln:15:12: 'Pair' needs 2 type arguments, not 0
+//! limits-1.ln:21:12: 'Pair' needs 2 type arguments, not 3
 //---
 val f = (x: Int) => x
 print(f("x"))

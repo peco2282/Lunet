@@ -519,7 +519,10 @@ final class TypeInference {
                 yield switch (expression.kind()) {
                     case "ResultMap" -> result(answer, error);
                     case "ResultMapError" -> result(value, answer);
-                    default -> answer;
+                    // the failure stays as it was when the function does not tell it
+                    default -> answer != null && "ResultType".equals(answer.kind()) && answer.children("typeArguments").size() == 2
+                            && "NothingType".equals(answer.children("typeArguments").get(1).kind())
+                            ? result(answer.children("typeArguments").get(0), error) : answer;
                 };
             }
             case "TryExpression" -> {

@@ -22,6 +22,14 @@ val callKinds = [Kind.FunctionCall, Kind.GenericFunctionCall, Kind.PipelineCall,
 fn wrong(node: Node, message: String): Result<Nothing, SourceError> =
     Failure(SourceError(node.line, node.column, message))
 
+val nominalTypes = [Kind.RecordType, Kind.ClassType, Kind.InterfaceType, Kind.EnumType]
+/** 型引数を省くと、値や期待する型から決めるもの */
+val inferringKinds = [Kind.RecordConstruction, Kind.ClassConstruction, Kind.EnumValue, Kind.LambdaExpression, Kind.UnboundMethodReference]
+
+fn typeArgumentCount(name: String, expected: Int, actual: Int): String =
+    if expected == 0 then "'" + name + "' is not generic"
+    else $"'${name}' needs ${expected} type argument${expected == 1 ? "" : "s"}, not ${actual}"
+
 fn argumentCount(name: String, expected: Int, actual: Int): String =
     $"Wrong argument count for '${name}': expected ${expected}, got ${actual}"
 
@@ -60,7 +68,8 @@ fn examined(files: Array<Node>, done: Array<Node> = []): Result<Checker, String>
             if typeDeclarations.contains(statement.kind) { declarations = declarations.append(statement) }
         }
     }
-    checker.declarations(declarations)
+    for file in ordered { checker.typeArguments(file, null, file.value ?: "") }
+    if checker.errors.length == 0 { checker.declarations(declarations) }
     if checker.errors.length == 0 {
         checker.finished = true
         for file in ordered {
@@ -469,6 +478,27 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if this.errors.length == 0 || !untold { this.report(this.file, error) }
     }
 
+    /** 書いてある型の、型引数の数と境界を調べます */
+    fn typeArguments(node: Node, parent: Node?, source: String) {
+        val declaration = node.target
+        val count = node.children(Role.TypeArguments).length
+        if node.kind == Kind.ResultType {
+            if count != 2 { this.report(source, SourceError(node.line, node.column, typeArgumentCount("Result", 2, count))) }
+        } else if declaration != null && nominalTypes.contains(node.kind) {
+            val needed = declaration.children(Role.TypeParameters).length
+            val omitted = count == 0 && parent != null && inferringKinds.contains(parent.kind) && parent.child(Role.Type) == node
+            if count != needed && !omitted {
+                this.report(source, SourceError(node.line, node.column, typeArgumentCount(nameOf(declaration), needed, count)))
+            } else if count > 0 && !mentionsTypeParameter(node) {
+                match bind(declaration.children(Role.TypeParameters), node.children(Role.TypeArguments), this.root) {
+                    Success => {}
+                    Failure(error) => this.report(source, SourceError(node.line, node.column, error.message))
+                }
+            }
+        }
+        for group in node.groups { for child in group.nodes { this.typeArguments(child, node, source) } }
+    }
+
     // ---- 書いていない結果の型 ----
 
     /** 関数を調べて、結果の型を書き足します。ファイル直下の変数も、型を知るために先に調べます。中の誤りはここで報告します */
@@ -808,7 +838,18 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if operand != null && operand.kind != Kind.ResultType { return wrong(node, "? needs a Result, not " + typeText(operand)) }
         val result = this.returnType
         if this.finding && this.answers == null { return wrong(node, "Write the result type of a function that uses ?") }
-        if result != null && result.kind != Kind.ResultType { return wrong(node, "? needs a function returning Result") }
+        if result == null {
+            return wrong(node, if this.answers == null then "? is only allowed inside a function; use match or unwrapOr here"
+                else "Write the result type of a lambda that uses ?")
+        }
+        if result.kind != Kind.ResultType { return wrong(node, "? needs a function returning Result") }
+        if operand != null {
+            val failure = sideOf(operand, "Failure")
+            val passed = sideOf(result, "Failure")
+            if !assignable(passed, failure) {
+                return wrong(node, "? passes on a failure of " + typeText(failure) + ", but the function fails with " + typeText(passed))
+            }
+        }
         return Success(this.typeAt(node, scope))
     }
 
@@ -1285,7 +1326,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val left = this.expression(first, null, scope)?
             val base = if left == null then expected else strip(left)
             // 変数とフィールドは、ここでは null でないと分かっているだけかもしれません
-            if left != null && left.kind != Kind.NullableType && left.kind != Kind.TypeParameterType &&
+            if emptyArray(first) || left != null && left.kind != Kind.NullableType && left.kind != Kind.TypeParameterType &&
                 first.kind != Kind.VariableReference && first.kind != Kind.RecordFieldAccess && !literal(first) {
                 return wrong(node, "The value before ?: is never null")
             }
@@ -1495,6 +1536,10 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             require(second, ordered, right, "Right side of " + operator)?
             return Success(bool)
         }
+        for side in [left, right] {
+            val base = strip(side)
+            if base != null && base.kind == Kind.FunctionType { return wrong(node, "Functions cannot be compared") }
+        }
         if !assignable(strip(left), strip(right)) && !assignable(strip(right), strip(left)) {
             return wrong(node, "Cannot compare " + typeText(left) + " with " + typeText(right))
         }
@@ -1574,7 +1619,10 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val type = this.expression(need(node, Role.Receiver)?, null, scope)?
         val declaration = if type != null && type.kind == Kind.RecordType then type.target else null
         if type == null || declaration == null { return wrong(node, "with needs a record value") }
+        var given: Array<String> = []
         for update in node.children(Role.Updates) {
+            if given.contains(nameOf(update)) { return wrong(update, "Field given twice: " + nameOf(update)) }
+            given = given.append(nameOf(update))
             val field = fieldOf(declaration, nameOf(update))?
             if field == null { return wrong(update, "No field '" + nameOf(update) + "'") }
             update.target = field
@@ -1907,11 +1955,18 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         for i in 0 ..< parameters.length {
             val wanted = this.memberType(type, formals[i].child(Role.TypeAnnotation))
             val written = parameters[i].child(Role.TypeAnnotation)
-            if written != null { require(parameters[i], written, wanted, "Lambda parameter")? }
-            else if wanted != null { context.put(parameters[i], wanted) }
+            if written != null {
+                // 引数は、interface が渡すものを受け取れなければなりません
+                if wanted != null && !assignable(written, wanted) {
+                    return wrong(parameters[i], "Lambda parameter must be " + typeText(wanted) + ", not " + typeText(written))
+                }
+            } else if wanted != null { context.put(parameters[i], wanted) }
             parameters[i].type = if written != null then written else wanted
         }
-        this.lambdaBody(implementation, this.memberType(type, contract.child(Role.ReturnType)), expecting(scope, context))?
+        val result = this.memberType(type, contract.child(Role.ReturnType))
+        val written = implementation.child(Role.ReturnType)
+        if written != null { require(implementation, result, written, "Result of the lambda")? }
+        this.lambdaBody(implementation, result, expecting(scope, context))?
         return Success(type)
     }
 

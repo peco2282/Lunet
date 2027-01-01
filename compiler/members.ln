@@ -9,6 +9,8 @@ val mathNames = ["abs", "sqrt", "exp", "log", "sin", "cos", "toInt", "floor", "c
 /** 結果が Int になるもの */
 val wholeNames = ["toInt", "floor", "ceil", "round"]
 val aggregateNames = ["sum", "min", "max", "mean", "variance", "std", "median"]
+/** 軸を書くと、その軸に沿って計算するもの。product のほかは、軸を1つだけ取ります */
+val alongNames = ["product", "cumsum", "argmax", "argmin"]
 val statisticNames = ["mean", "variance", "std", "median"]
 val shapeNames = ["flatten", "reshape", "select", "column", "variance", "std", "median"]
 val extraNames = ["cumsum", "product", "argmax", "argmin", "count", "contains", "take", "drop", "reduce", "sortedBy"]
@@ -452,6 +454,18 @@ fn give(checker: Checker, node: Node, role: Role, value: Node, wanted: Node?, su
     return checker.fitting(value, wanted, subject, scope)
 }
 
+/** map などに渡す関数。ラムダの引数は期待する型から決まるので、関数の値と参照だけを調べます */
+fn callback(checker: Checker, node: Node, value: Node, scope: Scope): Result<Node?, SourceError> {
+    node.add(Role.Function, value)
+    value.parent = node
+    val type = checker.expression(value, null, scope)?
+    if type != null && value.kind != Kind.FunctionLambdaExpression {
+        val wanted = expectedFunction(value, scope, 0).unwrapOr(null)
+        if wanted != null { require(value, wanted, type, "Argument of " + nameOf(node))? }
+    }
+    return Success(type)
+}
+
 fn requireOrdered(node: Node, type: Node?, message: String): Result<Bool, SourceError> {
     if type == null || orderedKinds.contains(type.kind) { return Success(true) }
     return wrong(node, message + ", not " + typeText(type))
@@ -530,7 +544,17 @@ fn resultMember(checker: Checker, node: Node, receiver: Node, type: Node, scope:
         val side = sideOf(type, "Success")
         val wanted: Node? = if side != null && side.kind == Kind.NothingType then null else side
         give(checker, node, Role.Value, value, wanted, "Fallback", scope)?
-    } else { give(checker, node, Role.Function, value, null, "", scope)? }
+    } else {
+        val function = callback(checker, node, value, scope)?
+        val answer = if function == null then null else function.child(Role.ReturnType)
+        if name == "flatMap" && answer != null && !mentionsTypeParameter(answer) {
+            if !isResult(answer) { return wrong(value, "flatMap needs a function returning Result, not " + typeText(answer)) }
+            val passed = sideOf(answer, "Failure")
+            if passed != null && passed.kind != Kind.NothingType && !assignable(passed, sideOf(type, "Failure")) {
+                return wrong(value, "The function of flatMap must fail with " + typeText(sideOf(type, "Failure")) + ", not " + typeText(passed))
+            }
+        }
+    }
     return Success(checker.typeAt(node, scope))
 }
 
@@ -553,6 +577,9 @@ fn arrayMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: 
     val element = type.child(Role.ElementType)
     if name == "pow" { return numberMember(checker, node, receiver, type, scope) }
     if name == "columns" { return columns(checker, node, receiver, type, scope) }
+    if alongNames.contains(name) && (node.has(Role.Arguments) || name == "product" && rank(type) > 1) {
+        return shaped(checker, node, receiver, type, scope)
+    }
     if extraNames.contains(name) || (name == "join" && element != null && element.kind != Kind.StringType) {
         return extra(checker, node, receiver, type, scope)
     }
@@ -597,10 +624,10 @@ fn arrayMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: 
     } else if kind == Kind.ArrayConcat {
         give(checker, node, Role.Other, values[0], type, "Argument of " + name, scope)?
     } else if kind == Kind.ArrayFold {
-        node.add(Role.Initial, values[0]).add(Role.Function, values[1])
+        node.add(Role.Initial, values[0])
         checker.expression(values[0], null, scope)?
-        checker.expression(values[1], null, scope)?
-    } else if values.length == 1 { give(checker, node, Role.Function, values[0], null, "", scope)? }
+        callback(checker, node, values[1], scope)?
+    } else if values.length == 1 { callback(checker, node, values[0], scope)? }
     return Success(checker.typeAt(node, scope))
 }
 
@@ -636,7 +663,8 @@ fn shaped(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope
     val name = nameOf(node)
     requireCalled(node)?
     val count = node.children(Role.Arguments).length
-    val aggregate = aggregateNames.contains(name)
+    val along = alongNames.contains(name)
+    val aggregate = along || aggregateNames.contains(name)
     val depth = rank(type)
     if name == "transpose" && depth < 2 { return wrong(node, "transpose needs a matrix, not " + typeText(type)) }
     val arity = if aggregate then count
@@ -655,13 +683,14 @@ fn shaped(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope
         node.kind = Kind.ArrayAggregate
         node.operator = name
         node.element = element.kind
-        val result = if statisticNames.contains(name) then simple(Kind.DoubleType) else element
+        val result = if statisticNames.contains(name) then simple(Kind.DoubleType) else if name.startsWith("arg") then whole else element
         if count == 0 { return Success(keepResult(node, result)) }
         if depth < 2 { return wrong(node, name + " takes an axis only for a matrix, not " + typeText(type)) }
+        if count > 1 && along && name != "product" { return wrong(node, $"${name} takes one axis, not ${count}") }
         if count > depth { return wrong(node, $"${typeText(type)} has ${depth} axes, not ${count}") }
         if count == 1 { give(checker, node, Role.Value, values[0], whole, "Axis of " + name, scope)? }
         else { listed(checker, node, values, "Axis of " + name, scope)? }
-        return Success(keepResult(node, nested(result, depth - count)))
+        return Success(keepResult(node, if name == "cumsum" then type else nested(result, depth - count)))
     }
     if name == "column" {
         if depth != 2 { return wrong(node, "column needs a matrix, not " + typeText(type)) }
@@ -724,7 +753,7 @@ fn extra(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope)
                 return wrong(node, "count() needs Bool elements; give a condition, or use length")
             }
             node.rank = rank(type)
-        } else { give(checker, node, Role.Function, values[0], null, "", scope)? }
+        } else { callback(checker, node, values[0], scope)? }
         result = whole
     } else if name == "contains" {
         give(checker, node, Role.Value, values[0], element, "Argument of " + name, scope)?
@@ -735,8 +764,7 @@ fn extra(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope)
         result = simple(Kind.StringType)
         give(checker, node, Role.Value, values[0], result, "Argument of " + name, scope)?
     } else {
-        node.add(Role.Function, values[0])
-        val function = checker.expression(values[0], null, scope)?
+        val function = callback(checker, node, values[0], scope)?
         if name == "reduce" { result = element }
         else if function != null && function.kind == Kind.FunctionType {
             requireOrdered(node, function.child(Role.ReturnType), "sortedBy needs a key that can be ordered")?

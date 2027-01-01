@@ -83,7 +83,10 @@ public final class SandboxRoundTripTest {
     }
 
     private static String annotation(Node node) {
-        return node.child("typeAnnotation") == null ? "" : ": " + type(node.child("typeAnnotation"));
+        Node written = node.child("typeAnnotation");
+        // the model may leave out both sides of a Result; the text may not
+        if (written != null && written.kind().equals("ResultType") && written.children("typeArguments").isEmpty()) return "";
+        return written == null ? "" : ": " + type(node.child("typeAnnotation"));
     }
 
     private static String statement(Node node) {

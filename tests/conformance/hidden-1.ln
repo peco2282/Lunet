@@ -177,16 +177,7 @@ print(R(1) == R(1))
 print(C(1) == C(1))
 print([true] & [false])
 print([true] | true)
-//> [true]
-//> [true]
-//> [true]
-//> false
-//> [[false]]
-//> false
-//> true
-//> false
-//> [false]
-//> [true]
+//! hidden-1.ln:9:50: Functions cannot be compared
 //---
 val e = if true then 1 else null
 val f: Int? = if true then 1 else null
@@ -253,15 +244,8 @@ val i = G<Int>("x")
 val j = G(1)
 val k: G<String> = G(1)
 val l = G(null)
-//! hidden-1.ln:2:9: Cannot create an abstract class
-//! hidden-1.ln:4:9: Wrong argument count for 'C': expected 1, got 0
-//! hidden-1.ln:5:11: Field 'a' must be Int, not String
-//! hidden-1.ln:7:9: Wrong argument count for 'C': expected 1, got 2
-//! hidden-1.ln:9:14: Field 'b' must be String, not Int
-//! hidden-1.ln:10:9: Wrong argument count for 'R': expected 2, got 1
-//! hidden-1.ln:13:16: Field 'a' must be Int, not String
-//! hidden-1.ln:15:20: Value of 'k' must be G<String>, not G<Int>
-//! hidden-1.ln:16:11: Write the type of this null: null as T?
+//! hidden-1.ln:6:9: 'C' is not generic
+//! hidden-1.ln:12:9: 'G' needs 1 type argument, not 2
 //---
 enum E<T> { A(a: T); B }
 val c = E<Int>.A(1)
@@ -314,7 +298,8 @@ val h = I { () => 1 }
 class C(a: Int)
 //! hidden-1.ln:2:20: Lambda body must be Int, not String
 //! hidden-1.ln:3:9: Wrong argument count for 'F': expected 1, got 2
-//! hidden-1.ln:4:14: Lambda parameter must be String, not Int
+//! hidden-1.ln:4:14: Lambda parameter must be Int, not String
+//! hidden-1.ln:7:13: Result of the lambda must be Int, not String
 //! hidden-1.ln:8:13: Lambda may finish without return
 //! hidden-1.ln:10:9: Lambda requires functional interface
 //---
@@ -509,6 +494,7 @@ print(a.pop())
 //! hidden-1.ln:4:9: Wrong argument count for 'length': expected 0, got 1
 //! hidden-1.ln:6:9: Call 'map' with ()
 //! hidden-1.ln:7:9: Wrong argument count for 'map': expected 1, got 0
+//! hidden-1.ln:8:13: Argument of map must be (Int) -> Any?, not Int
 //! hidden-1.ln:9:13: Wrong parameter count for this function type
 //! hidden-1.ln:10:22: Int has no member 'zz'
 //! hidden-1.ln:11:23: Lambda body must be Bool, not Int
@@ -523,7 +509,6 @@ print(a.pop())
 //! hidden-1.ln:26:9: Call 'sum' with ()
 //! hidden-1.ln:27:7: sum must be Array<Int>, not Array<String>
 //! hidden-1.ln:29:9: count() needs Bool elements; give a condition, or use length
-//! hidden-1.ln:31:22: Lambda body must be Bool, not Int
 //---
 val a = [3, 1]
 print(a.length)
@@ -592,6 +577,7 @@ print(a.push(1))
 a.push("x")
 a.push(1)
 print(a.pop())
+//! hidden-1.ln:3:13: Argument of map must be (Int) -> Any?, not Int
 //! hidden-1.ln:15:9: sortedBy needs a key that can be ordered, not Array<Int>
 //! hidden-1.ln:18:14: sorted needs numbers or Strings, not Bool
 //! hidden-1.ln:19:9: Wrong argument count for 'reversed': expected 0, got 1
@@ -611,7 +597,6 @@ print(a.pop())
 //! hidden-1.ln:45:9: Array<Int> has no member 'insert'
 //! hidden-1.ln:46:9: Array<Int> has no member 'removeAt'
 //! hidden-1.ln:47:9: Array<Int> has no member 'clip'
-//! hidden-1.ln:48:9: Array<Int> has no member 'clip'
 //---
 val a = [3, 1]
 print(a.length)
@@ -660,6 +645,7 @@ print(a.push(1))
 a.push("x")
 a.push(1)
 print(a.pop())
+//! hidden-1.ln:3:13: Argument of map must be (Int) -> Any?, not Int
 //! hidden-1.ln:29:13: Array<String> has no member 'clip'
 //! hidden-1.ln:31:13: cumsum needs a one-dimensional array of numbers, not Array<Array<Int>>
 //! hidden-1.ln:32:14: cumsum needs a one-dimensional array of numbers, not Array<Bool>
@@ -708,9 +694,7 @@ print(a.min())
 print(a.find((x) => x > 1))
 print(a.flatMap((x) => [x]))
 print(a.zip(["x"]))
-//> 2
-//! Expected function value
-//!   at hidden-1.ln:3:9
+//! hidden-1.ln:3:13: Argument of map must be (Int) -> Any?, not Int
 //---
 print([].sum())
 print([].contains(1))
@@ -768,9 +752,7 @@ print(Success(1).map((x) => x))
 print(Success(1).unwrapOr(2))
 print(Failure("x").unwrapOr(2))
 print(Success(1).mapError((x) => 1))
-//> Success(2)
-//! Expected function value
-//!   at hidden-1.ln:3:9
+//! hidden-1.ln:3:13: Argument of map must be (Int) -> Any?, not Int
 //---
 record P<T>(a: T) { fn m<U>(b: U): T = this.a
 fn n(b: T): T = b }
@@ -1010,9 +992,8 @@ class E<T> extends F<T> { }
 class F<T>(a: T) { }
 class L extends F<Int> { }
 fn f<T>(a: I<T>): T = a.a()
-//! hidden-1.ln:2:7: Conflicting interface type arguments
-//! hidden-1.ln:3:7: Supertype argument count mismatch
-//! hidden-1.ln:4:7: Supertype argument count mismatch
+//! hidden-1.ln:3:20: 'I' needs 1 type argument, not 0
+//! hidden-1.ln:4:20: 'I' needs 1 type argument, not 2
 //---
 interface I<T> { fn a(): T }
 class E<T> extends F<T> { }

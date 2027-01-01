@@ -141,10 +141,12 @@ class Tests(val folder: String, val compiler: Array<String>?, val leave: Leave, 
     var changes: Array<Change> = []
 
     fn judge(case: Case, code: Int, output: String, errors: String) {
+        // 期待のない例にも、書き直すときは出力を書きます。assert だけの *_test.ln は、そのままです
+        val silent = this.updates && output != "" && case.output.length == 0 && !case.path.endsWith("_test.ln")
         val problem = verdict(case, code, output, errors)
-        if problem == null { return }
+        if problem == null && !silent { return }
         if !this.updates {
-            this.report(case, problem)
+            this.report(case, problem ?: "")
             return
         }
         // 途中で壊れた結果は保存しません

@@ -2122,6 +2122,7 @@ public final class Interpreter {
         }
         int rank = Integer.parseInt(node.property("rank"));
         int[] axes = ArrayShapes.axes(evaluateExpression(axisNode, env), rank);
+        if ("cumsum".equals(operation)) return cumulated(array(source), axes, rank);
         if (rank != 2 || axes.length != 1) return aggregateAxes(array(source), axes, rank, operation, doubles);
         int axis = axes[0];
         List<Value> rows = array(source).values();
@@ -2147,6 +2148,25 @@ public final class Interpreter {
         return new Value.ArrayValue(result);
     }
 
+    /** The running sums along one axis: it becomes the last one, and goes back to its place afterwards. */
+    private Value cumulated(Value.ArrayValue source, int[] axes, int rank) {
+        int[] shape = ArrayShapes.shape(source, rank), order = ArrayShapes.last(axes, rank), ordered = ArrayShapes.ordered(shape, order);
+        List<Value> values = ArrayShapes.permuted(new Value.ArrayValue(flatten(source, rank)), shape, order).values();
+        int size = shape[axes[0]];
+        int[] back = new int[rank];
+        for (int i = 0; i < rank; i++) back[order[i]] = i;
+        List<Value> result = new ArrayList<>(values.size());
+        for (int i = 0; i < values.size(); i += size) {
+            Value total = null;
+            for (Value item : values.subList(i, i + size)) {
+                tick();
+                total = total == null ? item : scalarOperation(total, item, "+");
+                result.add(total);
+            }
+        }
+        return ArrayShapes.nested(ArrayShapes.permuted(new Value.ArrayValue(result), ordered, back), shape, rank);
+    }
+
     private Value aggregateAxes(Value.ArrayValue source, int[] axes, int rank, String operation, boolean doubles) {
         int[] shape = ArrayShapes.shape(source, rank), order = ArrayShapes.last(axes, rank), ordered = ArrayShapes.ordered(shape, order);
         List<Value> values = ArrayShapes.permuted(new Value.ArrayValue(flatten(source, rank)), shape, order).values();
@@ -2159,9 +2179,18 @@ public final class Interpreter {
     }
 
     private Value aggregate(List<Value> values, String operation, boolean doubles) {
+        if ("product".equals(operation)) {
+            Value total = doubles ? new Value.DoubleValue(1) : new Value.IntValue(1);
+            for (Value value : values) {
+                tick();
+                total = scalarOperation(total, value, "*");
+            }
+            return total;
+        }
         if (values.isEmpty() && !"sum".equals(operation)) {
             throw new RuntimeError(operation + " of an empty array");
         }
+        if (operation.startsWith("arg")) return new Value.IntValue(extreme(values, operation));
         Value.ArrayValue plain = new Value.ArrayValue(values);
         Value fast = NumberArrays.fold(plain, operation);
         if (fast != null) {
@@ -2191,6 +2220,15 @@ public final class Interpreter {
             }
         }
         return result;
+    }
+
+    private int extreme(List<Value> items, String operation) {
+        int best = 0;
+        for (int i = 1; i < items.size(); i++) {
+            int order = order(items.get(i), items.get(best));
+            if ("argmax".equals(operation) ? order > 0 : order < 0) best = i;
+        }
+        return best;
     }
 
     /** Variance and standard deviation are of the whole population, as NumPy does by default. */
@@ -2419,12 +2457,7 @@ public final class Interpreter {
             }
             case "argmax", "argmin" -> {
                 if (items.isEmpty()) throw new RuntimeError(operation + " of an empty array");
-                int best = 0;
-                for (int i = 1; i < items.size(); i++) {
-                    int order = order(items.get(i), items.get(best));
-                    if ("argmax".equals(operation) ? order > 0 : order < 0) best = i;
-                }
-                return new Value.IntValue(best);
+                return new Value.IntValue(extreme(items, operation));
             }
             default -> throw new RuntimeError("Unknown array member: " + operation);
         }

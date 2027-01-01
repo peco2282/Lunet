@@ -101,6 +101,8 @@ final class FunctionTypes {
                 }
             }
         } else if (Set.of("FunctionValueCall", "SafeFunctionValueCall").contains(parent.kind())) {
+            // a lambda that is called where it stands tells its own types
+            if (!parent.children("arguments").contains(lambda)) return null;
             Node function = env.resolveType(TypeInference.typeOf(parent.child("function"), env, parents, depth + 1));
             if ("SafeFunctionValueCall".equals(parent.kind()) && function != null && "NullableType".equals(function.kind())) {
                 function = function.child("baseType");

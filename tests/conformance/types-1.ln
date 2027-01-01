@@ -1,0 +1,614 @@
+record P<A, B>(a: A, b: B)
+record R(a: Int)
+class C(a: Int)
+enum E { a; b }
+interface I<T> { fn m(a: T): T }
+val a: P<Int>? = null
+fn f(a: P): Int = 1
+fn g(): P<Int, Int, Int> = P(1, 2)
+val b: Array<P<Int>> = []
+val c: R<Int> = R(1)
+val d: E<Int> = E.a
+val e: Result<Int> = Success(1)
+val h: (P<Int>) -> Int = (x) => 1
+print(1 is P<Int>)
+print(C<Int>(1))
+print(P<Int>(1, 2))
+class D implements I { override fn m(a: Int): Int = a }
+fn j<T: I>(a: T): Int = 1
+val k: Int?? = null
+val l: P<Int, String> = P(1, "a")
+print(l)
+//! types-1.ln:6:8: 'P' needs 2 type arguments, not 1
+//! types-1.ln:7:9: 'P' needs 2 type arguments, not 0
+//! types-1.ln:8:9: 'P' needs 2 type arguments, not 3
+//! types-1.ln:9:14: 'P' needs 2 type arguments, not 1
+//! types-1.ln:10:8: 'R' is not generic
+//! types-1.ln:11:8: 'E' is not generic
+//! types-1.ln:12:8: 'Result' needs 2 type arguments, not 1
+//! types-1.ln:13:9: 'P' needs 2 type arguments, not 1
+//! types-1.ln:14:12: 'P' needs 2 type arguments, not 1
+//! types-1.ln:15:7: 'C' is not generic
+//! types-1.ln:16:7: 'P' needs 2 type arguments, not 1
+//! types-1.ln:17:20: 'I' needs 1 type argument, not 0
+//! types-1.ln:18:9: 'I' needs 1 type argument, not 0
+//---
+record B<T: Any>(a: T)
+record L<T: Array<Int>>(a: T)
+val a: B<Int?>? = null
+val b: L<String>? = null
+val c: L<Array<Int>>? = null
+fn f<T>(a: B<T>): Int = 1
+//! types-1.ln:3:8: Type argument violates non-null Any bound
+//! types-1.ln:4:8: Type argument violates upper bound
+//---
+record R(a: Int, b: Int)
+val r = R(1, 2)
+print(r with { a = 2, a = 3 })
+print(r.copy(a = 2, a = 3))
+print(r with { a = 2, b = 3 })
+//! types-1.ln:3:23: Field given twice: a
+//! types-1.ln:4:21: Field given twice: a
+//---
+fn f(): Result<Int, String> = Success(1)
+val a = f()?
+fn g(): Result<Int, Int> { return Success(f()?) }
+val b = [1].map((x) => f()?)
+val c = () => f()? + 1
+val d: () -> Result<Int, String> = () => Success(f()? + 1)
+val e = (): Result<Int, String> => Success(f()? + 1)
+fn h(): Result<Int, Any> = Success(f()?)
+fn i(): Result<Array<Int>, String> = Success([1].map((x) => f()?))
+//! types-1.ln:2:12: ? is only allowed inside a function; use match or unwrapOr here
+//! types-1.ln:3:46: ? passes on a failure of String, but the function fails with Int
+//! types-1.ln:4:27: Write the result type of a lambda that uses ?
+//! types-1.ln:5:18: Write the result type of a lambda that uses ?
+//! types-1.ln:9:64: Write the result type of a lambda that uses ?
+//---
+fn f(): Result<Int, String> = Success(1)
+val d: () -> Result<Int, String> = () => Success(f()? + 1)
+fn h(): Result<Int, Any> = Success(f()?)
+print(d())
+print(h())
+//> Success(2)
+//> Success(1)
+//---
+fun interface F { fn m(a: Int): Int }
+val a = F { (x): String => "a" }
+val b = F { (x: String) => 1 }
+val d = F { (x): Int => x + 1 }
+print(d.m(1))
+//! types-1.ln:2:13: Result of the lambda must be Int, not String
+//! types-1.ln:3:14: Lambda parameter must be Int, not String
+//---
+val s = (x: Int) => x
+val b = (x: Int) => x > 0
+fn t(x: String): Bool = true
+print(["a"].filter(b))
+print([1].map(b))
+print([1].any(::t))
+print(["a"].all(::t))
+print([1].find(::t))
+print([1].count(::t))
+print([1].sortedBy(::t))
+print(["a"].reduce(s))
+print([1].fold(0, s))
+print([1].map(3))
+print([1].filter(s))
+val r: Result<Int, String> = Success(1)
+print(r.map(::t))
+print(r.mapError(::t))
+print(r.flatMap(s))
+val f: ((Int) -> Int)? = s
+print([1].map(f))
+print(s == s)
+print(s != null)
+//! types-1.ln:4:20: Argument of filter must be (String) -> Bool, not (Int) -> Bool
+//! types-1.ln:6:15: Argument of any must be (Int) -> Bool, not (String) -> Bool
+//! types-1.ln:8:16: Argument of find must be (Int) -> Bool, not (String) -> Bool
+//! types-1.ln:9:17: Argument of count must be (Int) -> Bool, not (String) -> Bool
+//! types-1.ln:10:20: Argument of sortedBy must be (Int) -> Any?, not (String) -> Bool
+//! types-1.ln:11:20: Argument of reduce must be (String, String) -> String, not (Int) -> Int
+//! types-1.ln:12:19: Argument of fold must be (Int, Int) -> Int, not (Int) -> Int
+//! types-1.ln:13:15: Argument of map must be (Int) -> Any?, not Int
+//! types-1.ln:14:18: Argument of filter must be (Int) -> Bool, not (Int) -> Int
+//! types-1.ln:16:13: Argument of map must be (Int) -> Any?, not (String) -> Bool
+//! types-1.ln:18:17: flatMap needs a function returning Result, not Int
+//! types-1.ln:20:15: Argument of map must be (Int) -> Any?, not ((Int) -> Int)?
+//! types-1.ln:21:9: Functions cannot be compared
+//---
+print(((x: Int) => x + 1)(1))
+print((() => 6)())
+print(((x: Int, y: Int): Int => { return x + y })(2, 3))
+//> 2
+//> 6
+//> 5
+//---
+print(((x) => x)(1))
+print(((x: Int) => x)("a"))
+//! types-1.ln:1:9: Write the type of x
+//! types-1.ln:2:23: Argument 1 must be Int, not String
+//---
+fun interface F { fn m(a: Int): Int }
+val c = F { (x): Int => x + 1 }
+print(c.m(1))
+//> 2
+//---
+val r: Result<Int, String> = Success(1)
+val s = (x: Int) => x
+print(r.flatMap((x) => x))
+print(r.flatMap(s))
+val k: (Int) -> Result<Int, Int> = (x) => Success(x)
+print(r.flatMap(k))
+print(r.flatMap((x): Result<Int, Int> => Failure(1)))
+val t: Result<Int, Int> = r.flatMap((x) => Success(x + 1))
+//! types-1.ln:3:17: flatMap needs a function returning Result, not Int
+//! types-1.ln:4:17: flatMap needs a function returning Result, not Int
+//! types-1.ln:6:17: The function of flatMap must fail with String, not Int
+//! types-1.ln:7:17: The function of flatMap must fail with String, not Int
+//! types-1.ln:8:29: Value of 't' must be Result<Int, Int>, not Result<Int, String>
+//---
+val r: Result<Int, String> = Success(1)
+val t: Result<Int, String> = r.flatMap((x) => Success(x + 1))
+print(t)
+val u: Result<Int, Any> = r.flatMap((x): Result<Int, Any> => Failure(2))
+print(u)
+print(Success(1).flatMap((x) => if x > 1 then Success(x) else Failure("small")))
+//> Success(2)
+//> Failure(2)
+//> Failure(small)
+//---
+fn f<T: Any>(a: T): Int = 1
+fn g<T>(a: T): Int = f<T>(a)
+fn h<T: Any>(a: T): Int = f<T>(a)
+fn i<T, U: T>(a: T, b: U): Int = 1
+fn j<T: U, U: T>(a: T, b: U): Int = 1
+fn k<T: Array<Int> & Array<String>>(a: T): Int = 1
+record B<T: Any>(a: T)
+val a: B<Int?>? = null
+val b: B<Int, Int>? = null
+val c: B? = null
+val d: B<B<Int?>>? = null
+val e: Int?? = null
+fn l<T>(a: T?): T? = a
+print(l<Int?>(null))
+enum E<T: Any> { A(a: T) }
+val m: E<Int?>? = null
+val n: E<Int, Int>? = null
+val o: E? = null
+fn p<T: Result<Int, Int>>(a: T): Int = 1
+print(i<Any, Int>(1, 2))
+//! types-1.ln:8:8: Type argument violates non-null Any bound
+//! types-1.ln:9:8: 'B' needs 1 type argument, not 2
+//! types-1.ln:10:8: 'B' needs 1 type argument, not 0
+//! types-1.ln:11:10: Type argument violates non-null Any bound
+//! types-1.ln:16:8: Type argument violates non-null Any bound
+//! types-1.ln:17:8: 'E' needs 1 type argument, not 2
+//! types-1.ln:18:8: 'E' needs 1 type argument, not 0
+//---
+val a: Int?? = null
+fn g(a: Int??): Int = 1
+val h = ::g
+print(g(null))
+record R(a: Int??)
+print(R(null).a)
+//> 1
+//> null
+//---
+record S<T>(a: T) { fn takes(b: T): Pair<T> = Pair(b, b)
+fn gives(b: S): Int = 1 }
+record Pair<A, B>(a: A, b: B)
+val s = S(1)
+val f: Any = ::s.takes
+val g = ::s.gives
+print(s.takes(1))
+print(s.gives(s))
+//! types-1.ln:1:37: 'Pair' needs 2 type arguments, not 1
+//! types-1.ln:2:13: 'S' needs 1 type argument, not 0
+//---
+fn inner<T>(a: T, b: Box<T>? = null): Box<T, T> = Box(a)
+record Box<T>(a: T)
+print(inner(1) is Box<Int>)
+print(inner(1).a)
+//! types-1.ln:1:39: 'Box' needs 1 type argument, not 2
+//---
+val f: (Int) -> Any = (x: Int) => x
+val g: (Int) -> Any = f
+val i: (Any) -> Int = (x) => 1
+val j: (Int) -> Int = i
+val o: Array<(Int) -> Any> = [f, i]
+val q: Any = f
+val r: (Int) -> Int? = i
+val s: ((Int) -> Int)? = i
+print(f == g)
+print(f is (Int) -> Any)
+print(f as (Int) -> Int)
+//! types-1.ln:9:9: Functions cannot be compared
+//---
+val a: String? = "x"
+print("a" < "b")
+print(["a"] == ["a"])
+print(1.5 < 2.5)
+print([1.5] < [2.5])
+val b = [] ?: 1
+val c = a ?: a
+val e: String = a ?: (a ?: "x")
+val f = null as Int? ?: 1
+print([[1]] > 1)
+print([[1]] > [1])
+print([1] > [[1]])
+print([[[1]]] + [[1]])
+print([[1]] - [[[1]]])
+print([[true]] & [true])
+print([true] & [[true]])
+//! types-1.ln:6:12: The value before ?: is never null
+//---
+fn f(): Result<String, String> = Success("a")
+print(f()?.length())
+//! types-1.ln:2:12: ? is only allowed inside a function; use match or unwrapOr here
+//---
+abstract class A(a: Int) { fn f(): Int = 1 }
+class C(a: Int)
+val d = C<Int>(1)
+record R(a: Int, b: String)
+record G<T>(a: T)
+val h = G<Int, Int>(1)
+val j = G(1)
+//! types-1.ln:3:9: 'C' is not generic
+//! types-1.ln:6:9: 'G' needs 1 type argument, not 2
+//---
+fun interface F { fn run(a: Int): Int }
+val d = F { (a) => a }
+val e = F { (a: Int): Int { return 1 } }
+val f = F { (a: Int): String { return "x" } }
+interface I { fn f(): Int; fn g(): Int }
+class C(a: Int)
+//! types-1.ln:4:13: Result of the lambda must be Int, not String
+//---
+fn f(a: Int = 1): Int = a
+fn g<T>(a: T): T = a
+fn h(a: Int): Int = a
+val a = ::f
+val b = ::g
+val c = ::h
+val e = [1].map(::g)
+val i = [1].map(::h)
+val j = ["x"].map(::h)
+val k: (Int) -> Int = ::g
+//! types-1.ln:9:19: Argument of map must be (String) -> Any?, not (Int) -> Int
+//---
+record R(a: Int, b: String)
+val r = R(1, "x")
+print(r with { a = 2, b = "y" })
+print(r with { a = 2, a = 3 })
+val n: R? = r
+//! types-1.ln:4:23: Field given twice: a
+//---
+val d: Result<Int, String> = Success(1)
+fn g(): Result<Int, Int> = Success(d?)
+fn j(): Result<Int, String> { val x = d? + 1; return Success(x) }
+val e = d?
+//! types-1.ln:2:37: ? passes on a failure of String, but the function fails with Int
+//! types-1.ln:4:10: ? is only allowed inside a function; use match or unwrapOr here
+//---
+val b = [] ?: 1
+//! types-1.ln:1:12: The value before ?: is never null
+//---
+val f = null as Int? ?: 1
+print(f)
+print([[1]] > 1)
+print([[1]] > [1])
+print([1] > [[1]])
+print([[[1]]] + [[1]])
+print([[1]] - [[[1]]])
+print([[true]] & [true])
+print([true] & [[true]])
+//> 1
+//> [[false]]
+//> [[false]]
+//> [[false]]
+//> [[[2]]]
+//> [[[0]]]
+//> [[true]]
+//> [[true]]
+//---
+abstract class A(a: Int) { fn f(): Int = 1 }
+val a = A(1)
+class C(a: Int)
+val b = C()
+val c = C("x")
+val e = C(1, 2)
+record R(a: Int, b: String)
+val f = R(1, 2)
+val g = R(1)
+record G<T>(a: T)
+val i = G<Int>("x")
+val j = G(1)
+val k: G<String> = G(1)
+val l = G(null)
+//! types-1.ln:2:9: Cannot create an abstract class
+//! types-1.ln:4:9: Wrong argument count for 'C': expected 1, got 0
+//! types-1.ln:5:11: Field 'a' must be Int, not String
+//! types-1.ln:6:9: Wrong argument count for 'C': expected 1, got 2
+//! types-1.ln:8:14: Field 'b' must be String, not Int
+//! types-1.ln:9:9: Wrong argument count for 'R': expected 2, got 1
+//! types-1.ln:11:16: Field 'a' must be Int, not String
+//! types-1.ln:13:20: Value of 'k' must be G<String>, not G<Int>
+//! types-1.ln:14:11: Write the type of this null: null as T?
+//---
+interface I<T> { fn a(): T }
+class A implements I<Int>, I<String> { override fn a(): Int = 1 }
+class E<T> extends F<T> { }
+class F<T>(a: T) { }
+class L extends F<Int> { }
+fn f<T>(a: I<T>): T = a.a()
+//! types-1.ln:2:7: Conflicting interface type arguments
+//---
+fn g<T, U>(a: T, b: (T) -> U): U = b(a)
+fn two(a: Int, b: Int): Int = a
+fn one(a: Int = 1): Int = a
+fn same<T>(a: T): T = a
+print(g(b = (x) => 1, a = 1))
+record Pair<A, B>(a: A, b: B)
+fn h<T>(a: Pair<T, T>): T = a.a
+print(h(Pair(1, 1)))
+fn p<T>(a: (T) -> Int): Int = 1
+fn q<T>(a: T): Array<T> = [a]
+print(q(q(1))[0][0])
+val x: Any = Pair(1, 2)
+print(x is Pair<Int, Int>)
+print(x is Array<Int>)
+print(x is Array<Int?>)
+print(x is (Int) -> Int)
+print(x is Result<Int, Int>)
+//> 1
+//> 1
+//> 1
+//> true
+//> false
+//> false
+//> false
+//> false
+//---
+fn f<T: Any>(a: T): Int = 1
+fn g<T>(a: T): Int = f<T>(a)
+fn h<T: Any>(a: T): Int = f<T>(a)
+fn i<T, U: T>(a: T, b: U): Int = 1
+fn j<T: U, U: T>(a: T, b: U): Int = 1
+fn k<T: Array<Int> & Array<String>>(a: T): Int = 1
+record B<T: Any>(a: T)
+val e: Int?? = null
+fn l<T>(a: T?): T? = a
+print(l<Int?>(null))
+enum E<T: Any> { A(a: T) }
+fn p<T: Result<Int, Int>>(a: T): Int = 1
+print(i<Any, Int>(1, 2))
+//> null
+//> 1
+//---
+fn g<T, U>(a: T, b: (T) -> U): U = b(a)
+fn two(a: Int, b: Int): Int = a
+fn one(a: Int = 1): Int = a
+fn same<T>(a: T): T = a
+print(g(1, ::two))
+print(g(1, ::one))
+print(g(1, ::same))
+print(g(1, 2))
+print(g(1, (x: Int, y: Int) => 1))
+print(g(b = (x) => 1, a = 1))
+record Pair<A, B>(a: A, b: B)
+fn h<T>(a: Pair<T, T>): T = a.a
+print(h(Pair(1, 1)))
+print(h(Pair(1, "x")))
+print(h(Pair(1)))
+print(same(Pair(1)))
+print(same(g(1)))
+print(same(Pair(1, 2, 3)))
+fn p<T>(a: (T) -> Int): Int = 1
+print(p((x) => 1))
+fn q<T>(a: T): Array<T> = [a]
+val v: Array<String> = q(1)
+print(q(q(1))[0][0])
+val x: Any = Pair(1, 2)
+print(x is Pair<Int, Int>)
+print(x is Array<Int>)
+print(x is Array<Int?>)
+print(x is (Int) -> Int)
+print(x is Result<Int, Int>)
+//! types-1.ln:5:7: Function type argument count mismatch
+//! types-1.ln:6:7: Functions with defaults cannot be referenced as values
+//! types-1.ln:7:7: Generic functions cannot be referenced as values
+//! types-1.ln:8:7: Cannot infer type argument; provide explicit type arguments
+//! types-1.ln:9:7: Function type argument count mismatch
+//! types-1.ln:14:7: Conflicting inferred type arguments
+//! types-1.ln:15:9: Wrong argument count for 'Pair': expected 2, got 1
+//! types-1.ln:16:12: Wrong argument count for 'Pair': expected 2, got 1
+//! types-1.ln:17:12: Wrong argument count for 'g': expected 2, got 1
+//! types-1.ln:18:12: Wrong argument count for 'Pair': expected 2, got 3
+//! types-1.ln:20:7: Cannot infer lambda parameter type; add annotations or explicit type arguments
+//! types-1.ln:22:24: Value of 'v' must be Array<String>, not Array<Int>
+//---
+record Pair<A, B>(a: A, b: B)
+val s = S(1)
+val f: Any = ::s.takes
+val g = ::s.gives
+print(s.takes(1))
+print(s.gives(s))
+val h = [s].map(::S.takes)
+//! types-1.ln:2:9: Unknown function: S
+//---
+record Box<T>(a: T)
+print(inner(1) is Box<Int>)
+print(inner(1).a)
+val f = () => inner(1)
+//! types-1.ln:2:7: Unknown function: inner
+//! types-1.ln:3:7: Unknown function: inner
+//! types-1.ln:4:15: Unknown function: inner
+//---
+fun interface F<T> { fn run(a: T): T }
+fun interface G { fn run(a: Int, b: String): Bool }
+fun interface H<T, U> { fn run(a: T, b: Array<U>): U; fn twice(a: T, b: Array<U>): U = this.run(a, b) }
+fn id<T>(a: T): T = a
+fn call<T>(f: F<T>, a: T): T = f.run(a)
+val a = id(F<Int> { (a) => a })
+val b = id(F<Int> { (a) => id(a) }.run(1))
+val c = id(G { (a, b) => id(a) > id(b.length) })
+val d = id(G { (a: Int, b: String) => a > 1 }.run(1, "x"))
+val e = id(H<Int, String> { (a, b) => id(b[id(a)]) })
+val f = id(e.twice(1, ["x"]))
+val g = call(F<Int> { (a) => a + 1 }, 1)
+val h = call(F<Int> { (a) => a + 1 }, "x")
+val i = call(F { (a) => a }, 1)
+val j = id(F { (a) => a })
+val k = id(F { (a: Int) => a })
+val l = id(F<String> { (a) => a + 1 })
+val n = id(G { (a) => true })
+val o = ::a.run
+val p = [1].map(::a.run)
+val q = id(::a.run)
+val r = id(::F.run)
+val s = id(::G.run)
+//! types-1.ln:13:9: Conflicting inferred type arguments
+//! types-1.ln:15:12: Write the type arguments: F<...> { ... }
+//! types-1.ln:16:12: Write the type arguments: F<...> { ... }
+//! types-1.ln:17:35: Right side of + must be String, not Int
+//! types-1.ln:18:12: Wrong argument count for 'G': expected 2, got 1
+//! types-1.ln:22:12: Record type argument count mismatch
+//---
+
+//---
+val m = [[1, 5, 2], [7, 3, 7]]
+print(m.cumsum(0))
+print(m.cumsum(1))
+print(m.product())
+print(m.product(0))
+print(m.product(1))
+print(m.product(0, 1))
+print(m.argmax(0))
+print(m.argmax(1))
+print(m.argmin(0))
+print(m.argmin(1))
+val t = (0 ..< 24).toArray().reshape(2, 3, 4)
+print(t.cumsum(0))
+print(t.cumsum(1))
+print(t.cumsum(2))
+print(t.argmax(1))
+print(t.argmin(2))
+print((t % 3 + 1).product(0, 2))
+val d = [[1.5, 2.0], [0.5, 4.0]]
+print(d.cumsum(0))
+print(d.cumsum(1))
+print(d.product())
+print(d.product(1))
+print(d.argmax(0))
+print(d.argmin(1))
+val e: Array<Array<Int>> = [[], []]
+print(e.cumsum(0))
+print(e.cumsum(1))
+print(e.product())
+print(e.product(1))
+print(e.argmax(0))
+val f: Array<Array<Double>> = []
+print(f.cumsum(1))
+print(f.product())
+print(f.product(0))
+print([1, 2, 3].cumsum())
+print([1, 2, 3].product())
+print([3, 1].argmax())
+val g: Array<Int> = m.argmax(0)
+val h: Array<Array<Int>> = m.cumsum(1)
+print(g.length + h.length)
+//> [[1, 5, 2], [8, 8, 9]]
+//> [[1, 6, 8], [7, 10, 17]]
+//> 1470
+//> [7, 15, 14]
+//> [10, 147]
+//> 1470
+//> [1, 0, 1]
+//> [1, 0]
+//> [0, 1, 0]
+//> [0, 1]
+//> [[[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]], [[12, 14, 16, 18], [20, 22, 24, 26], [28, 30, 32, 34]]]
+//> [[[0, 1, 2, 3], [4, 6, 8, 10], [12, 15, 18, 21]], [[12, 13, 14, 15], [28, 30, 32, 34], [48, 51, 54, 57]]]
+//> [[[0, 1, 3, 6], [4, 9, 15, 22], [8, 17, 27, 38]], [[12, 25, 39, 54], [16, 33, 51, 70], [20, 41, 63, 86]]]
+//> [[2, 2, 2, 2], [2, 2, 2, 2]]
+//> [[0, 0, 0], [0, 0, 0]]
+//> [36, 144, 324]
+//> [[1.5, 2.0], [2.0, 6.0]]
+//> [[1.5, 3.5], [0.5, 4.5]]
+//> 6.0
+//> [3.0, 2.0]
+//> [0, 1]
+//> [0, 0]
+//> [[], []]
+//> [[], []]
+//> 1
+//> [1, 1]
+//> []
+//> []
+//> 1.0
+//> []
+//> [1, 3, 6]
+//> 6
+//> 0
+//> 5
+//---
+print([1, 2].cumsum(0))
+print([1, 2].argmax(0))
+print([1, 2].product(0))
+print([[1, 2]].argmax())
+print([[1, 2]].cumsum())
+print([[1, 2]].argmax(0, 1))
+print([[1, 2]].cumsum(0, 1))
+print([[1, 2]].product(0, 1, 1))
+print([["a"]].product())
+print([["a"]].argmax(0))
+print([[1, 2]].argmin("a"))
+val a: Array<Double> = [[1.5]].argmax(0)
+val b: Int = [[1, 2]].product(0)
+//! types-1.ln:1:14: cumsum takes an axis only for a matrix, not Array<Int>
+//! types-1.ln:2:14: argmax takes an axis only for a matrix, not Array<Int>
+//! types-1.ln:3:14: product takes an axis only for a matrix, not Array<Int>
+//! types-1.ln:4:16: argmax needs a one-dimensional array of numbers, not Array<Array<Int>>
+//! types-1.ln:5:16: cumsum needs a one-dimensional array of numbers, not Array<Array<Int>>
+//! types-1.ln:6:16: argmax takes one axis, not 2
+//! types-1.ln:7:16: cumsum takes one axis, not 2
+//! types-1.ln:8:16: Array<Array<Int>> has 2 axes, not 3
+//! types-1.ln:9:15: product needs an array of Int or Double, not Array<Array<String>>
+//! types-1.ln:10:15: argmax needs an array of Int or Double, not Array<Array<String>>
+//! types-1.ln:11:23: Axis of argmin must be Int, not String
+//! types-1.ln:12:32: Value of 'a' must be Array<Double>, not Array<Int>
+//! types-1.ln:13:23: Value of 'b' must be Int, not Array<Int>
+//---
+print([[1, 2]].cumsum(2))
+//! Axis must be 0 or 1, not 2
+//!   at types-1.ln:1:16
+//---
+print([[1, 2]].argmax(-1))
+//! Axis must be 0 or 1, not -1
+//!   at types-1.ln:1:16
+//---
+val e: Array<Array<Int>> = [[], []]
+print(e.argmax(1))
+//! argmax of an empty array
+//!   at types-1.ln:2:9
+//---
+print([[1, 2], [3]].cumsum(0))
+//! Array shapes differ
+//!   at types-1.ln:1:21
+//---
+print([[2147483647, 1]].cumsum(1))
+//! Int overflow
+//!   at types-1.ln:1:25
+//---
+print([[2147483647, 2]].product(1))
+//! Int overflow
+//!   at types-1.ln:1:25
+//---
+print([[1, 2], [3, 4]].product(0, 0))
+//! Axis 0 is given twice
+//!   at types-1.ln:1:24
+//---
+print([[1e308, 1e308]].cumsum(1))
+//! Double overflow
+//!   at types-1.ln:1:24

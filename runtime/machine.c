@@ -117,7 +117,7 @@ static const Operation OPERATIONS_[] = {
 static const struct { const char *name; int32_t value; } NAMED_NUMBERS[] = {
     NAMED(N_abs) NAMED(N_sqrt) NAMED(N_exp) NAMED(N_log) NAMED(N_sin) NAMED(N_cos) NAMED(N_toInt) NAMED(N_floor) NAMED(N_ceil)
     NAMED(N_round) NAMED(N_toDouble) NAMED(G_sum) NAMED(G_mean) NAMED(G_min) NAMED(G_max) NAMED(G_variance) NAMED(G_std)
-    NAMED(G_median) {NULL, 0}};
+    NAMED(G_median) NAMED(G_product) NAMED(G_argmax) NAMED(G_argmin) NAMED(G_cumsum) {NULL, 0}};
 
 static V operate(const Use *use, const V *r, const int32_t *at) {
 #define GIVEN(k) (use->at[k] == NO_VALUE ? NULL : r[at[use->at[k]]])

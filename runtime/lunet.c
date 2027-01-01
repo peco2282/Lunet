@@ -2118,8 +2118,8 @@ static V site_sortedBy(V v, V function) {
     return &sorted_by(a, keys)->h;
 }
 
-enum { G_sum, G_mean, G_min, G_max, G_variance, G_std, G_median };
-static const char *const AGGREGATES[] = {"sum", "mean", "min", "max", "variance", "std", "median"};
+enum { G_sum, G_mean, G_min, G_max, G_variance, G_std, G_median, G_product, G_argmax, G_argmin, G_cumsum };
+static const char *const AGGREGATES[] = {"sum", "mean", "min", "max", "variance", "std", "median", "product", "argmax", "argmin", "cumsum"};
 static double statistic(Array *a, int operation) {
     int64_t n = a->size;
     if (operation == G_median) {
@@ -2134,11 +2134,17 @@ static double statistic(Array *a, int operation) {
     double variance = squares / (double) n;
     return operation == G_std ? sqrt(variance) : variance;
 }
+static V site_product(V v, int doubles);
+static V site_argmax(V v);
+static V site_argmin(V v);
 static V aggregate(Array *a, int operation, int doubles) {
+    if (operation == G_product) return site_product(&a->h, doubles);
     if (a->size == 0) {
         if (operation != G_sum) fail("%s of an empty array", AGGREGATES[operation]);
         return doubles ? new_double(0) : box(0);
     }
+    if (operation == G_argmax) return site_argmax(&a->h);
+    if (operation == G_argmin) return site_argmin(&a->h);
     if (a->h.tag == T_INTS) {
         if (operation == G_sum) return box(ints_sum(a));
         if (operation == G_min) return box(rt_intsMin(&a->h));
@@ -2190,10 +2196,36 @@ static V site_transpose(V v) {
     for (int64_t i = 0; i < width; i++) ITEMS(out)[i] = &column_of(rows, i)->h;
     return &out->h;
 }
+static V site_cumsum(V v);
+/* The running sums along one axis: it becomes the last one, and goes back to its place afterwards. */
+static V cumulated(V v, int axis, int rank) {
+    int order[rank], back[rank], at = 0;
+    int64_t shape[rank], ordered[rank];
+    shape_of(array(v), shape, rank);
+    for (int i = 0; i < rank; i++) if (i != axis) order[at++] = i;
+    order[at] = axis;
+    for (int i = 0; i < rank; i++) {
+        ordered[i] = shape[order[i]];
+        back[order[i]] = i;
+    }
+    Array *flat = flattened(v, rank);
+    int64_t total = flat->size, size = shape[axis];
+    if (total == 0) return v;
+    flat = permuted(flat, shape, order, rank);
+    int ints = flat->h.tag == T_INTS;
+    Array *out = ints ? new_ints(total) : new_doubles(total);
+    for (int64_t i = 0; i < total; i += size) {
+        Array *sums = A(site_cumsum(&part(flat, i, i + size)->h));
+        if (ints) memcpy(INTS(out) + i, INTS(sums), (size_t) size * sizeof(int32_t));
+        else memcpy(DOUBLES(out) + i, DOUBLES(sums), (size_t) size * sizeof(double));
+    }
+    return nested_part(permuted(out, ordered, back, rank), shape, rank, 0);
+}
 static V site_aggregate(V v, V axis, int operation, int doubles, int rank) {
     if (axis == NULL) return aggregate(flattened(v, rank), operation, doubles);
     int taken = is_array(axis) ? (int) A(axis)->size : 1, axes[taken];
     read_axes(axis, axes, taken, rank);
+    if (operation == G_cumsum) return cumulated(v, axes[0], rank);
     if (rank != 2 || taken != 1) {
         // the axes that are left, and then the others, both from the outermost
         int left = rank - taken, order[rank], at = 0;

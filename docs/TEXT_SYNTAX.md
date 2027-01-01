@@ -385,6 +385,7 @@ nullかもしれない値を代入した後は、もう一度調べます。ル�
 | `.` `?.` `[i]` `(…)` `?(…)` `?` `as T` `with { }` | 後置 |
 
 - `+`は、片方が文字列なら連結です。両方とも文字列である必要があります（暗黙の変換はありません）。`concat`も同じ意味です。
+- 関数どうしは比べられません（`f == null`は書けます）。
 - `< <= > >=`は、数どうしと文字列どうし（文字コード順）で使えます。文字列の大小比較は`.ln`だけです。
 - 文字列テンプレートは`$"合計は${a + b}"`です。名前だけなら`$"Hi $name"`と書けます。`$`そのものは`\$`です。
 - `"""`で囲むと、何行もの文字列を書けます（`$"""`ならテンプレート）。最初と最後の改行、そろっている行頭の空白は取り除きます。
@@ -407,7 +408,7 @@ val price = match item {
 `{ … }`は`yield`、`return`、`break`、`continue`のどれかで終わります。`collect`の中でも、ケースの`{ … }`の`yield`はそのケースの値です。
 
 - `as`は実行時に検査するキャストです。`??=`と`?.`は[言語仕様](LANGUAGE_SPEC.md)のとおりです。`names?.length`のように、組み込みのメンバーにも`?.`を使えます。
-- `x?`は`Result`の失敗をそのまま返します。`if c then f()? else 2`、`c ? f()? : 2`、`if f()? { … }`とも書けます。`f()?.name`と`f()?[0]`は、`f()`が失敗ならそれを返し、成功なら中身のメンバーや要素を読みます。条件式の`c ? [1] : [2]`は、`?`の前を空けます。
+- `x?`は`Result`の失敗をそのまま返します。使えるのは、`Result`を返す関数と、結果の型が`Result`だと分かるラムダの中だけです。伝える失敗の型は、その関数の失敗の型に入るものにします。`if c then f()? else 2`、`c ? f()? : 2`、`if f()? { … }`とも書けます。`f()?.name`と`f()?[0]`は、`f()`が失敗ならそれを返し、成功なら中身のメンバーや要素を読みます。条件式の`c ? [1] : [2]`は、`?`の前を空けます。
 - `collect as Array<Int> { yield 1 }`、`async 式`、`await t as Int`、`taskScope as Int { … yield v }`。
 
 - `a ?: b`は、`a`がnullなら`b`です。`b`もnullになれる値なら、全体も同じです（`x ?: y ?: 0`）。`a`がnullになれない呼び出しや計算なら誤りです（`"12".toInt() ?: 0`。`toIntOrNull()`の書き間違いなどが見つかります）。
@@ -435,11 +436,11 @@ for (key, words) in all.groupBy((w) => w.length()) { print(key) }
 - `Int`: `abs() sign() toDouble()`
 - `Double`: `abs() sqrt() exp() log() sin() cos() toInt() floor() ceil() round()`
 - どの型にも`toString()`があります。
-- 配列（`.ln`だけ）: `cumsum() product() argmax() argmin()`は1次元の数の配列、`count()`は`Bool`の配列の真の数（多次元可）、`count(条件)`、`contains(値)`、`take(n)`、`drop(n)`（足りなければあるだけ）、`reduce((a, b) => …)`（空はエラー）、`sortedBy((v) => キー)`（キーは数か文字列）。`join(区切り)`は文字列以外の配列にも使えます。
+- 配列（`.ln`だけ）: `cumsum() product() argmax() argmin()`は数の配列（行列や多次元なら`cumsum(0)`、`argmax(1)`のように軸を1つ。`cumsum`は形を保ち、`argmax`と`argmin`はその軸が消えて番号が残ります。`product`は`sum`と同じで、全要素でも複数の軸でも使えます）、`count()`は`Bool`の配列の真の数（多次元可）、`count(条件)`、`contains(値)`、`take(n)`、`drop(n)`（足りなければあるだけ）、`reduce((a, b) => …)`（空はエラー）、`sortedBy((v) => キー)`（キーは数か文字列）。`join(区切り)`は文字列以外の配列にも使えます。
 - 範囲は配列のメンバーをそのまま使えます（`(0 ..< 5).map((i) => i * i)`、`toArray()`）。
 - `Double`と`Double`の配列は`pow(指数)`、`Double`は`format(小数の桁数)`が使えます。
 - `for c in "text"`は1文字ずつ回します。
-- `Result`: `map(f) mapError(f) flatMap(f) unwrapOr(値)`
+- `Result`: `map(f) mapError(f) flatMap(f) unwrapOr(値)`（`flatMap`の関数は、元と同じ失敗の型の`Result`を返します）
 
 ## 関数とラムダ
 

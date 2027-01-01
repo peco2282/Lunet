@@ -155,8 +155,10 @@ val e = d?
 //! mistakes-1.ln:2:38: Value of Failure must be String, not Int
 //! mistakes-1.ln:3:14: Value of 'c' must be Int, not Result<Int, Nothing>
 //! mistakes-1.ln:5:16: ? needs a function returning Result
+//! mistakes-1.ln:6:37: ? passes on a failure of String, but the function fails with Int
 //! mistakes-1.ln:7:43: Value of Success must be String, not Int
 //! mistakes-1.ln:8:40: ? needs a Result, not Int
+//! mistakes-1.ln:10:10: ? is only allowed inside a function; use match or unwrapOr here
 //---
 val a = [1]
 print(a["x"])
@@ -375,6 +377,7 @@ print(1 || true)
 //! mistakes-1.ln:14:7: Left side of < must be Int, not an empty array
 //! mistakes-1.ln:15:7: Left side of < must be Int, not an empty array
 //! mistakes-1.ln:18:37: Cannot compare Int? with String?
+//! mistakes-1.ln:21:50: Functions cannot be compared
 //! mistakes-1.ln:26:12: Cannot compare C with R
 //! mistakes-1.ln:27:13: Right side of < must be Double, not Int
 //! mistakes-1.ln:28:7: Left side of & must be Array<Bool>, not Array<Int>
@@ -662,6 +665,7 @@ val i = [1].map(::h)
 val j = ["x"].map(::h)
 val k: (Int) -> Int = ::g
 //! mistakes-1.ln:7:26: Value of 'd' must be (String) -> Int, not (Int) -> Int
+//! mistakes-1.ln:10:19: Argument of map must be (String) -> Any?, not (Int) -> Int
 //---
 record R(a: Int, b: String)
 val r = R(1, "x")
@@ -675,6 +679,7 @@ print(n with { a = 2 })
 //! mistakes-1.ln:3:9: with needs a record value
 //! mistakes-1.ln:4:20: Field 'a' must be Int, not String
 //! mistakes-1.ln:5:16: No field 'zz'
+//! mistakes-1.ln:7:23: Field given twice: a
 //! mistakes-1.ln:9:9: with needs a record value
 //---
 val a = [].x
@@ -915,6 +920,7 @@ print(Success(1).map((x) => x))
 print(Success(1).unwrapOr(2))
 print(Failure("x").unwrapOr(2))
 print(Success(1).mapError((x) => 1))
+//! mistakes-1.ln:3:13: Argument of map must be (Int) -> Any?, not Int
 //! mistakes-1.ln:6:9: Result<Int, String> has no member 'andThen'
 //! mistakes-1.ln:7:9: Result<Int, String> has no member 'andThen'
 //! mistakes-1.ln:8:9: Result<Int, String> has no member 'andThen'
@@ -1100,7 +1106,13 @@ val o: E? = null
 fn p<T: Result<Int, Int>>(a: T): Int = 1
 print(i<Any, Int>(1, 2))
 print(i<Int, String>(1, "x"))
-//! mistakes-1.ln:21:7: Type argument violates upper bound
+//! mistakes-1.ln:8:8: Type argument violates non-null Any bound
+//! mistakes-1.ln:9:8: 'B' needs 1 type argument, not 2
+//! mistakes-1.ln:10:8: 'B' needs 1 type argument, not 0
+//! mistakes-1.ln:11:10: Type argument violates non-null Any bound
+//! mistakes-1.ln:16:8: Type argument violates non-null Any bound
+//! mistakes-1.ln:17:8: 'E' needs 1 type argument, not 2
+//! mistakes-1.ln:18:8: 'E' needs 1 type argument, not 0
 //---
 fn f(a: Any): Int = a is Int ? a : 0
 fn g(a: Any): Int { if a is Int { return a }; return 0 }
@@ -1216,7 +1228,8 @@ val h = ::g
 print(g(null))
 record R(a: Int??)
 print(R(null).a)
-//! mistakes-1.ln:2:9: Repeated nullable wrapper is not supported
+//> 1
+//> null
 //---
 enum E { A(x: Int), B }
 val e = E.A(1)
@@ -1259,18 +1272,10 @@ print(x is Array<Int?>)
 print(x is (Int) -> Int)
 print(x is Result<Int, Int>)
 print(x as Pair<Int, Int, Int>)
-//! mistakes-1.ln:5:7: Function type argument count mismatch
-//! mistakes-1.ln:6:7: Functions with defaults cannot be referenced as values
-//! mistakes-1.ln:7:7: Generic functions cannot be referenced as values
-//! mistakes-1.ln:8:7: Cannot infer type argument; provide explicit type arguments
-//! mistakes-1.ln:9:7: Function type argument count mismatch
-//! mistakes-1.ln:14:7: Conflicting inferred type arguments
-//! mistakes-1.ln:15:9: Wrong argument count for 'Pair': expected 2, got 1
-//! mistakes-1.ln:16:12: Wrong argument count for 'Pair': expected 2, got 1
-//! mistakes-1.ln:17:12: Wrong argument count for 'g': expected 2, got 1
-//! mistakes-1.ln:18:12: Wrong argument count for 'Pair': expected 2, got 3
-//! mistakes-1.ln:20:7: Cannot infer lambda parameter type; add annotations or explicit type arguments
-//! mistakes-1.ln:22:24: Value of 'v' must be Array<String>, not Array<Int>
+//! mistakes-1.ln:24:9: 'Pair' needs 2 type arguments, not 1
+//! mistakes-1.ln:26:12: 'Pair' needs 2 type arguments, not 1
+//! mistakes-1.ln:27:12: 'Pair' needs 2 type arguments, not 0
+//! mistakes-1.ln:33:12: 'Pair' needs 2 type arguments, not 3
 //---
 record S<T>(a: T) { fn takes(b: T): Pair<T> = Pair(b, b)
 fn gives(b: S): Int = 1 }
@@ -1281,14 +1286,15 @@ val g = ::s.gives
 print(s.takes(1))
 print(s.gives(s))
 val h = [s].map(::S.takes)
-//! mistakes-1.ln:9:17: Record type argument count mismatch
+//! mistakes-1.ln:1:37: 'Pair' needs 2 type arguments, not 1
+//! mistakes-1.ln:2:13: 'S' needs 1 type argument, not 0
 //---
 fn inner<T>(a: T, b: Box<T>? = null): Box<T, T> = Box(a)
 record Box<T>(a: T)
 print(inner(1) is Box<Int>)
 print(inner(1).a)
 val f = () => inner(1)
-//! mistakes-1.ln:5:9: Type argument count mismatch
+//! mistakes-1.ln:1:39: 'Box' needs 1 type argument, not 2
 //---
 interface A { fn a(): Int }
 interface B { fn a(): Int }
@@ -1725,7 +1731,8 @@ print(f as (Int) -> Int)
 //! mistakes-1.ln:8:23: Value of 'm' must be (Int) -> Int, not (Int, Int) -> Int
 //! mistakes-1.ln:9:20: Value of 'n' must be () -> Int, not (Int) -> Int
 //! mistakes-1.ln:11:34: Array element must be (Int) -> Any, not (Int, Int) -> Int
-//! mistakes-1.ln:15:23: Value of 't' must be (Int) -> Int, not (Int) -> Int?
+//! mistakes-1.ln:15:23: Value of 't' must be (Int) -> Int, not ((Int) -> Int)?
+//! mistakes-1.ln:16:9: Functions cannot be compared
 //---
 interface A { }
 interface B { }
@@ -1824,6 +1831,7 @@ print(([1] > 0).select(1, [[2]]))
 //! mistakes-1.ln:5:7: > needs an array of Int or Double, not Array<String>
 //! mistakes-1.ln:6:13: > needs an array of Int or Double, not Array<String>
 //! mistakes-1.ln:10:13: Right side of < must be Double, not Int
+//! mistakes-1.ln:11:12: The value before ?: is never null
 //! mistakes-1.ln:13:14: Expected String, not null
 //! mistakes-1.ln:21:7: Left side of & must be Array<Bool>, not Array<Int>
 //! mistakes-1.ln:24:11: Wrong argument count for 'select': expected 1, got 2
@@ -1856,13 +1864,7 @@ val p = [1].map(::a.run)
 val q = id(::a.run)
 val r = id(::F.run)
 val s = id(::G.run)
-//! mistakes-1.ln:13:9: Conflicting inferred type arguments
-//! mistakes-1.ln:15:12: Write the type arguments: F<...> { ... }
-//! mistakes-1.ln:16:12: Write the type arguments: F<...> { ... }
-//! mistakes-1.ln:17:35: Right side of + must be String, not Int
-//! mistakes-1.ln:18:9: Type argument count mismatch
-//! mistakes-1.ln:19:12: Wrong argument count for 'G': expected 2, got 1
-//! mistakes-1.ln:23:12: Record type argument count mismatch
+//! mistakes-1.ln:18:12: 'F' needs 1 type argument, not 2
 //---
 fn a1(): Int { var a: Int? = 1; if a != null { while true { for i in 0 ..< a { a = null } } }; return 0 }
 fn a2(): Int { var a: Int? = 1; while a != null { for i in 0 ..< a { a = null } }; return 0 }
@@ -1994,6 +1996,7 @@ fn f(): Result<String, String> = Success("a")
 print(f()?.length())
 fn g(): Int = f()?.length()
 fn h(): Result<Int, String> { return Success(f()?.size) }
+//! mistakes-1.ln:2:12: ? is only allowed inside a function; use match or unwrapOr here
 //! mistakes-1.ln:3:20: ? needs a function returning Result
 //! mistakes-1.ln:4:51: String has no member 'size'
 //---

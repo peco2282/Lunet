@@ -1638,7 +1638,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         // 型に付くのは、すぐ後ろの `?` だけです。`x is Int ? a : b` は条件式です
         while this.at("?") && !this.peek().space {
             this.advance()
-            result = node(Kind.NullableType, token).add(Role.BaseType, result)
+            if result.kind != Kind.NullableType { result = node(Kind.NullableType, token).add(Role.BaseType, result) }
         }
         this.nesting -= 1
         return Success(result)

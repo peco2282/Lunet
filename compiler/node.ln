@@ -137,7 +137,10 @@ fn kindText(kind: Kind): String = kind.toString().removePrefix("Kind.")
 /** 誤りの説明に書く型の名前 */
 fn typeText(type: Node?): String {
     if type == null { return "unknown" }
-    if type.kind == Kind.NullableType { return typeText(type.child(Role.BaseType)) + "?" }
+    if type.kind == Kind.NullableType {
+        val base = type.child(Role.BaseType)
+        return if base != null && base.kind == Kind.FunctionType then "(" + typeText(base) + ")?" else typeText(base) + "?"
+    }
     if type.kind == Kind.ArrayType { return "Array<" + typeText(type.child(Role.ElementType)) + ">" }
     if type.kind == Kind.FunctionType {
         return "(" + type.children(Role.ParameterTypes).map((each) => typeText(each)).join(", ") + ") -> " +

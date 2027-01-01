@@ -2188,3 +2188,168 @@ print(a[.. 1])
 ---
 val a = [[1]]
 print(a[..
+---
+record P<A, B>(a: A, b: B)
+record R(a: Int)
+class C(a: Int)
+enum E { a; b }
+interface I<T> { fn m(a: T): T }
+val a: P<Int>? = null
+fn f(a: P): Int = 1
+fn g(): P<Int, Int, Int> = P(1, 2)
+val b: Array<P<Int>> = []
+val c: R<Int> = R(1)
+val d: E<Int> = E.a
+val e: Result<Int> = Success(1)
+val h: (P<Int>) -> Int = (x) => 1
+print(1 is P<Int>)
+print(C<Int>(1))
+print(P<Int>(1, 2))
+class D implements I { override fn m(a: Int): Int = a }
+fn j<T: I>(a: T): Int = 1
+val k: Int?? = null
+val l: P<Int, String> = P(1, "a")
+print(l)
+---
+record B<T: Any>(a: T)
+record L<T: Array<Int>>(a: T)
+val a: B<Int?>? = null
+val b: L<String>? = null
+val c: L<Array<Int>>? = null
+fn f<T>(a: B<T>): Int = 1
+---
+record R(a: Int, b: Int)
+val r = R(1, 2)
+print(r with { a = 2, a = 3 })
+print(r.copy(a = 2, a = 3))
+print(r with { a = 2, b = 3 })
+---
+fn f(): Result<Int, String> = Success(1)
+val a = f()?
+fn g(): Result<Int, Int> { return Success(f()?) }
+val b = [1].map((x) => f()?)
+val c = () => f()? + 1
+val d: () -> Result<Int, String> = () => Success(f()? + 1)
+val e = (): Result<Int, String> => Success(f()? + 1)
+fn h(): Result<Int, Any> = Success(f()?)
+fn i(): Result<Array<Int>, String> = Success([1].map((x) => f()?))
+---
+fn f(): Result<Int, String> = Success(1)
+val d: () -> Result<Int, String> = () => Success(f()? + 1)
+fn h(): Result<Int, Any> = Success(f()?)
+print(d())
+print(h())
+---
+fun interface F { fn m(a: Int): Int }
+val a = F { (x): String => "a" }
+val b = F { (x: String) => 1 }
+val d = F { (x): Int => x + 1 }
+print(d.m(1))
+---
+val s = (x: Int) => x
+val b = (x: Int) => x > 0
+fn t(x: String): Bool = true
+print(["a"].filter(b))
+print([1].map(b))
+print([1].any(::t))
+print(["a"].all(::t))
+print([1].find(::t))
+print([1].count(::t))
+print([1].sortedBy(::t))
+print(["a"].reduce(s))
+print([1].fold(0, s))
+print([1].map(3))
+print([1].filter(s))
+val r: Result<Int, String> = Success(1)
+print(r.map(::t))
+print(r.mapError(::t))
+print(r.flatMap(s))
+val f: ((Int) -> Int)? = s
+print([1].map(f))
+print(s == s)
+print(s != null)
+---
+print(((x: Int) => x + 1)(1))
+print((() => 6)())
+print(((x: Int, y: Int): Int => { return x + y })(2, 3))
+---
+print(((x) => x)(1))
+print(((x: Int) => x)("a"))
+---
+fun interface F { fn m(a: Int): Int }
+val c = F { (x): Int => x + 1 }
+print(c.m(1))
+---
+val r: Result<Int, String> = Success(1)
+val s = (x: Int) => x
+print(r.flatMap((x) => x))
+print(r.flatMap(s))
+val k: (Int) -> Result<Int, Int> = (x) => Success(x)
+print(r.flatMap(k))
+print(r.flatMap((x): Result<Int, Int> => Failure(1)))
+val t: Result<Int, Int> = r.flatMap((x) => Success(x + 1))
+---
+val r: Result<Int, String> = Success(1)
+val t: Result<Int, String> = r.flatMap((x) => Success(x + 1))
+print(t)
+val u: Result<Int, Any> = r.flatMap((x): Result<Int, Any> => Failure(2))
+print(u)
+print(Success(1).flatMap((x) => if x > 1 then Success(x) else Failure("small")))
+---
+val m = [[1, 5, 2], [7, 3, 7]]
+print(m.cumsum(0))
+print(m.cumsum(1))
+print(m.product())
+print(m.product(0))
+print(m.product(1))
+print(m.product(0, 1))
+print(m.argmax(0))
+print(m.argmax(1))
+print(m.argmin(0))
+print(m.argmin(1))
+val t = (0 ..< 24).toArray().reshape(2, 3, 4)
+print(t.cumsum(0))
+print(t.cumsum(1))
+print(t.cumsum(2))
+print(t.argmax(1))
+print(t.argmin(2))
+print((t % 3 + 1).product(0, 2))
+val d = [[1.5, 2.0], [0.5, 4.0]]
+print(d.cumsum(0))
+print(d.cumsum(1))
+print(d.product())
+print(d.product(1))
+print(d.argmax(0))
+print(d.argmin(1))
+val e: Array<Array<Int>> = [[], []]
+print(e.cumsum(0))
+print(e.cumsum(1))
+print(e.product())
+print(e.product(1))
+print(e.argmax(0))
+val f: Array<Array<Double>> = []
+print(f.cumsum(1))
+print(f.product())
+print(f.product(0))
+print([1, 2, 3].cumsum())
+print([1, 2, 3].product())
+print([3, 1].argmax())
+val g: Array<Int> = m.argmax(0)
+val h: Array<Array<Int>> = m.cumsum(1)
+print(g.length + h.length)
+---
+print([1, 2].cumsum(0))
+print([1, 2].argmax(0))
+print([1, 2].product(0))
+print([[1, 2]].argmax())
+print([[1, 2]].cumsum())
+print([[1, 2]].argmax(0, 1))
+print([[1, 2]].cumsum(0, 1))
+print([[1, 2]].product(0, 1, 1))
+print([["a"]].product())
+print([["a"]].argmax(0))
+print([[1, 2]].argmin("a"))
+val a: Array<Double> = [[1.5]].argmax(0)
+val b: Int = [[1, 2]].product(0)
+---
+print([[1, 2]].cumsum(2))

@@ -1,0 +1,90 @@
+fn a(): (Int) -> Int { return (x) => x }
+fn b(): (Int) -> Int = (x) => x
+fn d(): ((Int) -> Int)? { return (x) => x }
+fn e(): Int { val f = (x: Int): ((Int) -> Int) => { return (y) => y }; return f(1)(2) }
+class C(var f: (Int) -> Int) { fn m(): (Int) -> Int { return (x) => x }
+fn n(f: (Int) -> Int): Int = f(1)
+fn o(f: (Int) -> Int = (x) => x): Int = f(1) }
+val h = C((x) => x)
+print(h.n((x) => x))
+print(h?.n((x) => x))
+h.f = (x) => x + 1
+fn i<T>(f: (T) -> T, a: T): T = f(a)
+print(i<Int>((x) => x + 1, 1))
+print(i((x) => x, 1))
+val j: ((Int) -> Int) -> Int = (f) => f(1)
+print(j((x) => x))
+val k: (((Int) -> Int) -> Int)? = j
+print(k?((x) => x + 1))
+val m: Array<(Int) -> Int> = [(x) => x, (x) => x + 1]
+val n: Result<(Int) -> Int, String> = Success((x) => x)
+val o: (Int) -> Int = true ? (x) => x : (x) => x + 1
+var p: (Int) -> Int = (x) => x
+p = (x) => x + 1
+//> 1
+//> 1
+//> 2
+//> 1
+//> 1
+//> 2
+//---
+interface A { }
+interface B { }
+class C implements A { }
+class D implements A, B { }
+class E<T>(a: T) implements A { }
+interface P<out T, in U> { fn f(a: U): T }
+class Q implements P<Int, Any> { override fn f(a: Any): Int = 1 }
+record R<A, B>(a: A, b: B)
+val a: A = C()
+val c: B = D()
+val d: A = E(1)
+val g: P<Any, Int> = Q()
+val h: P<Int, Int> = Q()
+val k: P<Any, String> = Q()
+val n: Array<A> = [C(), D()]
+val p: A? = C()
+val r = [C(), D()]
+val t: A = true ? C() : D()
+print(a is C)
+print(a is B)
+print(C() is D)
+print(1 is C)
+print(a as C)
+print(C() as B)
+print(a == C())
+fn u<T: A>(a: T): T = a
+print(u(C()))
+print(u<A>(C()))
+fn v<T: A & B>(a: T): T = a
+print(v(D()))
+fn w<T: Any?>(a: T): T = a
+print(w(1))
+print(w(null as Int?))
+//> true
+//> false
+//> false
+//> false
+//> <C instance>
+//! Type mismatch: expected InterfaceType
+//!   at beyond-tree-1.ln:24:11
+//---
+fn a2(): Int { var a: Int? = 1; while a != null { for i in 0 ..< a { a = null } }; return 0 }
+fn a3(): Int { var a: Int? = 1; if a != null { for i in 0 ..< a { print(a + 1) } }; return 0 }
+interface I { fn f(): Int; fn g(a: Int = 1): Int }
+class C implements I { override fn f(): Int = 1; override fn g(a: Int): Int = a }
+val i: I = C()
+print(i?.f())
+fn both<T, U>(f: (T) -> U, g: (U) -> T): Int = 1
+fn text(a: Int): String = "x"
+fn same<T>(a: T): T = a
+print(both(::text, (s) => s.length))
+val a: Array<Int?> = [1]
+val d: Array<Array<Any>> = [[1], ["x"]]
+val e: Array<Any> = [1]
+print(same<Any>(1))
+print(same<Array<Any>>([1]))
+//> 1
+//> 1
+//> 1
+//> [1]

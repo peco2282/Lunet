@@ -2052,7 +2052,7 @@ public final class SourceParser {
         // only an attached `?` belongs to the type; `x is Int ? a : b` has a conditional
         while (peek().is("?") && !peek().spaceBefore()) {
             advance();
-            result = new SourceNode("NullableType").at(token).add("baseType", result);
+            if (!"NullableType".equals(result.kind)) result = new SourceNode("NullableType").at(token).add("baseType", result);
         }
         nesting--;
         return result;
