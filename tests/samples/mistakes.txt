@@ -1958,3 +1958,139 @@ print([1].map { }
 ---
 print([1, 2].map { })
 print(it)
+---
+var a = [1, 2]
+a[0 ..< 2] = [1]
+---
+var a = [1, 2]
+a[a > 0] = [1, 2, 3]
+---
+var a = [1, 2]
+a[[true]] = 0
+---
+var a = [1, 2]
+a[[2]] = 0
+---
+print([1, 2][[-1]])
+---
+var a = [1, 2]
+a[[[true]]] = 0
+---
+print([1, 2][[["a"]]])
+---
+var a = [1, 2]
+a[a > 0] = "x"
+---
+var a = [1, 2]
+a[0 .. 2] = 0
+---
+val a = [1, 2]
+a[a > 0] = 1
+---
+var s = "ab"
+s[0 ..< 1] = "x"
+---
+typealias A = B
+typealias B = A
+val x: A = 1
+---
+typealias A<T> = Array<T>
+val x: A = [1]
+---
+typealias A = Int
+typealias A = String
+---
+record A(x: Int)
+typealias A = Int
+---
+typealias Int = String
+---
+typealias N = Int
+print(N(1))
+---
+typealias A = Nope
+val a: A = 1
+---
+typealias A = Int
+val a: A = "x"
+---
+record P(x: Int)
+print(P(1).copy(2))
+---
+record P(x: Int)
+print(P(1).copy(y = 2))
+---
+record P(x: Int)
+print(P(1).copy(x = "a"))
+---
+record P(x: Int)
+print(P(1).copy)
+---
+class C { var n = [1] }
+---
+class C(val a: Int) { var n = 1 }
+print(C(1, 2).n)
+---
+class C(val a: Int) { var n = 1 }
+print(C(1, n = 2).n)
+---
+class C(val a: Int) { var n = 1 }
+print(C().n)
+---
+class C { var n = 1 fn f() = 2 }
+---
+class C { val n = 1 }
+val c = C()
+c.n = 2
+---
+class C { val n: Int = "a" }
+---
+record R(a: Int) { val b = 1 }
+---
+record P(x: Int)
+print(P(1) + P(2))
+---
+record P(x: Int) { fn plus(o: P) = x + o.x }
+print(P(1) + 2)
+---
+record P(x: Int) { fn plus(o: P) = x + o.x }
+var p = P(1)
+p += P(2)
+---
+record P(x: Int) { fn compareTo(o: P) = "a" }
+print(P(1) < P(2))
+---
+record P(x: Int)
+print(P(1) < P(2))
+print(-P(1))
+print(P(1)[0])
+print(1 in P(1))
+---
+class C { fn get(i: Int) = i }
+val c = C()
+c[0] = 1
+---
+class C { fn set(i: Int, v: Int) { } }
+val c = C()
+c[0] = "a"
+---
+class C { fn set(i: Int, v: Int) { } }
+val c = C()
+c[0] += 1
+---
+record P(x: Int)
+for a in P(1) { print(a) }
+---
+fn f(xs: Array<Int>) { xs[0] = 1 }
+---
+fn String.times(n: Int) = this.repeat(n)
+print("a" * 2)
+---
+class B(var v: Array<Int>)
+class C(val b: B, var t: P)
+record P(x: Int) { fn plus(o: P) = P(x + o.x) }
+val c = C(B([1]), P(1))
+c.b.v[0] = 2
+c.t += P(1)
+print(c.t)
+print(c.b.v)

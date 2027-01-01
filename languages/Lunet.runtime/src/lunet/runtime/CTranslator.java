@@ -318,8 +318,10 @@ public final class CTranslator {
             case "ArrayExtra" -> switch (operation) {
                 case "toArray", "cumsum", "argmax", "argmin" -> "site_" + operation + "(" + array + ")";
                 case "product" -> "site_product(" + array + ", " + doubles + ")";
-                case "pow", "format", "columns", "take", "drop", "join" -> "site_" + operation + "(" + array + ", " + value + ")";
+                case "pow", "format", "columns", "take", "drop", "join", "pick" -> "site_" + operation + "(" + array + ", " + value + ")";
                 case "count" -> "site_count(" + array + ", " + rank + ")";
+                case "put" -> "site_put(" + roles.get("index") + ", " + value + ", " + array + ", " + rank + ", "
+                        + ("true".equals(site.property("broadcast")) ? 1 : 0) + ")";
                 case "sortedBy" -> "site_sortedBy(" + array + ", " + roles.get("function") + ")";
                 case "indexOf" -> "site_find(" + array + ", " + value + ")";
                 case "reversed" -> "site_reversedText(" + array + ")";

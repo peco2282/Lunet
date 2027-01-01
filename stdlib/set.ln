@@ -7,6 +7,12 @@ class Set<T>(var items: Array<T> = []) {
 
     fn has(item: T): Bool = this.items.contains(item)
 
+    /** `item in set` */
+    fn contains(item: T): Bool = this.items.contains(item)
+
+    /** `for item in set` */
+    fn toArray(): Array<T> = this.items
+
     /** 追加できたら true。すでにあれば何もしません */
     fn add(item: T): Bool {
         if this.items.contains(item) { return false }

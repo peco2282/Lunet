@@ -477,12 +477,73 @@ final class SourceBinder {
     private void assignment(SourceNode node, Environment env) {
         SourceNode declaration = (SourceNode) node.node("target").target();
         Node declared = declaredType(declaration, env);
+        if (indexed(node, env)) return;
+        if (!"MutableVariableDeclaration".equals(declaration.kind)) {
+            throw error(node, "Cannot assign to the elements of '" + declaration.property("name") + "'; declare it with var");
+        }
+        if (operated(node, declared, env)) node.properties.remove("operator");
         SourceNode value = node.node("value");
         if (node.property("operator") == null) {
             require(value, declared, expression(value, declared, env), "Value of '" + declaration.property("name") + "'");
         } else {
             compound(node, declared, value, env);
         }
+    }
+
+    private static final Map<String, String> OPERATORS = Map.of("+", "plus", "-", "minus", "*", "times", "/", "div", "%", "rem", "**", "pow");
+
+    /** Whether the type is declared in the program and has a method, or an extension, of that name. */
+    private boolean has(SourceNode node, Node type, String name) {
+        if (type == null || owners(type).isEmpty()) return false;
+        for (Node owner : owners(type)) if (method(owner.target(), name) != null) return true;
+        return extension(node, type, widen(type), name) != null;
+    }
+
+    /** Turns the node into `receiver.name(argument)`. */
+    private Node asCall(SourceNode node, String name, SourceNode receiver, SourceNode argument, Node expected, Environment env) {
+        node.kind = "Member";
+        node.properties.clear();
+        node.with("name", name).with("call", "true");
+        node.children.clear();
+        place(node, "receiver", receiver);
+        if (argument != null) place(node, "arguments", argument);
+        return expression(node, expected, env);
+    }
+
+    /** `map[key] = value` calls `set` of an object. The parser made `map = map.updated(key, value)` of it. */
+    private boolean indexed(SourceNode node, Environment env) {
+        SourceNode value = node.node("value");
+        if (!value.kind.equals("Member") || !"late".equals(value.property("operator"))) return false;
+        if (!has(value, expression(value.node("receiver"), null, env), "set")) return false;
+        value.with("name", "set").properties.remove("operator");
+        node.kind = "ExpressionStatement";
+        node.properties.clear();
+        node.target = null;
+        node.children.clear();
+        place(node, "value", value);
+        expression(value, null, env);
+        return true;
+    }
+
+    /** Spells `a += b` out as `a = a + b` if the type of `a` has a method for it. */
+    private boolean operated(SourceNode node, Node declared, Environment env) {
+        String operator = node.property("operator");
+        if (operator == null) return false;
+        operator = operator.substring(0, operator.length() - 1);
+        if (!has(node, declared, OPERATORS.get(operator))) return false;
+        SourceNode left, receiver = node.node("receiver");
+        if (receiver == null) left = made("VariableReference", node).to(node.node("target").target());
+        else {
+            if (!Set.of("VariableReference", "ThisExpression").contains(receiver.kind)) return false;
+            left = made("Member", node).with("name", node.property("name"));
+            place(left, "receiver", SourceParser.again(receiver));
+        }
+        SourceNode value = made("BinaryExpression", node).with("operator", operator);
+        place(value, "left", left);
+        place(value, "right", node.node("value"));
+        node.children.remove("value");
+        place(node, "value", value);
+        return true;
     }
 
     /** `+=` and the others, on a variable or a field of the declared type. */
@@ -503,6 +564,7 @@ final class SourceBinder {
     }
 
     private void fieldAssignment(SourceNode node, Environment env) {
+        if (indexed(node, env)) return;
         Node receiver = expression(node.node("receiver"), null, env);
         String name = node.property("name");
         Node base = strip(receiver);
@@ -519,6 +581,7 @@ final class SourceBinder {
             if (type != null && !"NullableType".equals(type.kind())) throw error(node, "??= needs a nullable field");
             type = type == null ? null : type.child("baseType");
         }
+        if (operated(node, type, env)) node.properties.remove("operator");
         SourceNode value = node.node("value");
         if (node.property("operator") != null) compound(node, type, value, env);
         else require(value, type, expression(value, type, env), "Value of field '" + name + "'");
@@ -656,6 +719,13 @@ final class SourceBinder {
         SourceNode iterable = node.node("iterable");
         Node type = widen(expression(iterable, null, env));
         Node element = null;
+        if (has(node, type, "toArray")) {
+            SourceNode items = made("Member", iterable);
+            type = widen(asCall(items, "toArray", iterable, null, null, env));
+            node.children.remove("iterable");
+            place(node, "iterable", items);
+            iterable = items;
+        }
         if (type != null) {
             if ("ArrayType".equals(type.kind())) element = type.child("elementType");
             else if ("IntRangeType".equals(type.kind())) element = scalar("IntType");
@@ -812,6 +882,7 @@ final class SourceBinder {
                 SourceNode operand = node.node("operand");
                 Node type = widen(expression(operand, null, env));
                 if (isDouble(type)) return scalar("DoubleType");
+                if (has(node, operand.type, "unaryMinus")) return asCall(node, "unaryMinus", operand, null, expected, env);
                 if (isArray(type)) {
                     numericElement(node, type, "-");
                     return type;
@@ -830,7 +901,9 @@ final class SourceBinder {
                 Node container = widen(expression(node.node("right"), null, env));
                 if (container != null) {
                     if ("IntRangeType".equals(container.kind())) require(node.node("left"), scalar("IntType"), item, "Left side of in");
-                    else if (!"ArrayType".equals(container.kind())) {
+                    else if (has(node, node.node("right").type, "contains")) {
+                        return asCall(node, "contains", node.node("right"), node.node("left"), expected, env);
+                    } else if (!"ArrayType".equals(container.kind())) {
                         throw error(node, "in needs an array or a range, not " + name(container));
                     }
                 }
@@ -937,6 +1010,17 @@ final class SourceBinder {
                 SourceNode index = node.node("index");
                 Node position = widen(expression(index, null, env));
                 boolean range = position != null && "IntRangeType".equals(position.kind());
+                if (has(node, node.node("array").type, "get")) return asCall(node, "get", node.node("array"), index, expected, env);
+                if (isArray(array) && selects(position)) {
+                    boolean mask = chosen(node, array, position);
+                    node.kind = mask ? "ArraySelect" : "ArrayExtra";
+                    if (!mask) node.with("operation", "pick");
+                    node.with("rank", Integer.toString(rank(position)));
+                    SourceNode source = node.node("array");
+                    node.children.clear();
+                    node.add("array", source).add("value", index);
+                    return resultType(node, nested(part(array, rank(position)), 1));
+                }
                 if (!range) require(index, scalar("IntType"), position, "Index");
                 if (array == null) return null;
                 if ("StringType".equals(array.kind())) return scalar("StringType");
@@ -955,6 +1039,54 @@ final class SourceBinder {
                 return typeOf(node, env);
             }
         }
+    }
+
+    /** Whether an index of this type stands for several elements: `a[a > 2]` or `a[[0, 2]]`. */
+    private static boolean selects(Node index) {
+        if (!isArray(index)) return false;
+        Node element = index;
+        while (isArray(element)) element = element.child("elementType");
+        return element != null && ("BoolType".equals(element.kind()) || "IntType".equals(element.kind()) && rank(index) == 1);
+    }
+
+    /** Whether the index is a mask, which must not have more dimensions than the array. */
+    private boolean chosen(Node node, Node array, Node index) {
+        if (rank(index) > rank(array)) throw error(node, "The mask has more dimensions than " + name(array));
+        Node element = index;
+        while (isArray(element)) element = element.child("elementType");
+        return "BoolType".equals(element.kind());
+    }
+
+    private static Node part(Node array, int depth) {
+        for (int i = 0; i < depth; i++) array = array.child("elementType");
+        return array;
+    }
+
+    /** `a[1 ..< 3] = …`, `a[a > 2] = …` and `a[[0, 2]] = …`, with one value for all or an array of them; null for one element. */
+    private Node put(SourceNode node, SourceNode receiver, Node type, Environment env) {
+        SourceNode index = (SourceNode) node.children("arguments").get(0), value = (SourceNode) node.children("arguments").get(1);
+        Node position = widen(expression(index, null, env));
+        boolean range = position != null && "IntRangeType".equals(position.kind());
+        if (!range && !selects(position)) return null;
+        int depth = range ? 1 : rank(position);
+        if (range) index = rangeAsArray(node, index);
+        else chosen(node, type, position);
+        Node part = part(type, depth);
+        int written = 0;
+        for (Node at = value; at != null && "ArrayLiteral".equals(at.kind()); written++) {
+            at = at.children("elements").isEmpty() ? null : at.children("elements").get(0);
+        }
+        Node found = expression(value, written > rank(part) ? nested(part, 1) : part, env);
+        boolean single = rank(found) <= rank(part);
+        require(value, single ? part : nested(part, 1), found, "Elements of updated");
+        node.kind = "ArrayExtra";
+        node.properties.remove("operator");
+        node.with("operation", "put").with("rank", Integer.toString(depth));
+        if (single) node.with("broadcast", "true");
+        node.children.clear();
+        // the array is looked at last, after all that might change it
+        node.add("index", index).add("value", value).add("array", receiver);
+        return resultType(node, type);
     }
 
     private Node nullLiteral(SourceNode node, Node expected, Environment env) {
@@ -987,9 +1119,16 @@ final class SourceBinder {
 
     private Node arithmetic(SourceNode node, Environment env) {
         SourceNode leftNode = node.node("left"), rightNode = node.node("right");
-        Node left = expression(leftNode, null, env), right = expression(rightNode, null, env);
+        Node left = expression(leftNode, null, env);
         String operator = node.kind.equals("RemainderExpression") ? "%"
                 : node.kind.equals("StringConcatenation") ? "+" : node.property("operator");
+        String method = OPERATORS.get(operator);
+        if (has(node, left, method)) return asCall(node, method, leftNode, rightNode, null, env);
+        Node right = expression(rightNode, null, env);
+        // `2 * vector` with `fn Int.times(vector: Vector)`
+        if (left != null && !isArray(left) && right != null && !owners(right).isEmpty() && extension(node, left, widen(left), method) != null) {
+            return asCall(node, method, leftNode, rightNode, null, env);
+        }
         boolean text = node.kind.equals("StringConcatenation") || (operator.equals("+")
                 && (left != null && "StringType".equals(left.kind()) || right != null && "StringType".equals(right.kind())));
         if (text) {
@@ -1192,6 +1331,16 @@ final class SourceBinder {
             return scalar("BoolType");
         }
         Node first = expression(leftNode, null, env);
+        if (!equality && has(node, first, "compareTo")) {
+            SourceNode order = made("Member", node), zero = made("IntLiteral", node).with("value", "0");
+            zero.type = scalar("IntType");
+            Node found = asCall(order, "compareTo", leftNode, rightNode, null, env);
+            require(node, scalar("IntType"), found, "Result of compareTo");
+            node.children.clear();
+            place(node, "left", order);
+            place(node, "right", zero);
+            return scalar("BoolType");
+        }
         Node second = expression(rightNode, equality && !isArray(first) ? first : null, env);
         if (isArray(first) || isArray(second)) {
             // element by element: a Bool array of the shape NumPy would give
@@ -1260,14 +1409,17 @@ final class SourceBinder {
         int own = !parameters.isEmpty() && parameters.get(0).property("name").equals("this") ? 1 : 0;
         int next = 0;
         boolean named = false;
+        int hidden = hidden(parameters);
         for (Node argument : arguments) {
+            while (next < parameters.size() && parameters.get(next).property("safe") != null) next++;
             int at = next++;
             SourceNode value = (SourceNode) argument;
             if ("NamedArgument".equals(argument.kind())) {
                 named = true;
                 at = -1;
                 for (int i = 0; i < parameters.size(); i++) {
-                    if (parameters.get(i).property("name").equals(argument.property("name"))) at = i;
+                    if (parameters.get(i).property("name").equals(argument.property("name"))
+                            && parameters.get(i).property("safe") == null) at = i;
                 }
                 if (at < 0) throw error(argument, "'" + name + "' has no parameter " + argument.property("name"));
                 value.target = parameters.get(at);
@@ -1275,16 +1427,21 @@ final class SourceBinder {
             } else if (named) {
                 throw error(argument, "A positional argument cannot follow a named one");
             }
-            if (at >= parameters.size()) throw error(node, argumentCount(name, parameters.size() - own, arguments.size() - own));
+            if (at >= parameters.size()) throw error(node, argumentCount(name, parameters.size() - own - hidden, arguments.size() - own));
             if (matched[at] != null) throw error(argument, "Argument given twice: " + parameters.get(at).property("name"));
             matched[at] = value;
         }
         for (int i = 0; i < matched.length; i++) {
             if (matched[i] == null && parameters.get(i).child("defaultValue") == null && parameters.get(i).target() == null) {
-                throw error(node, argumentCount(name, parameters.size() - own, arguments.size() - own));
+                throw error(node, argumentCount(name, parameters.size() - own - hidden, arguments.size() - own));
             }
         }
         return matched;
+    }
+
+    /** How many fields have their value in the body of the class. */
+    private static int hidden(List<Node> fields) {
+        return (int) fields.stream().filter(field -> field.property("safe") != null).count();
     }
 
     /**
@@ -1294,7 +1451,7 @@ final class SourceBinder {
     private List<SourceNode> arrange(SourceNode node, String name, List<Node> parameters) {
         List<Node> arguments = node.children("arguments");
         boolean named = arguments.stream().anyMatch(each -> each.kind().equals("NamedArgument"));
-        if (!named && arguments.size() == parameters.size()) return null;
+        if (!named && arguments.size() == parameters.size() && hidden(parameters) == 0) return null;
         SourceNode[] matched = matched(node, name, parameters);
         List<SourceNode> written = new ArrayList<>(), ordered = new ArrayList<>();
         for (Node argument : arguments) {
@@ -2053,11 +2210,28 @@ final class SourceBinder {
             if (base.kind().equals("IntRangeType")) receiver = rangeAsArray(node, receiver);
             return extensionCall(node, receiver, extension, expected, env);
         }
+        if (name.equals("copy") && base.kind().equals("RecordType") && node.property("call") != null) return copied(node, receiver, env);
         unnamed(node);
         // everything has a text
         if (bounded == null && name.equals("toString")) bounded = base;
         if (bounded == null) throw error(node, name(base) + " has no member '" + name + "'");
         return builtIn(node, receiver, bounded, env);
+    }
+
+    /** `point.copy(x = 5)` is `point with { x = 5 }`. */
+    private Node copied(SourceNode node, SourceNode receiver, Environment env) {
+        List<Node> arguments = node.children("arguments");
+        node.kind = "RecordUpdateExpression";
+        node.properties.clear();
+        node.children.clear();
+        node.add("receiver", receiver);
+        for (Node argument : arguments) {
+            if (!argument.kind().equals("NamedArgument")) throw error(argument, "copy takes the fields to change, such as x = 1");
+            SourceNode change = made("RecordFieldUpdate", (SourceNode) argument).with("name", argument.property("name"));
+            place(change, "value", (SourceNode) argument.child("value"));
+            place(node, "updates", change);
+        }
+        return recordUpdate(node, env);
     }
 
     /** The function `fn Array<T>.first<T>()` for `values.first()`, from the file itself or one that it imports. */
@@ -2543,6 +2717,10 @@ final class SourceBinder {
         if (kind == null) throw error(node, name(type) + " has no member '" + name + "'");
         if (!called && !name.equals("length") && !name.equals("size")) throw error(node, "Call '" + name + "' with ()");
         if (arguments != arity) throw error(node, argumentCount(name, arity, arguments));
+        if (kind.equals("ArrayUpdated") && "late".equals(node.property("operator"))) {
+            Node several = put(node, receiver, type, env);
+            if (several != null) return several;
+        }
         node.kind = kind;
         node.children.clear();
         node.add(role, receiver);
@@ -2568,8 +2746,9 @@ final class SourceBinder {
             Node element = type.child("elementType");
             if (kind.equals("ArrayUpdated")) {
                 Node wanted = scalar("IntType");
-                node.add("index", values.get(0));
-                require(values.get(0), wanted, expression((SourceNode) values.get(0), wanted, env), "Index of " + name);
+                SourceNode index = (SourceNode) values.get(0);
+                node.add("index", index);
+                require(index, wanted, "late".equals(node.property("operator")) ? index.type : expression(index, wanted, env), "Index of " + name);
             }
             Node value = values.get(values.size() - 1);
             node.add("value", value);

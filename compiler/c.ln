@@ -266,10 +266,13 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
                     return $"site_${operation}(${array})"
                 }
                 if operation == "product" { return $"site_product(${array}, ${doubles})" }
-                if ["pow", "format", "columns", "take", "drop", "join"].contains(operation) {
+                if ["pow", "format", "columns", "take", "drop", "join", "pick"].contains(operation) {
                     return $"site_${operation}(${array}, ${value})"
                 }
                 if operation == "count" { return $"site_count(${array}, ${rank})" }
+                if operation == "put" {
+                    return $"site_put(${given(site, operands, Role.Index)}, ${value}, ${array}, ${rank}, ${node.broadcast ? 1 : 0})"
+                }
                 if operation == "sortedBy" { return $"site_sortedBy(${array}, ${given(site, operands, Role.Function)})" }
                 if operation == "indexOf" { return $"site_find(${array}, ${value})" }
                 if operation == "reversed" { return $"site_reversedText(${array})" }

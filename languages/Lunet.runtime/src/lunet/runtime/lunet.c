@@ -2071,6 +2071,57 @@ static V site_select(V v, V mask, int rank) {
     }
     return &(count == 0 ? new_items(0) : unboxed(out))->h;
 }
+static V site_pick(V v, V index) {
+    Array *a = array(v), *wanted = array(index);
+    int64_t n = wanted->size;
+    Array *out = n == 0 ? new_items(0) : v->tag == T_INTS ? new_ints(n) : v->tag == T_DOUBLES ? new_doubles(n) : new_items(n);
+    for (int64_t i = 0; i < n; i++) {
+        int32_t at = wanted->h.tag == T_INTS ? INTS(wanted)[i] : rt_unboxInt(ITEMS(wanted)[i]);
+        if (at < 0 || at >= a->size) fail("Array index out of bounds: %d", at);
+        if (v->tag == T_INTS) INTS(out)[i] = INTS(a)[at];
+        else if (v->tag == T_DOUBLES) DOUBLES(out)[i] = DOUBLES(a)[at];
+        else ITEMS(out)[i] = ITEMS(a)[at];
+    }
+    return &unboxed(out)->h;
+}
+/* One value for every chosen place, or the next of many; `at` counts them, also those that are missing. */
+static V put_each(V v, V index, int rank, V one, Array *many, int64_t *at) {
+    Array *a = array(v), *chosen = array(index);
+    int64_t n = a->size;
+    if (chosen->size == 0) return v;
+    int listed = chosen->h.tag == T_INTS;
+    if (!listed && n != chosen->size) fail("Array lengths differ: %d and %d", (int) n, (int) chosen->size);
+    if (rank > 1) {
+        Array *out = new_items(n);
+        for (int64_t i = 0; i < n; i++) ITEMS(out)[i] = put_each(ITEMS(a)[i], ITEMS(chosen)[i], rank - 1, one, many, at);
+        return &out->h;
+    }
+    uint64_t given = many != NULL ? many->h.tag : tag_of(one) == T_INT ? T_INTS : tag_of(one) == T_DOUBLE ? T_DOUBLES : T_ITEMS;
+    Array *out = given == a->h.tag ? copy_of(a) : a->h.tag == T_ITEMS ? copy_of(a) : boxed_copy(a, n);
+    uint64_t kind = out->h.tag;
+    int32_t whole = many == NULL && kind == T_INTS ? unbox(one) : 0;
+    double number = many == NULL && kind == T_DOUBLES ? ((Double *) one)->value : 0;
+    for (int64_t i = 0; i < chosen->size; i++) {
+        int64_t to = i;
+        if (listed) {
+            to = INTS(chosen)[i];
+            if (to < 0 || to >= n) fail("Array index out of bounds: %d", (int) to);
+        } else if (ITEMS(chosen)[i] != &TRUE_) continue;
+        int64_t from = (*at)++;
+        if (many != NULL && from >= many->size) continue;
+        if (kind == T_INTS) INTS(out)[to] = many == NULL ? whole : INTS(many)[from];
+        else if (kind == T_DOUBLES) DOUBLES(out)[to] = many == NULL ? number : DOUBLES(many)[from];
+        else ITEMS(out)[to] = many == NULL ? one : element(many, from);
+    }
+    return &unboxed(out)->h;
+}
+static V site_put(V index, V value, V v, int rank, int single) {
+    int64_t at = 0;
+    Array *many = single ? NULL : array(value);
+    V result = put_each(v, index, rank, value, many, &at);
+    if (many != NULL && at != many->size) fail("Array lengths differ: %d and %d", (int) at, (int) many->size);
+    return result;
+}
 static V site_slice(V v, V start, V end) {
     Array *a = array(v);
     int32_t from = rt_unboxInt(start), to = rt_unboxInt(end);

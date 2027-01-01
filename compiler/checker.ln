@@ -94,6 +94,16 @@ fn number(value: Int, at: Node): Node {
     return result
 }
 
+fn operatorMethod(operator: String): String =
+    match operator {
+        "+" => "plus"
+        "-" => "minus"
+        "*" => "times"
+        "/" => "div"
+        "%" => "rem"
+        else => "pow"
+    }
+
 fn binaryNode(kind: Kind, operator: String, left: Node, right: Node, at: Node): Node {
     val result = nodeAt(kind, at.line, at.column)
     result.operator = operator
@@ -640,6 +650,13 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         }
         if kind == Kind.AssignmentStatement {
             val declaration = need(need(node, Role.Target)?, null)?
+            if this.indexed(node, scope)? {
+                declaration.assignments = declaration.assignments.filter((each) => each != node)
+                return Success(true)
+            }
+            if declaration.kind != Kind.MutableVariableDeclaration {
+                return wrong(node, "Cannot assign to the elements of '" + nameOf(declaration) + "'; declare it with var")
+            }
             return this.assign(node, this.declaredType(declaration, scope), "Value of '" + nameOf(declaration) + "'", scope)
         }
         if kind == Kind.NullCoalescingAssignment {
@@ -831,8 +848,70 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     fn fitting(value: Node, expected: Node?, subject: String, scope: Scope): Result<Bool, SourceError> =
         require(value, expected, this.expression(value, expected, scope)?, subject)
 
+    /** 型がプログラムの中で宣言したもので、その名前のメソッドか拡張関数を持つか */
+    fn has(node: Node, type: Node?, name: String): Result<Bool, SourceError> {
+        if type == null { return Success(false) }
+        val owners = ownersOf(type)
+        if owners.length == 0 { return Success(false) }
+        for owner in owners { if this.method(need(owner, null)?, name)? != null { return Success(true) } }
+        return Success(extensionOf(this, node, type, name)? != null)
+    }
+
+    /** node を `receiver.name(argument)` にします */
+    fn asCall(node: Node, name: String, receiver: Node, argument: Node?, expected: Node?, scope: Scope): Result<Node?, SourceError> {
+        node.kind = Kind.Member
+        node.name = name
+        node.operator = null
+        node.broadcast = false
+        node.called = true
+        node.groups = []
+        attach(node, Role.Receiver, receiver)
+        if argument != null { attach(node, Role.Arguments, argument) }
+        return this.expression(node, expected, scope)
+    }
+
+    /** `map[key] = value` は、オブジェクトの `set` を呼びます。構文解析は `map = map.updated(key, value)` にしています */
+    fn indexed(node: Node, scope: Scope): Result<Bool, SourceError> {
+        val value = need(node, Role.Value)?
+        if value.kind != Kind.Member || value.operator != "late" { return Success(false) }
+        if !this.has(value, this.expression(need(value, Role.Receiver)?, null, scope)?, "set")? { return Success(false) }
+        value.name = "set"
+        value.operator = null
+        node.kind = Kind.ExpressionStatement
+        node.name = null
+        node.operator = null
+        node.target = null
+        node.groups = []
+        attach(node, Role.Value, value)
+        this.expression(value, null, scope)?
+        return Success(true)
+    }
+
+    /** a の型にそのメソッドがあれば、`a += b` を `a = a + b` にします */
+    fn operated(node: Node, declared: Node?): Result<Bool, SourceError> {
+        val operator = (node.operator ?: "").removeSuffix("=")
+        if node.operator == null || !this.has(node, declared, operatorMethod(operator))? { return Success(false) }
+        val receiver = node.child(Role.Receiver)
+        var left = nodeAt(Kind.VariableReference, node.line, node.column)
+        if receiver == null { left.target = need(node, Role.Target)?.target }
+        else {
+            if receiver.kind != Kind.VariableReference && receiver.kind != Kind.ThisExpression { return Success(false) }
+            left = nodeAt(Kind.Member, node.line, node.column).named(node.name)
+            attach(left, Role.Receiver, again(receiver))
+        }
+        val value = nodeAt(Kind.BinaryExpression, node.line, node.column)
+        value.operator = operator
+        attach(value, Role.Left, left)
+        attach(value, Role.Right, need(node, Role.Value)?)
+        node.remove(Role.Value)
+        attach(node, Role.Value, value)
+        node.operator = null
+        return Success(true)
+    }
+
     /** 変数かフィールドへの代入。`+=` などの演算子があれば、もとの値と計算します */
     fn assign(node: Node, declared: Node?, subject: String, scope: Scope): Result<Bool, SourceError> {
+        this.operated(node, declared)?
         val value = need(node, Role.Value)?
         val operator = node.operator
         if operator == null { return this.fitting(value, declared, subject, scope) }
@@ -851,6 +930,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     }
 
     fn fieldAssignment(node: Node, scope: Scope): Result<Bool, SourceError> {
+        if this.indexed(node, scope)? { return Success(true) }
         val receiver = this.expression(need(node, Role.Receiver)?, null, scope)?
         val name = nameOf(node)
         val base = strip(receiver)
@@ -954,9 +1034,16 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
 
     fn forStatement(node: Node, scope: Scope): Result<Bool, SourceError> {
         if node.has(Role.Index) || node.has(Role.Step) { return this.countedFor(node, scope) }
-        val iterable = need(node, Role.Iterable)?
-        val type = widen(this.expression(iterable, null, scope)?)
+        var iterable = need(node, Role.Iterable)?
+        var type = widen(this.expression(iterable, null, scope)?)
         var element: Node? = null
+        if this.has(node, type, "toArray")? {
+            val items = nodeAt(Kind.Member, iterable.line, iterable.column)
+            type = widen(this.asCall(items, "toArray", iterable, null, null, scope)?)
+            node.remove(Role.Iterable)
+            attach(node, Role.Iterable, items)
+            iterable = items
+        }
         if type != null {
             if type.kind == Kind.ArrayType { element = type.child(Role.ElementType) }
             else if type.kind == Kind.IntRangeType { element = simple(Kind.IntType) }
@@ -1177,6 +1264,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val operand = need(node, Role.Operand)?
             val type = widen(this.expression(operand, null, scope)?)
             if isDouble(type) { return Success(simple(Kind.DoubleType)) }
+            if this.has(node, operand.type, "unaryMinus")? { return this.asCall(node, "unaryMinus", operand, null, expected, scope) }
             if isArray(type) {
                 numericElement(node, type, "-")?
                 return Success(type)
@@ -1193,10 +1281,13 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if kind == Kind.InExpression {
             val left = need(node, Role.Left)?
             val item = this.expression(left, null, scope)?
-            val container = widen(this.expression(need(node, Role.Right)?, null, scope)?)
+            val right = need(node, Role.Right)?
+            val container = widen(this.expression(right, null, scope)?)
             if container != null {
                 if container.kind == Kind.IntRangeType { require(left, simple(Kind.IntType), item, "Left side of in")? }
-                else if container.kind != Kind.ArrayType {
+                else if this.has(node, right.type, "contains")? {
+                    return this.asCall(node, "contains", right, left, expected, scope)
+                } else if container.kind != Kind.ArrayType {
                     return wrong(node, "in needs an array or a range, not " + typeText(container))
                 }
             }
@@ -1277,7 +1368,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             return this.propagated(node, this.expression(need(node, Role.Operand)?, null, scope)?, scope)
         }
         if kind == Kind.RecordUpdateExpression { return this.recordUpdate(node, scope) }
-        if kind == Kind.ArrayAccess { return this.access(node, scope) }
+        if kind == Kind.ArrayAccess { return this.access(node, expected, scope) }
         if kind == Kind.MaskExpression { return this.mask(node, scope) }
         for group in node.groups {
             for child in group.nodes { if !kindText(child.kind).endsWith("Type") { this.expression(child, null, scope)? } }
@@ -1315,8 +1406,14 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val first = need(node, Role.Left)?
         var second = need(node, Role.Right)?
         val left = this.expression(first, null, scope)?
-        var right = this.expression(second, null, scope)?
         val operator = node.operator ?: "+"
+        val method = operatorMethod(operator)
+        if this.has(node, left, method)? { return this.asCall(node, method, first, second, null, scope) }
+        var right = this.expression(second, null, scope)?
+        // `fn Int.times(vector: Vector)` があれば、`2 * vector` と書けます
+        if left != null && !isArray(left) && right != null && ownersOf(right).length > 0 && extensionOf(this, node, left, method)? != null {
+            return this.asCall(node, method, first, second, null, scope)
+        }
         if node.kind == Kind.StringConcatenation || (operator == "+" && (isString(left) || isString(right))) {
             val text = simple(Kind.StringType)
             node.kind = Kind.StringConcatenation
@@ -1378,6 +1475,17 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             return Success(bool)
         }
         val left = this.expression(first, null, scope)?
+        if !equality && this.has(node, left, "compareTo")? {
+            val order = nodeAt(Kind.Member, node.line, node.column)
+            val zero = nodeAt(Kind.IntLiteral, node.line, node.column).valued("0")
+            zero.type = simple(Kind.IntType)
+            val found = this.asCall(order, "compareTo", first, second, null, scope)?
+            require(node, simple(Kind.IntType), found, "Result of compareTo")?
+            node.groups = []
+            attach(node, Role.Left, order)
+            attach(node, Role.Right, zero)
+            return Success(bool)
+        }
         val right = this.expression(second, if equality && !isArray(left) then left else null, scope)?
         if isArray(left) || isArray(right) {
             // 要素ごとに比べて、Bool の配列を返します。等しいかはどの要素でも、大小は数だけです
@@ -1437,11 +1545,24 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         return Success(result)
     }
 
-    fn access(node: Node, scope: Scope): Result<Node?, SourceError> {
+    fn access(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
         val array = widen(this.expression(need(node, Role.Array)?, null, scope)?)
         val index = need(node, Role.Index)?
         val position = widen(this.expression(index, null, scope)?)
         val ranged = position != null && position.kind == Kind.IntRangeType
+        val holder = need(node, Role.Array)?
+        if this.has(node, holder.type, "get")? { return this.asCall(node, "get", holder, index, expected, scope) }
+        if array != null && position != null && array.kind == Kind.ArrayType && selects(position) {
+            val mask = chosen(node, array, position)?
+            val depth = rank(position)
+            val source = need(node, Role.Array)?
+            node.kind = if mask then Kind.ArraySelect else Kind.ArrayExtra
+            if !mask { node.operator = "pick" }
+            node.rank = depth
+            node.groups = []
+            node.add(Role.Array, source).add(Role.Value, index)
+            return Success(keepResult(node, arrayOf(partOf(array, depth))))
+        }
         if !ranged { require(index, simple(Kind.IntType), position, "Index")? }
         if array == null { return Success(null) }
         if array.kind == Kind.StringType { return Success(simple(Kind.StringType)) }
@@ -1471,7 +1592,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
      */
     fn arrange(node: Node, name: String, parameters: Array<Node>): Result<Array<Node>, SourceError> {
         val arguments = node.children(Role.Arguments)
-        if arguments.length == parameters.length && arguments.all((each) => each.kind != Kind.NamedArgument) { return Success([]) }
+        if arguments.length == parameters.length && parameters.all((each) => !each.safe) && arguments.all((each) => each.kind != Kind.NamedArgument) { return Success([]) }
         val matched = this.matchedArguments(node, name, parameters, arguments)?
         var written: Array<Node> = []
         for argument in arguments {
@@ -1660,14 +1781,16 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     fn matchedArguments(node: Node, name: String, parameters: Array<Node>, arguments: Array<Node>): Result<Array<Node?>, SourceError> {
         var matched: Array<Node?> = parameters.map((parameter) => null as Node?)
         val own = if parameters.length > 0 && nameOf(parameters[0]) == "this" then 1 else 0
-        val count = argumentCount(name, parameters.length - own, arguments.length - own)
+        // クラスの本体に値を書いたフィールドは、渡せません
+        val open = parameters.filter((each) => !each.safe)
+        val count = argumentCount(name, open.length - own, arguments.length - own)
         var named = false
         for i in 0 ..< arguments.length {
-            var at = i
+            var at = if i < open.length then parameters.indexOf(open[i]) else parameters.length
             var value = arguments[i]
             if value.kind == Kind.NamedArgument {
                 named = true
-                at = parameters.map((parameter) => nameOf(parameter)).indexOf(nameOf(value))
+                at = parameters.map((parameter) => if parameter.safe then "" else nameOf(parameter)).indexOf(nameOf(value))
                 if at < 0 { return wrong(value, "'" + name + "' has no parameter " + nameOf(value)) }
                 value.target = parameters[at]
                 value = need(value, Role.Value)?

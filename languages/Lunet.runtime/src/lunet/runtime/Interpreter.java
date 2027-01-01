@@ -2211,8 +2211,54 @@ public final class Interpreter {
     }
 
     /** The members of `.ln` that share the ArrayExtra node; `array` is the receiver, a number for pow and format. */
+    private static int within(int index, int size) {
+        if (index < 0 || index >= size) throw new RuntimeError("Array index out of bounds: " + index);
+        return index;
+    }
+
+    /** `a[index] = value` for the elements that a mask or a list of indexes chooses. */
+    private Value putArray(Node node, Environment env) {
+        Value index = evaluateExpression(node.child("index"), env), value = evaluateExpression(node.child("value"), env);
+        Value target = evaluateExpression(node.child("array"), env);
+        List<Value> given = node.property("broadcast") != null ? null : array(value).values();
+        int[] count = {0};
+        java.util.function.Supplier<Value> next = () -> {
+            int at = count[0]++;
+            return given == null ? value : at < given.size() ? given.get(at) : null;
+        };
+        Value result = put(target, index, Integer.parseInt(node.property("rank")), next);
+        if (given != null && count[0] != given.size()) throw new RuntimeError("Array lengths differ: " + count[0] + " and " + given.size());
+        return result;
+    }
+
+    private Value put(Value target, Value index, int rank, java.util.function.Supplier<Value> next) {
+        List<Value> items = new ArrayList<>(array(target).values()), chosen = array(index).values();
+        tick(items.size());
+        if (!chosen.isEmpty() && chosen.get(0) instanceof Value.IntValue) {
+            for (Value each : chosen) {
+                tick();
+                items.set(within(integer(each), items.size()), next.get());
+            }
+            return new Value.ArrayValue(replaced(items, target));
+        }
+        // an empty list of indexes changes nothing, and so does an empty mask
+        if (chosen.isEmpty()) return target;
+        if (items.size() != chosen.size()) throw new RuntimeError("Array lengths differ: " + items.size() + " and " + chosen.size());
+        for (int i = 0; i < items.size(); i++) {
+            if (rank > 1) items.set(i, put(items.get(i), chosen.get(i), rank - 1, next));
+            else if (bool(chosen.get(i))) items.set(i, next.get());
+        }
+        return new Value.ArrayValue(replaced(items, target));
+    }
+
+    /** Too few values were given if one is missing, which the caller reports. */
+    private static List<Value> replaced(List<Value> items, Value target) {
+        return items.contains(null) ? array(target).values() : items;
+    }
+
     private Value extraMember(Node node, Environment env) {
         String operation = node.property("operation");
+        if (operation.equals("put")) return putArray(node, env);
         Value receiver = evaluateExpression(node.child("array"), env);
         Node valueNode = node.child("value"), functionNode = node.child("function");
         Value argument = valueNode == null ? null : evaluateExpression(valueNode, env);
@@ -2236,6 +2282,14 @@ public final class Interpreter {
                 if (digits < 0 || digits > 100) throw new RuntimeError("format takes 0 to 100 digits");
                 return new Value.StringValue(new java.math.BigDecimal(number(receiver))
                         .setScale(digits, java.math.RoundingMode.HALF_UP).toPlainString());
+            }
+            case "pick" -> {
+                List<Value> items = array(receiver).values(), result = new ArrayList<>();
+                for (Value each : array(argument).values()) {
+                    tick();
+                    result.add(items.get(within(integer(each), items.size())));
+                }
+                return new Value.ArrayValue(result);
             }
             case "columns" -> {
                 if (!(argument instanceof Value.RangeValue range)) throw new RuntimeError("Expected a range");

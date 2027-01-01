@@ -116,17 +116,36 @@ fn member(checker: Checker, node: Node, expected: Node?, scope: Scope): Result<N
 /** 型の中で宣言していないメンバー。拡張関数か、組み込みの操作 */
 fn outside(checker: Checker, node: Node, receiver: Node, base: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
     val name = nameOf(node)
-    val function = extensionOf(checker, node, base)?
+    val function = extensionOf(checker, node, base, name)?
     if function != null {
         if !node.called { return wrong(node, "Call '" + name + "' with ()") }
         val whole = if base.kind == Kind.IntRangeType then rangeAsArray(node, receiver) else receiver
         return extensionCall(checker, node, whole, function, expected, scope)
     }
+    if name == "copy" && base.kind == Kind.RecordType && node.called { return copied(checker, node, receiver, scope) }
     unnamed(node)?
     return builtIn(checker, node, receiver, boundedType(node, base)?, scope)
 }
 
-fn extensionOf(checker: Checker, node: Node, base: Node): Result<Node?, SourceError> {
+/** `point.copy(x = 5)` は `point with { x = 5 }` です */
+fn copied(checker: Checker, node: Node, receiver: Node, scope: Scope): Result<Node?, SourceError> {
+    val arguments = node.children(Role.Arguments)
+    node.kind = Kind.RecordUpdateExpression
+    node.name = null
+    node.called = false
+    node.safe = false
+    node.groups = []
+    node.add(Role.Receiver, receiver)
+    for argument in arguments {
+        if argument.kind != Kind.NamedArgument { return wrong(argument, "copy takes the fields to change, such as x = 1") }
+        val change = nodeAt(Kind.RecordFieldUpdate, argument.line, argument.column).named(argument.name)
+        attach(change, Role.Value, need(argument, Role.Value)?)
+        attach(node, Role.Updates, change)
+    }
+    return checker.recordUpdate(node, scope)
+}
+
+fn extensionOf(checker: Checker, node: Node, base: Node, name: String): Result<Node?, SourceError> {
     var heads: Array<String> = []
     for owner in ownersOf(base) {
         val declaration = need(owner, null)?
@@ -138,7 +157,7 @@ fn extensionOf(checker: Checker, node: Node, base: Node): Result<Node?, SourceEr
     if base.kind == Kind.IntRangeType { heads = heads.append("Array") }
     else if bounded != null && bounded.target == null { heads = heads.append(typeText(bounded).split("<")[0]) }
     for head in heads.append("*") {
-        val found = checker.extension(node, head + "." + nameOf(node))
+        val found = checker.extension(node, head + "." + name)
         if found != null { return Success(found) }
     }
     return Success(null)
@@ -156,6 +175,57 @@ fn extensionCall(checker: Checker, node: Node, receiver: Node, function: Node, e
     attach(node, Role.Arguments, receiver)
     node.addAll(Role.Arguments, arguments)
     return checker.call(node, expected, scope)
+}
+
+/** この型の添字が、`a[a > 2]` や `a[[0, 2]]` のように、いくつもの要素を選ぶか */
+fn selects(index: Node): Bool {
+    val element = innermost(index)
+    val depth = rank(index)
+    return depth > 0 && element != null && (element.kind == Kind.BoolType || (element.kind == Kind.IntType && depth == 1))
+}
+
+/** 条件の配列か。配列より次元の多い条件は誤りです */
+fn chosen(node: Node, array: Node, index: Node): Result<Bool, SourceError> {
+    if rank(index) > rank(array) { return wrong(node, "The mask has more dimensions than " + typeText(array)) }
+    val element = innermost(index)
+    return Success(element != null && element.kind == Kind.BoolType)
+}
+
+fn partOf(array: Node, depth: Int): Node {
+    var type = array
+    for _ in 0 ..< depth { type = type.child(Role.ElementType) ?: type }
+    return type
+}
+
+/** `a[1 ..< 3] = …`、`a[a > 2] = …`、`a[[0, 2]] = …`。値は1つか、選んだ数だけの配列です。1つの要素への代入なら null */
+fn put(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope): Result<Node?, SourceError> {
+    val arguments = node.children(Role.Arguments)
+    val value = arguments[1]
+    val position = widen(checker.expression(arguments[0], null, scope)?)
+    if position == null { return Success(null) }
+    val ranged = position.kind == Kind.IntRangeType
+    if !ranged && !selects(position) { return Success(null) }
+    val depth = ranged ? 1 : rank(position)
+    if !ranged { chosen(node, type, position)? }
+    val index = if ranged then rangeAsArray(node, arguments[0]) else arguments[0]
+    val part = partOf(type, depth)
+    var written = 0
+    var at: Node? = value
+    while at != null && at.kind == Kind.ArrayLiteral {
+        at = at.child(Role.Elements)
+        written += 1
+    }
+    val found = checker.expression(value, if written > rank(part) then arrayOf(part) else part, scope)?
+    val single = rank(found) <= rank(part)
+    require(value, if single then part else arrayOf(part), found, "Elements of updated")?
+    node.kind = Kind.ArrayExtra
+    node.operator = "put"
+    node.rank = depth
+    node.broadcast = single
+    node.groups = []
+    // 配列は、それを変えるかもしれないものをすべて計算した後で見ます
+    node.add(Role.Index, index).add(Role.Value, value).add(Role.Array, receiver)
+    return Success(keepResult(node, type))
 }
 
 /** `(0 ..< 5).map(…)` のように、範囲は配列としても使えます */
@@ -435,6 +505,10 @@ fn arrayMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: 
     if values.length != arrayArities[at] { return wrong(node, argumentCount(name, arrayArities[at], values.length)) }
     val kind = arrayKinds[at]
     val whole = simple(Kind.IntType)
+    if kind == Kind.ArrayUpdated && node.operator == "late" {
+        val several = put(checker, node, receiver, type, scope)?
+        if several != null { return Success(several) }
+    }
     become(node, kind, kind == Kind.ArrayJoin ? Role.Left : Role.Array, receiver)
     if kind == Kind.ArraySorted { requireOrdered(node, element, "sorted needs numbers or Strings")? }
     else if kind == Kind.ArrayTranspose {
@@ -446,7 +520,8 @@ fn arrayMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: 
     } else if kind == Kind.ArrayJoin {
         give(checker, node, Role.Right, values[0], simple(Kind.StringType), "Argument of " + name, scope)?
     } else if kind == Kind.ArrayUpdated {
-        give(checker, node, Role.Index, values[0], whole, "Index of " + name, scope)?
+        node.add(Role.Index, values[0])
+        require(values[0], whole, if node.operator == "late" then values[0].type else checker.expression(values[0], whole, scope)?, "Index of " + name)?
         give(checker, node, Role.Value, values[1], element, "Element of " + name, scope)?
     } else if kind == Kind.ArrayAppend {
         give(checker, node, Role.Value, values[0], element, "Element of " + name, scope)?

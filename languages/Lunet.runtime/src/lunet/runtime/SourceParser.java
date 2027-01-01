@@ -55,6 +55,9 @@ public final class SourceParser {
     private final Map<String, SourceNode> types = new HashMap<>();
     private final Map<String, SourceNode> functions = new HashMap<>();
     private final List<SourceParser> imports = new ArrayList<>();
+    /** Where the name of each `typealias` is. */
+    private final Map<String, Integer> aliases = new LinkedHashMap<>();
+    private boolean named;
     private Deque<Map<String, SourceNode>> scopes = new ArrayDeque<>();
     private Deque<Map<String, SourceNode>> typeScopes = new ArrayDeque<>();
     private SourceNode owner;
@@ -203,6 +206,12 @@ public final class SourceParser {
             Token name = tokens.get(i + 1);
             if (name.kind != Kind.NAME || KEYWORDS.contains(name.text)) continue;
             String declared = name.text;
+            if (token.is("typealias") && startsStatement(i)) {
+                if (aliases.put(name.text, i + 1) != null || ownTypes.containsKey(name.text) || BUILT_IN_TYPES.contains(name.text)) {
+                    throw error(name, "Duplicate type name: " + name.text);
+                }
+                continue;
+            }
             if (token.is("fn") && extension(i + 1) > 0) {
                 declared = (ownTypeParameter(name.text, extension(i + 1) + 1) ? "*" : name.text) + ".";
                 name = tokens.get(extension(i + 1));
@@ -222,7 +231,8 @@ public final class SourceParser {
             stub.line = name.line;
             stub.column = name.column;
             Map<String, SourceNode> names = token.is("fn") ? ownFunctions : ownTypes;
-            if (names.put(declared, stub) != null || (names == ownTypes && BUILT_IN_TYPES.contains(name.text))) {
+            if (names.put(declared, stub) != null
+                    || names == ownTypes && (BUILT_IN_TYPES.contains(name.text) || aliases.containsKey(name.text))) {
                 throw error(name, "Duplicate " + (names == ownTypes ? "type" : "function") + " name: " + name.text);
             }
         }
@@ -264,13 +274,78 @@ public final class SourceParser {
         }
     }
 
-    private void parseStatements(List<String> errors) {
+    private boolean startsStatement(int at) {
+        return at == 0 || tokens.get(at).newlineBefore || tokens.get(at - 1).is(";");
+    }
+
+    /** Collects the names of types and functions from this file and the files that it imports. */
+    private void names() {
+        if (named) return;
         for (SourceParser module : imports) {
             module.ownTypes.forEach((name, type) -> importName(types, name, type));
             module.ownFunctions.forEach((name, function) -> importName(functions, name, function));
         }
         ownTypes.forEach((name, type) -> importName(types, name, type));
         ownFunctions.forEach((name, function) -> importName(functions, name, function));
+        named = true;
+    }
+
+    /** The file that declares the alias, or null. */
+    private SourceParser aliasing(String name) {
+        if (aliases.containsKey(name)) return this;
+        if (types.containsKey(name)) return null;
+        for (SourceParser module : imports) if (module.aliases.containsKey(name)) return module;
+        return null;
+    }
+
+    /** What the alias stands for, with the type arguments that follow its name here. */
+    private SourceNode expanded(Token token, SourceParser home) {
+        SourceNode given = new SourceNode("Holder");
+        typeArguments(given);
+        List<Node> arguments = given.children("typeArguments");
+        enter();
+        home.names();
+        int outer = home.position, outerNesting = home.nesting;
+        Deque<Map<String, SourceNode>> outerTypes = home.typeScopes;
+        home.nesting = nesting;
+        home.typeScopes = new ArrayDeque<>();
+        home.position = home.aliases.get(token.text) + 1;
+        SourceNode holder = new SourceNode("Holder");
+        home.typeParameters(holder);
+        home.expect("=");
+        SourceNode type = home.type();
+        home.position = outer;
+        home.typeScopes = outerTypes;
+        home.nesting = outerNesting;
+        nesting--;
+        List<Node> parameters = holder.children("typeParameters");
+        if (parameters.size() != arguments.size()) {
+            throw error(token, "'" + token.text + "' takes " + parameters.size() + " type arguments, not " + arguments.size());
+        }
+        return filled(type, parameters, arguments, token);
+    }
+
+    private static SourceNode filled(SourceNode type, List<Node> parameters, List<Node> arguments, Token token) {
+        int at = type.kind.equals("TypeParameterType") ? parameters.indexOf(type.target) : -1;
+        if (at >= 0) return SourceNode.copy(arguments.get(at)).at(token);
+        for (List<Node> children : type.children.values()) {
+            children.replaceAll(child -> filled((SourceNode) child, parameters, arguments, token));
+        }
+        return type.at(token);
+    }
+
+    /** `typealias Name<T> = type`; the type is read again where the name is used. */
+    private void alias() {
+        advance();
+        name();
+        typeParameters(new SourceNode("Holder"));
+        expect("=");
+        type();
+        typeScopes.pop();
+    }
+
+    private void parseStatements(List<String> errors) {
+        names();
         scopes.push(new HashMap<>());
         int imported = 0;
         while (peek().is("import") && peek().kind == Kind.NAME) {
@@ -289,7 +364,8 @@ public final class SourceParser {
         while (peek().kind != Kind.END) {
             int start = position;
             try {
-                add(file, statement(true));
+                if (peek().is("typealias") && next(1).kind == Kind.NAME) alias();
+                else add(file, statement(true));
                 for (SourceNode each : defaults) file.add("statements", each);
                 defaults.clear();
                 endStatement();
@@ -787,9 +863,6 @@ public final class SourceParser {
         for (SourceNode access : accesses) access.properties.remove("operator");
         boolean field = base.kind.equals("Member") && !base.properties.containsKey("call") && !base.properties.containsKey("safe");
         if (operator.is("??=") || !field && !base.kind.equals("VariableReference")) throw error(start, "This cannot be assigned to");
-        if (!field && !base.target.kind().equals("MutableVariableDeclaration")) {
-            throw error(start, "Cannot assign to the elements of '" + start.text + "'; declare it with var");
-        }
         SourceNode value = expression();
         boolean calm = calm(value);
         for (SourceNode access : accesses) calm &= calm(access.node("index"));
@@ -870,7 +943,7 @@ public final class SourceParser {
     }
 
     /** Another node for a steady value or `this`. */
-    private static SourceNode again(SourceNode node) {
+    static SourceNode again(SourceNode node) {
         SourceNode result = made(node.kind, node).to(node.target);
         result.properties.putAll(node.properties);
         for (String role : List.of("left", "right")) if (node.child(role) != null) result.add(role, again(node.node(role)));
@@ -1530,6 +1603,10 @@ public final class SourceParser {
                 if (advance().is("override")) override = true;
                 else isAbstract = true;
             }
+            if (declaration.kind.endsWith("ClassDeclaration") && !override && !isAbstract && (peek().is("val") || peek().is("var"))) {
+                bodyField(declaration);
+                continue;
+            }
             expectWord("fn");
             Token name = name();
             SourceNode method = new SourceNode("MethodDeclaration").at(name).with("name", name.text);
@@ -1556,6 +1633,30 @@ public final class SourceParser {
             declaration.add("methods", method);
             accept(";");
         }
+    }
+
+    /** `var count = 0` inside a class: a field that no construction gives a value. */
+    private void bodyField(SourceNode declaration) {
+        String kind = advance().is("var") ? "MutableField" : "RecordField";
+        Token name = name();
+        SourceNode field = new SourceNode(kind).at(name).with("name", name.text).with("safe", "true");
+        Node type = accept(":") ? type() : null;
+        expect("=");
+        if (type == null) {
+            Token value = peek();
+            String found = switch (value.kind) {
+                case INT -> "IntType";
+                case DOUBLE -> "DoubleType";
+                case STRING, TEMPLATE -> "StringType";
+                default -> value.is("true") || value.is("false") ? "BoolType" : null;
+            };
+            if (found == null) throw error(name, "Write the type of '" + name.text + "'");
+            type = new SourceNode(found).at(name);
+        }
+        field.add("typeAnnotation", type);
+        defaultOf(field, declaration.property("name"), declaration.children("typeParameters"));
+        declaration.add("fields", field);
+        if (!accept(";") && !peek().is("}") && !peek().newlineBefore) endStatement();
     }
 
     private SourceNode record(SourceNode record) {
@@ -1677,6 +1778,8 @@ public final class SourceParser {
             SourceNode parameter = scope.get(token.text);
             if (parameter != null) return new SourceNode("TypeParameterType").at(token).to(parameter);
         }
+        SourceParser home = aliasing(token.text);
+        if (home != null) return expanded(token, home);
         SourceNode declaration = types.get(token.text);
         if (declaration == null) throw error(token, "Expected a type, but '" + token.text + "' is not one");
         String kind = switch (declaration.kind) {
@@ -2181,8 +2284,7 @@ public final class SourceParser {
             SourceNode declaration = scope.get(token.text);
             if (declaration != null) return new SourceNode("VariableReference").at(token).to(declaration);
         }
-        SourceNode type = types.get(token.text);
-        if (type != null) return typeValue(token, type);
+        if (types.containsKey(token.text) || aliasing(token.text) != null) return typeValue(token);
         SourceNode function = functions.get(token.text);
         if (function != null) {
             SourceNode call = new SourceNode("FunctionCall").at(token).to(function);
@@ -2207,9 +2309,10 @@ public final class SourceParser {
     }
 
     /** A construction, an enum value or a functional-interface lambda. */
-    private SourceNode typeValue(Token token, SourceNode declaration) {
+    private SourceNode typeValue(Token token) {
         position--;
         SourceNode type = namedType(advance());
+        if (type.target == null) throw error(token, "'" + token.text + "' stands for a type that has no constructor");
         if (type.kind.equals("EnumType")) {
             expect(".");
             Token entry = name();

@@ -1,75 +1,102 @@
-// 演算子の結びつきと改行
-print(2 + 3 * 4)            //> 14
-print((2 + 3) * 4)          //> 20
-print(20 - 5 - 3)           //> 12
-print(100 / 10 / 5)         //> 2
-print(17 % 5 * 2)           //> 4
-print(-2 * 3)               //> -6
-print(- -5)                 //> 5
-print(-(1 + 2))             //> -3
-print(7 - -2)               //> 9
-print(1 + 2 == 3)           //> true
-print(1 < 2 == true)        //> true
-print(1 < 2 && 3 > 4 || true)      //> true
-print(true || false && false)      //> true
-print((true || false) && false)    //> false
-print(!true || true)        //> true
-print(!(true || true))      //> false
-print(!false && !false)     //> true
-print(4 in 1 .. 2 + 3)      //> true
-print(5 in 1 ..< 2 + 3)     //> false
-print(5 in 1 .. 2 + 3)      //> true
-print(0 .. 1 + 1)           //> 0..<3
-print([7, 8, 9][0 .. 1])    //> [7, 8]
-for i in 3 .. 5 { print(i) }    //> 3
-//> 4
+// 自分の型の演算子、copy、型の別名、クラス本体の変数
+record V(x: Int, y: Int) {
+  fn plus(o: V) = V(x + o.x, y + o.y)
+  fn minus(o: V) = V(x - o.x, y - o.y)
+  fn times(k: Int) = V(x * k, y * k)
+  fn unaryMinus() = V(-x, -y)
+  fn compareTo(o: V) = x * x + y * y - o.x * o.x - o.y * o.y
+  fn get(i: Int): Int = if i == 0 then x else y
+}
+fn Int.times(v: V) = v * this
+fn V.rem(k: Int) = V(x % k, y % k)
+val a = V(1, 2)
+val b = V(3, 4)
+print(a + b * 2 - V(1, 1))
+print(3 * a)
+print(-a)
+print(b % 3)
+print(a < b)
+print(a >= b)
+print(b[0] + b[1])
+var sum = V(0, 0)
+for v in [a, b] { sum += v }
+print(sum)
+sum *= 2
+print(sum)
+print(a.copy(y = 9))
+print(a.copy())
+val maybe: V? = a
+print(maybe?.copy(x = 7))
+typealias Table<T> = Array<Array<T>>
+typealias Point = V
+typealias Test = (Int) -> Bool
+fn count(t: Table<Int>, f: Test): Int {
+  var n = 0
+  for row in t { for c in row { if f(c) { n++ } } }
+  return n
+}
+print(count([[1, 2], [3, 4]], (x) => x > 1))
+print(Point(5, 6))
+class Grid(val w: Int, val h: Int = 2) {
+  var cells: Array<Int> = []
+  var changes = 0
+  val name = "grid"
+  fn fill(v: Int): Grid {
+    cells = [v].flatMap((c) => (0 ..< w * h).map { c })
+    return this
+  }
+  fn get(at: V): Int = cells[at.y * w + at.x]
+  fn set(at: V, v: Int) {
+    cells[at.y * w + at.x] = v
+    changes++
+  }
+  fn contains(v: Int): Bool = cells.contains(v)
+  fn toArray(): Array<Int> = cells
+}
+val g = Grid(2).fill(1)
+g[V(1, 1)] = 5
+g[V(0, 1)] += 10
+print(g.cells)
+print(g[V(1, 1)])
+print(5 in g)
+print(6 in g)
+print($"${g.name} ${g.changes}")
+for c in g { print(c) }
+class Holder(val g: Grid, var total: V = V(0, 0)) {
+  fn run() {
+    g[V(0, 0)] = 7
+    total += V(1, 1)
+    this.total += V(1, 1)
+  }
+}
+val h = Holder(g)
+h.run()
+h.g[V(1, 0)] = 8
+h.total += V(5, 5)
+print(g.cells)
+print(h.total)
+//> V(6, 9)
+//> V(3, 6)
+//> V(-1, -2)
+//> V(0, 1)
+//> true
+//> false
+//> 7
+//> V(4, 6)
+//> V(8, 12)
+//> V(1, 9)
+//> V(1, 2)
+//> V(7, 2)
+//> 3
+//> V(5, 6)
+//> [1, 1, 11, 5]
 //> 5
-for i in 0 .. -1 { print(i) }
-fn upTo(n: Int): Array<Int> = collect as Array<Int> { for i in 1 .. n { yield i } }
-print(upTo(0))              //> []
-print([upTo(1), upTo(3)])   //> [[1], [1, 2, 3]]
-val none = null as Int?
-print(none ?: 1 + 2)        //> 3
-print((none ?: 1) + 2)      //> 3
-print(none ?: 3 > 2)        //> true
-print("a" + "b" == "ab")    //> true
-print("a" concat "b" + "c") //> abc
-print(3 is Int && "x" is String)   //> true
-print(1 + 1 is Int)         //> true
-print(true ? 1 : false ? 2 : 3)    //> 1
-print(false ? 1 : false ? 2 : 3)   //> 3
-print(true ? false ? 1 : 2 : 3)    //> 2
-print(1 > 2 ? "yes" : "no")        //> no
-print(if 1 > 2 then 10 else 20 + 1)     //> 21
-print((if 1 > 2 then 10 else 20) + 1)   //> 21
-print(-3.abs())             //> -3
-print((-3).abs())           //> 3
-print(1.5 + 2.0 * 2.0)      //> 5.5
-print(1_000 + 0_1)          //> 1001
-print([1, 2, 3] > 1 & [1, 2, 3] < 3)    //> [false, true, false]
-print([1, 2, 3] == 1 | [1, 2, 3] == 3)  //> [true, false, true]
-print([1, 2, 3] * 2 + 1)    //> [3, 5, 7]
-
-// 括弧の中では、改行しても式が続く
-print(1
-    + 2
-    * 3)                    //> 7
-val long = [
-    1,
-    2
-        + 3,
-    4,
-]
-print(long)                 //> [1, 5, 4]
-val sum = 1 +
-    2 +
-    3
-print(sum)                  //> 6
-val picked = (sum > 5
-    ? "big"
-    : "small")
-print(picked)               //> big
-// 改行の後の - と [ は、前の式の続きではない
-val before = 10
-val list = [before]
-if list[0] == 10 { print("ten") }       //> ten
+//> true
+//> false
+//> grid 2
+//> 1
+//> 1
+//> 11
+//> 5
+//> [7, 8, 11, 5]
+//> V(7, 7)

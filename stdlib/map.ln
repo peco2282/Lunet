@@ -20,6 +20,15 @@ class Map<K, V>(var keys: Array<K> = [], var held: Array<V> = []) {
         return if at < 0 then null else this.held[at]
     }
 
+    /** `map[key] = value` */
+    fn set(key: K, value: V) { this.put(key, value) }
+
+    /** `key in map` */
+    fn contains(key: K): Bool = this.keys.contains(key)
+
+    /** `for (key, value) in map` */
+    fn toArray(): Array<Pair<K, V>> = this.entries()
+
     fn put(key: K, value: V): Int {
         val at = this.keys.indexOf(key)
         if at < 0 {

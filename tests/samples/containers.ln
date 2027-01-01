@@ -1,0 +1,22 @@
+// 辞書と集合を、添字・in・for で使う
+import "../../stdlib/map.ln"
+import "../../stdlib/set.ln"
+val ages = emptyMap<String, Int>()
+ages["Ann"] = 30
+ages["Bob"] = 25
+ages["Ann"] = 31
+print(ages["Ann"] ?: 0)
+print("Bob" in ages)
+for (name, age) in ages { print($"$name $age") }
+val seen = setOf([3, 1, 3])
+print(3 in seen)
+for each in seen { print(each) }
+print((seen - setOf([1])).items)
+//> 31
+//> true
+//> Ann 31
+//> Bob 25
+//> true
+//> 3
+//> 1
+//> [3]

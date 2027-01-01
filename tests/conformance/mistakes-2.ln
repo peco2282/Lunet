@@ -332,3 +332,195 @@ print([1].map { }
 print([1, 2].map { })
 print(it)
 //! mistakes-2.ln:2:7: Unknown variable: it
+//---
+var a = [1, 2]
+a[0 ..< 2] = [1]
+//! Array lengths differ: 2 and 1
+//!   at mistakes-2.ln:2:2
+//---
+var a = [1, 2]
+a[a > 0] = [1, 2, 3]
+//! Array lengths differ: 2 and 3
+//!   at mistakes-2.ln:2:2
+//---
+var a = [1, 2]
+a[[true]] = 0
+//! Array lengths differ: 2 and 1
+//!   at mistakes-2.ln:2:2
+//---
+var a = [1, 2]
+a[[2]] = 0
+//! Array index out of bounds: 2
+//!   at mistakes-2.ln:2:2
+//---
+print([1, 2][[-1]])
+//! Array index out of bounds: -1
+//!   at mistakes-2.ln:1:13
+//---
+var a = [1, 2]
+a[[[true]]] = 0
+//! mistakes-2.ln:2:2: The mask has more dimensions than Array<Int>
+//---
+print([1, 2][[["a"]]])
+//! mistakes-2.ln:1:14: Index must be Int, not Array<Array<String>>
+//---
+var a = [1, 2]
+a[a > 0] = "x"
+//! mistakes-2.ln:2:12: Elements of updated must be Int, not String
+//---
+var a = [1, 2]
+a[0 .. 2] = 0
+//! Array index out of bounds: 2
+//!   at mistakes-2.ln:2:2
+//---
+val a = [1, 2]
+a[a > 0] = 1
+//! mistakes-2.ln:2:1: Cannot assign to the elements of 'a'; declare it with var
+//---
+var s = "ab"
+s[0 ..< 1] = "x"
+//! mistakes-2.ln:2:2: A String cannot be changed; make a new one
+//---
+typealias A = B
+typealias B = A
+val x: A = 1
+//! mistakes-2.ln:1:15: Code is nested too deeply
+//! mistakes-2.ln:2:15: Code is nested too deeply
+//! mistakes-2.ln:2:1: Code is nested too deeply
+//---
+typealias A<T> = Array<T>
+val x: A = [1]
+//! mistakes-2.ln:2:8: 'A' takes 1 type arguments, not 0
+//---
+typealias A = Int
+typealias A = String
+//! mistakes-2.ln:2:11: Duplicate type name: A
+//---
+record A(x: Int)
+typealias A = Int
+//! mistakes-2.ln:2:11: Duplicate type name: A
+//---
+typealias Int = String
+//! mistakes-2.ln:1:11: Duplicate type name: Int
+//---
+typealias N = Int
+print(N(1))
+//! mistakes-2.ln:2:7: 'N' stands for a type that has no constructor
+//---
+typealias A = Nope
+val a: A = 1
+//! mistakes-2.ln:1:15: Expected a type, but 'Nope' is not one
+//! mistakes-2.ln:1:15: Expected a type, but 'Nope' is not one
+//---
+typealias A = Int
+val a: A = "x"
+//! mistakes-2.ln:2:12: Value of 'a' must be Int, not String
+//---
+record P(x: Int)
+print(P(1).copy(2))
+//! mistakes-2.ln:2:17: copy takes the fields to change, such as x = 1
+//---
+record P(x: Int)
+print(P(1).copy(y = 2))
+//! mistakes-2.ln:2:17: No field 'y'
+//---
+record P(x: Int)
+print(P(1).copy(x = "a"))
+//! mistakes-2.ln:2:21: Field 'x' must be Int, not String
+//---
+record P(x: Int)
+print(P(1).copy)
+//! mistakes-2.ln:2:12: P has no member 'copy'
+//---
+class C { var n = [1] }
+//! mistakes-2.ln:1:15: Write the type of 'n'
+//---
+class C(val a: Int) { var n = 1 }
+print(C(1, 2).n)
+//! mistakes-2.ln:2:7: Wrong argument count for 'C': expected 1, got 2
+//---
+class C(val a: Int) { var n = 1 }
+print(C(1, n = 2).n)
+//! mistakes-2.ln:2:12: 'C' has no parameter n
+//---
+class C(val a: Int) { var n = 1 }
+print(C().n)
+//! mistakes-2.ln:2:7: Wrong argument count for 'C': expected 1, got 0
+//---
+class C { var n = 1 fn f() = 2 }
+//! mistakes-2.ln:1:21: Expected a new line or ';' before 'fn'
+//---
+class C { val n = 1 }
+val c = C()
+c.n = 2
+//! mistakes-2.ln:3:1: Cannot assign the immutable field 'n'
+//---
+class C { val n: Int = "a" }
+//! mistakes-2.ln:1:24: Default value of 'n' must be Int, not String
+//---
+record R(a: Int) { val b = 1 }
+//! mistakes-2.ln:1:20: Expected 'fn'
+//---
+record P(x: Int)
+print(P(1) + P(2))
+//! mistakes-2.ln:2:7: Left side of + must be Int, not P
+//---
+record P(x: Int) { fn plus(o: P) = x + o.x }
+print(P(1) + 2)
+//! mistakes-2.ln:2:14: Argument 1 of 'plus' must be P, not Int
+//---
+record P(x: Int) { fn plus(o: P) = x + o.x }
+var p = P(1)
+p += P(2)
+//! mistakes-2.ln:3:1: Value of 'p' must be P, not Int
+//---
+record P(x: Int) { fn compareTo(o: P) = "a" }
+print(P(1) < P(2))
+//! mistakes-2.ln:2:12: Result of compareTo must be Int, not String
+//---
+record P(x: Int)
+print(P(1) < P(2))
+print(-P(1))
+print(P(1)[0])
+print(1 in P(1))
+//! mistakes-2.ln:2:7: Left side of < must be Int, not P
+//! mistakes-2.ln:3:8: Operand of - must be Int, not P
+//! mistakes-2.ln:4:11: [] needs an array or a String, not P
+//! mistakes-2.ln:5:9: in needs an array or a range, not P
+//---
+class C { fn get(i: Int) = i }
+val c = C()
+c[0] = 1
+//! mistakes-2.ln:3:1: Cannot assign to the elements of 'c'; declare it with var
+//---
+class C { fn set(i: Int, v: Int) { } }
+val c = C()
+c[0] = "a"
+//! mistakes-2.ln:3:8: Argument 2 of 'set' must be Int, not String
+//---
+class C { fn set(i: Int, v: Int) { } }
+val c = C()
+c[0] += 1
+//! mistakes-2.ln:3:2: [] needs an array or a String, not C
+//---
+record P(x: Int)
+for a in P(1) { print(a) }
+//! mistakes-2.ln:2:10: for needs an array or a range, not P
+//---
+fn f(xs: Array<Int>) { xs[0] = 1 }
+//! mistakes-2.ln:1:24: Cannot assign to the elements of 'xs'; declare it with var
+//---
+fn String.times(n: Int) = this.repeat(n)
+print("a" * 2)
+//! mistakes-2.ln:2:7: Left side of * must be Int, not String
+//---
+class B(var v: Array<Int>)
+class C(val b: B, var t: P)
+record P(x: Int) { fn plus(o: P) = P(x + o.x) }
+val c = C(B([1]), P(1))
+c.b.v[0] = 2
+c.t += P(1)
+print(c.t)
+print(c.b.v)
+//> P(2)
+//> [2]
