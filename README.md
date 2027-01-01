@@ -16,11 +16,12 @@ JetBrains MPSの試作として始まり、現在はMPSなしで書いて実行�
    - 暗黙の型変換はしません。
 2. **汎用のプログラムを書く**
    - record、class、interface、enum、generic、ラムダ、パイプを使えます。
+   - `if`・`when`・`match`は値になり、`val (a, b) = …`で分解でき、既存の型にも`fn Int.twice() = this * 2`とメンバーを足せます。
    - 別ファイルの`import`と、文字列・辞書・入出力の標準ライブラリがあります。
 3. **配列をそのまま計算する**
    - NumPyのように、`x * 2.0 + y`や`x > 0`が配列の要素ごとに効きます。
    - 形の違う配列はNumPyと同じ規則で補います。
-   - 配列は変更できず、演算は新しい配列を返します。
+   - 配列は値です。`a[0] = 10`と書き換えても、ほかの変数が持つ配列は変わりません。
 4. **安心して実行できる**
    - 整数の桁あふれやゼロ除算は、黙って進めずエラーにします。
    - 実行ステップと再帰の深さに上限があります。
@@ -35,7 +36,7 @@ val sales = [Sale("apple", 120), Sale("banana", 80), Sale("apple", 130)]
 
 val totals = emptyMap<String, Int>()
 for sale in sales {
-    totals.put(sale.item, (totals.get(sale.item) ?: 0) + sale.price)
+    totals.update(sale.item, 0, (sum) => sum + sale.price)
 }
 print(totals.get("apple") ?: 0)                      // 250
 
@@ -52,7 +53,8 @@ print(prices.select(prices > prices.mean()))         // 平均より高い値
 | 分野 | 不足している点 |
 | --- | --- |
 | 数値計算 | 配列は最大1,000万要素。3次元以上の軸指定がない。ほかの候補は[一覧](docs/BACKLOG.md) |
-| 両方 | 実行は構文木を直接たどる方式なので、ループの多い計算は遅い |
+| 両方 | 既定の実行は構文木を直接たどる方式で、ループの多い計算は遅い（`--vm`かネイティブ出力なら速い） |
+| 汎用 | JSON、モジュールの名前空間、対話実行がない |
 
 数値計算の機能は`.ln`が先行しています。MPS版の配列演算は、左が`Array<Int>`の四則だけです。
 

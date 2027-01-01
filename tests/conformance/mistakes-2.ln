@@ -209,7 +209,7 @@ print(A().let((x) => x))
 //> <A instance>
 //---
 print(3 ?: 4)
-//! mistakes-2.ln:1:9: The value before ?: is never null
+//> 3
 //---
 val a: Int? = 1
 val b: String? = "a"
@@ -243,3 +243,14 @@ print(1)
 //---
 (1)
 //! mistakes-2.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
+//---
+var x: Int? = null
+x = 3
+print(x ?: 0)
+print(4 ?: 0)
+print("1".toInt() ?: 0)
+print((1 + 2) ?: 0)
+print([1][0] ?: 0)
+//! mistakes-2.ln:5:19: The value before ?: is never null
+//! mistakes-2.ln:6:15: The value before ?: is never null
+//! mistakes-2.ln:7:14: The value before ?: is never null

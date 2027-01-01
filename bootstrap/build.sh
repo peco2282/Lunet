@@ -10,9 +10,9 @@ done
 mkdir -p bin/stdlib
 echo "1/2 bootstrap/lunet.c"
 $compiler -std=gnu11 -O1 -ffp-contract=off -fno-math-errno -w bootstrap/lunet.c -o bin/first -lm -lpthread
+cp languages/Lunet.runtime/src/lunet/runtime/lunet.c bin/
+cp stdlib/*.ln bin/stdlib/
 echo "2/2 compiler/lunet.ln"
 bin/first --allow-files --allow-run --native bin/lunet compiler/lunet.ln
 rm bin/first
-cp languages/Lunet.runtime/src/lunet/runtime/lunet.c bin/
-cp stdlib/*.ln bin/stdlib/
 echo "bin/lunet"

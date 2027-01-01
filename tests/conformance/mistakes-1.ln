@@ -138,7 +138,6 @@ val b: String? = null
 print(b ?: null)
 val c = null ?: 1
 //! mistakes-1.ln:2:12: Right side of ?: must be Int, not String
-//! mistakes-1.ln:3:9: The value before ?: is never null
 //! mistakes-1.ln:5:12: Expected String, not null
 //! mistakes-1.ln:6:9: Write the type of this null: null as T?
 //---
@@ -1210,7 +1209,6 @@ val j = () => e
 //! mistakes-1.ln:6:9: Cannot infer the type of ?; the operand needs a Result<T, E> type
 //! mistakes-1.ln:7:12: Array<unknown> has no member 'y'
 //! mistakes-1.ln:8:9: Cannot infer expression type; provide explicit type arguments: Member
-//! mistakes-1.ln:9:11: The value before ?: is never null
 //! mistakes-1.ln:10:9: Elvis requires nullable input
 //---
 val a: Int?? = null

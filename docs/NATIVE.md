@@ -170,6 +170,10 @@ LinuxとmacOSでは`sh bootstrap/build.sh`です（実行は未確認）。
 
 Java版の時間には、JVMの起動と準備が含まれます。
 
+### プレリュードを変える
+
+`stdlib/prelude.ln`（importなしで使えるメンバー）は、Java版とLunet版の処理系に文字列として入っています。変えたら`python bootstrap/prelude.py`で`Prelude.java`と`compiler/prelude.ln`を作り直し、`bin/`も作り直します。
+
 ### ソース
 
 どの段階もJava版と同じ結果になることを、テストで比べています。`.ln`の文法、型の規則、命令、組み込みの操作を変えたら、両方を直します。

@@ -1,6 +1,26 @@
 # Lunet 継続開発の再開点
 
-更新日: 2026-11-08。コード実装、Java検証、MPS実機確認を分離する。
+更新日: 2027-01-01。コード実装、Java検証、MPS実機確認を分離する。
+
+## 短く書くための文法、プレリュード、速い辞書（2027-01-01、`native-c`ブランチ）
+
+- `.ln`に次の書き方を加えた。Java版とLunet版の両方で使え、書き方は[テキスト構文](TEXT_SYNTAX.md)に書いた。
+  - 配列の要素への代入`a[i] = v`、`m[i][j] += 1`（配列は値のまま。見えないところで直接書き換える）
+  - 値になる`if`・`when`と、数や文字列で分ける`match`
+  - 分割代入`val (a, b) = …`、`for (a, b) in …`
+  - フィールドとメソッドの引数の既定値、構築とメソッドの名前付き引数
+  - 拡張関数`fn Int.twice() = this * 2`
+  - 右側もnullになれる`a ?: b`。左がnullになれない呼び出しや計算なら誤りとして伝える
+  - `[1, 2].forEach(…)`のように、名前以外で始まる呼び出しの文
+- `import`なしで使えるメンバーと`Pair`を、Lunetで書いた`stdlib/prelude.ln`に置いた。使ったファイルにだけ読み込まれる。写しは`bootstrap/prelude.py`が作る。
+- `stdlib/map.ln`と`stdlib/set.ln`を書き直し、`update`、`getOrPut`、`entries`、`removeWhere`、`union`などを加えた。配列の`contains`と`indexOf`は専用の命令`contains`と`position`になった。
+- 速さ（`Map<Int, Int>`で100万回、1回ずつの計測なので目安）: VMは追加0.39秒→0.23秒、参照0.40秒→0.07秒。ネイティブは追加0.11〜0.16秒→0.08〜0.10秒、参照は約0.04秒で変わらない。
+- 直した誤り:
+  - VMで、総称クラスの中の`Array<Int>`などを`this.held[i] = v`と書き換えるたびに、配列全体を写していた。
+  - `bootstrap/build`が、`bin/`に残った古い`lunet.c`を使ってコンパイラを作ろうとしていた。
+- `compiler/`が新しい文法を使うので、`bootstrap/lunet.c`を書き出し直した。
+- 検証（Windows、clang 22）: `tests/run_tests.py`が76/76、Javaを使わない`tests/run.ln`もすべて成功（conformance 834個、サンプル21個）。壊したソースを増やした比較は、型検査2,325件、Cの出力1,439件、構文解析1,013件で一致した（最後にLunet版の型検査の書き方を1か所だけ整理する前に実行）。新しい`bootstrap/lunet.c`から作った`bin/lunet`が、同じ`bootstrap/lunet.c`を書き出すことも確かめた。
+- 未確認: LinuxとmacOSでの実行（`build.sh`の順番の直しも含む）、MPS（文法は`.ln`だけに加えた）。
 
 ## 刻み幅と番号のある`for`、べき乗、結果の型の省略（2027-01-01、`native-c`ブランチ）
 

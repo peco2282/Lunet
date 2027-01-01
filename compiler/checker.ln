@@ -1204,9 +1204,12 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         }
         if kind == Kind.ConditionalExpression || kind == Kind.IfExpression { return this.conditional(node, expected, scope) }
         if kind == Kind.ElvisExpression {
-            val left = this.expression(need(node, Role.Left)?, null, scope)?
+            val first = need(node, Role.Left)?
+            val left = this.expression(first, null, scope)?
             val base = if left == null then expected else strip(left)
-            if left != null && left.kind != Kind.NullableType && left.kind != Kind.TypeParameterType {
+            // 変数とフィールドは、ここでは null でないと分かっているだけかもしれません
+            if left != null && left.kind != Kind.NullableType && left.kind != Kind.TypeParameterType &&
+                first.kind != Kind.VariableReference && first.kind != Kind.RecordFieldAccess && !literal(first) {
                 return wrong(node, "The value before ?: is never null")
             }
             val second = need(node, Role.Right)?

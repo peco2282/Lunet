@@ -842,7 +842,10 @@ final class SourceBinder {
             case "ElvisExpression" -> {
                 Node left = expression(node.node("left"), null, env);
                 Node base = left == null ? expected : strip(left);
-                if (left != null && !Set.of("NullableType", "TypeParameterType").contains(left.kind())) {
+                // a variable or a field may only be known not to be null here
+                if (left != null && !Set.of("NullableType", "TypeParameterType").contains(left.kind())
+                        && !Set.of("VariableReference", "RecordFieldAccess", "IntLiteral", "DoubleLiteral", "StringLiteral", "BoolLiteral")
+                                .contains(node.node("left").kind)) {
                     throw error(node, "The value before ?: is never null");
                 }
                 Node right = expression(node.node("right"), base, env);

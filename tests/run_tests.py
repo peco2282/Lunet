@@ -72,7 +72,11 @@ def main():
             jobs += [pool.submit(check_example, source) for source in sorted((ROOT / "examples").glob("*.ln"))]
             for job in jobs:
                 job.result()
-    total = len(tests) + 3 * len(list((ROOT / "examples").glob("*.ln")))
+    fresh = run([sys.executable, "bootstrap/prelude.py", "--check"])
+    if fresh.returncode != 0:
+        failures.append("prelude")
+        print(fresh.stdout + fresh.stderr)
+    total = len(tests) + 3 * len(list((ROOT / "examples").glob("*.ln"))) + 1
     print(f"{total - len(failures)}/{total} passed" + (f"; failed: {', '.join(failures)}" if failures else ""))
     return 1 if failures else 0
 

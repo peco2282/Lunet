@@ -79,7 +79,34 @@ print(table.column(1))                  // [10.0, 20.0]
 print(table.sum(0))                     // [3.0, 30.0]
 ```
 
-## 6. ライブラリを使う
+## 6. 短く書く
+
+```
+val (low, high) = [3, 9, 5, 12].partition((n) => n < 6)     // 2つに分けて、それぞれに名前を付ける
+print(high)                                                 // [9, 12]
+
+val size = if high.length > 1 { "many" } else { "few" }     // ifは値になる
+print(size)                                                 // many
+
+print(match high[0] { 7, 8, 9 => "near ten", else => "other" })     // near ten
+
+fn Int.squared() = this * this                              // 既存の型にメンバーを足す
+print(5.squared())                                          // 25
+
+class Counter(var count: Int = 0) {
+    fn add(by: Int = 1) { this.count += by }
+}
+val counter = Counter()
+counter.add()
+counter.add(by = 10)
+print(counter.count)                                        // 11
+
+var xs = [1, 2, 3]
+xs[0] = 10                                                  // varなら要素を書き換えられる
+for (x, name) in xs.zip(["a", "b", "c"]) { print($"${name}=${x}") }     // a=10 b=2 c=3を1行ずつ
+```
+
+## 7. ライブラリを使う
 
 `import`は、書いているファイルからの相対パスです。次はプロジェクトの`examples`に置く場合です。
 

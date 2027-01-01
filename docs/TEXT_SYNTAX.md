@@ -358,7 +358,7 @@ val price = match item {
 - `x?`は`Result`の失敗をそのまま返します。`if c then f()? else 2`、`c ? f()? : 2`、`if f()? { … }`とも書けます。`f()?.name`と`f()?[0]`は、`f()`が失敗ならそれを返し、成功なら中身のメンバーや要素を読みます。条件式の`c ? [1] : [2]`は、`?`の前を空けます。
 - `collect as Array<Int> { yield 1 }`、`async 式`、`await t as Int`、`taskScope as Int { … yield v }`。
 
-- `a ?: b`は、`a`がnullなら`b`です。`b`もnullになれる値なら、全体も同じです（`x ?: y ?: 0`）。`a`がnullになれない値なら誤りです。
+- `a ?: b`は、`a`がnullなら`b`です。`b`もnullになれる値なら、全体も同じです（`x ?: y ?: 0`）。`a`がnullになれない呼び出しや計算なら誤りです（`"12".toInt() ?: 0`。`toIntOrNull()`の書き間違いなどが見つかります）。
 
 ### importなしで使えるメンバーと型
 
@@ -379,7 +379,7 @@ for (key, words) in all.groupBy((w) => w.length()) { print(key) }
 ### 組み込みのメンバー
 
 - 文字列: `trim() lowercase() uppercase() length() isBlank() startsWith(s) endsWith(s) contains(s) removePrefix(s) removeSuffix(s) repeat(n) split(s) chars()`。`indexOf(部分) reversed() toInt() toDouble()`は`.ln`だけで、読めない数はエラーです。`s[i]`は1文字、`s[a ..< b]`は部分文字列です（数え方は`length()`と同じ）
-- 配列: `length sum() min() max() reversed() distinct() sorted() map(f) filter(f) any(f) all(f) find(f) fold(初期値, f) join(区切り)`、`append(値) concat(配列) updated(位置, 値) slice(開始, 終了) indexOf(値)`（`append`以降は`.ln`だけです。配列を作るものは新しい配列を返し、最大10万要素。`slice`は終了位置を含まず、`indexOf`はなければ-1）。`sum() min() max()`は`Array<Int>`と`Array<Double>`で使えます。`toDouble() mean() dot(other)`は「配列の演算」を参照してください
+- 配列: `length sum() min() max() reversed() distinct() sorted() map(f) filter(f) any(f) all(f) find(f) fold(初期値, f) join(区切り)`、`append(値) concat(配列) updated(位置, 値) slice(開始, 終了) indexOf(値)`（`append`以降は`.ln`だけです。配列を作るものは新しい配列を返し、最大1,000万要素。`slice`は終了位置を含まず、`indexOf`はなければ-1）。`sum() min() max()`は`Array<Int>`と`Array<Double>`で使えます。`toDouble() mean() dot(other)`は「配列の演算」を参照してください
 - `Int`: `abs() sign() toDouble()`
 - `Double`: `abs() sqrt() exp() log() sin() cos() toInt() floor() ceil() round()`
 - どの型にも`toString()`があります。
