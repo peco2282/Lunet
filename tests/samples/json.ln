@@ -1,0 +1,59 @@
+// JSON を読み、たどり、作り、書く
+import "../../stdlib/json.ln"
+import "../../stdlib/text.ln"
+
+val text = "{\"name\": \"Lunet\", \"version\": 3, \"ratio\": 0.75, \"tags\": [\"typed\", \"fast\"], \"nested\": {\"ok\": true, \"none\": null}, \"big\": 12345678901234567890}"
+val json = parseJson(text).unwrapOr(Json.Null)
+print(json.field("name").text())                      //> Lunet
+print(json.field("version").int() + 1)                //> 4
+print(json.field("ratio").double() * 2.0)             //> 1.5
+print(json.field("tags").strings())                   //> [typed, fast]
+print(json.at("nested.ok").bool())                    //> true
+print(json.at("nested.none").isNull())                //> true
+print(json.at("tags.1").text())                       //> fast
+print(json.at("missing.deep").isNull())               //> true
+print(json.field("big").intOrNull())                  //> null
+print(jsonText(json.field("big")))                    //> 12345678901234567890
+print(json.keys())                                    //> [name, version, ratio, tags, nested, big]
+print(json.size())                                    //> 6
+print(json.has("ratio"))                              //> true
+for (key, value) in json.field("nested").entries() { print(key + "=" + jsonText(value)) }
+//> ok=true
+//> none=null
+
+// 作って書く
+val made = jsonOf([Pair("id", jsonInt(7)), Pair("name", jsonString("a\"b\n")), Pair("xs", jsonInts([1, 2])), Pair("ok", jsonBool(false))])
+print(jsonText(made))                                 //> {"id":7,"name":"a\"b\n","xs":[1,2],"ok":false}
+print(jsonText(made.set("id", jsonInt(8)).set("new", Json.Null).without("xs")))
+//> {"id":8,"name":"a\"b\n","ok":false,"new":null}
+// 複数行の出力は1行ずつ
+for line in prettyJson(parseJson("{\"a\": [1, {\"b\": []}], \"c\": {}}").unwrapOr(Json.Null)).split("\n") { print(line) }
+//> {
+//>   "a": [
+//>     1,
+//>     {
+//>       "b": []
+//>     }
+//>   ],
+//>   "c": {}
+//> }
+print(jsonText(parseJson("\"\\u00e9\\ud83d\\ude00\\/\\t\"").unwrapOr(Json.Null)))   //> "é😀/\t"
+print(jsonText(parseJson("[1.0, -0.5e3, 1E2]").unwrapOr(Json.Null)))                  //> [1.0,-0.5e3,1E2]
+print(parseJson("[1.0, 2.5]").unwrapOr(Json.Null).ints())                             //> [1, 0]
+print(jsonText(Json.Text(fromCodes([1], 0, 1))))                                        //> "\u0001"
+
+// 誤り
+for bad in ["", "[1,]", "{\"a\" 1}", "[01]", "1.", "\"abc", "tru", "[1] x", "{a: 1}", "\"\\x\"", "\"a\nb\""] {
+    print(match parseJson(bad) { Success(v) => "ok", Failure(e) => e })
+}
+//> Expected a value at line 1, column 1
+//> Unexpected ']' at line 1, column 4
+//> Expected ':' at line 1, column 6
+//> Expected ']' at line 1, column 3
+//> Expected a digit after '.' at line 1, column 3
+//> Unterminated string at line 1, column 5
+//> Expected true at line 1, column 1
+//> Expected the end of the text at line 1, column 5
+//> Expected a name in quotes at line 1, column 2
+//> Unknown escape '\x' at line 1, column 4
+//> Control character in a string; write it as \n or \u001F at line 1, column 3

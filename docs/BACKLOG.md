@@ -60,7 +60,7 @@
 - [x] `join`を`Int`などの配列にも使う
 - [x] 文字列の`indexOf`、`reversed`、`toInt`などをメンバーにする
 - [x] 実行時間の計測（現在の日付と時刻は未対応）
-- [ ] JSONの読み書き
+- [x] JSONの読み書き（`stdlib/json.ln`）
 - [x] `import "x.ln" as x`、`private`
 - [?] 例外か`Result`以外の失敗の扱い
 

@@ -1,0 +1,19 @@
+Lunet
+peco
+[typed, arrays]
+5
+true
+{"title":"Lunet","stars":5,"tags":["typed","arrays","fast"],"author":{"name":"peco"}}
+{
+  "title": "Lunet",
+  "stars": 5,
+  "tags": [
+    "typed",
+    "arrays",
+    "fast"
+  ],
+  "author": {
+    "name": "peco"
+  }
+}
+Expected a name in quotes at line 1, column 9

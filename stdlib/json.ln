@@ -1,0 +1,358 @@
+// JSON の読み書き。`parseJson(文字列)` で読み、`jsonText(値)` か `prettyJson(値)` で書きます
+import "text.ln"
+
+/** JSON の値。数は書いてあるままの文字で持つので、大きな整数も崩れません */
+enum Json {
+    Null,
+    Flag(value: Bool),
+    Number(text: String),
+    Text(text: String),
+    Items(items: Array<Json>),
+    Fields(keys: Array<String>, values: Array<Json>)
+}
+
+private val hexDigits = codes("0123456789abcdef")
+
+/** 読めないところがあれば reason に理由が入ります */
+private class JsonReader(val all: Array<Int>) {
+    var at = 0
+    var reason: String? = null
+    var where = 0
+
+    fn good(): Bool = reason == null
+
+    fn peek(): Int = at < all.length ? all[at] : 0
+
+    fn skip() { while at < all.length && (all[at] == ' ' || all[at] == '\n' || all[at] == '\r' || all[at] == '\t') { at++ } }
+
+    /** 最初の誤りだけを残します */
+    fn fail(message: String) {
+        if reason != null { return }
+        reason = message
+        where = at
+    }
+
+    /** その字なら進みます */
+    fn accept(c: Int): Bool {
+        skip()
+        if peek() != c { return false }
+        at++
+        return true
+    }
+
+    fn expect(c: Int) { if !accept(c) { fail("Expected '" + fromCodes([c], 0, 1) + "'") } }
+
+    fn word(text: String, value: Json): Json {
+        val end = at + text.length()
+        if end > all.length || fromCodes(all, at, end) != text {
+            fail("Expected " + text)
+            return value
+        }
+        at = end
+        return value
+    }
+
+    fn value(depth: Int): Json {
+        skip()
+        val c = peek()
+        if !good() { return Json.Null }
+        if depth > 200 {
+            fail("Nested too deep")
+            return Json.Null
+        }
+        if c == '"' { return Json.Text(string()) }
+        if c == 't' { return word("true", Json.Flag(true)) }
+        if c == 'f' { return word("false", Json.Flag(false)) }
+        if c == 'n' { return word("null", Json.Null) }
+        if c == '[' {
+            at++
+            var items: Array<Json> = []
+            if accept(']') { return Json.Items(items) }
+            do { items = items.append(value(depth + 1)) } while good() && accept(',')
+            expect(']')
+            return Json.Items(items)
+        }
+        if c == '{' {
+            at++
+            var keys: Array<String> = []
+            var values: Array<Json> = []
+            if accept('}') { return Json.Fields(keys, values) }
+            do {
+                skip()
+                if peek() != '"' { fail("Expected a name in quotes") }
+                keys = keys.append(good() ? string() : "")
+                expect(':')
+                values = values.append(value(depth + 1))
+            } while good() && accept(',')
+            expect('}')
+            return Json.Fields(keys, values)
+        }
+        if c == '-' || c >= '0' && c <= '9' { return number() }
+        fail(at >= all.length ? "Expected a value" : "Unexpected '" + fromCodes(all, at, at + 1) + "'")
+        return Json.Null
+    }
+
+    fn digits(): Int {
+        val start = at
+        while at < all.length && all[at] >= '0' && all[at] <= '9' { at++ }
+        return at - start
+    }
+
+    /** -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)? */
+    fn number(): Json {
+        val start = at
+        if peek() == '-' { at++ }
+        if peek() == '0' { at++ } else if digits() == 0 { fail("Expected a digit") }
+        if peek() == '.' {
+            at++
+            if digits() == 0 { fail("Expected a digit after '.'") }
+        }
+        if peek() == 'e' || peek() == 'E' {
+            at++
+            if peek() == '+' || peek() == '-' { at++ }
+            if digits() == 0 { fail("Expected a digit in the exponent") }
+        }
+        val text = fromCodes(all, start, at)
+        if good() && text.toDoubleOrNull() == null { fail("Number out of range: " + text) }
+        return Json.Number(text)
+    }
+
+    fn hex(from: Int): Int {
+        var result = 0
+        for i in from ..< from + 4 {
+            val c = i < all.length ? all[i] : 0
+            val digit = hexDigits.indexOf(c >= 'A' && c <= 'F' ? c + 32 : c)
+            if digit < 0 {
+                fail("Expected 4 hex digits after \\u")
+                return 0
+            }
+            result = result * 16 + digit
+        }
+        return result
+    }
+
+    fn string(): String {
+        at++
+        var parts: Array<String> = []
+        var start = at
+        while at < all.length && all[at] != '"' {
+            if all[at] < 32 {
+                fail("Control character in a string; write it as \\n or \\u001F")
+                return ""
+            }
+            if all[at] != '\\' {
+                at++
+                continue
+            }
+            parts = parts.append(fromCodes(all, start, at))
+            val c = at + 1 < all.length ? all[at + 1] : 0
+            at += 2
+            if c == 'u' {
+                var code = hex(at)
+                at += 4
+                // 大きい番号の文字は、2つに分けて書いてあります
+                if code >= 0xD800 && code < 0xDC00 && at + 1 < all.length && all[at] == '\\' && all[at + 1] == 'u' {
+                    val low = hex(at + 2)
+                    if low >= 0xDC00 && low < 0xE000 {
+                        code = 0x10000 + (code - 0xD800) * 0x400 + low - 0xDC00
+                        at += 6
+                    }
+                }
+                if code >= 0xD800 && code < 0xE000 { code = 0xFFFD }
+                parts = parts.append(fromCodes([code], 0, 1))
+            } else if c == 'n' || c == 't' || c == 'r' || c == 'b' || c == 'f' || c == '"' || c == '\\' || c == '/' {
+                val plain = if c == 'n' then '\n' else if c == 't' then '\t' else if c == 'r' then '\r' else if c == 'b' then 8
+                    else if c == 'f' then 12 else c
+                parts = parts.append(fromCodes([plain], 0, 1))
+            } else {
+                fail("Unknown escape '\\" + (c == 0 ? "" : fromCodes([c], 0, 1)) + "'")
+                return ""
+            }
+            start = at
+        }
+        if at >= all.length {
+            fail("Unterminated string")
+            return ""
+        }
+        parts = parts.append(fromCodes(all, start, at))
+        at++
+        return parts.join("")
+    }
+
+    /** 今の位置を行と列で */
+    fn place(): String {
+        var line = 1
+        var column = 1
+        for i in 0 ..< where.min(all.length) {
+            if all[i] == '\n' {
+                line++
+                column = 1
+            } else { column++ }
+        }
+        return $"line ${line}, column ${column}"
+    }
+}
+
+/** 文字列を読みます。正しい JSON でなければ、理由と位置が Failure に入ります */
+fn parseJson(text: String): Result<Json, String> {
+    val reader = JsonReader(codes(text))
+    val result = reader.value(0)
+    reader.skip()
+    if reader.good() && reader.at < reader.all.length { reader.fail("Expected the end of the text") }
+    val reason = reader.reason
+    return if reason == null then Success(result) else Failure(reason + " at " + reader.place())
+}
+
+/** 引用符の中に書けるようにした文字列 */
+private fn quotedText(text: String): String {
+    val plain = text.split("\\").join("\\\\").split("\"").join("\\\"").split("\n").join("\\n").split("\r").join("\\r").split("\t").join("\\t")
+    val all = codes(plain)
+    if all.all((c) => c >= 32) { return "\"" + plain + "\"" }
+    return "\"" + all.map { it >= 32 ? fromCodes([it], 0, 1) : "\\u00" + fromCodes([hexDigits[it / 16], hexDigits[it % 16]], 0, 2) }.join("") + "\""
+}
+
+/** 空白なしの1行 */
+fn jsonText(json: Json): String = match json {
+    Null => "null"
+    Flag(value) => value ? "true" : "false"
+    Number(text) => text
+    Text(text) => quotedText(text)
+    Items(items) => "[" + items.map { jsonText(it) }.join(",") + "]"
+    Fields(keys, values) => "{" + keys.mapIndexed((i, key) => quotedText(key) + ":" + jsonText(values[i])).join(",") + "}"
+}
+
+/** 字下げと改行を入れた読みやすい形。空の配列と組は1行です */
+fn prettyJson(json: Json, indent: Int = 2): String = prettyLevel(json, indent, 0)
+
+private fn prettyLevel(json: Json, indent: Int, level: Int): String {
+    val inner = "\n" + " ".repeat(indent * (level + 1))
+    val outer = "\n" + " ".repeat(indent * level)
+    return match json {
+        Items(items) => items.length == 0 ? "[]" :
+            "[" + inner + items.map { prettyLevel(it, indent, level + 1) }.join("," + inner) + outer + "]"
+        Fields(keys, values) => keys.length == 0 ? "{}" :
+            "{" + inner + keys.mapIndexed((i, key) => quotedText(key) + ": " + prettyLevel(values[i], indent, level + 1)).join("," + inner) + outer + "}"
+        else => jsonText(json)
+    }
+}
+
+// ---- 作る ----
+
+/** 組の配列から。`jsonOf([Pair("name", jsonString("a")), Pair("n", jsonInt(1))])` */
+fn jsonOf(fields: Array<Pair<String, Json>>): Json = Json.Fields(fields.map { it.first }, fields.map { it.second })
+
+fn jsonInt(value: Int): Json = Json.Number(value.toString())
+
+fn jsonDouble(value: Double): Json = Json.Number(value.toString())
+
+fn jsonString(text: String): Json = Json.Text(text)
+
+fn jsonBool(value: Bool): Json = Json.Flag(value)
+
+fn jsonInts(values: Array<Int>): Json = Json.Items(values.map { jsonInt(it) })
+
+fn jsonDoubles(values: Array<Double>): Json = Json.Items(values.map { jsonDouble(it) })
+
+fn jsonStrings(values: Array<String>): Json = Json.Items(values.map { jsonString(it) })
+
+/** 組にフィールドを足すか、同じ名前の値を替えた新しい値。組でなければ、その1つだけの組 */
+fn Json.set(name: String, value: Json): Json = match this {
+    Fields(keys, values) => {
+        val at = keys.indexOf(name)
+        yield at < 0 ? Json.Fields(keys.append(name), values.append(value)) : Json.Fields(keys, values.updated(at, value))
+    }
+    else => Json.Fields([name], [value])
+}
+
+/** そのフィールドを除いた新しい組 */
+fn Json.without(name: String): Json = match this {
+    Fields(keys, values) => {
+        val kept = (0 ..< keys.length).filter((i) => keys[i] != name)
+        yield Json.Fields(kept.map((i) => keys[i]), kept.map((i) => values[i]))
+    }
+    else => this
+}
+
+// ---- 読む ----
+
+/** 組のフィールド。なければ、組でなければ Null */
+fn Json.field(name: String): Json = match this {
+    Fields(keys, values) => {
+        val at = keys.indexOf(name)
+        yield at < 0 ? Json.Null : values[at]
+    }
+    else => Json.Null
+}
+
+/** 配列の要素。範囲の外なら、配列でなければ Null */
+fn Json.get(index: Int): Json = match this {
+    Items(items) => index >= 0 && index < items.length ? items[index] : Json.Null
+    else => Json.Null
+}
+
+/** `json.at("user.address.city")` のように、点で区切ってたどります。数は配列の位置です（`"items.0.name"`）。なければ Null */
+fn Json.at(path: String): Json {
+    var result = this
+    for name in path.split(".") {
+        val index = name.toIntOrNull()
+        result = if index != null then result.get(index) else result.field(name)
+    }
+    return result
+}
+
+fn Json.has(name: String): Bool = match this { Fields(keys, values) => keys.contains(name), else => false }
+
+fn Json.isNull(): Bool = match this { Null => true, else => false }
+
+/** 配列の要素の数か、組のフィールドの数。ほかは 0 */
+fn Json.size(): Int = match this { Items(items) => items.length, Fields(keys, values) => keys.length, else => 0 }
+
+/** 組のフィールド名を順に。組でなければ空 */
+fn Json.keys(): Array<String> = match this { Fields(keys, values) => keys, else => [] }
+
+/** 配列の要素。配列でなければ空 */
+fn Json.items(): Array<Json> = match this { Items(items) => items, else => [] }
+
+/** 組のフィールドを順に。`for (name, value) in json.entries()` */
+fn Json.entries(): Array<Pair<String, Json>> = match this { Fields(keys, values) => keys.zip(values), else => [] }
+
+/** 文字列なら中身。ほかは null */
+fn Json.textOrNull(): String? = match this { Text(text) => text, else => null }
+
+/** 文字列なら中身。ほかは "" */
+fn Json.text(): String = this.textOrNull() ?: ""
+
+/** 整数の数なら値。1.0 のような小数点つきの整数も読みます。ほかは null */
+fn Json.intOrNull(): Int? = match this {
+    Number(text) => {
+        val whole = text.toIntOrNull()
+        if whole != null { yield whole }
+        val real = text.toDoubleOrNull()
+        if real == null || real < -2147483648.0 || real > 2147483647.0 { yield null }
+        yield real == real.toInt().toDouble() ? real.toInt() : null
+    }
+    else => null
+}
+
+/** 整数の数なら値。ほかは 0 */
+fn Json.int(): Int = this.intOrNull() ?: 0
+
+/** 数なら値。ほかは null */
+fn Json.doubleOrNull(): Double? = match this { Number(text) => text.toDoubleOrNull(), else => null }
+
+/** 数なら値。ほかは 0.0 */
+fn Json.double(): Double = this.doubleOrNull() ?: 0.0
+
+/** true か false なら値。ほかは null */
+fn Json.boolOrNull(): Bool? = match this { Flag(value) => value, else => null }
+
+/** true か false なら値。ほかは false */
+fn Json.bool(): Bool = this.boolOrNull() ?: false
+
+/** 数の配列なら、その整数。ほかの要素は 0 */
+fn Json.ints(): Array<Int> = this.items().map { it.int() }
+
+fn Json.doubles(): Array<Double> = this.items().map { it.double() }
+
+/** 文字列の配列なら、その中身。ほかの要素は "" */
+fn Json.strings(): Array<String> = this.items().map { it.text() }

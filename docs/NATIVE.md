@@ -223,7 +223,7 @@ Java版の時間には、JVMの起動と準備が含まれます。
 | 型検査 | `checker.ln`（メンバーは`members.ln`、型の規則は`types.ln`、推論は`inference.ln`、絞り込みは`narrowing.ln`） | `CheckerRuntimeTest` | `check.ln` |
 | 命令列 | `instructions.ln`（命令の表は`program.ln`、標準関数の型は`natives.ln`） | `CompilerRuntimeTest`（Cと一緒に比べる） | |
 | Cの出力 | `c.ln` | `CompilerRuntimeTest` | `emit.ln` |
-| コマンド | `cli/lunet.ln`（Cコンパイラを呼ぶところは`build.ln`。`tools/`に、`--test`の`testing.ln`、対話実行の`repl.ln`、整形の`format.ln`、言語サーバーの`server.ln`、`analysis.ln`、`builtin.ln`、`json.ln`） | `SelfCompileTest` | |
+| コマンド | `cli/lunet.ln`（Cコンパイラを呼ぶところは`build.ln`。`tools/`に、`--test`の`testing.ln`、対話実行の`repl.ln`、整形の`format.ln`、言語サーバーの`server.ln`、`analysis.ln`、`builtin.ln`） | `SelfCompileTest` | |
 
 - 比べる対象は、ほかのテストのプログラム、リポジトリの`.ln`、`tests/samples/`、ランダムに壊したり語を置き換えたりしたソースです。Java版のエラーの文、ノードの種類、命令、補助関数が、（`.ln`からは出ないものを除き）すべて比較に出ることも確かめます。
 - `SelfCompileTest`は、Java版が作った`lunet.ln`のCと、それをコンパイルした実行ファイルが作った`lunet.ln`のCが、1バイトも違わないことを確かめます。つまり、何世代作り直しても同じものになります。

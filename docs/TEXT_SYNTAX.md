@@ -556,6 +556,28 @@ print(fromCodes(c, 1, 2))          // 漢（c[1 ..< 2] の文字列）
 - `stdlib/set.ln`: `emptySet<T>()`か`setOf(配列)`で作り、`add` `addAll(配列)` `has` `remove` `size` `isEmpty` `clear`と、`union` `intersect` `minus`（新しい集合を返す）が使えます。要素は追加順の`items()`。速さは辞書と同じです。実行例は`examples/set.ln`です。
 - `stdlib/std.ln`の`millis()`は経過時間（ミリ秒）で、2回の差を使います。
 
+## JSON
+
+`stdlib/json.ln`で読み書きします。値は`Json`型で、数は書いてあるままの文字で持つので、大きな整数も崩れません。
+
+```
+import "../stdlib/json.ln"
+
+val json = parseJson("{\"name\": \"Lunet\", \"tags\": [\"typed\"], \"n\": 3}").unwrapOr(Json.Null)
+print(json.field("name").text())          // Lunet
+print(json.at("tags.0").text())           // typed（点で区切ってたどる。数は配列の位置）
+print(json.field("n").int() + 1)          // 4
+val made = jsonOf([Pair("ok", jsonBool(true)), Pair("xs", jsonInts([1, 2]))])
+print(jsonText(made))                     // {"ok":true,"xs":[1,2]}
+print(prettyJson(made))                   // 字下げと改行つき
+```
+
+- 読む: `parseJson(文字列)`は`Result<Json, String>`で、読めなければ理由と位置（`Expected ':' at line 1, column 6`）が失敗に入ります。
+- たどる: `field(名前)`、`get(位置)`、`at("a.b.0")`。なければ`Json.Null`が返り、`isNull()`で分かります。`has(名前)`、`keys()`、`items()`、`entries()`、`size()`。
+- 取り出す: `text()` `int()` `double()` `bool()`は型が違えば`""`、`0`、`0.0`、`false`。`textOrNull()`などは`null`。配列は`strings()` `ints()` `doubles()`。
+- 作る: `jsonOf(組の配列)`、`jsonString` `jsonInt` `jsonDouble` `jsonBool`、`jsonStrings` `jsonInts` `jsonDoubles`、`Json.Null`、`Json.Items(配列)`。`set(名前, 値)`と`without(名前)`は新しい値を返します。
+- 書く: `jsonText(値)`は1行、`prettyJson(値, 字下げ = 2)`は読みやすい形。実行例は`examples/json.ln`です。
+
 ## 辞書
 
 `stdlib/map.ln`の`Map<K, V>`を`import`して使います。

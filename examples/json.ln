@@ -1,0 +1,21 @@
+// JSON を読んで、たどって、作り直して書く例
+import "../stdlib/json.ln"
+
+val text = "{\"title\": \"Lunet\", \"stars\": 4, \"tags\": [\"typed\", \"arrays\"], \"author\": {\"name\": \"peco\"}}"
+val json = parseJson(text).unwrapOr(Json.Null)
+print(json.field("title").text())                 // Lunet
+print(json.at("author.name").text())              // peco
+print(json.field("tags").strings())               // [typed, arrays]
+print(json.field("stars").int() + 1)              // 5
+print(json.at("missing.field").isNull())          // true
+
+// 値を替えて書き出す
+val changed = json.set("stars", jsonInt(5)).set("tags", jsonStrings(["typed", "arrays", "fast"]))
+print(jsonText(changed))
+print(prettyJson(changed))
+
+// 読めない文字列は Failure になる
+match parseJson("{\"a\": 1,}") {
+    Success(value) => print(jsonText(value))
+    Failure(reason) => print(reason)           // Expected a name in quotes at line 1, column 9
+}

@@ -2,6 +2,11 @@
 
 更新日: 2027-01-02。コード実装、Java検証、MPS実機確認を分離する。
 
+## JSON（2027-01-02、`native-c`ブランチ）
+
+- `stdlib/json.ln`を加えた（[使い方](TEXT_SYNTAX.md#json)）。言語サーバーが使っていた`tools/json.ln`を移して広げたもので、`parseJson`は`Result<Json, String>`になり、読めない理由と行・列を返す。数の文法（先頭の0、`1.`、`+`）と文字列の中の制御文字を調べ、`\/`を読む。`prettyJson`、`get`、`at("items.0.name")`、`has`、`size`、`keys`、`entries`、`set`、`without`、`textOrNull`などの`OrNull`、`ints`・`doubles`・`strings`、`jsonInt`・`jsonDouble`・`jsonString`・`jsonBool`・`jsonInts`・`jsonDoubles`・`jsonStrings`を加えた。
+- 検証: `tests/samples/json.ln`（読む、たどる、作る、書く、11通りの誤り）がLunet版とJava版で同じ出力。`examples/json.ln`の結果を`tests/expected/json.txt`に置いた。`tests/run.ln`はすべて成功、`tests/run_tests.py`は78個すべて成功（`ParserRuntimeTest`は、手本の複数行の出力を1行ずつに直して流し直した）。
+
 ## genericな宣言の中の型推論（2027-01-02、`native-c`ブランチ）
 
 - genericな宣言の中で、型引数`K`をそのまま渡す`emptyMap<K, V>()`や`setOf([this.k])`の結果の型が「分からない」とされ、`val m: Map<K, V> = …`と書く必要があった。型引数は閉じていなくてもよいことにし、結果の型が分かるようになった。`stdlib/set.ln`の回避の注釈を外した。

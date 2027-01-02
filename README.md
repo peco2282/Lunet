@@ -55,7 +55,6 @@ print(prices.select(prices > prices.mean()))         // 平均より高い値
 | --- | --- |
 | 数値計算 | 配列は最大1,000万要素。ほかの候補は[一覧](docs/BACKLOG.md) |
 | 両方 | LinuxとmacOSでは未確認 |
-| 汎用 | JSONがない |
 
 ## 方針（2026-12-30決定）
 

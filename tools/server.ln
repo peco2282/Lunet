@@ -1,6 +1,6 @@
 // 言語サーバー。エディタと標準入出力で話し（Language Server Protocol）、誤り、補完、説明、定義の場所などを答えます。
 // 調べるのは analysis.ln です。通信では、行と列を0から数えます
-import "json.ln"
+import "../stdlib/json.ln"
 import "../compiler/lexer.ln"
 import "../compiler/node.ln"
 import "../compiler/parser.ln"
@@ -81,7 +81,7 @@ fn pathOf(uri: String): String {
 }
 
 private fn position(line: Int, column: Int): Json =
-    jsonOf([Pair("line", jsonNumber((line - 1).max(0))), Pair("character", jsonNumber((column - 1).max(0)))])
+    jsonOf([Pair("line", jsonInt((line - 1).max(0))), Pair("character", jsonInt((column - 1).max(0)))])
 
 private fn range(line: Int, column: Int, endLine: Int, endColumn: Int): Json =
     jsonOf([Pair("start", position(line, column)), Pair("end", position(endLine, endColumn))])
@@ -263,7 +263,7 @@ class Server(val version: String, val library: Parser) {
     }
 
     fn problem(line: Int, column: Int, endLine: Int, endColumn: Int, message: String): Json =
-        jsonOf([Pair("range", range(line, column, endLine, endColumn)), Pair("severity", jsonNumber(1)),
+        jsonOf([Pair("range", range(line, column, endLine, endColumn)), Pair("severity", jsonInt(1)),
             Pair("source", word("lunet")), Pair("message", word(message))])
 
     // ---- 受け取る ----
@@ -298,7 +298,7 @@ class Server(val version: String, val library: Parser) {
 
     fn abilities(): Json = jsonOf([
         Pair("capabilities", jsonOf([
-            Pair("textDocumentSync", jsonOf([Pair("openClose", Json.Flag(true)), Pair("change", jsonNumber(1))])),
+            Pair("textDocumentSync", jsonOf([Pair("openClose", Json.Flag(true)), Pair("change", jsonInt(1))])),
             Pair("completionProvider", jsonOf([Pair("triggerCharacters", Json.Items([word("."), word("\""), word("/")]))])),
             Pair("signatureHelpProvider", jsonOf([Pair("triggerCharacters", Json.Items([word("("), word(",")]))])),
             Pair("hoverProvider", Json.Flag(true)),
@@ -585,7 +585,7 @@ class Server(val version: String, val library: Parser) {
         if kind == 0 || at < 0 || name == "" || name.startsWith("?") { return [] }
         val inner = [Role.Entries, Role.Fields, Role.Methods].flatMap((role) => node.children(role))
         val last = program.tokens(0)[declarationEnd(program.tokens(0), at)]
-        return [jsonOf([Pair("name", word(name)), Pair("detail", word(signature(node))), Pair("kind", jsonNumber(kind)),
+        return [jsonOf([Pair("name", word(name)), Pair("detail", word(signature(node))), Pair("kind", jsonInt(kind)),
             Pair("range", range(node.line, node.column, last.line, last.column + writtenLength(last))),
             Pair("selectionRange", range(node.line, node.column, node.line, node.column + wideLength(simpleName(node)).min(writtenLength(last)))),
             Pair("children", Json.Items(node.kind == Kind.EnumEntry ? [] : inner.flatMap { symbol(program, it) }))])]
@@ -639,7 +639,7 @@ class Server(val version: String, val library: Parser) {
             val inner = !name.endsWith(".ln")
             if inner && !directoryExists(folder + "/" + name) { return [] }
             val text = inner ? name + "/" : name
-            return [jsonOf([Pair("label", word(text)), Pair("kind", jsonNumber(inner ? 19 : 17)), Pair("sortText", word((inner ? "1" : "0") + name)),
+            return [jsonOf([Pair("label", word(text)), Pair("kind", jsonInt(inner ? 19 : 17)), Pair("sortText", word((inner ? "1" : "0") + name)),
                 Pair("textEdit", jsonOf([Pair("range", range(line, column - wideLength(typed), line, end)), Pair("newText", word(text))]))])]
         }))
     }
@@ -653,7 +653,7 @@ class Server(val version: String, val library: Parser) {
         return Json.Items(choices(probe, library).map((choice) => {
             val node = choice.node
             val comment = if node == null then choice.note else probe.program.comment(node)
-            val item = [Pair("label", word(choice.name)), Pair("kind", jsonNumber(choiceKind(choice.kind))),
+            val item = [Pair("label", word(choice.name)), Pair("kind", jsonInt(choiceKind(choice.kind))),
                 Pair("sortText", word(choice.rank.toString() + choice.name))]
             val detail = choice.told == choice.name ? [] : [Pair("detail", word(choice.told))]
             return jsonOf(item.concat(detail).concat(comment == "" ? [] : [Pair("documentation", word(comment))]))
@@ -673,7 +673,7 @@ class Server(val version: String, val library: Parser) {
         return jsonOf([Pair("signatures", Json.Items([jsonOf([Pair("label", word(signature(target))),
                 Pair("documentation", word(probe.program.comment(target))),
                 Pair("parameters", Json.Items(parameters.map { jsonOf([Pair("label", word(parameterText(it)))]) }))])])),
-            Pair("activeSignature", jsonNumber(0)), Pair("activeParameter", jsonNumber(at.min(parameters.length - 1)))])
+            Pair("activeSignature", jsonInt(0)), Pair("activeParameter", jsonInt(at.min(parameters.length - 1)))])
     }
 
     fn receive(message: Json) {
@@ -688,9 +688,9 @@ class Server(val version: String, val library: Parser) {
         refusal = ""
         val result = answer(method, message)
         if refusal != "" {
-            send([Pair("id", id), Pair("error", jsonOf([Pair("code", jsonNumber(-32803)), Pair("message", word(refusal))]))])
+            send([Pair("id", id), Pair("error", jsonOf([Pair("code", jsonInt(-32803)), Pair("message", word(refusal))]))])
         } else if result == null {
-            send([Pair("id", id), Pair("error", jsonOf([Pair("code", jsonNumber(-32601)), Pair("message", word("Unknown method: " + method))]))])
+            send([Pair("id", id), Pair("error", jsonOf([Pair("code", jsonInt(-32601)), Pair("message", word("Unknown method: " + method))]))])
         } else { send([Pair("id", id), Pair("result", result)]) }
     }
 }
@@ -719,8 +719,8 @@ fn serve(version: String): Int {
             if header.lowercase().startsWith("content-length:") { size = header.split(":")[1].trim().toIntOrNull() ?: -1 }
         }
         if size < 0 { return 1 }
-        val message = parseJson(readText(size))
-        if message == null { continue }
+        val message = parseJson(readText(size)).unwrapOr(Json.Null)
+        if message.isNull() { continue }
         if message.at("method").text() == "exit" { return server.closing ? 0 : 1 }
         server.receive(message)
     }
