@@ -211,11 +211,11 @@ importしなくても使えます。
 
 ## `stdlib/map.ln`
 
-キーと値の対応表。順序は追加順です。検索・追加・上書きの速さは件数にほとんど依存しません。
+キーと値の対応表。順序は追加順です。検索・追加・上書き・削除の速さは件数にほとんど依存しません。
 
 | 宣言 | 内容 |
 | --- | --- |
-| `class Map<K, V>(var keys: Array<K>, var held: Array<V>)` | `Map<String, Int>()` のように作ります |
+| `class Map<K, V>()` | `Map<String, Int>()` のように作ります |
 | `fn emptyMap<K, V>(): Map<K, V>` | 空の Map |
 | `fn mapOf<K, V>(entries: Array<Pair<K, V>>): Map<K, V>` | 組の配列から作ります。同じキーは後の値が残ります |
 
@@ -226,7 +226,8 @@ importしなくても使えます。
 | `fn size(): Int` | 組の数 |
 | `fn isEmpty(): Bool` | 1つもないか |
 | `fn has(key: K): Bool` | キーがあるか |
-| `fn position(key: K): Int` | キーが何番目か。なければ -1 |
+| `fn position(key: K): Int` | キーが何番目か。なければ -1。何かを消した後は、件数に比例します |
+| `fn keys(): Array<K>` | キーだけを追加順に並べた配列 |
 | `fn values(): Array<V>` | 値だけを追加順に並べた配列 |
 | `fn entries(): Array<Pair<K, V>>` | キーと値の組を追加順に並べた配列。`for (key, value) in map.entries()` と書けます |
 | `fn get(key: K): V?` | キーの値。なければ null。`map[key]` とも書けます |
@@ -236,17 +237,17 @@ importしなくても使えます。
 | `fn put(key: K, value: V): Int` | 入れるか上書きして、組の数を返します |
 | `fn getOrPut(key: K, make: () -> V): V` | あればその値を、なければ `make()` の結果を入れて返します |
 | `fn update(key: K, first: V, change: (V) -> V): V` | 今の値（なければ `first`）に `change` をした結果を入れて返します。数えるなら `update(key, 0, (n) => n + 1)` |
-| `fn remove(key: K): Bool` | 1つの削除は件数に比例します。まとめて消すには `removeWhere` を使います |
+| `fn remove(key: K): Bool` | 消せたら true。なければ何もしません |
 | `fn removeWhere(test: (K, V) -> Bool): Int` | 条件に合う組をすべて消し、消した数を返します |
 | `fn clear()` | すべて消します |
 
 ## `stdlib/set.ln`
 
-重複のない集まり。順序は追加順です。検索と追加の速さは件数にほとんど依存しません。
+重複のない集まり。順序は追加順です。検索・追加・削除の速さは件数にほとんど依存しません。
 
 | 宣言 | 内容 |
 | --- | --- |
-| `class Set<T>(var items: Array<T>)` | `Set<Int>()` のように作ります |
+| `class Set<T>()` | `Set<Int>()` のように作ります |
 | `fn emptySet<T>(): Set<T>` | 空の Set |
 | `fn setOf<T>(items: Array<T>): Set<T>` | 配列から重複を除いて作ります |
 
@@ -258,10 +259,12 @@ importしなくても使えます。
 | `fn isEmpty(): Bool` | 1つもないか |
 | `fn has(item: T): Bool` | その値があるか |
 | `fn contains(item: T): Bool` | `item in set` |
+| `fn items(): Array<T>` | 要素を追加順に並べた配列 |
 | `fn toArray(): Array<T>` | `for item in set` |
 | `fn add(item: T): Bool` | 追加できたら true。すでにあれば何もしません |
 | `fn addAll(items: Array<T>): Int` | 配列の要素をすべて追加し、増えた数を返します |
-| `fn remove(item: T): Bool` | 1つの削除は件数に比例します。まとめて消すには `minus` を使います |
+| `fn remove(item: T): Bool` | 消せたら true。なければ何もしません |
+| `fn clear()` | すべて消します |
 | `fn union(other: Set<T>): Set<T>` | どちらかにあるもの |
 | `fn intersect(other: Set<T>): Set<T>` | 両方にあるもの |
 | `fn minus(other: Set<T>): Set<T>` | こちらだけにあるもの |

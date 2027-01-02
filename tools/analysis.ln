@@ -309,7 +309,7 @@ fn signature(declaration: Node): String {
     val name = nameOf(declaration)
     val kind = declaration.kind
     val parameters = "(" + parametersOf(declaration).map { parameterText(it) }.join(", ") + ")"
-    val fields = "(" + declaration.children(Role.Fields).map { fieldText(it) }.join(", ") + ")"
+    val fields = "(" + declaration.children(Role.Fields).filter { !it.hidden }.map { fieldText(it) }.join(", ") + ")"
     return match kind {
         VariableDeclaration => typed("val ", declaration)
         MutableVariableDeclaration => typed("var ", declaration)

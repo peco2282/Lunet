@@ -376,12 +376,21 @@ public final class VmCompiler {
         return !mentions(node, each -> assigns(each) || runsCode(each) || each.kind().endsWith("FieldAssignment"));
     }
 
+    /** The right `this.xs` of `this.xs = this.xs.append(v)`: nothing sees the old array any more, so the field stays the only one. */
+    private boolean fieldAppend(Node node, Node append) {
+        Node assignment = parents.get(append);
+        return assignment != null && "FieldAssignment".equals(assignment.kind()) && assignment.property("operator") == null
+                && append.child("array") == node && assignment.child("value") == append && ownField(node, assignment)
+                && still(append.child("value"));
+    }
+
     /** Whether the array of a field that is changed in place is only looked at, before anything can change it. */
     private boolean passing(Node node) {
         Node parent = parents.get(node);
         if (parent == null) return false;
         return switch (parent.kind()) {
             case "ArrayLength", "ArraySize", "ArrayReduction" -> true;
+            case "ArrayAppend" -> fieldAppend(node, parent);
             case "ArrayAccess" -> parent.child("array") == node && is(type(parent.child("index")), "IntType")
                     && (late(parent) || still(parent.child("index")));
             default -> false;

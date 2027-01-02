@@ -1,28 +1,77 @@
-// キーと値の対応表。順序は追加順です。検索・追加・上書きの速さは件数にほとんど依存しません。
+// キーと値の対応表。順序は追加順です。検索・追加・上書き・削除の速さは件数にほとんど依存しません。
 
 /** `Map<String, Int>()` のように作ります */
-class Map<K, V>(var keys: Array<K> = [], var held: Array<V> = []) {
+class Map<K, V>() {
+    // all と held は同じ順です。消した組もしばらく残し、増えたら compact で詰めます
+    private var all: Array<K> = []
+    private var held: Array<V> = []
+    private var count: Int = 0
+    // places[i] は all[i] が order の何番目か、消えていれば -1。order は追加順の i で、places と合わないところは古いものです。
+    // 一度も消していなければどちらも空で、all の順がそのまま追加順です
+    private var places: Array<Int> = []
+    private var order: Array<Int> = []
+
+    /** 残っている組の、all での位置。なければ -1 */
+    private fn find(key: K): Int {
+        val at = this.all.indexOf(key)
+        return if at < 0 || this.places.length == 0 || this.places[at] >= 0 then at else -1
+    }
+
+    /** 残っている組の、all での位置を追加順に */
+    private fn living(): Array<Int> {
+        if this.places.length == 0 { return (0 ..< this.all.length).toArray() }
+        val places = this.places
+        val order = this.order
+        return (0 ..< order.length).filter((p) => places[order[p]] == p).map((p) => order[p])
+    }
+
+    /** 消した組が残りより多くなったら除きます。多くなるまでに消した数だけかかるので、1回あたりは一定です */
+    private fn compact() {
+        if this.order.length.max(this.all.length) <= this.count * 2 + 16 { return }
+        val kept = this.living()
+        val all = this.all
+        val held = this.held
+        this.all = kept.map((i) => all[i])
+        this.held = kept.map((i) => held[i])
+        this.places = []
+        this.order = []
+    }
+
     /** 組の数 */
-    fn size(): Int = this.keys.length
+    fn size(): Int = this.count
 
     /** 1つもないか */
-    fn isEmpty(): Bool = this.keys.length == 0
+    fn isEmpty(): Bool = this.count == 0
 
     /** キーがあるか */
-    fn has(key: K): Bool = this.keys.contains(key)
+    fn has(key: K): Bool = this.find(key) >= 0
 
-    /** キーが何番目か。なければ -1 */
-    fn position(key: K): Int = this.keys.indexOf(key)
+    /** キーが何番目か。なければ -1。何かを消した後は、件数に比例します */
+    fn position(key: K): Int {
+        val at = this.find(key)
+        return if at < 0 || this.places.length == 0 then at else this.living().indexOf(at)
+    }
+
+    /** キーだけを追加順に並べた配列 */
+    fn keys(): Array<K> {
+        if this.places.length == 0 { return this.all }
+        val all = this.all
+        return this.living().map((i) => all[i])
+    }
 
     /** 値だけを追加順に並べた配列 */
-    fn values(): Array<V> = this.held
+    fn values(): Array<V> {
+        if this.places.length == 0 { return this.held }
+        val held = this.held
+        return this.living().map((i) => held[i])
+    }
 
     /** キーと値の組を追加順に並べた配列。`for (key, value) in map.entries()` と書けます */
-    fn entries(): Array<Pair<K, V>> = this.keys.zip(this.held)
+    fn entries(): Array<Pair<K, V>> = this.keys().zip(this.values())
 
     /** キーの値。なければ null。`map[key]` とも書けます */
     fn get(key: K): V? {
-        val at = this.keys.indexOf(key)
+        val at = this.find(key)
         return if at < 0 then null else this.held[at]
     }
 
@@ -30,24 +79,38 @@ class Map<K, V>(var keys: Array<K> = [], var held: Array<V> = []) {
     fn set(key: K, value: V) { this.put(key, value) }
 
     /** `key in map` */
-    fn contains(key: K): Bool = this.keys.contains(key)
+    fn contains(key: K): Bool = this.find(key) >= 0
 
     /** `for (key, value) in map` */
     fn toArray(): Array<Pair<K, V>> = this.entries()
 
     /** 入れるか上書きして、組の数を返します */
     fn put(key: K, value: V): Int {
-        val at = this.keys.indexOf(key)
+        val at = this.all.indexOf(key)
         if at < 0 {
-            this.keys = this.keys.append(key)
+            if this.places.length > 0 {
+                this.places = this.places.append(this.order.length)
+                this.order = this.order.append(this.all.length)
+            }
+            this.all = this.all.append(key)
             this.held = this.held.append(value)
-        } else { this.held[at] = value }
-        return this.keys.length
+            this.count += 1
+        } else {
+            this.held[at] = value
+            if this.places.length > 0 && this.places[at] < 0 {
+                // 消したキーは、最後に加え直します
+                this.places[at] = this.order.length
+                this.order = this.order.append(at)
+                this.count += 1
+            }
+        }
+        if this.places.length > 0 { this.compact() }
+        return this.count
     }
 
     /** あればその値を、なければ `make()` の結果を入れて返します */
     fn getOrPut(key: K, make: () -> V): V {
-        val at = this.keys.indexOf(key)
+        val at = this.find(key)
         if at >= 0 { return this.held[at] }
         val value = make()
         this.put(key, value)
@@ -56,37 +119,46 @@ class Map<K, V>(var keys: Array<K> = [], var held: Array<V> = []) {
 
     /** 今の値（なければ `first`）に `change` をした結果を入れて返します。数えるなら `update(key, 0, (n) => n + 1)` */
     fn update(key: K, first: V, change: (V) -> V): V {
-        val at = this.keys.indexOf(key)
+        val at = this.find(key)
         val value = change(if at < 0 then first else this.held[at])
         this.put(key, value)
         return value
     }
 
-    /** 1つの削除は件数に比例します。まとめて消すには `removeWhere` を使います */
+    /** 消せたら true。なければ何もしません */
     fn remove(key: K): Bool {
-        val at = this.keys.indexOf(key)
+        val at = this.find(key)
         if at < 0 { return false }
-        val size = this.keys.length
-        this.keys = this.keys[0 ..< at].concat(this.keys[at + 1 ..< size])
-        this.held = this.held[0 ..< at].concat(this.held[at + 1 ..< size])
+        if this.places.length == 0 {
+            this.places = (0 ..< this.all.length).toArray()
+            this.order = this.places
+        }
+        this.places[at] = -1
+        this.count -= 1
+        this.compact()
         return true
     }
 
     /** 条件に合う組をすべて消し、消した数を返します */
     fn removeWhere(test: (K, V) -> Bool): Int {
-        val before = this.keys.length
-        val keys = this.keys
-        val held = this.held
-        val kept = (0 ..< before).filter((i) => !test(keys[i], held[i]))
-        this.keys = kept.map((i) => keys[i])
-        this.held = kept.map((i) => held[i])
+        val before = this.count
+        val keys = this.keys()
+        val values = this.values()
+        val kept = (0 ..< before).filter((i) => !test(keys[i], values[i]))
+        this.clear()
+        this.all = kept.map((i) => keys[i])
+        this.held = kept.map((i) => values[i])
+        this.count = kept.length
         return before - kept.length
     }
 
     /** すべて消します */
     fn clear() {
-        this.keys = []
+        this.all = []
         this.held = []
+        this.places = []
+        this.order = []
+        this.count = 0
     }
 }
 

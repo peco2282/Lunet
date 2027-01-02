@@ -362,7 +362,9 @@ public final class VmRuntime {
     public static Value append(Value value, Value element) {
         Value.ArrayValue array = array(value);
         if (array.size >= Interpreter.MAX_ARRAY) throw new RuntimeError("Array is too long");
-        return array.append(element);
+        Value.ArrayValue longer = array.append(element);
+        if (array.owner == FIELD) longer.owner = FIELD;
+        return longer;
     }
     public static Value join(Value left, Value right) {
         Value.ArrayValue first = array(left), second = array(right);

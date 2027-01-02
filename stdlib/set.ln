@@ -1,56 +1,59 @@
-// 重複のない集まり。順序は追加順です。検索と追加の速さは件数にほとんど依存しません。
+// 重複のない集まり。順序は追加順です。検索・追加・削除の速さは件数にほとんど依存しません。
+import "map.ln"
 
 /** `Set<Int>()` のように作ります */
-class Set<T>(var items: Array<T> = []) {
+class Set<T>() {
+    private val map: Map<T, Bool> = Map<T, Bool>()
+
     /** 要素の数 */
-    fn size(): Int = this.items.length
+    fn size(): Int = this.map.size()
 
     /** 1つもないか */
-    fn isEmpty(): Bool = this.items.length == 0
+    fn isEmpty(): Bool = this.map.isEmpty()
 
     /** その値があるか */
-    fn has(item: T): Bool = this.items.contains(item)
+    fn has(item: T): Bool = this.map.has(item)
 
     /** `item in set` */
-    fn contains(item: T): Bool = this.items.contains(item)
+    fn contains(item: T): Bool = this.map.has(item)
+
+    /** 要素を追加順に並べた配列 */
+    fn items(): Array<T> = this.map.keys()
 
     /** `for item in set` */
-    fn toArray(): Array<T> = this.items
+    fn toArray(): Array<T> = this.map.keys()
 
     /** 追加できたら true。すでにあれば何もしません */
     fn add(item: T): Bool {
-        if this.items.contains(item) { return false }
-        this.items = this.items.append(item)
-        return true
+        val before = this.map.size()
+        return this.map.put(item, true) > before
     }
 
     /** 配列の要素をすべて追加し、増えた数を返します */
     fn addAll(items: Array<T>): Int {
-        val before = this.items.length
-        for item in items { this.add(item) }
-        return this.items.length - before
+        val before = this.map.size()
+        for item in items { this.map.put(item, true) }
+        return this.map.size() - before
     }
 
-    /** 1つの削除は件数に比例します。まとめて消すには `minus` を使います */
-    fn remove(item: T): Bool {
-        val at = this.items.indexOf(item)
-        if at < 0 { return false }
-        this.items = this.items[0 ..< at].concat(this.items[at + 1 ..< this.items.length])
-        return true
-    }
+    /** 消せたら true。なければ何もしません */
+    fn remove(item: T): Bool = this.map.remove(item)
+
+    /** すべて消します */
+    fn clear() { this.map.clear() }
 
     /** どちらかにあるもの */
     fn union(other: Set<T>): Set<T> {
-        val result = Set<T>(this.items)
-        result.addAll(other.items)
+        val result: Set<T> = setOf(this.items())
+        result.addAll(other.items())
         return result
     }
 
     /** 両方にあるもの */
-    fn intersect(other: Set<T>): Set<T> = Set<T>(this.items.filter((item) => other.has(item)))
+    fn intersect(other: Set<T>): Set<T> = setOf(this.items().filter((item) => other.has(item)))
 
     /** こちらだけにあるもの */
-    fn minus(other: Set<T>): Set<T> = Set<T>(this.items.filter((item) => !other.has(item)))
+    fn minus(other: Set<T>): Set<T> = setOf(this.items().filter((item) => !other.has(item)))
 }
 
 /** 空の Set */

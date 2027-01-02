@@ -647,15 +647,32 @@ final class TypeInference {
      * Inside generic code a receiver's arguments may still be type parameters, as in {@code this}; they are
      * substituted as they are, since bounds were checked where the parameters were declared.
      */
-    private static Map<Node, Node> bindings(Node declaration, List<Node> arguments) {
+    static Map<Node, Node> bindings(Node declaration, List<Node> arguments) {
         List<Node> parameters = declaration.children("typeParameters");
         if (parameters.size() == arguments.size()
                 && arguments.stream().anyMatch(a -> TypeArguments.mentionsTypeParameter(a, 0))) {
             Map<Node, Node> result = new java.util.IdentityHashMap<>();
-            for (int i = 0; i < parameters.size(); i++) result.put(parameters.get(i), arguments.get(i));
+            Environment environment = new Environment(null);
+            List<Node> lineage = ObjectSupport.lineage(declaration);
+            java.util.Collections.reverse(lineage);
+            for (Node each : lineage) {
+                pair(result, each, arguments);
+                environment.bindTypes(result);
+                for (Node type : each.children("interfaces")) {
+                    pair(result, type.target(), type.children("typeArguments").stream().map(environment::resolveType).toList());
+                }
+                Node parent = each.child("superType");
+                if (parent != null) arguments = parent.children("typeArguments").stream().map(environment::resolveType).toList();
+            }
             return result;
         }
         return ObjectSupport.bindings(declaration, arguments);
+    }
+
+    private static void pair(Map<Node, Node> bindings, Node declaration, List<Node> arguments) {
+        List<Node> parameters = declaration.children("typeParameters");
+        if (parameters.size() != arguments.size()) throw new RuntimeError("Record type argument count mismatch");
+        for (int i = 0; i < parameters.size(); i++) bindings.put(parameters.get(i), arguments.get(i));
     }
 
     /** Substitutes a generic record's type arguments, taken from the receiver's declared type, into a field type. */

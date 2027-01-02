@@ -221,11 +221,20 @@ fn fieldRow(assignment: Node): Bool {
 fn still(node: Node): Bool = !mentions(node, (each) => assigns(each) || runsCode(each) || each.kind == Kind.FieldAssignment ||
     each.kind == Kind.NullCoalescingFieldAssignment)
 
+/** `this.xs = this.xs.append(v)` の、右の `this.xs` か。前の配列は誰も見なくなるので、フィールドだけのもののままです */
+fn fieldAppend(node: Node, append: Node): Bool {
+    val assignment = append.parent
+    if assignment == null { return false }
+    return assignment.kind == Kind.FieldAssignment && assignment.operator == null && the(append, Role.Array) == node &&
+        the(assignment, Role.Value) == append && ownField(node, assignment) && still(the(append, Role.Value))
+}
+
 /** その場で書き換えるフィールドの配列を、何かが変える前に見るだけか */
 fn passing(node: Node): Bool {
     val parent = node.parent
     if parent == null { return false }
     if parent.kind == Kind.ArrayLength || parent.kind == Kind.ArrayReduction { return true }
+    if parent.kind == Kind.ArrayAppend { return fieldAppend(node, parent) }
     return parent.kind == Kind.ArrayAccess && the(parent, Role.Array) == node && hasType(the(parent, Role.Index), Kind.IntType) &&
         (isLate(parent) || still(the(parent, Role.Index)))
 }
@@ -552,7 +561,7 @@ class Compiler(val program: Program, val typed: Bool, val nodes: Array<Node>, va
     fn finishTypes() {
         for receiver in this.receivers {
             var methods: Array<Int> = []
-            for selector in receiver.answers.keys.sorted() {
+            for selector in receiver.answers.keys().sorted() {
                 methods = methods.append(selector).append(receiver.answers.get(selector) ?: 0)
             }
             receiver.type.methods = methods

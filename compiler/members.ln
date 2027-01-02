@@ -398,8 +398,8 @@ fn methodCall(checker: Checker, node: Node, owner: Node, method: Node, expected:
     val isGeneric = method.has(Role.TypeParameters)
     val explicit = node.has(Role.TypeArguments)
     if !isGeneric && explicit { return wrong(node, "'" + name + "' is not generic") }
-    val bindings = typeBindings(need(owner, null)?, owner.children(Role.TypeArguments)).map((found) => found as Bindings?)
-        .unwrapOr(null)
+    need(owner, null)?
+    val bindings = receiverBindings(owner, scope).map((found) => found as Bindings?).unwrapOr(null)
     var all = bindings
     var done: Array<Bool> = []
     if isGeneric {

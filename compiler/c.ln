@@ -137,7 +137,7 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
         this.line("__attribute__((noinline)) static void program(void) { " + (files ? "allow_files = 1; " : "") +
             (runs ? "allow_run = 1; " : "") + "f0(); }")
         this.line("static const char *const PLACES[] = {")
-        for place in this.places.keys { this.line(cText(place) + ",") }
+        for place in this.places.keys() { this.line(cText(place) + ",") }
         this.line("\"\"};")
     }
 

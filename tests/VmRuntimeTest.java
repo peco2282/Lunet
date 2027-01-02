@@ -57,6 +57,9 @@ public final class VmRuntimeTest {
         same("class C<T>(var held: Array<T> = []) {\nfn set(i: Int, v: T) { this.held[i] = v } }\nval c = C([1, 2])\nval before = c.held\n"
                 + "for i in 0 ..< 2 { c.set(i, 8) }\nprint(c.held)\nprint(before)\nval d = C([1.5, 2.5])\nd.set(1, 0.0)\nprint(d.held)\n"
                 + "val e = C<Int?>([1, 2])\ne.set(0, null)\nprint(e.held)\nc.set(2, 0)");
+        same("class B<T>() {\nvar xs: Array<T> = []\nfn add(x: T) { this.xs = this.xs.append(x) }\nfn set(i: Int, x: T) { this.xs[i] = x } }\n"
+                + "val b = B<Int>()\nfor i in 0 ..< 12 { b.add(i); b.set(i / 2, -i) }\nval seen = b.xs\nb.add(100)\nb.set(0, 7)\n"
+                + "val later = b.xs\nb.set(1, 8)\nprint(seen)\nprint(later)\nprint(b.xs)");
         same("val a: Int? = null\nval b: Int? = 3\nprint(a ?: b)\nprint(a ?: a)\nprint(a ?: a ?: 5)");
     }
 

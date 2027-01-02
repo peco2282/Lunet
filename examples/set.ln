@@ -5,13 +5,13 @@ for word in "to be or not to be".split(" ") {
     seen.add(word)
 }
 print(seen.size())
-print(seen.items)
+print(seen.items())
 print(seen.has("be"))
 print(seen.remove("be"))
 print(seen.has("be"))
 
 val a = setOf([3, 1, 3, 2])
 val b = setOf([2, 3, 9])
-print(a.union(b).items)
-print(a.intersect(b).items)
-print(a.minus(b).items)
+print(a.union(b).items())
+print(a.intersect(b).items())
+print(a.minus(b).items())

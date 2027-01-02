@@ -1227,7 +1227,9 @@ static V rt_append(V v, V value) {
     if (n == 0 || (a->h.tag == T_INTS && kind != T_INT) || (a->h.tag == T_DOUBLES && kind != T_DOUBLE)) {
         Array *out = boxed_copy(a, n + 1);
         ITEMS(out)[n] = value;
-        return &unboxed(out)->h;
+        out = unboxed(out);
+        if (a->owner == &FIELD_) out->owner = &FIELD_;
+        return &out->h;
     }
     Shared *shared = a->shared;
     void *data = a->data;
@@ -1249,6 +1251,8 @@ static V rt_append(V v, V value) {
     shared->used = n + 1;
     Array *out = array_of(a->h.tag, data, n + 1);
     out->shared = shared;
+    // the field read the old array only to replace it, or its mark would be gone
+    if (a->owner == &FIELD_) out->owner = &FIELD_;
     return &out->h;
 }
 

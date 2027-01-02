@@ -2566,7 +2566,12 @@ final class SourceBinder {
         String name = method.property("name");
         List<SourceNode> written = arrange(node, name, parameters);
         List<Node> arguments = node.children("arguments");
-        Map<Node, Node> bindings = bindings(owner);
+        Map<Node, Node> bindings;
+        try {
+            bindings = TypeInference.bindings(owner.target(), owner.children("typeArguments"));
+        } catch (RuntimeException open) {
+            bindings = null;
+        }
         boolean isGeneric = !method.children("typeParameters").isEmpty();
         if (isGeneric) {
             SourceNode[] values = arguments.toArray(SourceNode[]::new);

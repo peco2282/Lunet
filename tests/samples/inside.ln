@@ -1,0 +1,19 @@
+// generic な型の中で、this のメソッドと継承したメソッドの型が分かる
+interface Src<A> { fn all(): Array<A> }
+abstract class Base<A>(var xs: Array<A>) implements Src<A> {
+    override fn all(): Array<A> = this.xs
+    fn firstOf(other: Base<A>): A = other.all()[0]
+}
+class Two<K, V>() extends Base<Pair<K, V>> {
+    fn pairs(): Array<Pair<Pair<K, V>, Pair<K, V>>> = this.all().zip(this.all())
+    fn lefts(): Array<K> = this.all().map { it.first }
+    fn nested(): Array<Array<K>> = One<Array<K>>([this.lefts()]).all().filter { it.length > 0 }
+}
+class One<T>() extends Base<T>
+val t = Two<Int, String>([Pair(1, "a"), Pair(2, "b")])
+print(t.pairs().length)
+print(t.lefts())
+print(t.nested())
+//> 2
+//> [1, 2]
+//> [[1, 2]]

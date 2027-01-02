@@ -1,0 +1,69 @@
+// 辞書と集合の削除。キーの配列を線形に探すだけの手本と、同じ結果になるか
+import "../../stdlib/map.ln"
+import "../../stdlib/set.ln"
+
+var seed = 7
+fn next(n: Int): Int {
+    seed = (seed * 1103 + 12345) % 65536
+    return seed / 7 % n
+}
+
+fn wrongSteps(steps: Int, range: Int, removals: Int): Int {
+    val map = emptyMap<String, Int>()
+    val set = emptySet<Int>()
+    var keys: Array<String> = []
+    var values: Array<Int> = []
+    var wrong = 0
+    for step in 0 ..< steps {
+        val number = next(range)
+        val key = number.toString()
+        val at = keys.indexOf(key)
+        if next(10) < removals {
+            if map.remove(key) != (at >= 0) || set.remove(number) != (at >= 0) { wrong += 1 }
+            if at >= 0 {
+                keys = keys[0 ..< at].concat(keys[at + 1 ..< keys.length])
+                values = values[0 ..< at].concat(values[at + 1 ..< values.length])
+            }
+        } else {
+            map[key] = step
+            if set.add(number) != (at < 0) { wrong += 1 }
+            if at >= 0 { values[at] = step }
+            else {
+                keys = keys.append(key)
+                values = values.append(step)
+            }
+        }
+        val probe = next(range).toString()
+        val place = keys.indexOf(probe)
+        if map.has(probe) != (place >= 0) || map.position(probe) != place || map.size() != keys.length { wrong += 1 }
+        if (map[probe] ?: -1) != (if place < 0 then -1 else values[place]) { wrong += 1 }
+        if step % 7 == 0 {
+            if map.keys().join(",") != keys.join(",") || map.values().join(",") != values.join(",") { wrong += 1 }
+            if set.items().join(",") != keys.join(",") { wrong += 1 }
+        }
+        if step % 97 == 96 {
+            val gone = map.removeWhere((k, v) => v % 3 == 0)
+            val kept = (0 ..< keys.length).filter((i) => values[i] % 3 != 0)
+            if gone != keys.length - kept.length { wrong += 1 }
+            for i, each in keys { if values[i] % 3 == 0 { set.remove(each.toInt()) } }
+            keys = kept.map((i) => keys[i])
+            values = kept.map((i) => values[i])
+        }
+    }
+    return wrong
+}
+print([wrongSteps(200, 8, 5), wrongSteps(200, 25, 4), wrongSteps(200, 25, 7), wrongSteps(100, 90, 2)])
+
+// 回している間に消しても、回すのは始めの組
+val m = mapOf([Pair("a", 1), Pair("b", 2), Pair("c", 3)])
+val before = m.keys()
+for (key, value) in m { if value != 2 { m.remove(key) } }
+m["a"] = 9
+print(m.entries())
+print(before)
+m.clear()
+print($"${m.size()} ${m.isEmpty()} ${m.keys()}")
+//> [0, 0, 0, 0]
+//> [Pair(b, 2), Pair(a, 9)]
+//> [a, b, c]
+//> 0 true []

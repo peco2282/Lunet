@@ -113,7 +113,7 @@ fn instructionsOf(program: Program): Result<Array<String>, String> {
         starts = starts.append((reader.steps.length + 1).toString()).concat(rows(reader.steps.map((step) => step.pc).append(-1)))
     }
     lines = lines.concat(starts).append(writer.places.size().toString())
-    for place in writer.places.keys { lines = lines.append(word(place)) }
+    for place in writer.places.keys() { lines = lines.append(word(place)) }
     val failure = writer.failure
     return if failure == null then Success(lines) else Failure(failure)
 }

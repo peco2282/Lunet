@@ -248,9 +248,31 @@ fn receiverBindings(receiver: Node, scope: Scope): Result<Bindings, SourceError>
     val parameters = declaration.children(Role.TypeParameters)
     val arguments = resolveAll(receiver.children(Role.TypeArguments), scope, 0)?
     if parameters.length == arguments.length && arguments.any((each) => mentionsTypeParameter(each)) {
-        return Success(Bindings(parameters, arguments))
+        return openBindings(declaration, arguments)
     }
     return typeBindings(declaration, arguments)
+}
+
+fn paired(declaration: Node, arguments: Array<Node>): Result<Bindings, SourceError> {
+    val parameters = declaration.children(Role.TypeParameters)
+    if parameters.length != arguments.length { return problem("Record type argument count mismatch") }
+    return Success(Bindings(parameters, arguments))
+}
+
+/** 型引数が残ったままの typeBindings。境界と、継承の重なりは調べません */
+fn openBindings(owner: Node, given: Array<Node>): Result<Bindings, SourceError> {
+    val result = noBindings()
+    val scope = binding(null, result)
+    var arguments = given
+    for declaration in (lineage(owner)?).reversed() {
+        result.putAll(paired(declaration, arguments)?)
+        for type in declaration.children(Role.Interfaces) {
+            result.putAll(paired(known(type.target)?, resolveAll(type.children(Role.TypeArguments), scope, 0)?)?)
+        }
+        val parent = declaration.child(Role.SuperType)
+        if parent != null { arguments = resolveAll(parent.children(Role.TypeArguments), scope, 0)? }
+    }
+    return Success(result)
 }
 
 fn methodCallType(call: Node, scope: Scope, depth: Int): Result<Node?, SourceError> {
