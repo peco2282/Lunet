@@ -60,7 +60,7 @@ public abstract non-sealed class VmObject implements Value, Cloneable {
 
     /** A variable that a lambda changes or sees changing. */
     public static final class Cell implements Value {
-        public int i;
+        public long i;
         public double d;
         public Value r;
     }
@@ -72,7 +72,7 @@ public abstract non-sealed class VmObject implements Value, Cloneable {
 
     /** An array under construction. */
     public static final class Builder implements Value {
-        private int[] ints;
+        private long[] ints;
         private double[] doubles;
         private Value[] items;
         private int size;
@@ -83,8 +83,8 @@ public abstract non-sealed class VmObject implements Value, Cloneable {
             if (length >= Interpreter.MAX_ARRAY) throw new RuntimeError("Array is too long");
             return Math.min(length + (length >> 1) + 1, Interpreter.MAX_ARRAY);
         }
-        void add(int value) {
-            if (ints == null) ints = new int[expected];
+        void add(long value) {
+            if (ints == null) ints = new long[expected];
             if (size == ints.length) ints = java.util.Arrays.copyOf(ints, grown(size));
             ints[size++] = value;
         }

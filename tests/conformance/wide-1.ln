@@ -1,0 +1,108 @@
+// Int は64ビット
+val a = 5_000_000_000
+print(a)
+print(a + 1)
+print(a * 2 - 1)
+print(a / 3)
+print(a % 3)
+print(-a)
+print(a > 4_999_999_999 && 1 < a && a == 5000000000 && a != 1)
+//> 5000000000
+//> 5000000001
+//> 9999999999
+//> 1666666666
+//> 2
+//> -5000000000
+//> true
+//---
+// 桁あふれ
+val a = 9223372036854775807
+print(a + 1)
+//! Int overflow
+//!   at wide-1.ln:3:9
+//---
+val a = -9223372036854775807 - 1
+print(a)
+print(a / -1)
+//> -9223372036854775808
+//! Int overflow
+//!   at wide-1.ln:3:9
+//---
+val a = -9223372036854775807 - 1
+print(-a)
+//! Integer overflow
+//!   at wide-1.ln:2:7
+//---
+print(9223372036854775808)
+//! wide-1.ln:1:7: Int literal is out of range: 9223372036854775808
+//---
+// L は付けない
+print(123L)
+//! wide-1.ln:2:7: Invalid number: 123L
+//---
+print(0x1_0000_0000_0000_0000)
+//! wide-1.ln:1:7: Invalid number: 0x1_0000_0000_0000_0000
+//---
+print(0x8000_0000_0000_0000)
+//! wide-1.ln:1:7: Invalid number: 0x8000_0000_0000_0000
+//---
+print(0b1111111111111111111111111111111111111111111111111111111111111111)
+//! wide-1.ln:1:7: Invalid number: 0b1111111111111111111111111111111111111111111111111111111111111111
+//---
+print(0b111111111111111111111111111111111111111111111111111111111111111)
+//> 9223372036854775807
+//---
+print([9223372036854775807, 1].sum())
+//! Int overflow
+//!   at wide-1.ln:1:32
+//---
+print([9223372036854775807] + [1])
+//! Int overflow
+//!   at wide-1.ln:1:29
+//---
+print([9223372036854775807, 1].cumsum())
+//! Int overflow
+//!   at wide-1.ln:1:32
+//---
+print([4611686018427387904] * 2)
+//! Int overflow
+//!   at wide-1.ln:1:29
+//---
+print(1e19.toInt())
+//! Int overflow
+//!   at wide-1.ln:1:12
+//---
+print(9.3e18.toInt())
+//! Int overflow
+//!   at wide-1.ln:1:14
+//---
+print(2 ** 63)
+//! Int overflow
+//!   at wide-1.ln:1:9
+//---
+print("9223372036854775808".toInt())
+//! Not an Int: 9223372036854775808
+//!   at wide-1.ln:1:29
+//---
+// 2の62乗以上の数は、箱に入っても同じ Int
+fn same<T>(x: T): T = x
+val wide = 4_611_686_018_427_387_904
+print(same(wide) + 1)
+print(same(wide) == same(wide))
+print(same(wide) == wide)
+val any: Any = wide
+print(any is Int)
+print(any)
+//> 4611686018427387905
+//> true
+//> true
+//> true
+//> 4611686018427387904
+//---
+// 大きな数は2つの32ビットに分けて命令列に置かれる
+val a = 5_000_000_000
+val b = -5_000_000_000
+val c = -9223372036854775807 - 1
+val d = 9223372036854775807
+print(a + b + c + d)
+//> -1

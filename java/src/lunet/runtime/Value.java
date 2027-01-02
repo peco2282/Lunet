@@ -2,13 +2,12 @@ package lunet.runtime;
 
 import java.util.List;
 
-public sealed interface Value permits Value.IntValue, Value.LongValue, Value.StringValue, Value.BoolValue,
+public sealed interface Value permits Value.IntValue, Value.StringValue, Value.BoolValue,
         Value.ArrayValue, Value.RangeValue, Value.RecordValue, Value.NullValue, Value.TaskValue, Value.ResultValue,
         Value.ObjectValue, Value.LambdaValue, Value.FunctionValue, Value.EnumValue, Value.DoubleValue, Value.UnitValue,
         VmObject, VmObject.Cell, VmObject.Buffer, VmObject.Builder, VmObject.Caught {
     static String display(Value value) {
-        if (value instanceof IntValue integer) return Integer.toString(integer.value());
-        if (value instanceof LongValue number) return Long.toString(number.value());
+        if (value instanceof IntValue integer) return Long.toString(integer.value());
         if (value instanceof DoubleValue number) return Double.toString(number.value());
         if (value instanceof UnitValue) return "()";
         if (value instanceof BoolValue bool) return Boolean.toString(bool.value());
@@ -38,9 +37,8 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
         throw new RuntimeError("Cannot display value");
     }
 
-    record IntValue(int value) implements Value {}
     /** A 64-bit integer. */
-    record LongValue(long value) implements Value {}
+    record IntValue(long value) implements Value {}
     /** Always finite, and there is no negative zero, so equals agrees with ==. */
     record DoubleValue(double value) implements Value {
         public DoubleValue {
@@ -115,8 +113,9 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
         }
 
         /** One character, which takes no search when there are no surrogate pairs. */
-        StringValue at(int index) {
-            if (index < 0 || index >= points()) throw new RuntimeError("String index out of bounds: " + index);
+        StringValue at(long position) {
+            if (position < 0 || position >= points()) throw new RuntimeError("String index out of bounds: " + position);
+            int index = (int) position;
             if (points == length) return character(value == null ? buffer.charAt(index) : value.charAt(index));
             return character(value().codePointAt(value.offsetByCodePoints(0, index)));
         }
@@ -200,7 +199,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
      */
     final class ArrayValue implements Value {
         /** Exactly one of these is set; only the first {@link #size} elements belong to this array. */
-        final int[] ints;
+        final long[] ints;
         final double[] doubles;
         final Value[] items;
         final int size;
@@ -219,7 +218,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
             Shared(int used) { this.used = used; }
         }
 
-        private ArrayValue(int[] ints, double[] doubles, Value[] items, int size, Shared shared) {
+        private ArrayValue(long[] ints, double[] doubles, Value[] items, int size, Shared shared) {
             this.ints = ints;
             this.doubles = doubles;
             this.items = items;
@@ -243,7 +242,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
             }
             size = copy.length;
             shared = new Shared(size);
-            ints = whole ? new int[size] : null;
+            ints = whole ? new long[size] : null;
             doubles = real ? new double[size] : null;
             items = whole || real ? null : copy;
             for (int i = 0; i < size; i++) {
@@ -253,7 +252,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
         }
 
         /** Takes over the given storage; the caller must not change it afterwards. */
-        static ArrayValue of(int[] values) { return new ArrayValue(values, null, null, values.length, new Shared(values.length)); }
+        static ArrayValue of(long[] values) { return new ArrayValue(values, null, null, values.length, new Shared(values.length)); }
 
         /** As above; every number has to be finite, which is checked, and none may be a negative zero. */
         static ArrayValue of(double[] values) {
@@ -262,7 +261,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
         }
 
         /** The first elements of storage that is handed over; the numbers are known to be finite. */
-        static ArrayValue prefix(int[] ints, double[] doubles, Value[] items, int size) {
+        static ArrayValue prefix(long[] ints, double[] doubles, Value[] items, int size) {
             return new ArrayValue(ints, doubles, items, size, new Shared(size));
         }
 
@@ -291,7 +290,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
         ArrayValue append(Value value) {
             if (ints != null && value instanceof IntValue || doubles != null && value instanceof DoubleValue || items != null && size > 0) {
                 int length = ints != null ? ints.length : doubles != null ? doubles.length : items.length;
-                int[] whole = ints;
+                long[] whole = ints;
                 double[] real = doubles;
                 Value[] any = items;
                 Shared room = shared;
@@ -314,8 +313,8 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
             return new ArrayValue(java.util.Arrays.asList(copy));
         }
 
-        private static int[] grow(int[] values, int size, int capacity) {
-            int[] copy = new int[capacity];
+        private static long[] grow(long[] values, int size, int capacity) {
+            long[] copy = new long[capacity];
             System.arraycopy(values, 0, copy, 0, size);
             return copy;
         }
@@ -329,7 +328,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
         ArrayValue updated(int index, Value value) {
             java.util.Objects.checkIndex(index, size);
             if (ints != null && value instanceof IntValue number) {
-                int[] copy = java.util.Arrays.copyOf(ints, size);
+                long[] copy = java.util.Arrays.copyOf(ints, size);
                 copy[index] = number.value();
                 return of(copy);
             }
@@ -349,7 +348,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
          */
         ArrayValue reversed() {
             if (ints != null) {
-                int[] out = new int[size];
+                long[] out = new long[size];
                 for (int i = 0; i < size; i++) out[i] = ints[size - 1 - i];
                 return prefix(out, null, null, size);
             }
@@ -368,7 +367,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
                     doubles == null ? null : java.util.Arrays.copyOf(doubles, size),
                     items == null ? null : java.util.Arrays.copyOf(items, size), size);
         }
-        void overwrite(int index, int value) { ints[index] = value; }
+        void overwrite(int index, long value) { ints[index] = value; }
         void overwrite(int index, double value) { doubles[index] = value; }
         void overwrite(int index, Value value) { items[index] = value; }
 
@@ -392,7 +391,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
             }
             int at = 0;
             if (total > 0 && whole) {
-                int[] all = new int[total];
+                long[] all = new long[total];
                 for (ArrayValue part : parts) if (part.size > 0) { System.arraycopy(part.ints, 0, all, at, part.size); at += part.size; }
                 return of(all);
             }
@@ -468,7 +467,7 @@ public sealed interface Value permits Value.IntValue, Value.LongValue, Value.Str
         }
     }
 
-    record RangeValue(int start, int end) implements Value {}
+    record RangeValue(long start, long end) implements Value {}
 
     record RecordValue(Node declaration, List<Node> typeArguments, List<Value> fields) implements Value {
         public RecordValue {

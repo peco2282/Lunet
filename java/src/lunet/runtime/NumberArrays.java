@@ -64,21 +64,21 @@ final class NumberArrays {
             };
         }
         if (ints(left) != null && ints(right) != null) {
-            int[] a = ints(left), b = ints(right);
+            long[] a = ints(left), b = ints(right);
             int n = length(left, right), stepA = size(left) == 1 ? 0 : 1, stepB = size(right) == 1 ? 0 : 1;
             switch (operator) {
                 case "+", "-", "*", "/", "%" -> {
                     boolean reuse = room != null && room.ints != null && room.size == n;
-                    int[] out = reuse ? room.ints : new int[n];
+                    long[] out = reuse ? room.ints : new long[n];
                     // a single number is repeated in a piece of its own, so that all cases share the loops below
-                    int[] first = stepA == 0 ? repeated(a[0], n) : a, second = stepB == 0 ? repeated(b[0], n) : b;
+                    long[] first = stepA == 0 ? repeated(a[0], n) : a, second = stepB == 0 ? repeated(b[0], n) : b;
                     for (int from = 0; from < n; from += PIECE) {
                         whole(out, first, stepA == 0 ? 0 : from, second, stepB == 0 ? 0 : from, from, Math.min(PIECE, n - from), operator);
                     }
                     return reuse ? room : Value.ArrayValue.of(out);
                 }
                 case "**" -> {
-                    int[] out = new int[n];
+                    long[] out = new long[n];
                     try {
                         for (int i = 0; i < n; i++) out[i] = Interpreter.powerOf(a[i * stepA], b[i * stepB]);
                     } catch (ArithmeticException error) {
@@ -88,7 +88,7 @@ final class NumberArrays {
                 }
                 case "==", "!=", "<", "<=", ">", ">=" -> {
                     Value[] out = new Value[n];
-                    for (int i = 0; i < n; i++) out[i] = holds(operator, Integer.compare(a[i * stepA], b[i * stepB]));
+                    for (int i = 0; i < n; i++) out[i] = holds(operator, Long.compare(a[i * stepA], b[i * stepB]));
                     return Value.ArrayValue.of(out);
                 }
                 default -> { return null; }
@@ -99,19 +99,19 @@ final class NumberArrays {
 
     private static final int PIECE = 1024;
 
-    private static int[] repeated(int value, int n) {
-        int[] result = new int[Math.min(n, PIECE)];
+    private static long[] repeated(long value, int n) {
+        long[] result = new long[Math.min(n, PIECE)];
         java.util.Arrays.fill(result, value);
         return result;
     }
 
     /** One piece of an operation on Ints; `at`, `atA` and `atB` are where it begins in each array. */
-    private static void whole(int[] out, int[] a, int atA, int[] b, int atB, int at, int count, String operator) {
-        int wrong = 0;
+    private static void whole(long[] out, long[] a, int atA, long[] b, int atB, int at, int count, String operator) {
+        long wrong = 0;
         switch (operator) {
             case "+" -> {
                 for (int i = 0; i < count; i++) {
-                    int x = a[atA + i], y = b[atB + i], sum = x + y;
+                    long x = a[atA + i], y = b[atB + i], sum = x + y;
                     out[at + i] = sum;
                     // the sign differs from that of both operands
                     wrong |= (x ^ sum) & (y ^ sum);
@@ -119,24 +119,24 @@ final class NumberArrays {
             }
             case "-" -> {
                 for (int i = 0; i < count; i++) {
-                    int x = a[atA + i], y = b[atB + i], difference = x - y;
+                    long x = a[atA + i], y = b[atB + i], difference = x - y;
                     out[at + i] = difference;
                     wrong |= (x ^ y) & (x ^ difference);
                 }
             }
             case "*" -> {
                 for (int i = 0; i < count; i++) {
-                    long exact = (long) a[atA + i] * b[atB + i];
-                    out[at + i] = (int) exact;
-                    if ((int) exact != exact) wrong = -1;
+                    long x = a[atA + i], y = b[atB + i], product = x * y;
+                    out[at + i] = product;
+                    if (Math.multiplyHigh(x, y) != product >> 63) wrong = -1;
                 }
             }
             default -> {
                 boolean divide = operator.equals("/");
                 for (int i = 0; i < count; i++) {
-                    int x = a[atA + i], y = b[atB + i];
+                    long x = a[atA + i], y = b[atB + i];
                     if (y == 0) throw new RuntimeError(divide ? "Division by zero" : "Remainder by zero");
-                    if (divide && y == -1 && x == Integer.MIN_VALUE) wrong = -1;
+                    if (divide && y == -1 && x == Long.MIN_VALUE) wrong = -1;
                     out[at + i] = divide ? x / y : x % y;
                 }
             }
@@ -212,9 +212,9 @@ final class NumberArrays {
         return value instanceof Value.DoubleValue number ? new double[] {number.value()} : null;
     }
 
-    private static int[] ints(Value value) {
+    private static long[] ints(Value value) {
         if (value instanceof Value.ArrayValue array) return array.ints;
-        return value instanceof Value.IntValue number ? new int[] {number.value()} : null;
+        return value instanceof Value.IntValue number ? new long[] {number.value()} : null;
     }
 
     private static int size(Value value) { return value instanceof Value.ArrayValue array ? array.size() : 1; }
@@ -257,13 +257,13 @@ final class NumberArrays {
             return new Value.DoubleValue(total);
         }
         if (source.ints == null) return null;
-        int best = source.ints[0];
+        long best = source.ints[0];
         switch (operation) {
             case "sum" -> {
-                for (int i = 1; i < n; i++) {
-                    long exact = (long) best + source.ints[i];
-                    if ((int) exact != exact) throw new RuntimeError("Int overflow");
-                    best = (int) exact;
+                try {
+                    for (int i = 1; i < n; i++) best = Math.addExact(best, source.ints[i]);
+                } catch (ArithmeticException overflow) {
+                    throw new RuntimeError("Int overflow");
                 }
             }
             case "min" -> { for (int i = 1; i < n; i++) best = Math.min(best, source.ints[i]); }
@@ -282,11 +282,11 @@ final class NumberArrays {
             return new Value.DoubleValue(total);
         }
         if (left.ints == null || right.ints == null) return null;
-        int total = 0;
-        for (int i = 0; i < n; i++) {
-            long product = (long) left.ints[i] * right.ints[i];
-            if ((int) product != product || (int) (total + product) != total + product) throw new RuntimeError("Int overflow");
-            total += (int) product;
+        long total = 0;
+        try {
+            for (int i = 0; i < n; i++) total = Math.addExact(total, Math.multiplyExact(left.ints[i], right.ints[i]));
+        } catch (ArithmeticException overflow) {
+            throw new RuntimeError("Int overflow");
         }
         return new Value.IntValue(total);
     }
@@ -321,18 +321,18 @@ final class NumberArrays {
         return Value.ArrayValue.of(rows);
     }
 
-    static Value.ArrayValue column(List<Value> rows, int column) {
+    static Value.ArrayValue column(List<Value> rows, long column) {
         double[] out = new double[rows.size()];
         for (int i = 0; i < out.length; i++) {
             if (!(rows.get(i) instanceof Value.ArrayValue row) || row.doubles == null || column < 0 || column >= row.size()) return null;
-            out[i] = row.doubles[column];
+            out[i] = row.doubles[(int) column];
         }
         return out.length == 0 ? null : Value.ArrayValue.of(out);
     }
 
     static Value.ArrayValue sorted(Value.ArrayValue source) {
         if (source.ints != null) {
-            int[] out = java.util.Arrays.copyOf(source.ints, source.size());
+            long[] out = java.util.Arrays.copyOf(source.ints, source.size());
             java.util.Arrays.sort(out);
             return Value.ArrayValue.of(out);
         }
@@ -345,12 +345,12 @@ final class NumberArrays {
     /** Running totals. */
     static Value.ArrayValue cumulative(Value.ArrayValue source) {
         if (source.ints != null) {
-            int[] out = new int[source.size()];
+            long[] out = new long[source.size()];
             long total = 0;
-            for (int i = 0; i < out.length; i++) {
-                total += source.ints[i];
-                if ((int) total != total) throw new RuntimeError("Int overflow");
-                out[i] = (int) total;
+            try {
+                for (int i = 0; i < out.length; i++) out[i] = total = Math.addExact(total, source.ints[i]);
+            } catch (ArithmeticException overflow) {
+                throw new RuntimeError("Int overflow");
             }
             return Value.ArrayValue.of(out);
         }

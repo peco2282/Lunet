@@ -16,7 +16,7 @@ import java.util.function.Supplier;
  * MPS の型規則とは別の実装です。
  */
 final class SourceBinder {
-    private static final Set<String> SCALARS = Set.of("IntType", "StringType", "BoolType", "DoubleType", "LongType");
+    private static final Set<String> SCALARS = Set.of("IntType", "StringType", "BoolType", "DoubleType");
     private static final Set<String> NOMINAL = Set.of("RecordType", "ClassType", "InterfaceType");
 
     private final ParentMap parents = new ParentMap();
@@ -602,7 +602,7 @@ final class SourceBinder {
             return;
         }
         boolean text = operator.equals("+=") && declared != null && "StringType".equals(declared.kind());
-        Node number = scalar(text ? "StringType" : isDouble(declared) ? "DoubleType" : isLong(declared) ? "LongType" : "IntType");
+        Node number = scalar(text ? "StringType" : isDouble(declared) ? "DoubleType" : "IntType");
         require(node, number, declared, "Left side of " + operator);
         require(value, number, expression(value, number, env), "Right side of " + operator);
     }
@@ -647,7 +647,7 @@ final class SourceBinder {
             requireKind(iterable.node("start"), "IntType", "Int", "Start of a range", env);
             requireKind(iterable.node("end"), "IntType", "Int", "End of a range", env);
             if (step != null) requireKind(step, "IntType", "Int", "step", env);
-            Integer size = step == null ? Integer.valueOf(1) : constant(step);
+            Long size = step == null ? Long.valueOf(1) : constant(step);
             if (size != null && size == 0) throw error(step, "step must not be 0");
             SourceNode at = step == null ? iterable : step;
             SourceNode start = kept("?start", iterable.node("start"), before), end = kept("?end", iterable.node("end"), before);
@@ -708,10 +708,10 @@ final class SourceBinder {
     }
 
     /** The value of a literal such as 2 or -2, or null. */
-    private static Integer constant(SourceNode node) {
-        if (node.kind.equals("IntLiteral")) return Integer.valueOf(node.property("value"));
+    private static Long constant(SourceNode node) {
+        if (node.kind.equals("IntLiteral")) return Long.valueOf(node.property("value"));
         SourceNode operand = node.kind.equals("NegateExpression") ? node.node("operand") : null;
-        return operand != null && operand.kind.equals("IntLiteral") ? Integer.valueOf(-Integer.parseInt(operand.property("value"))) : null;
+        return operand != null && operand.kind.equals("IntLiteral") ? Long.valueOf(-Long.parseLong(operand.property("value"))) : null;
     }
 
     /** A variable that keeps a value which is already checked. */
@@ -726,8 +726,8 @@ final class SourceBinder {
         return made("VariableReference", at).to(variable);
     }
 
-    private SourceNode number(int value, SourceNode at) {
-        if (value >= 0) return made("IntLiteral", at).with("value", Integer.toString(value));
+    private SourceNode number(long value, SourceNode at) {
+        if (value >= 0) return made("IntLiteral", at).with("value", Long.toString(value));
         SourceNode result = made("NegateExpression", at).with("broadcast", "true");
         place(result, "operand", number(-value, at));
         return result;
@@ -867,8 +867,6 @@ final class SourceBinder {
 
     /** Completes the expression and returns its type, or null when it cannot be told before running. */
     private Node expression(SourceNode node, Node expected, Environment env) {
-        // an Int literal where a Long is expected is a Long
-        if ("IntLiteral".equals(node.kind) && expected != null && isLong(strip(expected))) return adoptLong(node);
         Node type = completed(node, expected, env);
         node.type = type;
         return type;
@@ -930,7 +928,6 @@ final class SourceBinder {
                 SourceNode operand = node.node("operand");
                 Node type = widen(expression(operand, null, env));
                 if (isDouble(type)) return scalar("DoubleType");
-                if (isLong(type)) return scalar("LongType");
                 if (has(node, operand.type, "unaryMinus")) return asCall(node, "unaryMinus", operand, null, expected, env);
                 if (isArray(type)) {
                     numericElement(node, type, "-");
@@ -1256,10 +1253,7 @@ final class SourceBinder {
         }
         // an unknown left side may be an array, so it decides nothing
         if (node.kind.equals("BinaryExpression") && left == null) return null;
-        if (isLong(right) && "IntLiteral".equals(leftNode.kind)) left = adoptLong(leftNode);
-        if (isLong(left) && "IntLiteral".equals(rightNode.kind)) right = adoptLong(rightNode);
-        if (isLong(left) && operator.equals("**")) throw error(node, "** is not for Long; multiply, or use Double");
-        Node number = scalar(isDouble(left) ? "DoubleType" : isLong(left) ? "LongType" : "IntType");
+        Node number = scalar(isDouble(left) ? "DoubleType" : "IntType");
         require(leftNode, number, left, "Left side of " + operator);
         require(rightNode, number, right, "Right side of " + operator);
         return number;
@@ -1407,9 +1401,8 @@ final class SourceBinder {
     private Node numericElement(SourceNode node, Node array, String operator) {
         Node element = array;
         while (isArray(element)) element = element.child("elementType");
-        if (isLong(element) && operator.equals("**")) throw error(node, "** is not for Long; multiply, or use Double");
-        if (element == null || !("IntType".equals(element.kind()) || "DoubleType".equals(element.kind()) || "LongType".equals(element.kind()))) {
-            throw error(node, operator + " needs an array of Int, Long or Double, not " + name(array));
+        if (element == null || !("IntType".equals(element.kind()) || "DoubleType".equals(element.kind()))) {
+            throw error(node, operator + " needs an array of Int or Double, not " + name(array));
         }
         return element;
     }
@@ -1478,10 +1471,8 @@ final class SourceBinder {
             }
             return resultType(node, nested(new SourceNode("BoolType"), depth));
         }
-        if (isLong(first) && "IntLiteral".equals(rightNode.kind)) second = adoptLong(rightNode);
-        if (isLong(second) && "IntLiteral".equals(leftNode.kind)) first = adoptLong(leftNode);
         if (!equality) {
-            Node ordered = scalar(isDouble(first) ? "DoubleType" : isLong(first) ? "LongType"
+            Node ordered = scalar(isDouble(first) ? "DoubleType"
                     : first != null && "StringType".equals(first.kind()) ? "StringType" : "IntType");
             if ("StringType".equals(ordered.kind())) node.with("textOrder", "true");
             require(leftNode, ordered, first, "Left side of " + operator);
@@ -2693,7 +2684,7 @@ final class SourceBinder {
         Node result;
         switch (name) {
             case "cumsum", "product", "argmax", "argmin" -> {
-                if (element == null || !Set.of("IntType", "DoubleType", "LongType").contains(element.kind())) {
+                if (element == null || !Set.of("IntType", "DoubleType").contains(element.kind())) {
                     throw error(node, name + " needs a one-dimensional array of numbers, not " + name(type));
                 }
                 result = name.equals("cumsum") ? type : name.equals("product") ? element : scalar("IntType");
@@ -2741,7 +2732,7 @@ final class SourceBinder {
 
     /** Numbers and Strings have an order; a type that is not known yet is left to the run. */
     private void requireOrdered(SourceNode node, Node type, String message) {
-        if (type != null && !Set.of("IntType", "DoubleType", "LongType", "StringType", "TypeParameterType", "AnyType",
+        if (type != null && !Set.of("IntType", "DoubleType", "StringType", "TypeParameterType", "AnyType",
                 "NullableType", "NothingType").contains(type.kind())) {
             throw error(node, message + ", not " + name(type));
         }
@@ -2784,8 +2775,7 @@ final class SourceBinder {
             node.add("value", value);
             require(value, scalar("StringType"), expression(value, scalar("StringType"), env), "Argument of " + name);
         }
-        Node result = scalar(name.equals("reversed") ? "StringType" : name.startsWith("toDouble") ? "DoubleType"
-                : name.startsWith("toLong") ? "LongType" : "IntType");
+        Node result = scalar(name.equals("reversed") ? "StringType" : name.startsWith("toDouble") ? "DoubleType" : "IntType");
         return resultType(node, name.endsWith("OrNull") ? nullable(result) : result);
     }
 
@@ -2842,7 +2832,7 @@ final class SourceBinder {
                 || name.equals("format") && type.kind().equals("DoubleType")) {
             return numberMember(node, receiver, type, env);
         }
-        if (type.kind().equals("StringType") && Set.of("indexOf", "reversed", "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull", "toLong", "toLongOrNull").contains(name)) {
+        if (type.kind().equals("StringType") && Set.of("indexOf", "reversed", "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull").contains(name)) {
             return stringMember(node, receiver, env);
         }
         if (type.kind().equals("ArrayType") && name.equals("columns")) return columns(node, receiver, type, env);
@@ -2893,11 +2883,9 @@ final class SourceBinder {
             }
         } else if (owner.equals("IntType")) {
             kind = name.equals("abs") ? "IntAbsolute" : name.equals("sign") ? "IntSign"
-                    : name.equals("toDouble") || name.equals("toLong") ? "NumberOperation" : null;
+                    : name.equals("toDouble") ? "NumberOperation" : null;
         } else if (owner.equals("DoubleType")) {
-            kind = MATH.contains(name) || name.equals("toLong") ? "NumberOperation" : null;
-        } else if (owner.equals("LongType")) {
-            kind = Set.of("toInt", "toDouble", "abs", "sign").contains(name) ? "NumberOperation" : null;
+            kind = MATH.contains(name) ? "NumberOperation" : null;
         } else if (owner.equals("ArrayType")) {
             role = "array";
             kind = switch (name) {
@@ -2950,11 +2938,10 @@ final class SourceBinder {
         if (kind.equals("NumberOperation")) node.with("operation", name);
         if (kind.equals("ArraySorted")) requireOrdered(node, type.child("elementType"), "sorted needs numbers or Strings");
         if (kind.equals("ArrayTranspose") && rank(type) < 2) throw error(node, "transpose needs a matrix, not " + name(type));
-        Node reduced = kind.equals("ArrayReduction") && isDouble(type.child("elementType")) ? scalar("DoubleType")
-                : kind.equals("ArrayReduction") && isLong(type.child("elementType")) ? scalar("LongType") : null;
+        Node reduced = kind.equals("ArrayReduction") && isDouble(type.child("elementType")) ? scalar("DoubleType") : null;
         if (kind.equals("ArrayReduction")) {
             node.with("operation", name);
-            if (reduced != null) node.with("element", reduced.kind());
+            if (reduced != null) node.with("element", "DoubleType");
         }
         if (role.equals("left")) {
             node.add("right", values.get(0));
@@ -2984,7 +2971,7 @@ final class SourceBinder {
             boolean matrix = !vector && !isArray(type.child("elementType").child("elementType"));
             Node result;
             if (name.equals("toDouble")) {
-                if (!"IntType".equals(element.kind()) && !"LongType".equals(element.kind())) throw error(node, "toDouble needs Int or Long elements, not " + name(type));
+                if (!"IntType".equals(element.kind())) throw error(node, "toDouble needs Int elements, not " + name(type));
                 result = doubles(type);
             } else if (name.equals("mean")) {
                 if (!vector) throw error(node, "mean needs a one-dimensional array, not " + name(type));
@@ -3027,7 +3014,7 @@ final class SourceBinder {
                 }
             }
         }
-        if (Set.of("sum", "min", "max").contains(name)) require(receiver, TypeInferenceTypes.array(reduced != null ? reduced.kind() : "IntType"), type, name);
+        if (Set.of("sum", "min", "max").contains(name)) require(receiver, TypeInferenceTypes.array(reduced != null ? "DoubleType" : "IntType"), type, name);
         return typeOf(node, env);
     }
 
@@ -3158,15 +3145,6 @@ final class SourceBinder {
         if (type == null || !"TypeParameterType".equals(type.kind())) return type;
         List<Node> parts = TypeRelations.bounds(type);
         return parts.isEmpty() ? null : parts.get(0);
-    }
-
-    private static boolean isLong(Node type) { return type != null && "LongType".equals(type.kind()); }
-
-    /** Makes an Int literal a Long literal. */
-    private static Node adoptLong(SourceNode literal) {
-        literal.kind = "LongLiteral";
-        literal.type = scalar("LongType");
-        return literal.type;
     }
 
     private static boolean isDouble(Node type) {

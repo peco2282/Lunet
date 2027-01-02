@@ -1000,6 +1000,11 @@ public final class VmCompiler {
         private static char bank(char kind) { return kind == 'B' ? 'I' : kind; }
 
         private Operand constant(int value) { return produce(Op.ICONST, 'I', value); }
+        /** A 64-bit Int: in two words when it does not fit into one. */
+        private Operand constant(long value) {
+            if (value == (int) value) return constant((int) value);
+            return produce(Op.LCONST, 'I', (int) value, (int) (value >> 32));
+        }
         private Operand text(String value) { return produce(Op.STR, 'R', string(value)); }
 
         private void move(Operand target, Operand value) {
@@ -1829,10 +1834,9 @@ public final class VmCompiler {
 
         private Operand evaluate(Node node) {
             switch (node.kind()) {
-                case "IntLiteral" -> { return constant(Integer.parseInt(node.property("value"))); }
+                case "IntLiteral" -> { return constant(Long.parseLong(node.property("value"))); }
                 case "BoolLiteral" -> { return produce(Op.ICONST, 'B', "true".equals(node.property("value")) ? 1 : 0); }
                 case "DoubleLiteral" -> { return produce(Op.DCONST, 'D', number(Double.parseDouble(node.property("value")) + 0.0)); }
-                case "LongLiteral" -> { return rt("longOf", text(node.property("value"))); }
                 case "StringLiteral" -> { return text(node.property("value")); }
                 case "UnitLiteral" -> { return produce(Op.UNIT, 'R'); }
                 case "NullLiteral" -> { return produce(Op.NULL, 'R'); }
@@ -1996,7 +2000,7 @@ public final class VmCompiler {
                 }
                 case "ArrayReduction" -> {
                     Operand array = borrowed(node.child("array"));
-                    return rt(("DoubleType".equals(node.property("element")) ? "doubles" : "LongType".equals(node.property("element")) ? "longs" : "ints")
+                    return rt(("DoubleType".equals(node.property("element")) ? "doubles" : "ints")
                             + switch (node.property("operation")) {
                                 case "sum" -> "Sum";
                                 case "min" -> "Min";
@@ -2184,20 +2188,7 @@ public final class VmCompiler {
         private Operand numberOperation(Node node) {
             Operand value = expression(node.child("operand"));
             String operation = node.property("operation");
-            if (value.kind == 'R') {
-                // the operations of a Long; arrays and boxed numbers go to the built-in operation
-                if (is(type(node.child("operand")), "LongType")) {
-                    switch (operation) {
-                        case "toInt" -> { return rt("longToInt", value); }
-                        case "toDouble" -> { return rt("longToDouble", value); }
-                        case "abs" -> { return rt("longAbs", value); }
-                        case "sign" -> { return rt("longSign", value); }
-                        default -> { }
-                    }
-                }
-                return site(node, List.of(value));
-            }
-            if (operation.equals("toLong")) return rt(value.kind == 'I' ? "intToLong" : "doubleToLong", coerce(value, value.kind));
+            if (value.kind == 'R') return site(node, List.of(value));
             if (value.kind == 'I') {
                 if (operation.equals("toDouble")) return produce(Op.I2D, 'D', value.register);
                 if (operation.equals("abs")) return rt("absInt", value);
@@ -2228,8 +2219,8 @@ public final class VmCompiler {
                 Node left = index.child("left"), right = index.child("right");
                 String name = element == 'I' ? "getIntAt" : "getDoubleAt";
                 boolean plus = "+".equals(index.property("operator")), minus = "-".equals(index.property("operator"));
-                if (minus && "IntLiteral".equals(right.kind()) && Integer.parseInt(right.property("value")) < 2_000_000_000) {
-                    return rt(name, source, factor(left), constant(-Integer.parseInt(right.property("value"))));
+                if (minus && "IntLiteral".equals(right.kind()) && Long.parseLong(right.property("value")) < 2_000_000_000) {
+                    return rt(name, source, factor(left), constant(-Long.parseLong(right.property("value"))));
                 }
                 if (plus && (nonNegative(right, 0) || nonNegative(left, 0))) {
                     Operand base = factor(left), offset = factor(right);
@@ -2731,7 +2722,6 @@ public final class VmCompiler {
             return switch (type.kind()) {
                 case "IntType" -> new VmProgram.Test('I', 0, null);
                 case "DoubleType" -> new VmProgram.Test('D', 0, null);
-                case "LongType" -> new VmProgram.Test('L', 0, null);
                 case "BoolType" -> new VmProgram.Test('B', 0, null);
                 case "StringType" -> new VmProgram.Test('S', 0, null);
                 case "UnitType" -> new VmProgram.Test('U', 0, null);

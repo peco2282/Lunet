@@ -11,7 +11,7 @@ val path = "docs/LIBRARY.md"
 val files = [Pair("prelude.ln", "importしなくても使えます。"), Pair("array.ln", ""), Pair("map.ln", ""), Pair("set.ln", ""), Pair("numeric.ln", ""),
     Pair("plot.ln", ""), Pair("std.ln", ""), Pair("text.ln", ""), Pair("io.ln", ""), Pair("files.ln", ""),
     Pair("system.ln", "")]
-val kinds = [Pair(Kind.ArrayType, "`Array<T>`"), Pair(Kind.StringType, "`String`"), Pair(Kind.IntType, "`Int`"), Pair(Kind.LongType, "`Long`"), Pair(Kind.DoubleType, "`Double`"),
+val kinds = [Pair(Kind.ArrayType, "`Array<T>`"), Pair(Kind.StringType, "`String`"), Pair(Kind.IntType, "`Int`"), Pair(Kind.DoubleType, "`Double`"),
     Pair(Kind.ResultType, "`Result<T, E>`")]
 
 /** 表の中の `|` は、列の区切りと間違えられます */

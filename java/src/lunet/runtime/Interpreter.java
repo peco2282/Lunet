@@ -740,14 +740,13 @@ public final class Interpreter {
                 case HELD -> held[Integer.parseInt(node.property("index"))];
                 case "IntLiteral" -> {
                     try {
-                        yield new Value.IntValue(Integer.parseInt(node.property("value")));
+                        yield new Value.IntValue(Long.parseLong(node.property("value")));
                     } catch (NumberFormatException error) {
                         throw new RuntimeError("Invalid Int literal");
                     }
                 }
                 case "StringLiteral" -> new Value.StringValue(node.property("value"));
                 case "DoubleLiteral" -> new Value.DoubleValue(Double.parseDouble(node.property("value")));
-                case "LongLiteral" -> new Value.LongValue(Long.parseLong(node.property("value")));
                 case "UnitLiteral" -> new Value.UnitValue();
                 case "NumberOperation" -> numberOperation(node, env);
                 case "StringTemplate" -> evaluateTemplate(node, env);
@@ -790,8 +789,8 @@ public final class Interpreter {
                     yield new Value.IntValue(array.values().size());
                 }
                 case "RangeExpression", "IntRange" -> {
-                    int start = integer(evaluateExpression(node.child("start"), env));
-                    int end = integer(evaluateExpression(node.child("end"), env));
+                    long start = integer(evaluateExpression(node.child("start"), env));
+                    long end = integer(evaluateExpression(node.child("end"), env));
                     yield new Value.RangeValue(start, end);
                 }
                 case "VariableReference" -> {
@@ -853,9 +852,8 @@ public final class Interpreter {
                     Value negated = evaluateExpression(node.child("operand"), env);
                     if (negated instanceof Value.ArrayValue items && node.property("broadcast") != null) yield negate(items);
                     if (negated instanceof Value.DoubleValue number) yield new Value.DoubleValue(-number.value());
-                    if (negated instanceof Value.LongValue) yield longOperation(new Value.LongValue(0), negated, "-");
-                    int operand = integer(negated);
-                    if (operand == Integer.MIN_VALUE) throw new RuntimeError("Integer overflow");
+                    long operand = integer(negated);
+                    if (operand == Long.MIN_VALUE) throw new RuntimeError("Integer overflow");
                     yield new Value.IntValue(-operand);
                 }
                 case "MaskExpression" -> elementwise(evaluateExpression(node.child("left"), env),
@@ -1102,17 +1100,17 @@ public final class Interpreter {
         Value right = evaluateExpression(node.child("right"), env);
         if ("RemainderExpression".equals(node.kind())) {
             if (left instanceof Value.DoubleValue) return doubleOperation(left, right, "%");
-            int dividend = integer(left);
-            int divisor = integer(right);
+            long dividend = integer(left);
+            long divisor = integer(right);
             if (divisor == 0) throw new RuntimeError("Remainder by zero");
             return new Value.IntValue(dividend % divisor);
         }
         if ("StringRepeat".equals(node.kind())) {
             if (!(left instanceof Value.StringValue text)) throw new RuntimeError("repeat requires a String receiver");
-            int count = integer(right);
+            long count = integer(right);
             if (count < 0) throw new RuntimeError("repeat count must not be negative");
-            if ((long) text.value().length() * count > 1_000_000) throw new RuntimeError("String is too long");
-            return new Value.StringValue(text.value().repeat(count));
+            if (count > 1_000_000 || text.value().length() * count > 1_000_000) throw new RuntimeError("String is too long");
+            return new Value.StringValue(text.value().repeat((int) count));
         }
         if ("ArrayJoin".equals(node.kind())) {
             if (!(left instanceof Value.ArrayValue array) || !(right instanceof Value.StringValue separator)) {
@@ -1176,7 +1174,7 @@ public final class Interpreter {
         if ("EnumType".equals(type.kind()) && !enums.contains(type.target())) {
             throw new RuntimeError("Unresolved or out-of-file enum target");
         }
-        if (!List.of("AnyType", "DoubleType", "LongType", "UnitType", "IntType", "IntRangeType", "StringType", "BoolType", "ArrayType", "RecordType", "NullableType", "ClassType", "InterfaceType", "EnumType",
+        if (!List.of("AnyType", "DoubleType", "UnitType", "IntType", "IntRangeType", "StringType", "BoolType", "ArrayType", "RecordType", "NullableType", "ClassType", "InterfaceType", "EnumType",
                         "FunctionType", "ResultType", "TaskType", "NothingType")
                 .contains(type.kind())) {
             throw new RuntimeError("Unsupported type test: " + type.kind());
@@ -1858,7 +1856,6 @@ public final class Interpreter {
             case "StringType" -> "String";
             case "BoolType" -> "Bool";
             case "DoubleType" -> "Double";
-            case "LongType" -> "Long";
             case "ArrayType" -> {
                 String element = descriptor(type.child("elementType"), depth + 1);
                 yield element == null ? null : "Array<" + element + ">";
@@ -1916,10 +1913,9 @@ public final class Interpreter {
         }
         if (leftValue instanceof Value.ArrayValue left) return arrayArithmetic(left, rightValue, operator(node));
         if (rightValue instanceof Value.ArrayValue) throw new RuntimeError("Array arithmetic requires an Int or Array<Int>");
-        if (leftValue instanceof Value.LongValue) return longOperation(leftValue, rightValue, operator(node));
         if (leftValue instanceof Value.DoubleValue) return doubleOperation(leftValue, rightValue, operator(node));
-        int left = integer(leftValue);
-        int right = integer(rightValue);
+        long left = integer(leftValue);
+        long right = integer(rightValue);
         try {
             return new Value.IntValue(switch (operator(node)) {
                 case "+" -> Math.addExact(left, right);
@@ -1927,7 +1923,7 @@ public final class Interpreter {
                 case "*" -> Math.multiplyExact(left, right);
                 case "/" -> {
                     if (right == 0) throw new RuntimeError("Division by zero");
-                    if (left == Integer.MIN_VALUE && right == -1) throw new ArithmeticException();
+                    if (left == Long.MIN_VALUE && right == -1) throw new ArithmeticException();
                     yield left / right;
                 }
                 case "%" -> {
@@ -1958,34 +1954,6 @@ public final class Interpreter {
     private static double number(Value value) {
         if (value instanceof Value.DoubleValue number) return number.value();
         throw new RuntimeError("Expected Double");
-    }
-
-    static long longValue(Value value) {
-        if (value instanceof Value.LongValue number) return number.value();
-        throw new RuntimeError("Expected Long");
-    }
-
-    static Value longOperation(Value leftValue, Value rightValue, String operator) {
-        long left = longValue(leftValue), right = longValue(rightValue);
-        try {
-            return new Value.LongValue(switch (operator) {
-                case "+" -> Math.addExact(left, right);
-                case "-" -> Math.subtractExact(left, right);
-                case "*" -> Math.multiplyExact(left, right);
-                case "/" -> {
-                    if (right == 0) throw new RuntimeError("Division by zero");
-                    if (left == Long.MIN_VALUE && right == -1) throw new ArithmeticException();
-                    yield left / right;
-                }
-                case "%" -> {
-                    if (right == 0) throw new RuntimeError("Remainder by zero");
-                    yield right == -1 ? 0 : left % right;
-                }
-                default -> throw new RuntimeError("This operator is not for Long");
-            });
-        } catch (ArithmeticException error) {
-            throw new RuntimeError("Long overflow");
-        }
     }
 
     private static Value doubleOperation(Value leftValue, Value rightValue, String operator) {
@@ -2027,30 +1995,9 @@ public final class Interpreter {
             return mapped != null ? mapped
                     : new Value.ArrayValue(items.values().stream().map(v -> numberOperation(v, operation)).toList());
         }
-        if ("toLong".equals(operation)) {
-            if (value instanceof Value.IntValue whole) return new Value.LongValue(whole.value());
-            double real = number(value);
-            if (!(real > -9223372036854775809.0 && real < 9223372036854775808.0)) throw new RuntimeError("Double does not fit into Long");
-            return new Value.LongValue((long) real);
-        }
-        if (value instanceof Value.LongValue big) {
-            return switch (operation) {
-                case "toInt" -> {
-                    if (big.value() != (int) big.value()) throw new RuntimeError("Long does not fit into Int: " + big.value());
-                    yield new Value.IntValue((int) big.value());
-                }
-                case "toDouble" -> new Value.DoubleValue((double) big.value());
-                case "abs" -> {
-                    if (big.value() == Long.MIN_VALUE) throw new RuntimeError("Long overflow");
-                    yield new Value.LongValue(Math.abs(big.value()));
-                }
-                case "sign" -> new Value.IntValue(Long.signum(big.value()));
-                default -> throw new RuntimeError("Unknown number operation");
-            };
-        }
-        if ("toDouble".equals(operation)) return new Value.DoubleValue(integer(value));
+        if ("toDouble".equals(operation)) return new Value.DoubleValue((double) integer(value));
         if ("abs".equals(operation) && value instanceof Value.IntValue whole) {
-            if (whole.value() == Integer.MIN_VALUE) throw new RuntimeError("Integer overflow in abs");
+            if (whole.value() == Long.MIN_VALUE) throw new RuntimeError("Integer overflow in abs");
             return new Value.IntValue(Math.abs(whole.value()));
         }
         double number = number(value);
@@ -2081,16 +2028,15 @@ public final class Interpreter {
     }
 
     private static Value wholeNumber(double number) {
-        if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) throw new RuntimeError("Int overflow");
-        return new Value.IntValue((int) number);
+        if (!(number >= -9223372036854775808.0 && number < 9223372036854775808.0)) throw new RuntimeError("Int overflow");
+        return new Value.IntValue((long) number);
     }
 
     private static Value compoundValue(Value current, Value value, String operator) {
         if (current instanceof Value.DoubleValue) return doubleOperation(current, value, operator.substring(0, 1));
-        if (current instanceof Value.LongValue) return longOperation(current, value, operator.substring(0, 1));
         if (operator.equals("+=") && current instanceof Value.StringValue text && value instanceof Value.StringValue more) return text.concat(more);
-        int left = integer(current);
-        int right = integer(value);
+        long left = integer(current);
+        long right = integer(value);
         return switch (operator) {
             case "+=", "-=", "*=", "/=" -> intOperation(left, right, operator.substring(0, 1));
             case "%=" -> {
@@ -2101,7 +2047,7 @@ public final class Interpreter {
         };
     }
 
-    private static Value.IntValue intOperation(int left, int right, String operator) {
+    private static Value.IntValue intOperation(long left, long right, String operator) {
         try {
             return new Value.IntValue(switch (operator) {
                 case "+" -> Math.addExact(left, right);
@@ -2109,7 +2055,7 @@ public final class Interpreter {
                 case "*" -> Math.multiplyExact(left, right);
                 case "/" -> {
                     if (right == 0) throw new RuntimeError("Division by zero");
-                    if (left == Integer.MIN_VALUE && right == -1) throw new ArithmeticException();
+                    if (left == Long.MIN_VALUE && right == -1) throw new ArithmeticException();
                     yield left / right;
                 }
                 case "%" -> {
@@ -2272,8 +2218,7 @@ public final class Interpreter {
 
     private Value aggregate(List<Value> values, String operation, boolean doubles) {
         if ("product".equals(operation)) {
-            Value total = !values.isEmpty() && values.get(0) instanceof Value.LongValue ? new Value.LongValue(1)
-                    : doubles ? new Value.DoubleValue(1) : new Value.IntValue(1);
+            Value total = doubles ? new Value.DoubleValue(1) : new Value.IntValue(1);
             for (Value value : values) {
                 tick();
                 total = scalarOperation(total, value, "*");
@@ -2303,9 +2248,7 @@ public final class Interpreter {
             }
             return new Value.DoubleValue(statistic(numbers, operation));
         }
-        Value result = "sum".equals(operation)
-                ? (!values.isEmpty() && values.get(0) instanceof Value.LongValue ? new Value.LongValue(0)
-                        : doubles ? new Value.DoubleValue(0) : new Value.IntValue(0)) : values.get(0);
+        Value result = "sum".equals(operation) ? (doubles ? new Value.DoubleValue(0) : new Value.IntValue(0)) : values.get(0);
         for (Value value : values) {
             tick();
             if ("sum".equals(operation)) result = scalarOperation(result, value, "+");
@@ -2345,13 +2288,10 @@ public final class Interpreter {
     private int order(Value left, Value right) {
         tick();
         if (left instanceof Value.IntValue a && right instanceof Value.IntValue b) {
-            return Integer.compare(a.value(), b.value());
+            return Long.compare(a.value(), b.value());
         }
         if (left instanceof Value.DoubleValue a && right instanceof Value.DoubleValue b) {
             return Double.compare(a.value(), b.value());
-        }
-        if (left instanceof Value.LongValue a && right instanceof Value.LongValue b) {
-            return Long.compare(a.value(), b.value());
         }
         if (left instanceof Value.StringValue a && right instanceof Value.StringValue b) {
             return a.value().compareTo(b.value());
@@ -2360,9 +2300,9 @@ public final class Interpreter {
     }
 
     /** The members of `.ln` that share the ArrayExtra node; `array` is the receiver, a number for pow and format. */
-    private static int within(int index, int size) {
+    private static int within(long index, int size) {
         if (index < 0 || index >= size) throw new RuntimeError("Array index out of bounds: " + index);
-        return index;
+        return (int) index;
     }
 
     /** `a[index] = value` for the elements that a mask or a list of indexes chooses. */
@@ -2421,8 +2361,7 @@ public final class Interpreter {
         switch (operation) {
             case "toArray" -> {
                 if (!(receiver instanceof Value.RangeValue range)) throw new RuntimeError("Expected a range");
-                long size = Math.max(0, (long) range.end() - range.start());
-                if (size > MAX_ARRAY) throw new RuntimeError("Array is too long");
+                long size = rangeSize(range);
                 List<Value> numbers = new ArrayList<>((int) size);
                 for (int i = 0; i < size; i++) {
                     tick();
@@ -2434,10 +2373,10 @@ public final class Interpreter {
                 return power(receiver, number(argument));
             }
             case "format" -> {
-                int digits = integer(argument);
+                long digits = integer(argument);
                 if (digits < 0 || digits > 100) throw new RuntimeError("format takes 0 to 100 digits");
                 return new Value.StringValue(new java.math.BigDecimal(number(receiver))
-                        .setScale(digits, java.math.RoundingMode.HALF_UP).toPlainString());
+                        .setScale((int) digits, java.math.RoundingMode.HALF_UP).toPlainString());
             }
             case "axes" -> {
                 Value chosen = ArrayShapes.chosen(array(receiver), array(argument).values(), 0);
@@ -2468,7 +2407,7 @@ public final class Interpreter {
                     if (range.start() < 0 || range.start() > range.end() || range.end() > cells.size()) {
                         throw new RuntimeError("columns out of range: " + range.start() + " to " + range.end());
                     }
-                    rows.add(new Value.ArrayValue(cells.subList(range.start(), range.end())));
+                    rows.add(new Value.ArrayValue(cells.subList((int) range.start(), (int) range.end())));
                 }
                 return new Value.ArrayValue(rows);
             }
@@ -2502,8 +2441,9 @@ public final class Interpreter {
             }
             case "take", "drop" -> {
                 // like a slice, but asking for more than there is takes what there is
-                int size = Math.min(integer(argument), items.size());
-                if (size < 0) throw new RuntimeError(operation + " needs a size of 0 or more");
+                long wanted = integer(argument);
+                if (wanted < 0) throw new RuntimeError(operation + " needs a size of 0 or more");
+                int size = (int) Math.min(wanted, items.size());
                 return new Value.ArrayValue("take".equals(operation)
                         ? items.subList(0, size) : items.subList(size, items.size()));
             }
@@ -2540,8 +2480,7 @@ public final class Interpreter {
                 boolean sum = "cumsum".equals(operation);
                 Node type = require(node.child("resultType"), "result type");
                 if ("ArrayType".equals(type.kind())) type = type.child("elementType");
-                Value total = "DoubleType".equals(type.kind()) ? new Value.DoubleValue(sum ? 0 : 1)
-                        : "LongType".equals(type.kind()) ? new Value.LongValue(sum ? 0 : 1) : new Value.IntValue(sum ? 0 : 1);
+                Value total = "DoubleType".equals(type.kind()) ? new Value.DoubleValue(sum ? 0 : 1) : new Value.IntValue(sum ? 0 : 1);
                 Value.ArrayValue totals = sum ? NumberArrays.cumulative(new Value.ArrayValue(items)) : null;
                 if (totals != null) return totals;
                 List<Value> running = new ArrayList<>(sum ? items.size() : 0);
@@ -2574,18 +2513,10 @@ public final class Interpreter {
             }
             case "toInt", "toIntOrNull" -> {
                 try {
-                    return new Value.IntValue(Integer.parseInt(text));
+                    return new Value.IntValue(Long.parseLong(text));
                 } catch (NumberFormatException error) {
                     if (operation.endsWith("OrNull")) return new Value.NullValue(TypeInference.named("IntType"));
                     throw new RuntimeError("Not an Int: " + text);
-                }
-            }
-            case "toLong", "toLongOrNull" -> {
-                try {
-                    return new Value.LongValue(Long.parseLong(text));
-                } catch (NumberFormatException error) {
-                    if (operation.endsWith("OrNull")) return new Value.NullValue(TypeInference.named("LongType"));
-                    throw new RuntimeError("Not a Long: " + text);
                 }
             }
             case "toDouble", "toDoubleOrNull" -> {
@@ -2614,13 +2545,14 @@ public final class Interpreter {
     }
 
     /** Throws ArithmeticException on overflow. */
-    static int powerOf(int base, int exponent) {
+    static long powerOf(long base, long exponent) {
         if (exponent < 0) throw new RuntimeError("** on Ints needs an exponent of 0 or more");
         // these never leave the range, however large the exponent is
         if (base == 0 || base == 1) return exponent == 0 ? 1 : base;
         if (base == -1) return exponent % 2 == 0 ? 1 : -1;
-        int result = 1;
-        for (int i = 0; i < exponent; i++) result = Math.multiplyExact(result, base);
+        long result = 1;
+        // any other base overflows long before 64 steps
+        for (long i = 0; i < exponent; i++) result = Math.multiplyExact(result, base);
         return result;
     }
 
@@ -2632,7 +2564,7 @@ public final class Interpreter {
 
     private Value columnOfArray(Node node, Environment env) {
         List<Value> rows = array(evaluateExpression(node.child("array"), env)).values();
-        int column = integer(evaluateExpression(node.child("value"), env));
+        long column = integer(evaluateExpression(node.child("value"), env));
         Value.ArrayValue fast = NumberArrays.column(rows, column);
         if (fast != null) {
             tick(rows.size());
@@ -2643,7 +2575,7 @@ public final class Interpreter {
             tick();
             List<Value> cells = array(row).values();
             if (column < 0 || column >= cells.size()) throw new RuntimeError("Array index out of bounds: " + column);
-            result.add(cells.get(column));
+            result.add(cells.get((int) column));
         }
         return new Value.ArrayValue(result);
     }
@@ -2695,11 +2627,9 @@ public final class Interpreter {
         }
         if (operator.startsWith("<") || operator.startsWith(">")) {
             int order = left instanceof Value.DoubleValue ? Double.compare(number(left), number(right))
-                    : left instanceof Value.LongValue || right instanceof Value.LongValue ? Long.compare(longValue(left), longValue(right))
-                    : Integer.compare(integer(left), integer(right));
+                    : Long.compare(integer(left), integer(right));
             return new Value.BoolValue(ordered(operator, order));
         }
-        if (left instanceof Value.LongValue || right instanceof Value.LongValue) return longOperation(left, right, operator);
         return left instanceof Value.DoubleValue ? doubleOperation(left, right, operator)
                 : intOperation(integer(left), integer(right), operator);
     }
@@ -2711,7 +2641,6 @@ public final class Interpreter {
             return fast != null ? fast : new Value.ArrayValue(items.values().stream().map(this::negate).toList());
         }
         if (value instanceof Value.DoubleValue number) return new Value.DoubleValue(-number.value());
-        if (value instanceof Value.LongValue) return longOperation(new Value.LongValue(0), value, "-");
         return intOperation(0, integer(value), "-");
     }
 
@@ -2729,8 +2658,7 @@ public final class Interpreter {
             Value fast = NumberArrays.toDoubles(items);
             return fast != null ? fast : new Value.ArrayValue(items.values().stream().map(this::toDoubles).toList());
         }
-        if (value instanceof Value.LongValue big) return new Value.DoubleValue((double) big.value());
-        return new Value.DoubleValue(integer(value));
+        return new Value.DoubleValue((double) integer(value));
     }
 
     private Value arrayNumeric(Node node, Environment env) {
@@ -2798,7 +2726,7 @@ public final class Interpreter {
                 if (executeIteration(variable, body, value, parent)) break;
             }
         } else if (iterable instanceof Value.RangeValue range) {
-            for (int i = range.start(); i < range.end(); i++) {
+            for (long i = range.start(); i < range.end(); i++) {
                 if (executeIteration(variable, body, new Value.IntValue(i), parent)) break;
             }
         } else {
@@ -2823,7 +2751,7 @@ public final class Interpreter {
         Value item = evaluateExpression(node.child("left"), env);
         Value container = evaluateExpression(node.child("right"), env);
         if (container instanceof Value.RangeValue range) {
-            int number = integer(item);
+            long number = integer(item);
             return new Value.BoolValue(number >= range.start() && number < range.end());
         }
         if (container instanceof Value.ArrayValue array) {
@@ -3006,7 +2934,7 @@ public final class Interpreter {
         Value source = late ? null : evaluateExpression(firstChild(node, "array", "operand"), env);
         Value position = evaluateExpression(node.child("index"), env);
         if (late) source = evaluateExpression(node.child("array"), env);
-        if (position instanceof Value.RangeValue range) tick(Math.max(0, (long) range.end() - range.start()));
+        if (position instanceof Value.RangeValue range) tick(Math.max(0, range.end() - range.start()));
         return access(source, position);
     }
 
@@ -3016,11 +2944,20 @@ public final class Interpreter {
         Value.ArrayValue array = array(source);
         if (position instanceof Value.RangeValue range) {
             checkRange(range, array.values().size());
-            return array.slice(range.start(), range.end());
+            return array.slice((int) range.start(), (int) range.end());
         }
-        int index = integer(position);
+        long index = integer(position);
         if (index < 0 || index >= array.size()) throw new RuntimeError("Array index out of bounds");
-        return array.get(index);
+        return array.get((int) index);
+    }
+
+    /** How many numbers a range has; the difference of two Ints may not fit into one. */
+    private static long rangeSize(Value.RangeValue range) {
+        if (range.end() <= range.start()) return 0;
+        long size = range.end() - range.start();
+        if (size < 0) throw new RuntimeError("Int overflow");
+        if (size > MAX_ARRAY) throw new RuntimeError("Array is too long");
+        return size;
     }
 
     private static void checkRange(Value.RangeValue range, int size) {
@@ -3037,8 +2974,8 @@ public final class Interpreter {
         int from, to;
         if (position instanceof Value.RangeValue range) {
             checkRange(range, size);
-            from = range.start();
-            to = range.end();
+            from = (int) range.start();
+            to = (int) range.end();
         } else {
             throw new RuntimeError("Expected Int");
         }
@@ -3055,9 +2992,6 @@ public final class Interpreter {
         if (array.values().isEmpty() && !"sum".equals(operation)) {
             throw new RuntimeError("Cannot reduce empty array with " + operation);
         }
-        if ("LongType".equals(node.property("element")) || !array.values().isEmpty() && array.values().get(0) instanceof Value.LongValue) {
-            return "sum".equals(operation) ? VmRuntime.longsSum(array) : "min".equals(operation) ? VmRuntime.longsMin(array) : VmRuntime.longsMax(array);
-        }
         boolean doubles = array.values().isEmpty()
                 ? "DoubleType".equals(node.property("element")) : array.values().get(0) instanceof Value.DoubleValue;
         if (doubles) {
@@ -3070,11 +3004,11 @@ public final class Interpreter {
             }
             return new Value.DoubleValue(total);
         }
-        int result = 0;
+        long result = 0;
         boolean first = true;
         for (Value element : array.values()) {
             tick();
-            int value = integer(element);
+            long value = integer(element);
             try {
                 result = switch (operation) {
                     case "sum" -> Math.addExact(result, value);
@@ -3083,7 +3017,7 @@ public final class Interpreter {
                     default -> throw new RuntimeError("Unknown array reduction");
                 };
             } catch (ArithmeticException error) {
-                throw new RuntimeError("Integer overflow");
+                throw new RuntimeError("Int overflow");
             }
             first = false;
         }
@@ -3111,7 +3045,7 @@ public final class Interpreter {
         for (Value value : result) {
             tick();
             if (!(value instanceof Value.IntValue) && !(value instanceof Value.StringValue)
-                    && !(value instanceof Value.DoubleValue) && !(value instanceof Value.LongValue)) {
+                    && !(value instanceof Value.DoubleValue)) {
                 throw new RuntimeError("sorted requires numbers or Strings");
             }
         }
@@ -3123,11 +3057,11 @@ public final class Interpreter {
         Value value = evaluateExpression(node.child("operand"), env);
         if ("ToStringExpression".equals(node.kind())) return new Value.StringValue(Value.display(value));
         if ("IntAbsolute".equals(node.kind())) {
-            int number = integer(value);
-            if (number == Integer.MIN_VALUE) throw new RuntimeError("Integer overflow in abs");
+            long number = integer(value);
+            if (number == Long.MIN_VALUE) throw new RuntimeError("Integer overflow in abs");
             return new Value.IntValue(Math.abs(number));
         }
-        if ("IntSign".equals(node.kind())) return new Value.IntValue(Integer.signum(integer(value)));
+        if ("IntSign".equals(node.kind())) return new Value.IntValue(Long.signum(integer(value)));
         if (!(value instanceof Value.StringValue string)) throw new RuntimeError("Expected String");
         String text = string.value();
         return switch (node.kind()) {
@@ -3226,12 +3160,12 @@ public final class Interpreter {
     private Value growArray(Node node, Environment env) {
         if ("late".equals(node.property("operator"))) {
             // written as a[i] = v
-            int index = integer(evaluateExpression(node.child("index"), env));
+            long index = integer(evaluateExpression(node.child("index"), env));
             Value value = evaluateExpression(node.child("value"), env);
             Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
             if (index < 0 || index >= source.size()) throw new RuntimeError("Array index out of bounds: " + index);
             tick(source.size());
-            return source.updated(index, value);
+            return source.updated((int) index, value);
         }
         Value.ArrayValue source = array(evaluateExpression(node.child("array"), env));
         if ("ArrayConcat".equals(node.kind())) {
@@ -3241,11 +3175,11 @@ public final class Interpreter {
             return Value.ArrayValue.concat(List.of(source, other));
         }
         if ("ArrayUpdated".equals(node.kind())) {
-            int index = integer(evaluateExpression(node.child("index"), env));
+            long index = integer(evaluateExpression(node.child("index"), env));
             if (index < 0 || index >= source.size()) throw new RuntimeError("Array index out of bounds: " + index);
             Value value = evaluateExpression(node.child("value"), env);
             tick(source.size());
-            return source.updated(index, value);
+            return source.updated((int) index, value);
         }
         Value value = evaluateExpression(node.child("value"), env);
         if (source.size() >= MAX_ARRAY) throw new RuntimeError("Array is too long");
@@ -3255,13 +3189,13 @@ public final class Interpreter {
 
     private Value sliceArray(Node node, Environment env) {
         List<Value> source = array(evaluateExpression(node.child("array"), env)).values();
-        int start = integer(evaluateExpression(node.child("start"), env));
-        int end = integer(evaluateExpression(node.child("end"), env));
+        long start = integer(evaluateExpression(node.child("start"), env));
+        long end = integer(evaluateExpression(node.child("end"), env));
         if (start < 0 || start > end || end > source.size()) {
             throw new RuntimeError("slice out of range: " + start + " to " + end);
         }
-        for (int i = start; i < end; i += 16) tick();
-        return new Value.ArrayValue(source.subList(start, end));
+        for (long i = start; i < end; i += 16) tick();
+        return new Value.ArrayValue(source.subList((int) start, (int) end));
     }
 
     private Value indexInArray(Node node, Environment env) {
@@ -3327,7 +3261,7 @@ public final class Interpreter {
             return equalElements(a.values(), b.values(), depth);
         }
         if (left instanceof Value.IntValue || left instanceof Value.StringValue || left instanceof Value.BoolValue
-                || left instanceof Value.DoubleValue || left instanceof Value.LongValue) {
+                || left instanceof Value.DoubleValue) {
             return left.equals(right);
         }
         if (left.getClass() != right.getClass()) return false;
@@ -3404,10 +3338,7 @@ public final class Interpreter {
         if (left instanceof Value.DoubleValue a && right instanceof Value.DoubleValue b) {
             return new Value.BoolValue(ordered(operator, Double.compare(a.value(), b.value())));
         }
-        if (left instanceof Value.LongValue a && right instanceof Value.LongValue b) {
-            return new Value.BoolValue(ordered(operator, Long.compare(a.value(), b.value())));
-        }
-        return new Value.BoolValue(ordered(operator, Integer.compare(integer(left), integer(right))));
+        return new Value.BoolValue(ordered(operator, Long.compare(integer(left), integer(right))));
     }
 
     private static boolean ordered(String operator, int order) {
@@ -3428,7 +3359,7 @@ public final class Interpreter {
         return operator;
     }
 
-    private static int integer(Value value) {
+    private static long integer(Value value) {
         if (value instanceof Value.IntValue integer) return integer.value();
         throw new RuntimeError("Expected Int");
     }
@@ -3470,7 +3401,6 @@ public final class Interpreter {
             case "TaskType" -> value instanceof Value.TaskValue;
             case "IntType" -> value instanceof Value.IntValue;
             case "DoubleType" -> value instanceof Value.DoubleValue;
-            case "LongType" -> value instanceof Value.LongValue;
             case "UnitType" -> value instanceof Value.UnitValue;
             case "IntRangeType" -> value instanceof Value.RangeValue;
             case "StringType" -> value instanceof Value.StringValue;
@@ -3506,7 +3436,6 @@ public final class Interpreter {
             case "TaskType" -> value instanceof Value.TaskValue;
             case "IntType" -> value instanceof Value.IntValue;
             case "DoubleType" -> value instanceof Value.DoubleValue;
-            case "LongType" -> value instanceof Value.LongValue;
             case "UnitType" -> value instanceof Value.UnitValue;
             case "IntRangeType" -> value instanceof Value.RangeValue;
             case "StringType" -> value instanceof Value.StringValue;

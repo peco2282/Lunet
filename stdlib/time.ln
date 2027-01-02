@@ -1,10 +1,10 @@
-// 日付と時刻。UTC からのずれを分で持ち、1970-01-01T00:00Z からのミリ秒（Long）と行き来します
+// 日付と時刻。UTC からのずれを分で持ち、1970-01-01T00:00Z からのミリ秒（Int）と行き来します
 import "std.ln"
 
 private native fn timeFail(message: String): Bool = "core.fail"
 
 /** 1970-01-01T00:00Z からのミリ秒 */
-native fn epochMillis(): Long = "time.epochMillis"
+native fn epochMillis(): Int = "time.epochMillis"
 
 /** この機械の時間帯の、UTC からのずれ（分）。日本なら 540 */
 native fn zoneOffset(): Int = "time.zoneOffset"
@@ -43,10 +43,10 @@ private fn offsetText(offset: Int): String {
 /** 日付と時刻。offset は UTC からのずれ（分）です。`now()`、`fromMillis()`、`dateTimeOf()`、`parseDateTime()` で作ります */
 record DateTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, millisecond: Int, offset: Int) {
     /** 1970-01-01T00:00Z からのミリ秒 */
-    fn toMillis(): Long {
-        val days = daysFromCivil(this.year, this.month, this.day).toLong()
-        val seconds = days * 86400L + this.hour.toLong() * 3600L + this.minute.toLong() * 60L + this.second.toLong() - this.offset.toLong() * 60L
-        return seconds * 1000L + this.millisecond.toLong()
+    fn toMillis(): Int {
+        val days = daysFromCivil(this.year, this.month, this.day)
+        val seconds = days * 86400 + this.hour * 3600 + this.minute * 60 + this.second - this.offset * 60
+        return seconds * 1000 + this.millisecond
     }
 
     /** 同じ瞬間を、別の時間帯で */
@@ -54,13 +54,13 @@ record DateTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second:
 
     fn toUtc(): DateTime = this.withOffset(0)
 
-    fn plusMillis(millis: Long): DateTime = fromMillis(this.toMillis() + millis, this.offset)
+    fn plusMillis(millis: Int): DateTime = fromMillis(this.toMillis() + millis, this.offset)
 
-    fn plusSeconds(seconds: Int): DateTime = this.plusMillis(seconds.toLong() * 1000L)
+    fn plusSeconds(seconds: Int): DateTime = this.plusMillis(seconds * 1000)
 
-    fn plusMinutes(minutes: Int): DateTime = this.plusMillis(minutes.toLong() * 60000L)
+    fn plusMinutes(minutes: Int): DateTime = this.plusMillis(minutes * 60000)
 
-    fn plusHours(hours: Int): DateTime = this.plusMillis(hours.toLong() * 3600000L)
+    fn plusHours(hours: Int): DateTime = this.plusMillis(hours * 3600000)
 
     /** 日だけを進めます。時刻はそのままです */
     fn plusDays(days: Int): DateTime {
@@ -130,16 +130,16 @@ record DateTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second:
 }
 
 /** 1970-01-01T00:00Z からのミリ秒を、その時間帯の日付と時刻に */
-fn fromMillis(millis: Long, offset: Int = 0): DateTime {
-    val shifted = millis + offset.toLong() * 60000L
-    var days = shifted / 86400000L
-    var rest = shifted - days * 86400000L
-    if rest < 0L {
-        days -= 1L
-        rest += 86400000L
+fn fromMillis(millis: Int, offset: Int = 0): DateTime {
+    val shifted = millis + offset * 60000
+    var days = shifted / 86400000
+    var rest = shifted - days * 86400000
+    if rest < 0 {
+        days -= 1
+        rest += 86400000
     }
-    val civil = civilFromDays(days.toInt())
-    val ms = rest.toInt()
+    val civil = civilFromDays(days)
+    val ms = rest
     return DateTime(civil[0], civil[1], civil[2], ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000, offset)
 }
 

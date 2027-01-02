@@ -28,7 +28,7 @@ public final class RuntimeTest {
     }
 
     private static N n(String kind) { return new N(kind); }
-    private static N integer(int value) { return n("IntLiteral").p("value", "" + value); }
+    private static N integer(long value) { return n("IntLiteral").p("value", "" + value); }
     private static N bool(boolean value) { return n("BoolLiteral").p("value", "" + value); }
     private static N string(String value) { return n("StringLiteral").p("value", value); }
     private static N ref(Node target) { return n("VariableReference").t(target); }
@@ -122,19 +122,19 @@ public final class RuntimeTest {
                 .c("right", range(integer(0), integer(2))))));
         equal(run(variable("v", n("InExpression").c("left", string("a")).c("right", array(string("a"), string("b")))))
                 .get("v"), "true");
-        equal(run(variable("v", n("InExpression").c("left", integer(Integer.MAX_VALUE))
-                .c("right", range(integer(Integer.MAX_VALUE - 1), integer(Integer.MAX_VALUE))))).get("v"), "false");
+        equal(run(variable("v", n("InExpression").c("left", integer(Long.MAX_VALUE))
+                .c("right", range(integer(Long.MAX_VALUE - 1), integer(Long.MAX_VALUE))))).get("v"), "false");
         N boundaryBinding = variable("i", integer(0));
         List<String> boundaryOutput = new ArrayList<>();
         new Interpreter(boundaryOutput::add).executeFile(file(n("ForStatement").c("variable", boundaryBinding)
-                .c("iterable", range(integer(Integer.MAX_VALUE - 1), integer(Integer.MAX_VALUE)))
+                .c("iterable", range(integer(Long.MAX_VALUE - 1), integer(Long.MAX_VALUE)))
                 .c("body", block(n("PrintStatement").c("value", ref(boundaryBinding))))));
-        equal(boundaryOutput, List.of("2147483646"));
+        equal(boundaryOutput, List.of("9223372036854775806"));
         equal(run(n("ForStatement").c("variable", variable("i", integer(0)))
                 .c("iterable", range(integer(4), integer(2)))
                 .c("body", block(n("PrintStatement").c("value", arithmetic("/", integer(1), integer(0)))))).size(), 0);
         error("Execution step limit", () -> new Interpreter(20, 128).executeFile(file(n("ForStatement")
-                .c("variable", variable("i", integer(0))).c("iterable", range(integer(0), integer(Integer.MAX_VALUE)))
+                .c("variable", variable("i", integer(0))).c("iterable", range(integer(0), integer(Long.MAX_VALUE)))
                 .c("body", block()))));
         for (String missing : List.of("variable", "iterable", "body")) {
             N incompleteLoop = n("ForStatement").c("variable", variable("i", integer(0)))
@@ -163,7 +163,9 @@ public final class RuntimeTest {
             error("Cannot reduce empty array", () -> run(variable("v", n("ArrayReduction").p("operation", operation).c("array", array()))));
         }
         error("overflow", () -> run(variable("v", n("ArrayReduction").p("operation", "sum")
-                .c("array", array(integer(Integer.MAX_VALUE), integer(1))))));
+                .c("array", array(integer(Long.MAX_VALUE), integer(1))))));
+        equal(run(variable("v", n("ArrayReduction").p("operation", "sum")
+                .c("array", array(integer(Integer.MAX_VALUE), integer(1))))).get("v"), "2147483648");
         equal(run(variable("v", n("ArrayReverse").c("array", array(bool(true), bool(false))))).get("v"), "[false, true]");
         equal(run(variable("v", n("ArrayDistinct").c("array", array(bool(true), bool(false), bool(true))))).get("v"), "[true, false]");
         equal(run(variable("v", length(array(array(), array(integer(1)))))).get("v"), "2");
@@ -190,7 +192,7 @@ public final class RuntimeTest {
         error("Missing", () -> run(variable("v", n("ArrayAccess").c("array", array(integer(1))))));
         // Array element compatibility: scalar, empty, nested, nullable and function values.
         equal(run(variable("v", array())).get("v"), "[]");
-        equal(run(variable("v", array(integer(Integer.MIN_VALUE), integer(Integer.MAX_VALUE)))).get("v"), "[-2147483648, 2147483647]");
+        equal(run(variable("v", array(integer(Long.MIN_VALUE), integer(Long.MAX_VALUE)))).get("v"), "[-9223372036854775808, 9223372036854775807]");
         equal(run(variable("v", array(string("a"), string("b")))).get("v"), "[a, b]");
         equal(run(variable("v", array(bool(true), bool(false)))).get("v"), "[true, false]");
         error("different types", () -> run(variable("v", array(integer(1), string("bad")))));
@@ -273,7 +275,8 @@ public final class RuntimeTest {
                     new Value.BoolValue(left));
         }
         equal(run(variable("result", n("NegateExpression").c("operand", n("NegateExpression").c("operand", n("NegateExpression").c("operand", integer(5)))))).get("result"), new Value.IntValue(-5));
-        error("Integer overflow", () -> run(variable("bad", n("NegateExpression").c("operand", integer(Integer.MIN_VALUE)))));
+        error("Integer overflow", () -> run(variable("bad", n("NegateExpression").c("operand", integer(Long.MIN_VALUE)))));
+        equal(run(variable("v", n("NegateExpression").c("operand", integer(Integer.MIN_VALUE)))).get("v"), new Value.IntValue(2147483648L));
         error("Missing expression", () -> run(variable("bad", n("NegateExpression"))));
         equal(run(variable("result", n("LogicalNotExpression").c("operand", bool(true)))).get("result"), new Value.BoolValue(false));
         error("Expected Bool", () -> run(variable("bad", binary("LogicalBinaryExpression", "&&", bool(true), integer(1)))));
@@ -293,8 +296,10 @@ public final class RuntimeTest {
         equal(run(variable("i", arithmetic("*", integer(5), integer(3)))).get("i"), new Value.IntValue(15));
         equal(run(variable("i", arithmetic("/", integer(-7), integer(2)))).get("i"), new Value.IntValue(-3));
         error("Division by zero", () -> run(variable("bad", arithmetic("/", integer(1), integer(0)))));
-        error("overflow", () -> run(variable("bad", arithmetic("+", integer(Integer.MAX_VALUE), integer(1)))));
-        error("overflow", () -> run(variable("bad", arithmetic("/", integer(Integer.MIN_VALUE), integer(-1)))));
+        error("overflow", () -> run(variable("bad", arithmetic("+", integer(Long.MAX_VALUE), integer(1)))));
+        error("overflow", () -> run(variable("bad", arithmetic("/", integer(Long.MIN_VALUE), integer(-1)))));
+        equal(run(variable("i", arithmetic("+", integer(Integer.MAX_VALUE), integer(1)))).get("i"), new Value.IntValue(2147483648L));
+        equal(run(variable("i", arithmetic("*", integer(Integer.MAX_VALUE), integer(Integer.MAX_VALUE)))).get("i"), new Value.IntValue(4611686014132420609L));
         error("Expected Int", () -> run(variable("bad", arithmetic("+", bool(true), integer(1)))));
         error("Missing expression", () -> run(n("VariableDeclaration").p("name", "bad")));
         error("lexical scope", () -> run(variable("bad", ref(null))));
@@ -353,7 +358,7 @@ public final class RuntimeTest {
         error("Expected Int", () -> run(variable("bad", arithmetic("+", array(string("a")), integer(1)))));
         error("Expected Int", () -> run(variable("bad", arithmetic("+", array(bool(true)), integer(1)))));
         error("Division by zero", () -> run(variable("bad", arithmetic("/", array(integer(4)), integer(0)))));
-        error("overflow", () -> run(variable("bad", arithmetic("+", array(integer(Integer.MAX_VALUE)), integer(1)))));
+        error("overflow", () -> run(variable("bad", arithmetic("+", array(integer(Long.MAX_VALUE)), integer(1)))));
         N loopVariable = variable("i", integer(0));
         N loopBody = block(variable("last", ref(loopVariable)));
         N loopStatement = n("ForStatement").c("variable", loopVariable)
@@ -521,7 +526,7 @@ public final class RuntimeTest {
         }
         error("Division by zero", () -> run(total, n("AssignmentStatement").p("operator", "/=").c("target", ref(total)).c("value", integer(0))));
         error("Remainder by zero", () -> run(total, n("AssignmentStatement").p("operator", "%=").c("target", ref(total)).c("value", integer(0))));
-        error("Int overflow", () -> run(total, n("AssignmentStatement").p("operator", "*=").c("target", ref(total)).c("value", integer(Integer.MAX_VALUE))));
+        error("Int overflow", () -> run(total, n("AssignmentStatement").p("operator", "*=").c("target", ref(total)).c("value", integer(Long.MAX_VALUE))));
         error("Expected Int", () -> run(total, n("AssignmentStatement").p("operator", "+=").c("target", ref(total)).c("value", string("a"))));
         equal(run(variable("v", n("ElvisExpression").c("left", integer(9))
                 .c("right", arithmetic("/", integer(1), integer(0))))).get("v"), "9");
@@ -582,7 +587,7 @@ public final class RuntimeTest {
         error("Loop control outside loop", () -> run(n("ContinueStatement")));
         N hugeIndex = variable("i", integer(0));
         N hugeLoop = n("ForStatement").c("variable", hugeIndex)
-                .c("iterable", range(integer(Integer.MIN_VALUE), integer(Integer.MAX_VALUE)))
+                .c("iterable", range(integer(Long.MIN_VALUE), integer(Long.MAX_VALUE)))
                 .c("body", block(n("BreakStatement")));
         equal(run(hugeLoop, variable("afterBreak", integer(1))).get("afterBreak"), new Value.IntValue(1));
         N skippedIndex = variable("j", integer(0));
@@ -699,7 +704,7 @@ public final class RuntimeTest {
         equal(run(variable("v", n("StringRemoveSuffix").c("left", string("abcabc")).c("right", string("abc")))).get("v"), new Value.StringValue("abc"));
         equal(run(variable("v", n("StringRemoveSuffix").c("left", string("abc")).c("right", string("x")))).get("v"), new Value.StringValue("abc"));
         equal(run(variable("v", n("RemainderExpression").c("left", integer(-17)).c("right", integer(5)))).get("v"), new Value.IntValue(-2));
-        equal(run(variable("v", n("RemainderExpression").c("left", integer(Integer.MIN_VALUE)).c("right", integer(-1)))).get("v"), new Value.IntValue(0));
+        equal(run(variable("v", n("RemainderExpression").c("left", integer(Long.MIN_VALUE)).c("right", integer(-1)))).get("v"), new Value.IntValue(0));
         error("Remainder by zero", () -> run(variable("v", n("RemainderExpression").c("left", integer(1)).c("right", integer(0)))));
         error("String operands", () -> run(variable("v", n("StringContains").c("left", integer(1)).c("right", string("x")))));
         equal(run(variable("v", n("StringTrim").c("operand", string("  text  ")))).get("v"), new Value.StringValue("text"));
@@ -710,7 +715,8 @@ public final class RuntimeTest {
         equal(run(variable("v", n("IntAbsolute").c("operand", integer(-42)))).get("v"), new Value.IntValue(42));
         equal(run(variable("v", n("IntSign").c("operand", integer(-42)))).get("v"), new Value.IntValue(-1));
         equal(run(variable("v", n("ToStringExpression").c("operand", integer(42)))).get("v"), new Value.StringValue("42"));
-        error("overflow", () -> run(variable("v", n("IntAbsolute").c("operand", integer(Integer.MIN_VALUE)))));
+        error("overflow", () -> run(variable("v", n("IntAbsolute").c("operand", integer(Long.MIN_VALUE)))));
+        equal(run(variable("v", n("IntAbsolute").c("operand", integer(Integer.MIN_VALUE)))).get("v"), new Value.IntValue(2147483648L));
         error("Expected String", () -> run(variable("v", n("StringTrim").c("operand", integer(1)))));
         error("Missing expression", () -> run(variable("v", n("IntSign"))));
         equal(run(variable("unique", n("ArrayDistinct").c("array", array(integer(3), integer(1), integer(3)))))

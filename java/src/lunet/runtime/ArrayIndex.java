@@ -26,7 +26,7 @@ final class ArrayIndex {
 
     static int hash(Value value) {
         int hash;
-        if (value instanceof Value.IntValue number) hash = number.value();
+        if (value instanceof Value.IntValue number) hash = Long.hashCode(number.value());
         else if (value instanceof Value.DoubleValue number) hash = Double.hashCode(number.value());
         else if (value instanceof Value.StringValue text) hash = text.value().hashCode();
         else if (value instanceof Value.BoolValue bool) hash = bool.value() ? 1 : 2;

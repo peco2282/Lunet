@@ -12,9 +12,9 @@ val keywords = ["val", "var", "fn", "if", "then", "else", "while", "do", "for", 
     "print", "assert", "true", "false", "null", "when", "match", "enum", "record", "class", "interface", "abstract",
     "override", "native", "import", "defer", "async", "await", "cancel", "yield", "collect", "taskScope", "this", "is",
     "as", "concat", "with"]
-val builtInTypes = ["Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing", "Double", "Unit", "Long"]
+val builtInTypes = ["Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing", "Double", "Unit"]
 val builtInKinds = [Kind.IntType, Kind.StringType, Kind.BoolType, Kind.AnyType, Kind.IntRangeType, Kind.TaskType,
-    Kind.NothingType, Kind.DoubleType, Kind.UnitType, Kind.LongType]
+    Kind.NothingType, Kind.DoubleType, Kind.UnitType]
 val declarationWords = ["fn", "record", "class", "abstract", "interface", "fun", "enum", "native"]
 val assignments = ["=", "??=", "+=", "-=", "*=", "/=", "%="]
 
@@ -76,7 +76,7 @@ fn isCall(kind: Kind): Bool =
         kind == Kind.FunctionValueCall || kind == Kind.SafeFunctionValueCall
 
 /** 評価しても、変数を変えない式 */
-val calmKinds = [Kind.IntLiteral, Kind.DoubleLiteral, Kind.LongLiteral, Kind.StringLiteral, Kind.BoolLiteral, Kind.VariableReference, Kind.ThisExpression,
+val calmKinds = [Kind.IntLiteral, Kind.DoubleLiteral, Kind.StringLiteral, Kind.BoolLiteral, Kind.VariableReference, Kind.ThisExpression,
     Kind.Member, Kind.ArrayAccess, Kind.BinaryExpression, Kind.NegateExpression, Kind.ComparisonExpression, Kind.ConditionalExpression,
     Kind.IfExpression]
 val calmRoles = [Role.Receiver, Role.Array, Role.Index, Role.Left, Role.Right, Role.Operand, Role.Condition, Role.TrueValue, Role.FalseValue]
@@ -1558,7 +1558,6 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             val value = this.peek()
             val found: Kind? = if value.kind == TokenKind.Int then Kind.IntType
                 else if value.kind == TokenKind.Double then Kind.DoubleType
-                else if value.kind == TokenKind.Long then Kind.LongType
                 else if value.kind == TokenKind.String || value.kind == TokenKind.Template then Kind.StringType
                 else if value.reads("true") || value.reads("false") then Kind.BoolType else null
             if found == null { return fail(name, "Write the type of '" + name.text + "'") }
@@ -2004,11 +2003,6 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 this.advance()
                 if !fitsInt(token.text) { return fail(token, "Int literal is out of range: " + token.text) }
                 return Success(node(Kind.IntLiteral, token).valued(token.text))
-            }
-            Long => {
-                this.advance()
-                if !fitsLong(token.text) { return fail(token, "Long literal is out of range: " + token.text) }
-                return Success(node(Kind.LongLiteral, token).valued(token.text))
             }
             Double => {
                 this.advance()

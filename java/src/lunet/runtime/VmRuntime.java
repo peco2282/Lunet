@@ -42,7 +42,7 @@ public final class VmRuntime {
     }
 
     private static String kind(Class<?> type) {
-        if (type == int.class) return "I";
+        if (type == long.class) return "I";
         if (type == boolean.class) return "B";
         if (type == double.class) return "D";
         if (type == void.class) return "V";
@@ -84,11 +84,11 @@ public final class VmRuntime {
 
     // ---- boxing ----
 
-    public static Value boxInt(int value) { return new Value.IntValue(value); }
-    public static Value boxBool(int value) { return value != 0 ? TRUE : FALSE; }
+    public static Value boxInt(long value) { return new Value.IntValue(value); }
+    public static Value boxBool(long value) { return value != 0 ? TRUE : FALSE; }
     public static Value boxDouble(double value) { return new Value.DoubleValue(value); }
 
-    public static int unboxInt(Value value) {
+    public static long unboxInt(Value value) {
         if (value instanceof Value.IntValue number) return number.value();
         throw new RuntimeError("Expected Int");
     }
@@ -103,26 +103,26 @@ public final class VmRuntime {
 
     // ---- numbers ----
 
-    public static int divide(int left, int right) {
+    public static long divide(long left, long right) {
         if (right == -1) return Math.negateExact(left);
         if (right == 0) throw new RuntimeError("Division by zero");
         return left / right;
     }
-    public static int remainder(int left, int right) {
+    public static long remainder(long left, long right) {
         if (right == 0) throw new RuntimeError("Remainder by zero");
         return left % right;
     }
-    public static int negate(int value) {
-        if (value == Integer.MIN_VALUE) throw new RuntimeError("Integer overflow");
+    public static long negate(long value) {
+        if (value == Long.MIN_VALUE) throw new RuntimeError("Integer overflow");
         return -value;
     }
-    public static int absInt(int value) {
-        if (value == Integer.MIN_VALUE) throw new RuntimeError("Integer overflow in abs");
+    public static long absInt(long value) {
+        if (value == Long.MIN_VALUE) throw new RuntimeError("Integer overflow in abs");
         return Math.abs(value);
     }
-    public static int signInt(int value) { return Integer.signum(value); }
-    public static int maxInt(int left, int right) { return Math.max(left, right); }
-    public static int minInt(int left, int right) { return Math.min(left, right); }
+    public static long signInt(long value) { return Long.signum(value); }
+    public static long maxInt(long left, long right) { return Math.max(left, right); }
+    public static long minInt(long left, long right) { return Math.min(left, right); }
 
     /** Sums and products carry an overflow along, so it is enough to look at the result of a whole expression. */
     public static double finite(double value) {
@@ -149,23 +149,23 @@ public final class VmRuntime {
     public static double sin(double value) { return Math.sin(value) + 0.0; }
     public static double cos(double value) { return Math.cos(value) + 0.0; }
     public static double pow(double base, double exponent) { return Interpreter.powerOf(base, exponent) + 0.0; }
-    public static int powInt(int base, int exponent) { return Interpreter.powerOf(base, exponent); }
-    public static int toInt(double value) { return whole(value < 0 ? Math.ceil(value) : Math.floor(value)); }
-    public static int floor(double value) { return whole(Math.floor(value)); }
-    public static int ceil(double value) { return whole(Math.ceil(value)); }
-    public static int round(double value) { return whole(Math.floor(value + 0.5)); }
-    private static int whole(double value) {
-        if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) throw new RuntimeError("Int overflow");
-        return (int) value;
+    public static long powInt(long base, long exponent) { return Interpreter.powerOf(base, exponent); }
+    public static long toInt(double value) { return whole(value < 0 ? Math.ceil(value) : Math.floor(value)); }
+    public static long floor(double value) { return whole(Math.floor(value)); }
+    public static long ceil(double value) { return whole(Math.ceil(value)); }
+    public static long round(double value) { return whole(Math.floor(value + 0.5)); }
+    private static long whole(double value) {
+        if (!(value >= -9223372036854775808.0 && value < 9223372036854775808.0)) throw new RuntimeError("Int overflow");
+        return (long) value;
     }
 
     // ---- variables that lambdas share ----
 
     public static Value cell() { return new VmObject.Cell(); }
-    public static int cellInt(Value cell) { return ((VmObject.Cell) cell).i; }
+    public static long cellInt(Value cell) { return ((VmObject.Cell) cell).i; }
     public static double cellDouble(Value cell) { return ((VmObject.Cell) cell).d; }
     public static Value cellValue(Value cell) { return ((VmObject.Cell) cell).r; }
-    public static void setCellInt(Value cell, int value) { ((VmObject.Cell) cell).i = value; }
+    public static void setCellInt(Value cell, long value) { ((VmObject.Cell) cell).i = value; }
     public static void setCellDouble(Value cell, double value) { ((VmObject.Cell) cell).d = value; }
     public static void setCellValue(Value cell, Value value) { ((VmObject.Cell) cell).r = value; }
 
@@ -174,10 +174,10 @@ public final class VmRuntime {
     public static Value start(Value function) { return VmTasks.start(function); }
     public static Value await(Value task) { return VmTasks.await(task); }
     public static void cancel(Value task) { VmTasks.cancel(task); }
-    public static int taskCount() { return VmTasks.count(); }
-    public static void joinTasks(int first, int failing) { VmTasks.joinFrom(first, failing != 0); }
+    public static long taskCount() { return VmTasks.count(); }
+    public static void joinTasks(long first, long failing) { VmTasks.joinFrom((int) first, failing != 0); }
     public static void poll() { VmTasks.poll(); }
-    public static void quiet(int change) { VmTasks.quiet(change); }
+    public static void quiet(long change) { VmTasks.quiet((int) change); }
     /** Not for programs: where the generated code finds its global variables when there are tasks. */
     public static Object globals() { return VmTasks.current().globals; }
 
@@ -190,8 +190,8 @@ public final class VmRuntime {
     private static Value text(String value) { return new Value.StringValue(value); }
 
     public static Value concat(Value left, Value right) { return string(left).concat(string(right)); }
-    public static int textLength(Value value) { return string(value).points(); }
-    public static Value character(Value value, int index) { return string(value).at(index); }
+    public static long textLength(Value value) { return string(value).points(); }
+    public static Value character(Value value, long index) { return string(value).at(index); }
     private static Value.StringValue string(Value value) {
         if (value instanceof Value.StringValue string) return string;
         throw new RuntimeError("Expected String");
@@ -201,14 +201,14 @@ public final class VmRuntime {
     public static boolean containsText(Value value, Value part) { return text(value).contains(text(part)); }
     public static boolean isBlank(Value value) { return text(value).isBlank(); }
 
-    public static Value showInt(int value) { return text(Integer.toString(value)); }
-    public static Value showBool(int value) { return text(value != 0 ? "true" : "false"); }
+    public static Value showInt(long value) { return text(Long.toString(value)); }
+    public static Value showBool(long value) { return text(value != 0 ? "true" : "false"); }
     public static Value showDouble(double value) { return text(Double.toString(value)); }
     public static Value show(Value value) { return value instanceof Value.StringValue ? value : text(Value.display(value)); }
 
     public static Value buffer() { return new VmObject.Buffer(); }
-    public static void addTextInt(Value buffer, int value) { add(buffer, Integer.toString(value)); }
-    public static void addTextBool(Value buffer, int value) { add(buffer, value != 0 ? "true" : "false"); }
+    public static void addTextInt(Value buffer, long value) { add(buffer, Long.toString(value)); }
+    public static void addTextBool(Value buffer, long value) { add(buffer, value != 0 ? "true" : "false"); }
     public static void addTextDouble(Value buffer, double value) { add(buffer, Double.toString(value)); }
     public static void addText(Value buffer, Value value) { add(buffer, Value.display(value)); }
     private static void add(Value buffer, String piece) {
@@ -220,22 +220,24 @@ public final class VmRuntime {
 
     // ---- ranges ----
 
-    public static Value range(int start, int end) { return new Value.RangeValue(start, end); }
+    public static Value range(long start, long end) { return new Value.RangeValue(start, end); }
     private static Value.RangeValue range(Value value) {
         if (value instanceof Value.RangeValue range) return range;
         throw new RuntimeError("Expected a range");
     }
-    public static int rangeStart(Value value) { return range(value).start(); }
-    public static int rangeEnd(Value value) { return range(value).end(); }
+    public static long rangeStart(Value value) { return range(value).start(); }
+    public static long rangeEnd(Value value) { return range(value).end(); }
 
-    public static int rangeSize(int start, int end) {
-        long size = Math.max(0, (long) end - start);
+    public static long rangeSize(long start, long end) {
+        if (end <= start) return 0;
+        long size = end - start;
+        if (size < 0) throw new RuntimeError("Int overflow");
         if (size > Interpreter.MAX_ARRAY) throw new RuntimeError("Array is too long");
-        return (int) size;
+        return size;
     }
-    public static boolean within(int value, int start, int end) { return value >= start && value < end; }
-    public static boolean bothTrue(int left, int right) { return (left & right) != 0; }
-    public static boolean eitherTrue(int left, int right) { return (left | right) != 0; }
+    public static boolean within(long value, long start, long end) { return value >= start && value < end; }
+    public static boolean bothTrue(long left, long right) { return (left & right) != 0; }
+    public static boolean eitherTrue(long left, long right) { return (left | right) != 0; }
 
     // ---- arrays ----
 
@@ -245,69 +247,69 @@ public final class VmRuntime {
     }
     private static RuntimeError outside() { return new RuntimeError("Array index out of bounds"); }
 
-    public static int length(Value value) { return array(value).size; }
+    public static long length(Value value) { return array(value).size; }
 
     // Where the array fills its storage, which is usual, the test of the index is the one Java makes itself, and the
     // JIT can move it out of a loop. The rest is in methods of its own, so that these stay small.
 
-    public static int getInt(Value value, int index) {
+    public static long getInt(Value value, long index) {
         Value.ArrayValue array = array(value);
-        int[] ints = array.ints;
-        if (ints != null && ints.length == array.size && index >= 0 && index < ints.length) return ints[index];
+        long[] ints = array.ints;
+        if (ints != null && ints.length == array.size && index >= 0 && index < ints.length) return ints[(int) index];
         return slowInt(array, index);
     }
-    private static int slowInt(Value.ArrayValue array, int index) {
+    private static long slowInt(Value.ArrayValue array, long index) {
         if (index < 0 || index >= array.size) throw outside();
-        return array.ints != null ? array.ints[index] : unboxInt(array.items[index]);
+        return array.ints != null ? array.ints[(int) index] : unboxInt(array.items[(int) index]);
     }
-    public static double getDouble(Value value, int index) {
+    public static double getDouble(Value value, long index) {
         Value.ArrayValue array = array(value);
         double[] doubles = array.doubles;
-        if (doubles != null && doubles.length == array.size && index >= 0 && index < doubles.length) return doubles[index];
+        if (doubles != null && doubles.length == array.size && index >= 0 && index < doubles.length) return doubles[(int) index];
         return slowDouble(array, index);
     }
-    private static double slowDouble(Value.ArrayValue array, int index) {
+    private static double slowDouble(Value.ArrayValue array, long index) {
         if (index < 0 || index >= array.size) throw outside();
-        return array.doubles != null ? array.doubles[index] : unboxDouble(array.items[index]);
+        return array.doubles != null ? array.doubles[(int) index] : unboxDouble(array.items[(int) index]);
     }
 
     /**
      * The element at base + offset. The offset is known to be above -2,000,000,000, so a sum that overflows is never an
      * index of an array, and the overflow only has to be told from a wrong index afterwards.
      */
-    public static int getIntAt(Value value, int base, int offset) {
+    public static long getIntAt(Value value, long base, long offset) {
         Value.ArrayValue array = array(value);
-        int[] ints = array.ints;
-        int index = base + offset;
-        if (ints != null && ints.length == array.size && index >= 0 && index < ints.length) return ints[index];
+        long[] ints = array.ints;
+        long index = base + offset;
+        if (ints != null && ints.length == array.size && index >= 0 && index < ints.length) return ints[(int) index];
         return slowInt(array, Math.addExact(base, offset));
     }
-    public static double getDoubleAt(Value value, int base, int offset) {
+    public static double getDoubleAt(Value value, long base, long offset) {
         Value.ArrayValue array = array(value);
         double[] doubles = array.doubles;
-        int index = base + offset;
-        if (doubles != null && doubles.length == array.size && index >= 0 && index < doubles.length) return doubles[index];
+        long index = base + offset;
+        if (doubles != null && doubles.length == array.size && index >= 0 && index < doubles.length) return doubles[(int) index];
         return slowDouble(array, Math.addExact(base, offset));
     }
     /** A product in an index: unlike multiplyExact, the JIT can move this out of a loop. */
-    public static int product(int left, int right) {
-        long exact = (long) left * right;
-        if ((int) exact != exact) throw new RuntimeError("Int overflow");
-        return (int) exact;
+    public static long product(long left, long right) {
+        long high = Math.multiplyHigh(left, right), exact = left * right;
+        if (high != (exact >> 63)) throw new RuntimeError("Int overflow");
+        return exact;
     }
 
     /** Fails like `updated` does, before its new element is evaluated. */
-    public static void checkIndex(Value value, int index) { target(value, index); }
+    public static void checkIndex(Value value, long index) { target(value, index); }
 
     /** The row to change in place: a copy that is put into the matrix, unless it already is one made for this mark. */
-    public static Value ownRow(Value matrix, int index, Value mark) { return ownRow(matrix, index, (Object) mark); }
-    private static Value ownRow(Value matrix, int index, Object mark) {
+    public static Value ownRow(Value matrix, long index, Value mark) { return ownRow(matrix, index, (Object) mark); }
+    private static Value ownRow(Value matrix, long index, Object mark) {
         Value[] rows = array(matrix).items;
-        Value.ArrayValue row = array(rows[index]);
+        Value.ArrayValue row = array(rows[(int) index]);
         if (row.owner == mark) return row;
         row = row.copy();
         row.owner = mark;
-        rows[index] = row;
+        rows[(int) index] = row;
         return row;
     }
 
@@ -322,7 +324,7 @@ public final class VmRuntime {
         array.owner = FIELD;
         return array;
     }
-    public static Value claimRow(Value matrix, int index) { return ownRow(matrix, index, FIELD); }
+    public static Value claimRow(Value matrix, long index) { return ownRow(matrix, index, FIELD); }
     /** What is read from a field may be seen from elsewhere from now on. */
     public static Value share(Value value) {
         if (value instanceof Value.ArrayValue array && array.owner == FIELD) array.owner = null;
@@ -330,31 +332,31 @@ public final class VmRuntime {
     }
 
     /** An array of numbers that a loop is going to change in place. */
-    public static Value own(Value value, int owned) { return owned != 0 ? value : array(value).copy(); }
-    public static void setInt(Value value, int index, int element) {
+    public static Value own(Value value, long owned) { return owned != 0 ? value : array(value).copy(); }
+    public static void setInt(Value value, long index, long element) {
         Value.ArrayValue array = array(value);
-        int[] ints = array.ints;
-        if (ints != null && ints.length == array.size && index >= 0 && index < ints.length) ints[index] = element;
-        else if (target(value, index).ints != null) ints[index] = element;
-        else array.items[index] = boxInt(element);
+        long[] ints = array.ints;
+        if (ints != null && ints.length == array.size && index >= 0 && index < ints.length) ints[(int) index] = element;
+        else if (target(value, index).ints != null) ints[(int) index] = element;
+        else array.items[(int) index] = boxInt(element);
     }
-    public static void setDouble(Value value, int index, double element) {
+    public static void setDouble(Value value, long index, double element) {
         Value.ArrayValue array = array(value);
         double[] doubles = array.doubles;
-        if (doubles != null && doubles.length == array.size && index >= 0 && index < doubles.length) doubles[index] = element;
-        else if (target(value, index).doubles != null) doubles[index] = element;
-        else array.items[index] = boxDouble(element);
+        if (doubles != null && doubles.length == array.size && index >= 0 && index < doubles.length) doubles[(int) index] = element;
+        else if (target(value, index).doubles != null) doubles[(int) index] = element;
+        else array.items[(int) index] = boxDouble(element);
     }
 
-    public static boolean getBool(Value value, int index) {
+    public static boolean getBool(Value value, long index) {
         Value.ArrayValue array = array(value);
-        if (index >= array.size) throw outside();
-        return unboxBool(array.items[index]);
+        if (index < 0 || index >= array.size) throw outside();
+        return unboxBool(array.items[(int) index]);
     }
-    public static Value get(Value value, int index) {
+    public static Value get(Value value, long index) {
         Value.ArrayValue array = array(value);
-        if (index >= array.size) throw outside();
-        return array.items != null ? array.items[index] : array.get(index);
+        if (index < 0 || index >= array.size) throw outside();
+        return array.items != null ? array.items[(int) index] : array.get((int) index);
     }
     /** `value[position]` of an array or a String, with an Int or a range. */
     public static Value at(Value value, Value position) { return Interpreter.access(value, position); }
@@ -372,47 +374,47 @@ public final class VmRuntime {
         return Value.ArrayValue.concat(List.of(first, second));
     }
 
-    private static RuntimeError outside(int index) { return new RuntimeError("Array index out of bounds: " + index); }
-    private static Value.ArrayValue target(Value value, int index) {
+    private static RuntimeError outside(long index) { return new RuntimeError("Array index out of bounds: " + index); }
+    private static Value.ArrayValue target(Value value, long index) {
         Value.ArrayValue array = array(value);
         if (index < 0 || index >= array.size) throw outside(index);
         return array;
     }
     /** `updated`; when nothing else can see the array, owned is 1 and it is changed in place. */
-    public static Value updateInt(Value value, int index, int element, int owned) {
+    public static Value updateInt(Value value, long index, long element, long owned) {
         Value.ArrayValue array = target(value, index);
         if (owned != 0 && array.ints != null) {
-            array.overwrite(index, element);
+            array.overwrite((int) index, element);
             return array;
         }
-        return array.updated(index, boxInt(element));
+        return array.updated((int) index, boxInt(element));
     }
-    public static Value updateDouble(Value value, int index, double element, int owned) {
+    public static Value updateDouble(Value value, long index, double element, long owned) {
         Value.ArrayValue array = target(value, index);
         if (owned != 0 && array.doubles != null) {
-            array.overwrite(index, element);
+            array.overwrite((int) index, element);
             return array;
         }
-        return array.updated(index, boxDouble(element));
+        return array.updated((int) index, boxDouble(element));
     }
-    public static Value update(Value value, int index, Value element, int owned) {
+    public static Value update(Value value, long index, Value element, long owned) {
         Value.ArrayValue array = target(value, index);
         if (owned != 0) {
             // in generic code the numbers of an array of numbers arrive boxed
-            if (array.items != null) array.overwrite(index, element);
-            else if (array.ints != null && element instanceof Value.IntValue number) array.overwrite(index, number.value());
-            else if (array.doubles != null && element instanceof Value.DoubleValue number) array.overwrite(index, number.value());
-            else return array.updated(index, element);
+            if (array.items != null) array.overwrite((int) index, element);
+            else if (array.ints != null && element instanceof Value.IntValue number) array.overwrite((int) index, number.value());
+            else if (array.doubles != null && element instanceof Value.DoubleValue number) array.overwrite((int) index, number.value());
+            else return array.updated((int) index, element);
             return array;
         }
-        return array.updated(index, element);
+        return array.updated((int) index, element);
     }
 
     /** The same for operands of which some are results that nothing else uses: bit 0 for the left one, bit 1 for the right one. */
-    public static Value elementwiseReusing(Value left, Value right, int operator, int free) {
+    public static Value elementwiseReusing(Value left, Value right, long operator, long free) {
         if (vector(left) && vector(right)) {
             Value room = (free & 1) != 0 && left instanceof Value.ArrayValue ? left : (free & 2) != 0 ? right : null;
-            Value fast = NumberArrays.elementwise(left, right, OPERATORS[operator], room instanceof Value.ArrayValue array ? array : null);
+            Value fast = NumberArrays.elementwise(left, right, OPERATORS[(int) operator], room instanceof Value.ArrayValue array ? array : null);
             if (fast != null) return fast;
         }
         return elementwise(left, right, operator);
@@ -427,98 +429,51 @@ public final class VmRuntime {
         for (int i = 0; i < OPERATORS.length; i++) if (OPERATORS[i].equals(text)) return i;
         throw new IllegalStateException("No operator " + text);
     }
-    public static Value elementwise(Value left, Value right, int operator) {
-        return EMBEDDED.get().combine(left, right, OPERATORS[operator]);
+    public static Value elementwise(Value left, Value right, long operator) {
+        return EMBEDDED.get().combine(left, right, OPERATORS[(int) operator]);
     }
 
-    public static int intsSum(Value value) {
-        int total = 0;
-        for (int i = 0, n = length(value); i < n; i++) total = Math.addExact(total, getInt(value, i));
+    public static long intsSum(Value value) {
+        long total = 0;
+        for (int i = 0, n = array(value).size; i < n; i++) total = Math.addExact(total, getInt(value, i));
         return total;
     }
-    public static int intsMin(Value value) {
-        int best = getInt(filled(value, "min"), 0);
-        for (int i = 1, n = length(value); i < n; i++) best = Math.min(best, getInt(value, i));
+    public static long intsMin(Value value) {
+        long best = getInt(filled(value, "min"), 0);
+        for (int i = 1, n = array(value).size; i < n; i++) best = Math.min(best, getInt(value, i));
         return best;
     }
-    public static int intsMax(Value value) {
-        int best = getInt(filled(value, "max"), 0);
-        for (int i = 1, n = length(value); i < n; i++) best = Math.max(best, getInt(value, i));
+    public static long intsMax(Value value) {
+        long best = getInt(filled(value, "max"), 0);
+        for (int i = 1, n = array(value).size; i < n; i++) best = Math.max(best, getInt(value, i));
         return best;
     }
     public static double doublesSum(Value value) {
         double total = 0;
-        for (int i = 0, n = length(value); i < n; i++) total += getDouble(value, i);
+        for (int i = 0, n = array(value).size; i < n; i++) total += getDouble(value, i);
         return finite(total);
     }
     public static double doublesMin(Value value) {
         double best = getDouble(filled(value, "min"), 0);
-        for (int i = 1, n = length(value); i < n; i++) best = Math.min(best, getDouble(value, i));
+        for (int i = 1, n = array(value).size; i < n; i++) best = Math.min(best, getDouble(value, i));
         return best;
     }
     public static double doublesMax(Value value) {
         double best = getDouble(filled(value, "max"), 0);
-        for (int i = 1, n = length(value); i < n; i++) best = Math.max(best, getDouble(value, i));
+        for (int i = 1, n = array(value).size; i < n; i++) best = Math.max(best, getDouble(value, i));
         return best;
     }
     private static Value filled(Value value, String operation) {
-        if (length(value) == 0) throw new RuntimeError("Cannot reduce empty array with " + operation);
+        if (array(value).size == 0) throw new RuntimeError("Cannot reduce empty array with " + operation);
         return value;
     }
 
     /** What `x op= y` does when only running tells whether x is a number or an array. */
-    // ---- Long ----
-    public static Value longOf(Value text) {
-        try {
-            return new Value.LongValue(Long.parseLong(((Value.StringValue) text).value()));
-        } catch (NumberFormatException error) {
-            throw new RuntimeError("Not a Long: " + ((Value.StringValue) text).value());
-        }
-    }
-    public static int longToInt(Value value) {
-        long big = Interpreter.longValue(value);
-        if (big != (int) big) throw new RuntimeError("Long does not fit into Int: " + big);
-        return (int) big;
-    }
-    public static double longToDouble(Value value) { return (double) Interpreter.longValue(value); }
-    public static Value longAbs(Value value) {
-        long big = Interpreter.longValue(value);
-        if (big == Long.MIN_VALUE) throw new RuntimeError("Long overflow");
-        return new Value.LongValue(Math.abs(big));
-    }
-    public static int longSign(Value value) { return Long.signum(Interpreter.longValue(value)); }
-    public static Value intToLong(int value) { return new Value.LongValue(value); }
-    private static Value longsFold(Value value, String operation) {
-        List<Value> values = ((Value.ArrayValue) value).values();
-        if (values.isEmpty()) {
-            if (!operation.equals("sum")) throw new RuntimeError(operation + " of an empty array");
-            return new Value.LongValue(0);
-        }
-        long best = Interpreter.longValue(values.get(0));
-        for (int i = 1; i < values.size(); i++) {
-            long x = Interpreter.longValue(values.get(i));
-            try {
-                best = operation.equals("sum") ? Math.addExact(best, x) : operation.equals("min") ? Math.min(best, x) : Math.max(best, x);
-            } catch (ArithmeticException error) {
-                throw new RuntimeError("Long overflow");
-            }
-        }
-        return new Value.LongValue(best);
-    }
-    public static Value longsSum(Value value) { return longsFold(value, "sum"); }
-    public static Value longsMin(Value value) { return longsFold(value, "min"); }
-    public static Value longsMax(Value value) { return longsFold(value, "max"); }
-    public static Value doubleToLong(double value) {
-        if (!(value > -9223372036854775809.0 && value < 9223372036854775808.0)) throw new RuntimeError("Double does not fit into Long");
-        return new Value.LongValue((long) value);
-    }
-
-    public static Value combine(Value left, Value right, int operator) {
-        if (left instanceof Value.StringValue && OPERATORS[operator].equals("+")) return concat(left, right);
-        if (left instanceof Value.LongValue && right instanceof Value.LongValue) return Interpreter.longOperation(left, right, OPERATORS[operator]);
+    public static Value combine(Value left, Value right, long operator) {
+        if (left instanceof Value.StringValue && OPERATORS[(int) operator].equals("+")) return concat(left, right);
         if (left instanceof Value.IntValue && right instanceof Value.IntValue) {
-            int a = unboxInt(left), b = unboxInt(right);
-            return boxInt(switch (OPERATORS[operator]) {
+            long a = unboxInt(left), b = unboxInt(right);
+            return boxInt(switch (OPERATORS[(int) operator]) {
                 case "+" -> Math.addExact(a, b);
                 case "-" -> Math.subtractExact(a, b);
                 case "*" -> Math.multiplyExact(a, b);
@@ -528,7 +483,7 @@ public final class VmRuntime {
         }
         if (left instanceof Value.DoubleValue && right instanceof Value.DoubleValue) {
             double a = unboxDouble(left), b = unboxDouble(right);
-            return boxDouble(finite(switch (OPERATORS[operator]) {
+            return boxDouble(finite(switch (OPERATORS[(int) operator]) {
                 case "+" -> a + b;
                 case "-" -> a - b;
                 case "*" -> a * b;
@@ -539,9 +494,9 @@ public final class VmRuntime {
         return elementwise(left, right, operator);
     }
 
-    public static Value builder(int expected) { return new VmObject.Builder(expected); }
-    public static void addInt(Value builder, int value) { ((VmObject.Builder) builder).add(value); }
-    public static void addBool(Value builder, int value) { ((VmObject.Builder) builder).add(boxBool(value)); }
+    public static Value builder(long expected) { return new VmObject.Builder((int) Math.min(expected, Interpreter.MAX_ARRAY)); }
+    public static void addInt(Value builder, long value) { ((VmObject.Builder) builder).add(value); }
+    public static void addBool(Value builder, long value) { ((VmObject.Builder) builder).add(boxBool(value)); }
     public static void addDouble(Value builder, double value) { ((VmObject.Builder) builder).add(value); }
     public static void addValue(Value builder, Value value) { ((VmObject.Builder) builder).add(value); }
     public static Value built(Value builder) { return ((VmObject.Builder) builder).finish(); }
@@ -555,7 +510,7 @@ public final class VmRuntime {
     /** Whether an array or a range has the item. */
     public static boolean contains(Value item, Value container) {
         if (container instanceof Value.RangeValue range) {
-            int number = unboxInt(item);
+            long number = unboxInt(item);
             return number >= range.start() && number < range.end();
         }
         Value.ArrayValue array = array(container);
@@ -566,7 +521,7 @@ public final class VmRuntime {
         return array.indexOf(item, VmRuntime::equal) >= 0;
     }
     /** The first position of an equal element, or -1. */
-    public static int position(Value container, Value item) { return array(container).indexOf(item, VmRuntime::equal); }
+    public static long position(Value container, Value item) { return array(container).indexOf(item, VmRuntime::equal); }
     private static boolean scalar(Value value) {
         return value instanceof Value.IntValue || value instanceof Value.DoubleValue || value instanceof Value.StringValue
                 || value instanceof Value.BoolValue;
@@ -591,10 +546,9 @@ public final class VmRuntime {
     }
 
     /** Below, at or above zero, as the left side comes before, with or after the right one. */
-    public static int order(Value left, Value right) {
-        if (left instanceof Value.IntValue a && right instanceof Value.IntValue b) return Integer.compare(a.value(), b.value());
+    public static long order(Value left, Value right) {
+        if (left instanceof Value.IntValue a && right instanceof Value.IntValue b) return Long.compare(a.value(), b.value());
         if (left instanceof Value.DoubleValue a && right instanceof Value.DoubleValue b) return Double.compare(a.value(), b.value());
-        if (left instanceof Value.LongValue a && right instanceof Value.LongValue b) return Long.compare(a.value(), b.value());
         return text(left).compareTo(text(right));
     }
 
@@ -652,7 +606,6 @@ public final class VmRuntime {
         return switch (test.kind()) {
             case 'I' -> value instanceof Value.IntValue;
             case 'D' -> value instanceof Value.DoubleValue;
-            case 'L' -> value instanceof Value.LongValue;
             case 'B' -> value instanceof Value.BoolValue;
             case 'S' -> value instanceof Value.StringValue;
             case 'U' -> value instanceof Value.UnitValue;

@@ -75,7 +75,7 @@ print(next(1, 4))                       //> 5
 print(shout([1, 2]))                    //> [1, 2]!
 
 print("12".toIntOrNull())               //> 12
-print("99999999999".toIntOrNull())      //> null
+print("99999999999999999999".toIntOrNull()) //> null
 print("x".toIntOrNull() ?: 0)           //> 0
 print("1.5e3".toDoubleOrNull())         //> 1500.0
 print("1e999".toDoubleOrNull())         //> null

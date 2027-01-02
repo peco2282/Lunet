@@ -18,7 +18,7 @@ public final class NativeLibraryRuntimeTest {
         public Node target() { return target; }
     }
     private static N n(String kind) { return new N(kind); }
-    private static N i(int v) { return n("IntLiteral").p("value", "" + v); }
+    private static N i(long v) { return n("IntLiteral").p("value", "" + v); }
     private static N s(String v) { return n("StringLiteral").p("value", v); }
     private static N ref(Node v) { return n("VariableReference").t(v); }
     private static N var(String name, Node value) { return n("VariableDeclaration").p("name", name).c("value", value); }
@@ -65,7 +65,7 @@ public final class NativeLibraryRuntimeTest {
         eq(one(max,i(3),i(9)),"9");
         N pow=nat("pow","math.pow",n("IntType"),intp("a"),intp("b"));
         eq(one(pow,i(2),i(10)),"1024"); eq(one(pow,i(-2),i(3)),"-8"); eq(one(pow,i(0),i(0)),"1"); eq(one(pow,i(-1),i(1000000001)),"-1");
-        error("Integer overflow",()->one(pow,i(2),i(40)));
+        eq(one(pow,i(2),i(40)),"1099511627776"); error("Integer overflow",()->one(pow,i(2),i(63)));
         error("non-negative exponent",()->one(pow,i(2),i(-1)));
         N clamp=nat("clamp","math.clamp",n("IntType"),intp("v"),intp("lo"),intp("hi"));
         eq(one(clamp,i(15),i(0),i(10)),"10"); eq(one(clamp,i(-4),i(0),i(10)),"0");
@@ -84,20 +84,20 @@ public final class NativeLibraryRuntimeTest {
         // arrays
         java.util.function.Supplier<N> ints=()->n("ArrayType").c("elementType",n("IntType"));
         java.util.function.Supplier<N> strs=()->n("ArrayType").c("elementType",n("StringType"));
-        java.util.function.Function<int[],N> lit=v->{N l=n("ArrayLiteral"); Node[] e=new Node[v.length]; for(int k=0;k<v.length;k++) e[k]=i(v[k]); return l.c("elements",e);};
+        java.util.function.Function<long[],N> lit=v->{N l=n("ArrayLiteral"); Node[] e=new Node[v.length]; for(int k=0;k<v.length;k++) e[k]=i(v[k]); return l.c("elements",e);};
         N sum=nat("sum","array.sum",n("IntType"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()));
-        eq(one(sum,lit.apply(new int[]{1,2,3})),"6"); eq(one(sum,lit.apply(new int[]{})),"0");
-        error("Integer overflow",()->one(sum,lit.apply(new int[]{Integer.MAX_VALUE,1})));
+        eq(one(sum,lit.apply(new long[]{1,2,3})),"6"); eq(one(sum,lit.apply(new long[]{})),"0");
+        eq(one(sum,lit.apply(new long[]{Integer.MAX_VALUE,1})),"2147483648"); error("Integer overflow",()->one(sum,lit.apply(new long[]{Long.MAX_VALUE,1})));
         N amax=nat("amax","array.max",n("IntType"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()));
-        eq(one(amax,lit.apply(new int[]{4,9,2})),"9"); error("empty array",()->one(amax,lit.apply(new int[]{})));
+        eq(one(amax,lit.apply(new long[]{4,9,2})),"9"); error("empty array",()->one(amax,lit.apply(new long[]{})));
         N mean=nat("mean","array.mean",n("IntType"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()));
-        eq(one(mean,lit.apply(new int[]{1,2,4})),"2");
+        eq(one(mean,lit.apply(new long[]{1,2,4})),"2");
         N take=nat("take","array.take",ints.get(),n("Parameter").p("name","a").c("typeAnnotation",ints.get()),intp("n"));
-        eq(one(take,lit.apply(new int[]{5,6,7}),i(2)),"[5, 6]"); eq(one(take,lit.apply(new int[]{5}),i(9)),"[5]");
+        eq(one(take,lit.apply(new long[]{5,6,7}),i(2)),"[5, 6]"); eq(one(take,lit.apply(new long[]{5}),i(9)),"[5]");
         N drop=nat("drop","array.drop",ints.get(),n("Parameter").p("name","a").c("typeAnnotation",ints.get()),intp("n"));
-        eq(one(drop,lit.apply(new int[]{5,6,7}),i(2)),"[7]");
+        eq(one(drop,lit.apply(new long[]{5,6,7}),i(2)),"[7]");
         N idx=nat("idx","array.indexOf",n("IntType"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()),intp("x"));
-        eq(one(idx,lit.apply(new int[]{5,6,7}),i(7)),"2"); eq(one(idx,lit.apply(new int[]{5}),i(1)),"-1");
+        eq(one(idx,lit.apply(new long[]{5,6,7}),i(7)),"2"); eq(one(idx,lit.apply(new long[]{5}),i(1)),"-1");
         N rng=nat("rng","array.rangeOf",ints.get(),intp("a"),intp("b"));
         eq(one(rng,i(2),i(5)),"[2, 3, 4]"); error("out of range",()->one(rng,i(0),i(100000)));
         // strings
@@ -116,12 +116,12 @@ public final class NativeLibraryRuntimeTest {
         N next=nat("next","random.next",n("IntType"),intp("seed"));
         eq(Value.display(one(next,i(1))).equals(Value.display(one(next,i(1)))),true);
         N between=nat("between","random.between",n("IntType"),intp("seed"),intp("lo"),intp("hi"));
-        for (int seed=1; seed<40; seed++) { int v=((Value.IntValue)one(between,i(seed),i(3),i(5))).value(); assertions++; if (v<3||v>5) throw new AssertionError("between "+v); }
+        for (int seed=1; seed<40; seed++) { long v=((Value.IntValue)one(between,i(seed),i(3),i(5))).value(); assertions++; if (v<3||v>5) throw new AssertionError("between "+v); }
         error("low <= high",()->one(between,i(1),i(5),i(2)));
         N shuffle=nat("shuffle","random.shuffle",ints.get(),intp("seed"),n("Parameter").p("name","a").c("typeAnnotation",ints.get()));
-        eq(one(shuffle,i(7),lit.apply(new int[]{1,2,3,4,5})).toString().equals(one(shuffle,i(7),lit.apply(new int[]{1,2,3,4,5})).toString()),true);
-        java.util.List<Value> shuffled=((Value.ArrayValue)one(shuffle,i(7),lit.apply(new int[]{1,2,3,4,5}))).values();
-        assertions++; if (shuffled.stream().mapToInt(x->((Value.IntValue)x).value()).sum()!=15||shuffled.size()!=5) throw new AssertionError("shuffle keeps elements");
+        eq(one(shuffle,i(7),lit.apply(new long[]{1,2,3,4,5})).toString().equals(one(shuffle,i(7),lit.apply(new long[]{1,2,3,4,5})).toString()),true);
+        java.util.List<Value> shuffled=((Value.ArrayValue)one(shuffle,i(7),lit.apply(new long[]{1,2,3,4,5}))).values();
+        assertions++; if (shuffled.stream().mapToLong(x->((Value.IntValue)x).value()).sum()!=15||shuffled.size()!=5) throw new AssertionError("shuffle keeps elements");
         // time
         N leap=nat("leap","time.isLeapYear",n("BoolType"),intp("y"));
         eq(one(leap,i(2024)),"true"); eq(one(leap,i(1900)),"false"); eq(one(leap,i(2000)),"true");
@@ -145,7 +145,7 @@ public final class NativeLibraryRuntimeTest {
         eq(run(square,userRef,var("v",n("FunctionValueCall").c("function",ref(userRef)).c("arguments",i(7)))).get("v"),"49");
         // a native reference works as an argument of array operations
         N isqrt2=nat("root","math.isqrt",n("IntType"),intp("a"));
-        N mapped=var("m",n("ArrayMap").c("array",lit.apply(new int[]{4,9,16})).c("function",n("FunctionReference").t(isqrt2)));
+        N mapped=var("m",n("ArrayMap").c("array",lit.apply(new long[]{4,9,16})).c("function",n("FunctionReference").t(isqrt2)));
         eq(run(isqrt2,mapped).get("m"),"[2, 3, 4]");
         N generic=n("FunctionDeclaration").p("name","id").c("typeParameters",n("TypeParameter").p("name","T")).c("params",intp("a")).c("returnType",n("IntType")).c("expressionBody",i(1));
         error("Generic functions",()->run(generic,var("r",n("FunctionReference").t(generic))));

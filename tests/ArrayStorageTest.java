@@ -54,7 +54,7 @@ public final class ArrayStorageTest {
                 for i in 0 ..< 1000000 { xs = xs.append(i.toDouble()) }
                 print($"${xs.length} ${xs.sum().format(1)}")
                 """);
-        fails("an Int overflow inside an array", "overflow", "print([2147483647] + [1])");
+        fails("an Int overflow inside an array", "overflow", "print([9223372036854775807] + [1])");
         fails("a Double overflow inside an array", "overflow", "val x = [1.0e308]\nprint(x * 10.0)");
         fails("a division by zero inside an array", "Division by zero", "print([1.0] / [0.0])");
         randomOperations();

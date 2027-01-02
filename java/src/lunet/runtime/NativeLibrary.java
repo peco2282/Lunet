@@ -35,62 +35,70 @@ public final class NativeLibrary {
                     return integer(Math.min(Math.max(i(a, 0), i(a, 1)), i(a, 2)));
                 }),
                 function("math.pow", List.of(INT, INT), INT, a -> {
-                    int base = i(a, 0), exponent = i(a, 1);
+                    long base = i(a, 0), exponent = i(a, 1);
                     if (exponent < 0) throw new RuntimeError("pow requires a non-negative exponent");
                     if (base == 0) return integer(exponent == 0 ? 1 : 0);
                     if (base == 1) return integer(1);
                     if (base == -1) return integer(exponent % 2 == 0 ? 1 : -1);
-                    int result = 1;
+                    long result = 1;
                     try {
-                        for (int k = 0; k < exponent; k++) result = Math.multiplyExact(result, base);
+                        for (long k = 0; k < exponent; k++) result = Math.multiplyExact(result, base);
                     } catch (ArithmeticException e) {
                         throw new RuntimeError("Integer overflow");
                     }
                     return integer(result);
                 }),
                 function("math.gcd", List.of(INT, INT), INT, a -> {
-                    long x = Math.abs((long) i(a, 0)), y = Math.abs((long) i(a, 1));
+                    long x = Math.abs(i(a, 0)), y = Math.abs(i(a, 1));
                     while (y != 0) { long t = x % y; x = y; y = t; }
-                    if (x > Integer.MAX_VALUE) throw new RuntimeError("Integer overflow");
-                    return integer((int) x);
+                    // the absolute value of the smallest Int is itself
+                    if (x < 0) throw new RuntimeError("Integer overflow");
+                    return integer(x);
                 }),
                 function("math.isqrt", List.of(INT), INT, a -> {
-                    if (i(a, 0) < 0) throw new RuntimeError("isqrt requires a non-negative argument");
-                    return integer((int) Math.floor(Math.sqrt(i(a, 0))));
+                    long value = i(a, 0);
+                    if (value < 0) throw new RuntimeError("isqrt requires a non-negative argument");
+                    // the floating-point root may be off by one for large values
+                    long root = (long) Math.sqrt((double) value);
+                    while (root > 0 && (root > 3037000499L || root * root > value)) root--;
+                    while (root < 3037000499L && (root + 1) * (root + 1) <= value) root++;
+                    return integer(root);
                 }),
                 function("string.reverse", List.of(STRING), STRING,
                         a -> text(new StringBuilder(s(a, 0)).reverse().toString())),
                 // positions count code points, like length()
                 function("string.substring", List.of(STRING, INT, INT), STRING, a -> {
                     String source = s(a, 0);
-                    int from = i(a, 1), to = i(a, 2);
+                    long from = i(a, 1), to = i(a, 2);
                     if (from < 0 || from > to || to > source.codePointCount(0, source.length())) {
                         throw new RuntimeError("substring out of range: " + from + " to " + to);
                     }
-                    int start = source.offsetByCodePoints(0, from);
-                    return text(source.substring(start, source.offsetByCodePoints(start, to - from)));
+                    int start = source.offsetByCodePoints(0, (int) from);
+                    return text(source.substring(start, source.offsetByCodePoints(start, (int) (to - from))));
                 }),
                 // characters as Unicode numbers, for programs that read text one character at a time
                 function("string.codes", List.of(STRING), INTS, a -> {
                     if (s(a, 0).length() > Interpreter.MAX_ARRAY) throw new RuntimeError("Array is too long");
-                    int[] codes = s(a, 0).codePoints().toArray();
+                    long[] codes = s(a, 0).codePoints().asLongStream().toArray();
                     return codes.length == 0 ? new Value.ArrayValue(List.of()) : Value.ArrayValue.of(codes);
                 }),
                 function("string.fromCodes", List.of(INTS, INT, INT), STRING, a -> {
                     Value.ArrayValue codes = (Value.ArrayValue) a.get(0);
-                    int from = i(a, 1), to = i(a, 2);
+                    long from = i(a, 1), to = i(a, 2);
                     if (from < 0 || from > to || to > codes.size()) {
                         throw new RuntimeError("fromCodes out of range: " + from + " to " + to);
                     }
                     if (from == to) return text("");
                     if (codes.ints == null) throw new RuntimeError("Expected Int");
-                    for (int k = from; k < to; k++) {
-                        int code = codes.ints[k];
+                    int[] points = new int[(int) (to - from)];
+                    for (int k = 0; k < points.length; k++) {
+                        long code = codes.ints[(int) from + k];
                         if (code < 0 || code > 0x10FFFF || code >= 0xD800 && code < 0xE000) {
                             throw new RuntimeError("Not a character code: " + code);
                         }
+                        points[k] = (int) code;
                     }
-                    return text(new String(codes.ints, from, to - from));
+                    return text(new String(points, 0, points.length));
                 }),
                 function("string.indexOf", List.of(STRING, STRING), INT, a -> {
                     int at = s(a, 0).indexOf(s(a, 1));
@@ -108,9 +116,10 @@ public final class NativeLibrary {
                 }),
                 function("string.padStart", List.of(STRING, INT, STRING), STRING, a -> {
                     String source = s(a, 0), fill = s(a, 2);
-                    int width = i(a, 1);
+                    long wanted = i(a, 1);
                     if (fill.isEmpty()) throw new RuntimeError("padStart requires a non-empty fill");
-                    if (width < 0 || width > 10_000) throw new RuntimeError("padStart width out of range");
+                    if (wanted < 0 || wanted > 10_000) throw new RuntimeError("padStart width out of range");
+                    int width = (int) wanted;
                     StringBuilder out = new StringBuilder();
                     while (out.length() + source.length() < width) out.append(fill);
                     out.setLength(Math.max(0, width - source.length()));
@@ -118,43 +127,52 @@ public final class NativeLibrary {
                 }),
                 function("array.sum", List.of(INTS), INT, a -> {
                     long total = 0;
-                    for (int v : ints(a, 0)) total += v;
-                    return integer(exact(total));
+                    try {
+                        for (long v : ints(a, 0)) total = Math.addExact(total, v);
+                    } catch (ArithmeticException e) {
+                        throw new RuntimeError("Integer overflow");
+                    }
+                    return integer(total);
                 }),
-                function("array.max", List.of(INTS), INT, a -> integer(ints(a, 0).stream().max(Integer::compare).orElseThrow(() -> new RuntimeError("max of an empty array")))),
-                function("array.min", List.of(INTS), INT, a -> integer(ints(a, 0).stream().min(Integer::compare).orElseThrow(() -> new RuntimeError("min of an empty array")))),
+                function("array.max", List.of(INTS), INT, a -> integer(ints(a, 0).stream().max(Long::compare).orElseThrow(() -> new RuntimeError("max of an empty array")))),
+                function("array.min", List.of(INTS), INT, a -> integer(ints(a, 0).stream().min(Long::compare).orElseThrow(() -> new RuntimeError("min of an empty array")))),
                 function("array.mean", List.of(INTS), INT, a -> {
-                    List<Integer> values = ints(a, 0);
+                    List<Long> values = ints(a, 0);
                     if (values.isEmpty()) throw new RuntimeError("mean of an empty array");
                     long total = 0;
-                    for (int v : values) total += v;
-                    return integer((int) (total / values.size()));
+                    try {
+                        for (long v : values) total = Math.addExact(total, v);
+                    } catch (ArithmeticException e) {
+                        throw new RuntimeError("Integer overflow");
+                    }
+                    return integer(total / values.size());
                 }),
                 function("array.indexOf", List.of(INTS, INT), INT, a -> integer(ints(a, 0).indexOf(i(a, 1)))),
                 function("array.take", List.of(INTS, INT), INTS, a -> {
-                    List<Integer> values = ints(a, 0);
-                    return intArray(values.subList(0, Math.max(0, Math.min(i(a, 1), values.size()))));
+                    List<Long> values = ints(a, 0);
+                    return intArray(values.subList(0, (int) Math.max(0, Math.min(i(a, 1), values.size()))));
                 }),
                 function("array.drop", List.of(INTS, INT), INTS, a -> {
-                    List<Integer> values = ints(a, 0);
-                    return intArray(values.subList(Math.max(0, Math.min(i(a, 1), values.size())), values.size()));
+                    List<Long> values = ints(a, 0);
+                    return intArray(values.subList((int) Math.max(0, Math.min(i(a, 1), values.size())), values.size()));
                 }),
                 function("array.rangeOf", List.of(INT, INT), INTS, a -> {
-                    long count = (long) i(a, 1) - i(a, 0);
-                    if (count < 0 || count > 10_000) throw new RuntimeError("rangeOf size out of range");
-                    java.util.ArrayList<Integer> values = new java.util.ArrayList<>();
-                    for (int v = i(a, 0); v < i(a, 1); v++) values.add(v);
+                    long from = i(a, 0), to = i(a, 1), count = to - from;
+                    // a difference that wraps around is a size that is far too large
+                    if (count < 0 || count > 10_000 || from > to) throw new RuntimeError("rangeOf size out of range");
+                    java.util.ArrayList<Long> values = new java.util.ArrayList<>();
+                    for (long v = from; v < to; v++) values.add(v);
                     return intArray(values);
                 }),
                 function("string.toInt", List.of(STRING), INT, a -> {
-                    try { return integer(Integer.parseInt(s(a, 0).trim())); }
+                    try { return integer(Long.parseLong(s(a, 0).trim())); }
                     catch (NumberFormatException e) { throw new RuntimeError("Not an Int: " + s(a, 0)); }
                 }),
                 function("array.filled", List.of(INT, "Double"), "Array<Double>",
                         a -> filled(i(a, 0), a.get(1))),
                 function("array.filledMatrix", List.of(INT, INT, "Double"), "Array<Array<Double>>", a -> {
                     Value row = filled(i(a, 1), a.get(2));
-                    checkSize((long) i(a, 0) * Math.max(1, i(a, 1)));
+                    checkSize(checkSize(i(a, 0)) * (long) Math.max(1, checkSize(i(a, 1))));
                     return new Value.ArrayValue(Collections.nCopies(checkSize(i(a, 0)), row));
                 }),
                 // java.util.Random has a specified algorithm, so a seed gives the same numbers everywhere
@@ -171,7 +189,7 @@ public final class NativeLibrary {
                 }),
                 function("time.millis", List.of(), "Double",
                         a -> new Value.DoubleValue(System.nanoTime() / 1_000_000.0)),
-                function("time.epochMillis", List.of(), "Long", a -> new Value.LongValue(System.currentTimeMillis())),
+                function("time.epochMillis", List.of(), INT, a -> integer(System.currentTimeMillis())),
                 function("time.zoneOffset", List.of(), INT,
                         a -> new Value.IntValue(java.time.ZoneId.systemDefault().getRules().getOffset(java.time.Instant.now()).getTotalSeconds() / 60)),
                 function("array.identity", List.of(INT), "Array<Array<Double>>", a -> {
@@ -209,16 +227,22 @@ public final class NativeLibrary {
                     for (String line : s(a, 0).split("\\R", -1)) lines.add(text(line));
                     return new Value.ArrayValue(List.copyOf(lines));
                 }),
-                function("random.next", List.of(INT), INT, a -> integer(step(i(a, 0)))),
+                // xorshift32 works on the low 32 bits of the seed, so a seed that fits in them gives the numbers it always did
+                function("random.next", List.of(INT), INT, a -> integer(step((int) i(a, 0)))),
                 function("random.between", List.of(INT, INT, INT), INT, a -> {
-                    int low = i(a, 1), high = i(a, 2);
+                    long low = i(a, 1), high = i(a, 2);
                     if (low > high) throw new RuntimeError("between requires low <= high");
-                    long span = (long) high - low + 1;
-                    return integer((int) (low + (step(i(a, 0)) & 0xFFFFFFFFL) % span));
+                    long span;
+                    try {
+                        span = Math.addExact(Math.subtractExact(high, low), 1);
+                    } catch (ArithmeticException e) {
+                        throw new RuntimeError("Integer overflow");
+                    }
+                    return integer(low + (step((int) i(a, 0)) & 0xFFFFFFFFL) % span);
                 }),
                 function("random.shuffle", List.of(INT, INTS), INTS, a -> {
-                    java.util.ArrayList<Integer> values = new java.util.ArrayList<>(ints(a, 1));
-                    int state = i(a, 0);
+                    java.util.ArrayList<Long> values = new java.util.ArrayList<>(ints(a, 1));
+                    int state = (int) i(a, 0);
                     for (int k = values.size() - 1; k > 0; k--) {
                         state = step(state);
                         java.util.Collections.swap(values, k, (int) ((state & 0xFFFFFFFFL) % (k + 1)));
@@ -228,18 +252,18 @@ public final class NativeLibrary {
                 function("time.isLeapYear", List.of(INT), BOOL, a -> new Value.BoolValue(java.time.Year.isLeap(i(a, 0)))),
                 function("time.daysInMonth", List.of(INT, INT), INT, a -> {
                     requireDate(i(a, 0), i(a, 1), 1);
-                    return integer(java.time.YearMonth.of(i(a, 0), i(a, 1)).lengthOfMonth());
+                    return integer(java.time.YearMonth.of(d(a, 0), d(a, 1)).lengthOfMonth());
                 }),
                 function("time.dayOfWeek", List.of(INT, INT, INT), INT, a -> {
                     requireDate(i(a, 0), i(a, 1), i(a, 2));
-                    return integer(java.time.LocalDate.of(i(a, 0), i(a, 1), i(a, 2)).getDayOfWeek().getValue() - 1);
+                    return integer(java.time.LocalDate.of(d(a, 0), d(a, 1), d(a, 2)).getDayOfWeek().getValue() - 1);
                 }),
                 function("time.daysBetween", List.of(INT, INT, INT, INT, INT, INT), INT, a -> {
                     requireDate(i(a, 0), i(a, 1), i(a, 2));
                     requireDate(i(a, 3), i(a, 4), i(a, 5));
-                    long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.of(i(a, 0), i(a, 1), i(a, 2)),
-                            java.time.LocalDate.of(i(a, 3), i(a, 4), i(a, 5)));
-                    return integer(exact(days));
+                    long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.of(d(a, 0), d(a, 1), d(a, 2)),
+                            java.time.LocalDate.of(d(a, 3), d(a, 4), d(a, 5)));
+                    return integer(days);
                 }),
                 function("string.isDigits", List.of(STRING), BOOL,
                         a -> new Value.BoolValue(!s(a, 0).isEmpty() && s(a, 0).chars().allMatch(c -> c >= '0' && c <= '9'))));
@@ -262,13 +286,13 @@ public final class NativeLibrary {
         return (int) size;
     }
 
-    private static Value filled(int size, Value value) {
+    private static Value filled(long size, Value value) {
         double[] values = new double[checkSize(size)];
         java.util.Arrays.fill(values, ((Value.DoubleValue) value).value());
         return Value.ArrayValue.of(values);
     }
 
-    private static Value doubles(int size, java.util.function.DoubleSupplier next) {
+    private static Value doubles(long size, java.util.function.DoubleSupplier next) {
         double[] values = new double[checkSize(size)];
         for (int at = 0; at < size; at++) values[at] = next.getAsDouble() + 0.0;
         return Value.ArrayValue.of(values);
@@ -404,8 +428,8 @@ public final class NativeLibrary {
                     List<String> inputs = strings(a.get(1));
                     if (!inputs.isEmpty() && inputs.size() != commands.size()) throw new RuntimeError("capture needs one input for each command");
                     if (commands.stream().anyMatch(List::isEmpty)) throw new RuntimeError("run needs a program");
-                    int together = i(a, 2) > 0 ? i(a, 2) : Runtime.getRuntime().availableProcessors() / 2;
-                    return capture(commands, inputs, Math.max(1, Math.min(64, together)), i(a, 3));
+                    long together = i(a, 2) > 0 ? i(a, 2) : Runtime.getRuntime().availableProcessors() / 2;
+                    return capture(commands, inputs, (int) Math.max(1, Math.min(64, together)), (int) Math.min(Integer.MAX_VALUE, i(a, 3)));
                 }),
                 function("system.env", List.of(STRING), STRING, a -> {
                     if (!allowed) throw new RuntimeError("The environment is off; run with --allow-run");
@@ -415,7 +439,7 @@ public final class NativeLibrary {
                 function("system.program", List.of(), STRING, a -> text("")),
                 function("system.exit", List.of(INT), BOOL, a -> {
                     System.out.flush();
-                    System.exit(i(a, 0));
+                    System.exit((int) i(a, 0));
                     return new Value.BoolValue(true);
                 }));
     }
@@ -521,12 +545,12 @@ public final class NativeLibrary {
     }
 
     /** Text that takes this many bytes as UTF-8, which is how some programs say how long a message is. */
-    private static String readText(BufferedReader input, int size) {
+    private static String readText(BufferedReader input, long size) {
         if (size < 0 || size > MAX_INPUT) throw new RuntimeError("Cannot read " + size + " bytes at once");
         synchronized (input) {
             StringBuilder text = new StringBuilder();
             try {
-                for (int left = size; left > 0;) {
+                for (long left = size; left > 0;) {
                     int c = input.read();
                     if (c < 0) throw new RuntimeError("The input ended too early");
                     text.append((char) c);
@@ -556,19 +580,15 @@ public final class NativeLibrary {
         };
     }
 
-    private static List<Integer> ints(List<Value> a, int index) {
-        java.util.ArrayList<Integer> values = new java.util.ArrayList<>();
+    private static List<Long> ints(List<Value> a, int index) {
+        java.util.ArrayList<Long> values = new java.util.ArrayList<>();
         for (Value v : ((Value.ArrayValue) a.get(index)).values()) values.add(((Value.IntValue) v).value());
         return values;
     }
-    private static Value intArray(List<Integer> values) {
+    private static Value intArray(List<Long> values) {
         java.util.ArrayList<Value> out = new java.util.ArrayList<>();
-        for (int v : values) out.add(new Value.IntValue(v));
+        for (long v : values) out.add(new Value.IntValue(v));
         return new Value.ArrayValue(List.copyOf(out));
-    }
-    private static int exact(long value) {
-        if (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE) throw new RuntimeError("Integer overflow");
-        return (int) value;
     }
     /** One xorshift32 step; the same seed always gives the same value. */
     private static int step(int seed) {
@@ -576,12 +596,14 @@ public final class NativeLibrary {
         x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
         return x;
     }
-    private static void requireDate(int year, int month, int day) {
+    private static void requireDate(long year, long month, long day) {
         if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1
-                || day > java.time.YearMonth.of(year, month).lengthOfMonth()) throw new RuntimeError("Invalid date");
+                || day > java.time.YearMonth.of((int) year, (int) month).lengthOfMonth()) throw new RuntimeError("Invalid date");
     }
-    private static int i(List<Value> a, int index) { return ((Value.IntValue) a.get(index)).value(); }
+    private static long i(List<Value> a, int index) { return ((Value.IntValue) a.get(index)).value(); }
+    /** A part of a date, after requireDate has seen it. */
+    private static int d(List<Value> a, int index) { return (int) i(a, index); }
     private static String s(List<Value> a, int index) { return ((Value.StringValue) a.get(index)).value(); }
-    private static Value integer(int v) { return new Value.IntValue(v); }
+    private static Value integer(long v) { return new Value.IntValue(v); }
     private static Value text(String v) { return new Value.StringValue(v); }
 }

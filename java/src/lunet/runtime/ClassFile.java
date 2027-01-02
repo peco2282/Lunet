@@ -89,6 +89,7 @@ final class ClassFile {
     }
     int type(String name) { return constant("c" + name, 1, () -> new Bytes().u1(7).u2(utf8(name))); }
     int integer(int value) { return constant("i" + value, 1, () -> new Bytes().u1(3).u4(value)); }
+    int integer(long value) { return constant("j" + value, 2, () -> new Bytes().u1(5).u4((int) (value >> 32)).u4((int) value)); }
     int real(double value) {
         long bits = Double.doubleToRawLongBits(value);
         return constant("d" + bits, 2, () -> new Bytes().u1(6).u4((int) (bits >> 32)).u4((int) bits));
@@ -135,10 +136,10 @@ final class ClassFile {
         private final List<int[]> uses = new ArrayList<>();
     }
 
-    static final int ACONST_NULL = 1, DUP = 89, POP = 87, IADD = 96, DADD = 99, DSUB = 103, DMUL = 107, DNEG = 119, I2D = 135,
-            DCMPL = 151, DCMPG = 152, IFEQ = 153, IFNE = 154, IFLT = 155, IFGE = 156, IFGT = 157, IFLE = 158, IF_ICMPEQ = 159,
+    static final int ACONST_NULL = 1, DUP = 89, POP = 87, IADD = 96, LADD = 97, LSUB = 101, LMUL = 105, DADD = 99, DSUB = 103, DMUL = 107,
+            DNEG = 119, I2L = 133, I2D = 135, L2I = 136, L2D = 138, LCMP = 148, DCMPL = 151, DCMPG = 152, IFEQ = 153, IFNE = 154, IFLT = 155, IFGE = 156, IFGT = 157, IFLE = 158, IF_ICMPEQ = 159,
             IF_ICMPNE = 160, IF_ICMPLT = 161, IF_ICMPGE = 162, IF_ICMPGT = 163, IF_ICMPLE = 164, GOTO = 167,
-            IRETURN = 172, DRETURN = 175, ARETURN = 176, RETURN = 177, AALOAD = 50, AASTORE = 83, ATHROW = 191,
+            IRETURN = 172, LRETURN = 173, DRETURN = 175, ARETURN = 176, RETURN = 177, AALOAD = 50, AASTORE = 83, ATHROW = 191,
             GETSTATIC = 178, PUTSTATIC = 179, GETFIELD = 180, PUTFIELD = 181, INVOKEVIRTUAL = 182, INVOKESPECIAL = 183,
             INVOKESTATIC = 184, NEW = 187, ANEWARRAY = 189, CHECKCAST = 192, INSTANCEOF = 193;
 
@@ -170,10 +171,10 @@ final class ClassFile {
         void op(int op) {
             code.u1(op);
             stack(switch (op) {
-                case ACONST_NULL, DUP, I2D -> 1;
-                case DADD, DSUB, DMUL, DRETURN -> -2;
-                case DCMPL, DCMPG, AASTORE -> -3;
-                case POP, IADD, IRETURN, ARETURN, ATHROW, AALOAD -> -1;
+                case ACONST_NULL, DUP, I2D, I2L -> 1;
+                case DADD, DSUB, DMUL, DRETURN, LADD, LSUB, LMUL, LRETURN -> -2;
+                case DCMPL, DCMPG, AASTORE, LCMP -> -3;
+                case POP, IADD, IRETURN, ARETURN, ATHROW, AALOAD, L2I -> -1;
                 default -> 0;
             });
         }
@@ -189,6 +190,11 @@ final class ClassFile {
             if (constant < 256) code.u1(18).u1(constant);
             else code.u1(19).u2(constant);
         }
+        void push(long value) {
+            if (value == 0 || value == 1) code.u1(9 + (int) value);
+            else code.u1(20).u2(integer(value));
+            stack(2);
+        }
         void push(double value) {
             // compares bits, so that a negative zero is kept
             if (Double.doubleToRawLongBits(value) == 0) code.u1(14);
@@ -197,11 +203,15 @@ final class ClassFile {
             stack(2);
         }
 
-        /** Loads or stores a variable: the kind is I, D or A(ddress). */
-        void load(char kind, int local) { variable(kind == 'I' ? 21 : kind == 'D' ? 24 : 25, kind == 'I' ? 26 : kind == 'D' ? 38 : 42, kind, local, 1); }
-        void store(char kind, int local) { variable(kind == 'I' ? 54 : kind == 'D' ? 57 : 58, kind == 'I' ? 59 : kind == 'D' ? 71 : 75, kind, local, -1); }
+        /** Loads or stores a variable: the kind is I, J (a long), D or A(ddress). */
+        void load(char kind, int local) {
+            variable(kind == 'I' ? 21 : kind == 'J' ? 22 : kind == 'D' ? 24 : 25, kind == 'I' ? 26 : kind == 'J' ? 30 : kind == 'D' ? 38 : 42, kind, local, 1);
+        }
+        void store(char kind, int local) {
+            variable(kind == 'I' ? 54 : kind == 'J' ? 55 : kind == 'D' ? 57 : 58, kind == 'I' ? 59 : kind == 'J' ? 63 : kind == 'D' ? 71 : 75, kind, local, -1);
+        }
         private void variable(int general, int short0, char kind, int local, int direction) {
-            int slots = kind == 'D' ? 2 : 1;
+            int slots = kind == 'D' || kind == 'J' ? 2 : 1;
             if (local < 4) code.u1(short0 + local);
             else if (local < 256) code.u1(general).u1(local);
             else code.u1(196).u1(general).u2(local);
@@ -219,7 +229,7 @@ final class ClassFile {
         }
         void field(int op, String owner, String name, String descriptor) {
             code.u1(op).u2(member(9, owner, name, descriptor));
-            int slots = descriptor.equals("D") ? 2 : 1;
+            int slots = descriptor.equals("D") || descriptor.equals("J") ? 2 : 1;
             stack(switch (op) {
                 case GETSTATIC -> slots;
                 case PUTSTATIC -> -slots;

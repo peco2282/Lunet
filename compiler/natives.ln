@@ -54,7 +54,7 @@ val signatures = [
     "io.appendFile(String, String): Bool",
     "io.fileExists(String): Bool",
     "io.directoryExists(String): Bool",
-    "time.epochMillis(): Long",
+    "time.epochMillis(): Int",
     "time.zoneOffset(): Int",
     "io.deleteFile(String): Bool",
     "io.createDirectory(String): Bool",

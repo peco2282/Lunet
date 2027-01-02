@@ -9,7 +9,7 @@
 #define TYPES types_now
 #define PLACES places_now
 
-typedef union { int32_t i; double d; V r; } Slot;
+typedef union { int64_t i; double d; V r; } Slot;
 typedef struct {
     const char *name;
     /* the kind of the result, and the banks of the parameters */
@@ -82,7 +82,6 @@ static int matches(const Test *test, V v) {
     switch (test->kind) {
         case 'I': return is_int(v);
         case 'D': return tag_of(v) == T_DOUBLE;
-        case 'L': return tag_of(v) == T_LONG;
         case 'B': return tag_of(v) == T_BOOL;
         case 'S': return tag_of(v) == T_STRING;
         case 'U': return tag_of(v) == T_UNIT;
@@ -114,7 +113,6 @@ static const Operation OPERATIONS_[] = {
     SITE(site_lowercase, 1, 0) SITE(site_uppercase, 1, 0) SITE(site_chars, 1, 0) SITE(site_mean, 1, 0) SITE(site_matmul, 2, 1)
     SITE(site_dot, 2, 1) SITE(site_toArray, 1, 0) SITE(site_cumsum, 1, 0) SITE(site_argmax, 1, 0) SITE(site_argmin, 1, 0)
     SITE(site_toInt, 1, 0) SITE(site_toDouble, 1, 0) SITE(site_toIntOrNull, 1, 0) SITE(site_toDoubleOrNull, 1, 0)
-    SITE(site_toLong, 1, 0) SITE(site_toLongOrNull, 1, 0)
     SITE(site_product, 1, 1) SITE(site_pow, 2, 0) SITE(site_format, 2, 0) SITE(site_columns, 2, 0) SITE(site_take, 2, 0)
     SITE(site_drop, 2, 0) SITE(site_join, 2, 0) SITE(site_pick, 2, 0) SITE(site_count, 1, 1) SITE(site_put, 3, 2)
     SITE(site_sortedBy, 2, 0) SITE(site_find, 2, 0) SITE(site_reversedText, 1, 0)
@@ -161,7 +159,7 @@ static V call_native(const Native *native, const V *r, const int32_t *at) {
 enum { OPERATIONS OP_CALLI, OP_CALLD, OP_CALLVI, OP_CALLVD, OP_GETFI, OP_GETFD, OP_PUTFI, OP_PUTFD, OP_GGETI, OP_GGETD, OP_GPUTI, OP_GPUTD,
     OP_RETI, OP_RETD, OP_HELPER };
 
-typedef struct { int32_t *i; double *d; V *r; } Banks;
+typedef struct { int64_t *i; double *d; V *r; } Banks;
 static Slot steps(const Function *function, Banks banks, const int32_t *start, const int32_t *volatile *now);
 
 /* ---- tracing: the profiler of `lunet --profile` and the debugger of `lunet --debug` ----
@@ -545,11 +543,11 @@ __attribute__((noinline)) static Slot guarded(const Function *function, Banks ba
 }
 __attribute__((noinline)) static Slot invoke(const Function *function, Banks from, const int32_t *at) {
     if (UNLIKELY(stack_now() < stack_end)) too_deep(function->places[0]);
-    Slot room_[function->refs + function->doubles + function->ints / 2 + 1];
+    Slot room_[function->refs + function->doubles + function->ints + 1];
     Banks banks;
     banks.r = (V *) room_;
     banks.d = (double *) room_ + function->refs;
-    banks.i = (int32_t *) (banks.d + function->doubles);
+    banks.i = (int64_t *) (banks.d + function->doubles);
     pass(function, banks, from, at);
     if (LIKELY(!tracing)) return function->guards == 0 ? steps(function, banks, function->code, NULL) : guarded(function, banks);
     trace_enter(function);
@@ -570,7 +568,7 @@ static V enter1(V self, V a) {
 __attribute__((noinline)) static Slot steps(const Function *function, Banks banks, const int32_t *start, const int32_t *volatile *now) {
     static const void *const LABELS[] = {LABELS_OF_OPERATIONS &&L_CALLI, &&L_CALLD, &&L_CALLVI, &&L_CALLVD, &&L_GETFI, &&L_GETFD, &&L_PUTFI,
         &&L_PUTFD, &&L_GGETI, &&L_GGETD, &&L_GPUTI, &&L_GPUTD, &&L_RETI, &&L_RETD, LABELS_OF_HELPERS};
-    int32_t *const i = banks.i;
+    int64_t *const i = banks.i;
     double *const d = banks.d;
     V *const r = banks.r;
     const int32_t *c = start, *const code = function->code, *const places = function->places;
@@ -581,6 +579,7 @@ __attribute__((noinline)) static Slot steps(const Function *function, Banks bank
 #define WHEN(test, at) do { if (test) JUMP(c[at]); NEXT((at) + 1); } while (0)
     NEXT(0);
 L_ICONST: i[c[1]] = c[2]; NEXT(3);
+L_LCONST: i[c[1]] = (int64_t) ((uint64_t) (uint32_t) c[3] << 32 | (uint32_t) c[2]); NEXT(4);
 L_DCONST: d[c[1]] = numbers[c[2]]; NEXT(3);
 L_STR: r[c[1]] = constants[c[2]]; NEXT(3);
 L_NULL: r[c[1]] = NOTHING; NEXT(2);
@@ -652,7 +651,7 @@ L_NEW: {
             switch (type->fields[k]) {
                 case 'R': FIELD_AT(made, k, V) = r[c[3 + k]]; break;
                 case 'D': FIELD_AT(made, k, double) = d[c[3 + k]]; break;
-                default: FIELD_AT(made, k, int32_t) = i[c[3 + k]];
+                default: FIELD_AT(made, k, int64_t) = i[c[3 + k]];
             }
         }
         r[c[2]] = made;
@@ -660,10 +659,10 @@ L_NEW: {
     }
 L_SINGLE: r[c[1]] = singles[c[2]]; NEXT(3);
 L_GETF: r[c[3]] = FIELD_AT(r[c[4]], c[2], V); NEXT(5);
-L_GETFI: i[c[3]] = FIELD_AT(r[c[4]], c[2], int32_t); NEXT(5);
+L_GETFI: i[c[3]] = FIELD_AT(r[c[4]], c[2], int64_t); NEXT(5);
 L_GETFD: d[c[3]] = FIELD_AT(r[c[4]], c[2], double); NEXT(5);
 L_PUTF: FIELD_AT(r[c[3]], c[2], V) = r[c[4]]; NEXT(5);
-L_PUTFI: FIELD_AT(r[c[3]], c[2], int32_t) = i[c[4]]; NEXT(5);
+L_PUTFI: FIELD_AT(r[c[3]], c[2], int64_t) = i[c[4]]; NEXT(5);
 L_PUTFD: FIELD_AT(r[c[3]], c[2], double) = d[c[4]]; NEXT(5);
 L_TAG: i[c[1]] = types_now[r[c[2]]->tag >> 8].tag; NEXT(3);
 L_GGET: r[c[2]] = references[global_at[c[1]]]; NEXT(3);

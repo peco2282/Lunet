@@ -32,11 +32,11 @@
 
 ## 命令
 
-命令とオペランドは`int`の列です。飛び先は列の中の位置です。
+命令とオペランドは32ビットの`int`の列です。飛び先は列の中の位置です。
 
 | 命令 | 動作 |
 | --- | --- |
-| `ICONST` `DCONST` `STR` `NULL` `UNIT` | 定数 |
+| `ICONST` `LCONST` `DCONST` `STR` `NULL` `UNIT` | 定数。`LCONST`は32ビットに収まらない`Int`で、下位と上位の32ビットを続けて置く |
 | `IMOV` `DMOV` `RMOV` | 複写 |
 | `IADD` `ISUB` `IMUL` `IDIV` `IREM` | `Int`の計算。桁あふれとゼロ除算はエラー |
 | `IINC` | 1を足す。範囲を超えないループの番号と件数だけに使う |

@@ -12,7 +12,7 @@ import lunet.runtime.VmProgram.Type;
 final class VmMachine implements Runnable, VmTasks.Engine {
     private final VmRuntime.Context context;
     private final VmProgram program;
-    private final int[] globalInts;
+    private final long[] globalInts;
     private final double[] globalDoubles;
     private final Value[] globalValues;
     private final boolean[] initialized;
@@ -24,7 +24,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
     private final Fast[] fast = new Fast[VmRuntime.HELPERS.size()];
 
     /** Where a function leaves its result. */
-    private int intResult;
+    private long intResult;
     private double doubleResult;
     private Value valueResult;
 
@@ -36,7 +36,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
         this.context = context;
         program = context.program;
         int count = program.globals.length();
-        globalInts = new int[count];
+        globalInts = new long[count];
         globalDoubles = new double[count];
         globalValues = new Value[count];
         initialized = new boolean[count];
@@ -72,7 +72,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
 
     @Override public void run() {
         Function main = program.functions.get(0);
-        execute(main, new int[main.ints], new double[main.doubles], new Value[main.refs]);
+        execute(main, new long[main.ints], new double[main.doubles], new Value[main.refs]);
     }
 
     private final class Item extends VmObject {
@@ -87,8 +87,8 @@ final class VmMachine implements Runnable, VmTasks.Engine {
 
         @Override public Value field(int index) {
             return switch (type.fields.charAt(index)) {
-                case 'I' -> VmRuntime.boxInt((int) numbers[index]);
-                case 'B' -> VmRuntime.boxBool((int) numbers[index]);
+                case 'I' -> VmRuntime.boxInt(numbers[index]);
+                case 'B' -> VmRuntime.boxBool(numbers[index]);
                 case 'D' -> VmRuntime.boxDouble(Double.longBitsToDouble(numbers[index]));
                 default -> values[index];
             };
@@ -106,7 +106,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
             Value[] refs = new Value[body.refs];
             refs[0] = this;
             System.arraycopy(arguments, 0, refs, 1, arguments.length);
-            execute(body, new int[body.ints], new double[body.doubles], refs);
+            execute(body, new long[body.ints], new double[body.doubles], refs);
             return valueResult;
         }
     }
@@ -114,7 +114,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
     private static final long[] NO_NUMBERS = {};
     private static final Value[] NO_VALUES = {};
 
-    private Item create(Type type, int[] code, int at, int[] ints, double[] doubles, Value[] refs) {
+    private Item create(Type type, int[] code, int at, long[] ints, double[] doubles, Value[] refs) {
         String fields = type.fields;
         long[] numbers = NO_NUMBERS;
         Value[] values = NO_VALUES;
@@ -139,8 +139,8 @@ final class VmMachine implements Runnable, VmTasks.Engine {
     }
 
     /** Calls the function; its arguments are named from `at` on, and `receiver` comes before them if there is one. */
-    private void call(Function f, Value receiver, int[] code, int at, int[] ints, double[] doubles, Value[] refs) {
-        int[] newInts = new int[f.ints];
+    private void call(Function f, Value receiver, int[] code, int at, long[] ints, double[] doubles, Value[] refs) {
+        long[] newInts = new long[f.ints];
         double[] newDoubles = new double[f.doubles];
         Value[] newRefs = new Value[f.refs];
         int i = 0, d = 0, r = 0, first = 0;
@@ -160,7 +160,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
         execute(f, newInts, newDoubles, newRefs);
     }
 
-    private void execute(Function f, int[] ints, double[] doubles, Value[] refs) {
+    private void execute(Function f, long[] ints, double[] doubles, Value[] refs) {
         int pc = 0;
         while (true) {
             // the loop below keeps its position here, for the error message and the handlers
@@ -182,7 +182,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
         }
     }
 
-    private void store(char kind, int register, int[] ints, double[] doubles, Value[] refs) {
+    private void store(char kind, int register, long[] ints, double[] doubles, Value[] refs) {
         switch (kind) {
             case 'I', 'B' -> ints[register] = intResult;
             case 'D' -> doubles[register] = doubleResult;
@@ -190,7 +190,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
         }
     }
 
-    private void loop(Function f, int[] at, int[] ints, double[] doubles, Value[] refs) {
+    private void loop(Function f, int[] at, long[] ints, double[] doubles, Value[] refs) {
         int[] code = f.code;
         int pc = at[0];
         Op[] ops = VmProgram.OPS;
@@ -198,6 +198,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
             at[0] = pc;
             switch (ops[code[pc]]) {
                 case ICONST -> { ints[code[pc + 1]] = code[pc + 2]; pc += 3; }
+                case LCONST -> { ints[code[pc + 1]] = ((long) code[pc + 3] << 32) | (code[pc + 2] & 0xFFFFFFFFL); pc += 4; }
                 case DCONST -> { doubles[code[pc + 1]] = program.numbers.get(code[pc + 2]); pc += 3; }
                 case STR -> { refs[code[pc + 1]] = texts[code[pc + 2]]; pc += 3; }
                 case NULL -> { refs[code[pc + 1]] = VmRuntime.nothing(); pc += 2; }
@@ -270,7 +271,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
                     Item item = (Item) refs[code[pc + 4]];
                     int field = code[pc + 2], target = code[pc + 3];
                     switch (item.type.fields.charAt(field)) {
-                        case 'I', 'B' -> ints[target] = (int) item.numbers[field];
+                        case 'I', 'B' -> ints[target] = item.numbers[field];
                         case 'D' -> doubles[target] = Double.longBitsToDouble(item.numbers[field]);
                         default -> refs[target] = item.values[field];
                     }
@@ -335,7 +336,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
         }
     }
 
-    private int helper(int[] code, int pc, int[] ints, double[] doubles, Value[] refs) {
+    private int helper(int[] code, int pc, long[] ints, double[] doubles, Value[] refs) {
         int number = code[pc + 1];
         Fast known = fast[number];
         if (known == null) return reflect(code, pc, ints, doubles, refs);
@@ -369,7 +370,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
         return pc + 2 + helperParams[number].length() + (helperResults[number] == 'V' ? 0 : 1);
     }
 
-    private int reflect(int[] code, int pc, int[] ints, double[] doubles, Value[] refs) {
+    private int reflect(int[] code, int pc, long[] ints, double[] doubles, Value[] refs) {
         int number = code[pc + 1];
         String params = helperParams[number];
         char kind = helperResults[number];
@@ -394,7 +395,7 @@ final class VmMachine implements Runnable, VmTasks.Engine {
         }
         switch (kind) {
             case 'V' -> { }
-            case 'I' -> ints[code[pc + 2]] = (Integer) result;
+            case 'I' -> ints[code[pc + 2]] = (Long) result;
             case 'B' -> ints[code[pc + 2]] = (Boolean) result ? 1 : 0;
             case 'D' -> doubles[code[pc + 2]] = (Double) result;
             default -> refs[code[pc + 2]] = (Value) result;

@@ -644,8 +644,8 @@ val a = 1 val b = 2
 val a = "open
 //! language-1.ln:1:9: Unterminated string
 //---
-val a = 99999999999
-//! language-1.ln:1:9: Int literal is out of range: 99999999999
+val a = 9223372036854775808
+//! language-1.ln:1:9: Int literal is out of range: 9223372036854775808
 //---
 val a = 1 @
 //! language-1.ln:1:11: Unexpected character: @

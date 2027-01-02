@@ -78,7 +78,8 @@ public final class SourceParserRuntimeTest {
         fails("while true { fn f(): Int = 1 }", "top level");
         fails("val a = 1 val b = 2", "new line");
         fails("val a = \"open", "Unterminated string");
-        fails("val a = 99999999999", "out of range");
+        fails("val a = 9223372036854775808", "out of range");
+        value("99999999999", "99999999999");
         fails("val a = 1 @", "Unexpected character");
         fails("val a = (1", "Expected ')'");
         fails("if true { print(1)", "Missing '}'");
@@ -130,7 +131,8 @@ public final class SourceParserRuntimeTest {
 
         // what remains for the run itself
         fails("val a = 1 / 0", "Division by zero");
-        fails("val a = 2147483647 + 1", "Int overflow");
+        fails("val a = 9223372036854775807 + 1", "Int overflow");
+        value("2147483647 + 1", "2147483648");
         fails("while true { }", "");
         System.out.println("PASS SourceParser " + checks);
     }
@@ -155,7 +157,7 @@ public final class SourceParserRuntimeTest {
         fails("val a = [1.0] * 2", "Right side of * must be Double, not Int");
         fails("val a = 2 * [1.0]", "Left side of * must be Double, not Int");
         fails("val a = [[1]] + [1.0]", "Right side of +");
-        fails("val a = [\"x\"] * 2", "needs an array of Int, Long or Double");
+        fails("val a = [\"x\"] * 2", "needs an array of Int or Double");
         fails("val a = [1, 2] + [1, 2, 3]", "Array lengths differ: 2 and 3");
         value("[1, 2] + [10]", "[11, 12]");
         value("[[1, 2], [3, 4]] + [10, 20]", "[[11, 22], [13, 24]]");
@@ -202,7 +204,7 @@ public final class SourceParserRuntimeTest {
         fails("val a = [1].sum(0)", "takes an axis only for a matrix");
         fails("val a = [[1]].sum(2)", "Axis must be 0 or 1");
         fails("val a = [1].select([1])", "Mask of select must be Array<Bool>");
-        fails("val a = [[\"x\"]].sum()", "needs an array of Int, Long or Double");
+        fails("val a = [[\"x\"]].sum()", "needs an array of Int or Double");
     }
 
     private static void members() {
@@ -263,7 +265,7 @@ public final class SourceParserRuntimeTest {
         value("[1, 2, 3, 4][1 ..< 3]", "[2, 3]");
         value("[1, 2, 3][0 .. 1]", "[1, 2]");
         value("[[1, 2], [3, 4], [5, 6]][1 .. 2]", "[[3, 4], [5, 6]]");
-        fails("print(0 .. 2147483647)", "Int overflow");
+        fails("print(0 .. 9223372036854775807)", "Int overflow");
         fails("print([1, 2][0 .. 2])", "Range out of bounds: 0..<3 of 2");
         fails("print(0 .. 1.5)", "End of a range must be Int");
         value("[[1, 2], [3, 4], [5, 6]][1 ..< 3]", "[[3, 4], [5, 6]]");
@@ -316,7 +318,10 @@ public final class SourceParserRuntimeTest {
         fails("val a: Int = 1.5", "must be Int, not Double");
         fails("val a = 1.0 / 0.0", "Division by zero");
         fails("val a = 1.0e308 * 10.0", "Double overflow");
-        fails("val a = (3.0e9).toInt()", "Int overflow");
+        fails("val a = (1.0e19).toInt()", "Int overflow");
+        value("(3.0e9).toInt()", "3000000000");
+        value("(9.2233720368547748e18).toInt()", "9223372036854774784");
+        fails("val a = (9.223372036854775808e18).toInt()", "Int overflow");
         fails("val a = 1.x", "");
         fails("fn f() { return 1 }", "Return value must be Unit");
         fails("fn f(): Int { return }", "Return value must be Int");

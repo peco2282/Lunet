@@ -259,8 +259,8 @@ print(0xZZ)
 
 //! mistakes-2.ln:1:7: Invalid number: 0xZZ
 //---
-print(0xFFFFFFFF)
-//! mistakes-2.ln:1:7: Invalid number: 0xFFFFFFFF
+print(0xFFFF_FFFF_FFFF_FFFF)
+//! mistakes-2.ln:1:7: Invalid number: 0xFFFF_FFFF_FFFF_FFFF
 //---
 print(0b102)
 //! mistakes-2.ln:1:7: Invalid number: 0b102

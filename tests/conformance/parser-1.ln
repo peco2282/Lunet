@@ -552,15 +552,15 @@ val a = 1 with { x = 1, y = 2 }
 val b = 1 with { x 1 }
 //! parser-1.ln:2:20: Expected '='
 //---
-val a = 2147483647
-val b = 2147483648
-val c = 00002147483647
-val d = 99999999999
+val a = 9223372036854775807
+val b = 9223372036854775808
+val c = 00009223372036854775807
+val d = 99999999999999999999
 val e = 0
-val f = 4147483647
-//! parser-1.ln:2:9: Int literal is out of range: 2147483648
-//! parser-1.ln:4:9: Int literal is out of range: 99999999999
-//! parser-1.ln:6:9: Int literal is out of range: 4147483647
+val f = 9323372036854775807
+//! parser-1.ln:2:9: Int literal is out of range: 9223372036854775808
+//! parser-1.ln:4:9: Int literal is out of range: 99999999999999999999
+//! parser-1.ln:6:9: Int literal is out of range: 9323372036854775807
 //---
 val a = '漢'
 //---

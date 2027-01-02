@@ -2367,8 +2367,8 @@ print($"${$"in ${ww}"}")
 print($"${a b}")
 print($"${'ab'}")
 ---
-val a = 7L
-print(a ** 2)
+val a = 9223372036854775808
+print(a)
 ---
 enum Option { Some(n: Int), None }
 fn f(o: Option): Int = match o { Some(Leaf(x)) => x, None => 0 }

@@ -1,7 +1,7 @@
 // リテラルが Int や Double で表せるか。値を作らずに、数字のまま調べます
 import "../stdlib/text.ln"
 
-val largestInt = codes("2147483647")
+val largestInt = codes("9223372036854775807")
 /** これ以上の数は、最も大きい Double に丸められずに無限大になります（309桁） */
 val infinite = codes("17976931348623158079372897140530341507993413271003782693617377898044496829276475094664901797758720709633028641669288791094655554785194040263065748867150582068190890200070838367627385484581771153176447573027006985557136695962284291481986083493647529271907416844436551070434271155969950809304288017790417449779" + "2")
 
@@ -21,14 +21,7 @@ fn atLeast(a: Array<Int>, b: Array<Int>): Bool {
     return true
 }
 
-/** text は数字だけ */
-/** 64ビットに収まるか。数は文字のまま比べます */
-fn fitsLong(text: String): Bool {
-    var digits = text
-    while digits.length() > 1 && digits.startsWith("0") { digits = digits.removePrefix("0") }
-    return digits.length() < 19 || digits.length() == 19 && digits <= "9223372036854775807"
-}
-
+/** text は数字だけ。64ビットに収まるか */
 fn fitsInt(text: String): Bool {
     val all = codes(text)
     val digits = all.drop(leadingZeros(all))
@@ -58,3 +51,26 @@ fn fitsDouble(text: String): Bool {
     if size != infinite.length { return size < infinite.length }
     return !atLeast(all.drop(zeros), infinite)
 }
+
+/** 2の32乗。Int が32ビットだった lunet でもこのソースを読めるように、リテラルでなく計算で作ります */
+fn twoTo32(): Int {
+    var result = 1
+    for i in 0 ..< 32 { result = result * 2 }
+    return result
+}
+
+/** 64ビットの値の上位32ビット。符号つきの32ビットの範囲の数です */
+fn highWord(value: Int): Int {
+    var high = value / twoTo32()
+    if value - high * twoTo32() < 0 { high -= 1 }
+    return high
+}
+
+/** 64ビットの値の下位32ビット。符号つきの32ビットの範囲の数です */
+fn lowWord(value: Int): Int {
+    val low = value - highWord(value) * twoTo32()
+    return low >= twoTo32() / 2 ? low - twoTo32() : low
+}
+
+/** 上位と下位の32ビットから元の値へ */
+fn fromWords(high: Int, low: Int): Int = high * twoTo32() + (low < 0 ? low + twoTo32() : low)

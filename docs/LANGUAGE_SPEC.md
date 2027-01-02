@@ -44,7 +44,7 @@ val maybeName: String? = null as String?
 val name = maybeName ?: "guest"
 ```
 
-- 基本スカラーはInt / String / Bool。Intは符号付き32bit、オーバーフローとゼロ除算を拒否し、除算は0方向へ切り捨てる。文字列連結は専用式として実装済み。暗黙の文字列変換はしない。
+- 基本スカラーはInt / String / Bool。Intは符号付き64bit（MPS版は32bit）、オーバーフローとゼロ除算を拒否し、除算は0方向へ切り捨てる。文字列連結は専用式として実装済み。暗黙の文字列変換はしない。
 - valは再代入不可、varのみ代入可能。変数の型注釈は任意。通常のParameterと関数戻り値型は必須。明示SAM型のラムダ実装内では省略でき、契約から推論する。関数はBlock＋returnまたは単一式本体。
 - 関数は同じFile直下とimport先File直下を、宣言順非依存で参照する。再帰、位置引数、名前付き引数、既定値に対応する。既定式は省略時だけ、同じ呼び出しの前の引数が見える環境で評価する（呼び出し元の変数は見えない）。通常の関数は呼び出し元のローカルを捕捉しない。
 - File / Blockの先行変数、親の先行変数、包含関数の引数が可視。自己・前方変数・別File・子Blockへの参照を拒否し、内側が外側を遮蔽する。重複宣言は診断対象。
@@ -87,7 +87,7 @@ MPS規則は型方程式を使用し、未確定型を独自に再帰推論し�
 
 ## IntRangeとfor / in（Phase 1.2b）
 
-`IntRange`は符号付き32bit整数の半開範囲型。`start..<end`の境界はInt、結果型はIntRange。既存RangeValueを使い、列を事前生成しない。start >= endなら反復0回、end自身は含めない。stepは未実装。
+`IntRange`はIntの半開範囲型。`start..<end`の境界はInt、結果型はIntRange。既存RangeValueを使い、列を事前生成しない。start >= endなら反復0回、end自身は含めない。stepは未実装。
 
 ```text
 val span: IntRange = 1..<4

@@ -36,10 +36,11 @@ final class ArrayShapes {
         int[] axes = new int[values.size()];
         boolean[] seen = new boolean[rank];
         for (int i = 0; i < axes.length; i++) {
-            axes[i] = ((Value.IntValue) values.get(i)).value();
-            if (axes[i] < 0 || axes[i] >= rank) {
-                throw new RuntimeError("Axis must be " + (rank == 2 ? "0 or 1" : "0 to " + (rank - 1)) + ", not " + axes[i]);
+            long axis = ((Value.IntValue) values.get(i)).value();
+            if (axis < 0 || axis >= rank) {
+                throw new RuntimeError("Axis must be " + (rank == 2 ? "0 or 1" : "0 to " + (rank - 1)) + ", not " + axis);
             }
+            axes[i] = (int) axis;
             if (seen[axes[i]]) throw new RuntimeError("Axis " + axes[i] + " is given twice");
             seen[axes[i]] = true;
         }
@@ -71,7 +72,7 @@ final class ArrayShapes {
             strides[i] = size;
             size *= shape[i];
         }
-        int[] ints = flat.ints == null ? null : new int[total];
+        long[] ints = flat.ints == null ? null : new long[total];
         double[] doubles = flat.doubles == null ? null : new double[total];
         Value[] items = ints == null && doubles == null ? new Value[total] : null;
         for (int to = 0, from = 0; to < total; to++) {
@@ -107,10 +108,11 @@ final class ArrayShapes {
         long known = 1;
         boolean good = true;
         for (int i = 0; i < sizes.length; i++) {
-            sizes[i] = ((Value.IntValue) values.get(i)).value();
-            if (sizes[i] == -1 && open < 0) open = i;
-            else if (sizes[i] < 0) good = false;
-            else if (good) good = (known *= sizes[i]) <= limit;
+            long size = ((Value.IntValue) values.get(i)).value();
+            sizes[i] = size < -1 || size > limit ? -2 : (int) size;
+            if (size == -1 && open < 0) open = i;
+            else if (size < 0 || size > limit) good = false;
+            else if (good) good = (known *= size) <= limit;
         }
         if (good && open >= 0) {
             good = known > 0 && count % known == 0;
@@ -127,17 +129,17 @@ final class ArrayShapes {
 
     // ---- a[.., 0]: three numbers for every axis, which are 0 for all of it, 1 for one place, 2 for a ..< b or 3 for a .. b, then a and b
 
-    private static int at(List<Value> axes, int i) { return ((Value.IntValue) axes.get(i)).value(); }
+    private static long at(List<Value> axes, int i) { return ((Value.IntValue) axes.get(i)).value(); }
 
     private static int place(List<Value> axes, int i, int size) {
-        int place = at(axes, i + 1);
+        long place = at(axes, i + 1);
         if (place < 0 || place >= size) throw new RuntimeError("Array index out of bounds: " + place);
-        return place;
+        return (int) place;
     }
 
     private static int[] range(List<Value> axes, int i, int size) {
         if (at(axes, i) == 0) return new int[] {0, size};
-        long from = at(axes, i + 1), to = at(axes, i + 2) + (at(axes, i) == 3 ? 1L : 0);
+        long from = at(axes, i + 1), end = at(axes, i + 2), to = end == Long.MAX_VALUE ? end : end + (at(axes, i) == 3 ? 1 : 0);
         if (from < 0 || from > to || to > size) throw new RuntimeError("slice out of range: " + from + " to " + to);
         return new int[] {(int) from, (int) to};
     }

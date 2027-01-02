@@ -135,7 +135,7 @@ final class VmTranslator {
 
     private static String descriptor(char kind) {
         return switch (kind) {
-            case 'I' -> "I";
+            case 'I' -> "J";
             case 'B' -> "Z";
             case 'D' -> "D";
             case 'V' -> "V";
@@ -143,8 +143,10 @@ final class VmTranslator {
         };
     }
     /** Registers hold a Bool as an Int, and so do signatures and fields of the program. */
-    private static String plain(char kind) { return kind == 'B' ? "I" : descriptor(kind); }
-    private static char local(char kind) { return kind == 'I' || kind == 'B' || kind == 'i' || kind == 'b' ? 'I' : kind == 'D' || kind == 'd' ? 'D' : 'A'; }
+    private static String plain(char kind) { return kind == 'B' ? "J" : descriptor(kind); }
+    /** The JVM kind of a local variable: an Int is a long, J. */
+    private static char local(char kind) { return kind == 'I' || kind == 'B' || kind == 'i' || kind == 'b' ? 'J' : kind == 'D' || kind == 'd' ? 'D' : 'A'; }
+    private static boolean wide(char kind) { return local(kind) != 'A'; }
 
     private static String signature(String params, char result) {
         StringBuilder text = new StringBuilder("(");
@@ -226,7 +228,7 @@ final class VmTranslator {
         int[] at = new int[fields.length()];
         for (int i = 0, next = 2; i < fields.length(); i++) {
             at[i] = next;
-            next += fields.charAt(i) == 'D' ? 2 : 1;
+            next += wide(fields.charAt(i)) ? 2 : 1;
             if (i < inherited) create.load(local(fields.charAt(i)), at[i]);
         }
         create.call(ClassFile.INVOKESPECIAL, above, "<init>", "(" + TYPE + signature(fields.substring(0, inherited), 'V').substring(1));
@@ -247,8 +249,8 @@ final class VmTranslator {
             field.load('A', 0);
             field.field(ClassFile.GETFIELD, file.name, "a" + i, plain(fields.charAt(i)));
             switch (fields.charAt(i)) {
-                case 'I' -> field.call(ClassFile.INVOKESTATIC, RUNTIME, "boxInt", "(I)" + V);
-                case 'B' -> field.call(ClassFile.INVOKESTATIC, RUNTIME, "boxBool", "(I)" + V);
+                case 'I' -> field.call(ClassFile.INVOKESTATIC, RUNTIME, "boxInt", "(J)" + V);
+                case 'B' -> field.call(ClassFile.INVOKESTATIC, RUNTIME, "boxBool", "(J)" + V);
                 case 'D' -> field.call(ClassFile.INVOKESTATIC, RUNTIME, "boxDouble", "(D)" + V);
                 default -> { }
             }
@@ -307,7 +309,7 @@ final class VmTranslator {
         int next = 1;
         for (char kind : params.toCharArray()) {
             code.load(local(kind), next);
-            next += kind == 'D' ? 2 : 1;
+            next += wide(kind) ? 2 : 1;
         }
         code.call(ClassFile.INVOKESTATIC, home(function), "f" + function, signature("R" + params, result));
         code.op(leave(result));
@@ -316,7 +318,7 @@ final class VmTranslator {
 
     private static int leave(char kind) {
         return switch (local(kind)) {
-            case 'I' -> ClassFile.IRETURN;
+            case 'J' -> ClassFile.LRETURN;
             case 'D' -> ClassFile.DRETURN;
             default -> ClassFile.ARETURN;
         };
@@ -414,7 +416,10 @@ final class VmTranslator {
             int next = 0, i = 0, d = 0, r = 0;
             for (char kind : f.params.toCharArray()) {
                 switch (local(kind)) {
-                    case 'I' -> ints[i++] = next++;
+                    case 'J' -> {
+                        ints[i++] = next;
+                        next += 2;
+                    }
                     case 'D' -> {
                         doubles[d++] = next;
                         next += 2;
@@ -422,8 +427,11 @@ final class VmTranslator {
                     default -> refs[r++] = next++;
                 }
             }
-            while (i < ints.length) ints[i++] = next++;
             while (r < refs.length) refs[r++] = next++;
+            while (i < ints.length) {
+                ints[i++] = next;
+                next += 2;
+            }
             while (d < doubles.length) {
                 doubles[d++] = next;
                 next += 2;
@@ -432,7 +440,7 @@ final class VmTranslator {
 
         private int variable(char kind, int register) {
             return switch (local(kind)) {
-                case 'I' -> ints[register];
+                case 'J' -> ints[register];
                 case 'D' -> doubles[register];
                 default -> refs[register];
             };
@@ -447,7 +455,7 @@ final class VmTranslator {
             int parameterInts = 0, parameterDoubles = 0, parameterRefs = 0;
             for (char kind : f.params.toCharArray()) {
                 switch (local(kind)) {
-                    case 'I' -> parameterInts++;
+                    case 'J' -> parameterInts++;
                     case 'D' -> parameterDoubles++;
                     default -> parameterRefs++;
                 }
@@ -457,7 +465,7 @@ final class VmTranslator {
                 switch (each % 3) {
                     case 0 -> {
                         if (register < parameterInts) continue;
-                        code.push(0);
+                        code.push(0L);
                         store('I', register);
                     }
                     case 1 -> {
@@ -576,7 +584,7 @@ final class VmTranslator {
             boolean written = Character.isUpperCase(kind);
             if (written != (pass == 0)) return;
             live.set(register * 3 + switch (local(kind)) {
-                case 'I' -> 0;
+                case 'J' -> 0;
                 case 'D' -> 1;
                 default -> 2;
             }, !written);
@@ -589,13 +597,13 @@ final class VmTranslator {
         private void exact(int pc, String name) {
             load('I', in[pc + 2]);
             load('I', in[pc + 3]);
-            code.call(ClassFile.INVOKESTATIC, "java/lang/Math", name, "(II)I");
+            code.call(ClassFile.INVOKESTATIC, "java/lang/Math", name, "(JJ)J");
             store('I', in[pc + 1]);
         }
         private void integer(int pc, String name) {
             load('I', in[pc + 2]);
             load('I', in[pc + 3]);
-            runtime(name, "(II)I");
+            runtime(name, "(JJ)J");
             store('I', in[pc + 1]);
         }
         private void real(int pc, int op) {
@@ -607,6 +615,7 @@ final class VmTranslator {
         private void compare(int pc, int op) {
             load('I', in[pc + 1]);
             load('I', in[pc + 2]);
+            code.op(ClassFile.LCMP);
             code.jump(op, label(in[pc + 3]));
         }
         private void compareReal(int pc, int op) {
@@ -638,7 +647,8 @@ final class VmTranslator {
         private void instruction(int pc) {
             Op op = VmProgram.OPS[in[pc]];
             switch (op) {
-                case ICONST -> { code.push(in[pc + 2]); store('I', in[pc + 1]); }
+                case ICONST -> { code.push((long) in[pc + 2]); store('I', in[pc + 1]); }
+                case LCONST -> { code.push(((long) in[pc + 3] << 32) | (in[pc + 2] & 0xFFFFFFFFL)); store('I', in[pc + 1]); }
                 case DCONST -> { code.push(program.numbers.get(in[pc + 2]).doubleValue()); store('D', in[pc + 1]); }
                 case STR -> {
                     int text = in[pc + 2];
@@ -655,7 +665,12 @@ final class VmTranslator {
                 case IMUL -> exact(pc, "multiplyExact");
                 case IDIV -> integer(pc, "divide");
                 case IREM -> integer(pc, "remainder");
-                case IINC -> code.increment(ints[in[pc + 1]]);
+                case IINC -> {
+                    load('I', in[pc + 1]);
+                    code.push(1L);
+                    code.op(ClassFile.LADD);
+                    store('I', in[pc + 1]);
+                }
                 case DADD -> real(pc, ClassFile.DADD);
                 case DSUB -> real(pc, ClassFile.DSUB);
                 case DMUL -> real(pc, ClassFile.DMUL);
@@ -668,14 +683,14 @@ final class VmTranslator {
                 case DNEG -> { load('D', in[pc + 2]); code.op(ClassFile.DNEG); store('D', in[pc + 1]); }
                 case DCHK -> { load('D', in[pc + 2]); runtime("finite", "(D)D"); store('D', in[pc + 1]); }
                 case DFIN -> { load('D', in[pc + 2]); runtime("bounded", "(D)D"); store('D', in[pc + 1]); }
-                case I2D -> { load('I', in[pc + 2]); code.op(ClassFile.I2D); store('D', in[pc + 1]); }
+                case I2D -> { load('I', in[pc + 2]); code.op(ClassFile.L2D); store('D', in[pc + 1]); }
                 case JMP -> code.jump(ClassFile.GOTO, label(in[pc + 1]));
-                case JEQ -> compare(pc, ClassFile.IF_ICMPEQ);
-                case JNE -> compare(pc, ClassFile.IF_ICMPNE);
-                case JLT -> compare(pc, ClassFile.IF_ICMPLT);
-                case JLE -> compare(pc, ClassFile.IF_ICMPLE);
-                case JGT -> compare(pc, ClassFile.IF_ICMPGT);
-                case JGE -> compare(pc, ClassFile.IF_ICMPGE);
+                case JEQ -> compare(pc, ClassFile.IFEQ);
+                case JNE -> compare(pc, ClassFile.IFNE);
+                case JLT -> compare(pc, ClassFile.IFLT);
+                case JLE -> compare(pc, ClassFile.IFLE);
+                case JGT -> compare(pc, ClassFile.IFGT);
+                case JGE -> compare(pc, ClassFile.IFGE);
                 case DJEQ -> compareReal(pc, ClassFile.IFEQ);
                 case DJNE -> compareReal(pc, ClassFile.IFNE);
                 case DJLT -> compareReal(pc, ClassFile.IFLT);
@@ -684,6 +699,7 @@ final class VmTranslator {
                 case DJGE -> compareReal(pc, ClassFile.IFGE);
                 case JT, JF -> {
                     load('I', in[pc + 1]);
+                    code.op(ClassFile.L2I);
                     code.jump(op == Op.JT ? ClassFile.IFNE : ClassFile.IFEQ, label(in[pc + 2]));
                 }
                 case JNULL, JNN -> {
@@ -759,6 +775,7 @@ final class VmTranslator {
                     code.type(ClassFile.CHECKCAST, OBJECT);
                     code.field(ClassFile.GETFIELD, OBJECT, "type", TYPE);
                     code.field(ClassFile.GETFIELD, TYPE.substring(1, TYPE.length() - 1), "tag", "I");
+                    code.op(ClassFile.I2L);
                     store('I', in[pc + 1]);
                 }
                 case GGET -> {
@@ -793,10 +810,17 @@ final class VmTranslator {
                 case RT -> {
                     VmRuntime.Helper helper = VmRuntime.HELPERS.get(in[pc + 1]);
                     char result = helper.result().charAt(0);
-                    arguments(helper.params(), pc + (result == 'V' ? 2 : 3));
+                    int at = pc + (result == 'V' ? 2 : 3);
                     StringBuilder signature = new StringBuilder("(");
-                    for (char kind : helper.params().toCharArray()) signature.append(descriptor(kind));
+                    for (int i = 0; i < helper.params().length(); i++) {
+                        char kind = helper.params().charAt(i);
+                        load(kind, in[at + i]);
+                        // a Bool is a long in a register and a boolean in the signature
+                        if (kind == 'B') code.op(ClassFile.L2I);
+                        signature.append(descriptor(kind));
+                    }
                     runtime(helper.name(), signature.append(')').append(descriptor(result)).toString());
+                    if (result == 'B') code.op(ClassFile.I2L);
                     if (result != 'V') store(result, in[pc + 2]);
                 }
                 case NATIVE, EVAL -> {
@@ -816,6 +840,7 @@ final class VmTranslator {
                     load('R', in[pc + 2]);
                     code.push(in[pc + 3]);
                     runtime("isKind", "(" + CONTEXT + V + "I)Z");
+                    code.op(ClassFile.I2L);
                     store('I', in[pc + 1]);
                 }
                 case RET -> {

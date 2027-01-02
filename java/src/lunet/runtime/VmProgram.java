@@ -23,12 +23,13 @@ public final class VmProgram {
 
     /**
      * Operands: I D R a register that is written, i d r one that is read (a Bool is an I, and a kind B in a signature), k a number, t a jump target, s a string,
+     * (LCONST has two numbers: the low word, then the high word of a 64-bit Int)
      * c a Double constant, f v y g h x q p an index of a function, selector, type, global, runtime function,
      * native function, built-in operation or type test. n is a count followed by that many r registers; * means that
      * the registers depend on the item named by the index: a result, where there is one, then the arguments.
      */
     enum Op {
-        ICONST("Ik"), DCONST("Dc"), STR("Rs"), NULL("R"), UNIT("R"),
+        ICONST("Ik"), LCONST("Ikk"), DCONST("Dc"), STR("Rs"), NULL("R"), UNIT("R"),
         IMOV("Ii"), DMOV("Dd"), RMOV("Rr"),
         IADD("Iii"), ISUB("Iii"), IMUL("Iii"), IDIV("Iii"), IREM("Iii"), IINC("I"),
         DADD("Ddd"), DSUB("Ddd"), DMUL("Ddd"), DDIV("Ddd"), DREM("Ddd"), DNEG("Dd"), DCHK("Dd"), DFIN("Dd"), I2D("Di"),

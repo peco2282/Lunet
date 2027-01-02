@@ -33,7 +33,7 @@ public final class CTranslator {
     /** Those that never fail, so that it does not matter where they are. */
     private static final Set<String> SAFE = Set.of("length", "boxInt", "boxBool", "maxInt", "minInt", "signInt", "absDouble", "nothing",
             "unit", "absent", "cell", "cellInt", "cellDouble", "cellValue", "setCellInt", "setCellDouble", "setCellValue",
-            "within", "bothTrue", "eitherTrue", "taskCount", "quiet", "intToLong", "longSign", "longToDouble");
+            "within", "bothTrue", "eitherTrue", "taskCount", "quiet");
 
     private final VmProgram program;
     private final StringBuilder out = new StringBuilder();
@@ -128,7 +128,7 @@ public final class CTranslator {
         String variable = tasks ? "" : "static ";
         for (int i = 0; i < program.globals.length(); i++) {
             char kind = program.globals.charAt(i);
-            if (kind != 'R') line(variable + (kind == 'D' ? "double" : "int32_t") + " g" + i + ";");
+            if (kind != 'R') line(variable + (kind == 'D' ? "double" : "int64_t") + " g" + i + ";");
             line(variable + "int ready" + i + ";");
         }
         if (tasks) {
@@ -185,7 +185,7 @@ public final class CTranslator {
         return result.append('"').toString();
     }
 
-    private static String ctype(char kind) { return kind == 'D' ? "double" : kind == 'R' ? "V" : kind == 'V' ? "void" : "int32_t"; }
+    private static String ctype(char kind) { return kind == 'D' ? "double" : kind == 'R' ? "V" : kind == 'V' ? "void" : "int64_t"; }
     /** The bank of registers a kind belongs to. */
     private static String bank(char kind) {
         return switch (kind) {
@@ -216,7 +216,6 @@ public final class CTranslator {
         return switch (test.kind()) {
             case 'I' -> "is_int(" + value + ")";
             case 'D' -> "(tag_of(" + value + ") == T_DOUBLE)";
-            case 'L' -> "(tag_of(" + value + ") == T_LONG)";
             case 'B' -> "(tag_of(" + value + ") == T_BOOL)";
             case 'S' -> "(tag_of(" + value + ") == T_STRING)";
             case 'U' -> "(tag_of(" + value + ") == T_UNIT)";
@@ -328,7 +327,7 @@ public final class CTranslator {
                 case "sortedBy" -> "site_sortedBy(" + array + ", " + roles.get("function") + ")";
                 case "indexOf" -> "site_find(" + array + ", " + value + ")";
                 case "reversed" -> "site_reversedText(" + array + ")";
-                case "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull", "toLong", "toLongOrNull" -> "site_" + operation + "(" + array + ")";
+                case "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull" -> "site_" + operation + "(" + array + ")";
                 default -> throw new VmCompiler.Unsupported("the array member " + operation);
             };
             default -> throw new VmCompiler.Unsupported("the operation " + site.kind());
@@ -529,7 +528,7 @@ public final class CTranslator {
             line(header(number) + " {");
             int[] params = new int[3];
             for (char kind : f.params.toCharArray()) params["idr".indexOf(bank(kind))]++;
-            declare("int32_t", 0, f.ints, params[0], kept);
+            declare("int64_t", 0, f.ints, params[0], kept);
             declare("double", 1, f.doubles, params[1], kept);
             declare("V", 2, f.refs, params[2], kept);
             apart = apart();
@@ -590,6 +589,7 @@ public final class CTranslator {
             String all = String.join(", ", reads.stream().map(this::name).toList());
             return switch (step.op) {
                 case ICONST -> to + " = " + integer(code[pc + 2]) + ";";
+                case LCONST -> to + " = " + integer(((long) code[pc + 3] << 32) | (code[pc + 2] & 0xFFFFFFFFL)) + ";";
                 case DCONST -> to + " = " + number(program.numbers.get(code[pc + 2])) + ";";
                 case STR -> to + " = &s" + code[pc + 2] + ".h;";
                 case NULL -> to + " = NOTHING;";
@@ -652,7 +652,7 @@ public final class CTranslator {
                     if (PLACED.contains(name)) yield result + "rt_" + name + "(" + all + (all.isEmpty() ? "" : ", ") + at + ");";
                     String failing = switch (name) {
                         case "sqrt" -> a + " < 0";
-                        case "negate", "absInt" -> a + " == INT32_MIN";
+                        case "negate", "absInt" -> a + " == INT64_MIN";
                         case "finite", "bounded" -> "!(fabs(" + a + ") <= DBL_MAX)";
                         default -> null;
                     };
@@ -670,7 +670,7 @@ public final class CTranslator {
         }
 
         private String checked(String operation, String a, String b, String to, int at) {
-            return "{ int32_t t; if (UNLIKELY(__builtin_" + operation + "_overflow(" + a + ", " + b + ", &t))) overflow_at(" + at + "); " + to
+            return "{ int64_t t; if (UNLIKELY(__builtin_" + operation + "_overflow(" + a + ", " + b + ", &t))) overflow_at(" + at + "); " + to
                     + " = t; }";
         }
 
@@ -692,7 +692,8 @@ public final class CTranslator {
         private String global(int number) { return (program.globals.charAt(number) == 'R' ? "globals." : "") + "g" + number; }
     }
 
-    private static String integer(int value) { return value == Integer.MIN_VALUE ? "INT32_MIN" : Integer.toString(value); }
+    private static String integer(int value) { return Integer.toString(value); }
+    private static String integer(long value) { return value == Long.MIN_VALUE ? "INT64_MIN" : value + "LL"; }
     private static String number(double value) { return Double.toString(value); }
 
     /** The functions lunet.c has, for a check that none is missing. */

@@ -5,7 +5,7 @@ import "../stdlib/map.ln"
 import "../stdlib/text.ln"
 
 enum Op {
-    ICONST, DCONST, STR, NULL, UNIT,
+    ICONST, LCONST, DCONST, STR, NULL, UNIT,
     IMOV, DMOV, RMOV,
     IADD, ISUB, IMUL, IDIV, IREM, IINC,
     DADD, DSUB, DMUL, DDIV, DREM, DNEG, DCHK, DFIN, I2D,
@@ -19,7 +19,7 @@ enum Op {
 }
 
 val operations = [
-    Op.ICONST, Op.DCONST, Op.STR, Op.NULL, Op.UNIT,
+    Op.ICONST, Op.LCONST, Op.DCONST, Op.STR, Op.NULL, Op.UNIT,
     Op.IMOV, Op.DMOV, Op.RMOV,
     Op.IADD, Op.ISUB, Op.IMUL, Op.IDIV, Op.IREM, Op.IINC,
     Op.DADD, Op.DSUB, Op.DMUL, Op.DDIV, Op.DREM, Op.DNEG, Op.DCHK, Op.DFIN, Op.I2D,
@@ -30,9 +30,9 @@ val operations = [
     Op.GGET, Op.GPUT, Op.GCHK, Op.RT, Op.NATIVE, Op.EVAL, Op.PRINT, Op.IS,
     Op.RET, Op.FAIL, Op.THROW, Op.MARK]
 
-/** オペランドの並び。大文字の I D R は書き込むレジスタ、小文字は読むレジスタ、t は飛び先、n は個数とその数のレジスタ、* は対象しだい */
+/** オペランドの並び。大文字の I D R は書き込むレジスタ、小文字は読むレジスタ、k は数、t は飛び先、n は個数とその数のレジスタ、* は対象しだい */
 val formats = [
-    "Ik", "Dc", "Rs", "R", "R",
+    "Ik", "Ikk", "Dc", "Rs", "R", "R",
     "Ii", "Dd", "Rr",
     "Iii", "Iii", "Iii", "Iii", "Iii", "I",
     "Ddd", "Ddd", "Ddd", "Ddd", "Ddd", "Dd", "Dd", "Dd", "Di",
@@ -49,11 +49,11 @@ val helperTable = ("absDouble D D, absInt I I, absent R B, addBool RI V, addDoub
     "bounded D D, boxBool I R, boxDouble D R, boxInt I R, buffer - R, bufferText R R, builder I R, built R R, builtAlike R R, " +
     "cancel R V, ceil D I, cell - R, cellDouble R D, cellInt R I, cellValue R R, character RI R, checkIndex RI V, " +
     "claim R R, claimRow RI R, " +
-    "combine RRI R, concat RR R, contains RR B, containsText RR B, cos D D, divide II I, divideDouble DD D, doubleToLong D R, doublesMax R D, " +
+    "combine RRI R, concat RR R, contains RR B, containsText RR B, cos D D, divide II I, divideDouble DD D, doublesMax R D, " +
     "doublesMin R D, doublesSum R D, eitherTrue II B, elementwise RRI R, elementwiseReusing RRII R, endsWith RR B, " +
     "equal RR B, exp D D, failure R R, finite D D, floor D I, get RI R, getBool RI B, getDouble RI D, getDoubleAt RII D, " +
-    "getInt RI I, getIntAt RII I, intToLong I R, intsMax R I, intsMin R I, intsSum R I, isBlank R B, join RR R, joinTasks II V, length R I, " +
-    "log D D, longAbs R R, longOf R R, longSign R I, longToDouble R D, longToInt R I, longsMax R R, longsMin R R, longsSum R R, maxInt II I, minInt II I, negate I I, nothing - R, order RR I, own RI R, ownRow RIR R, payload R R, poll - V, position RR I, " +
+    "getInt RI I, getIntAt RII I, intsMax R I, intsMin R I, intsSum R I, isBlank R B, join RR R, joinTasks II V, length R I, " +
+    "log D D, maxInt II I, minInt II I, negate I I, nothing - R, order RR I, own RI R, ownRow RIR R, payload R R, poll - V, position RR I, " +
     "pow DD D, powInt II I, product II I, quiet I V, range II R, rangeEnd R I, rangeSize II I, rangeStart R I, remainder II I, " +
     "remainderDouble DD D, round D I, setCellDouble RD V, setCellInt RI V, setCellValue RR V, setDouble RID V, setInt RII V, " +
     "share R R, show R R, showBool I R, showDouble D R, showInt I R, signInt I I, sin D D, sqrt D D, start R R, startsWith RR B, " +

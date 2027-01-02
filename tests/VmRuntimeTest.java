@@ -73,8 +73,11 @@ public final class VmRuntimeTest {
     private static void numbers() {
         same("print(7 / 2)\nprint(-7 / 2)\nprint(-7 % 3)\nprint(1.5 * 2.0 - 3.0)\nprint(-(1.0 - 1.0))\nprint(0.0 * -1.0)");
         same("val a = 2147483647\nprint(a + 1)");
-        same("val a = -2147483647 - 1\nprint(a)\nprint(-a)");
-        same("val a = -2147483647 - 1\nprint(a / -1)");
+        same("val a = 9223372036854775807\nprint(a + 1)");
+        same("val a = -9223372036854775807 - 1\nprint(a)\nprint(-a)");
+        same("val a = -9223372036854775807 - 1\nprint(a / -1)");
+        same("val a = -9223372036854775807 - 1\nprint(a % -1)\nprint(a.abs())");
+        same("print(2147483647 * 2147483647)\nprint(4294967296 * 2147483648)\nprint(-9223372036854775807 - 1)\nprint(0x7FFF_FFFF_FFFF_FFFF)\nprint(0b111111111111111111111111111111111111111111111111111111111111111)");
         same("val z = 0\nprint(1 % z)");
         same("val z = 0.0\nprint(1.0 / z)");
         same("val a = 1.0e200\nval b = a * a\nprint(b)");
@@ -93,7 +96,7 @@ public final class VmRuntimeTest {
         same("for d in [1.0e7, 9999999.0, 0.001, 0.00099, 1.0e300, 1.7976931348623157e308, 123456.789, 1.0e23, 9.007199254740993e15, 0.1, 100.25] { print(d)\n print(-d) }");
         same("print(0.1 + 0.2)\nprint(1.0 / 3.0)\nprint(2.0 / 3.0 * 100.0)\nprint(1.0e6 / 7.0)\nprint(-2147483647 - 1)\nprint(1000)");
         same("for d in [0.5, 1.5, 2.5, -0.5, 0.125, 0.375, 1.005, 2.675, 99.995, -0.04, 1.0e21] { print(d.format(0) + \" \" + d.format(1) + \" \" + d.format(2)) }");
-        same("print([3, -1, 2147483647, -2147483647 - 1].sorted())\nval a = (0 ..< 200).toArray() * 7919 % 101\nprint(a.sorted())\nprint((a.toDouble() / 3.0 - 9.0).sorted())\nprint(a.sortedBy((x) => x % 10))");
+        same("print([3, -1, 9223372036854775807, -9223372036854775807 - 1].sorted())\nval a = (0 ..< 200).toArray() * 7919 % 101\nprint(a.sorted())\nprint((a.toDouble() / 3.0 - 9.0).sorted())\nprint(a.sortedBy((x) => x % 10))");
         same("print(\"日本語🎉\".reversed())\nprint(\"日本語🎉\".chars())\nprint([\"b\", \"é\", \"あ\", \"🎉\", \"\"].sorted())\nprint(\"aÀß\".uppercase())");
         same("native fn n(s: Int, c: Int): Array<Double> = \"array.randomNormal\"\nnative fn r(s: Int, c: Int): Array<Double> = \"array.random\"\nprint(n(42, 50))\nprint(r(-1, 50))");
         same("val z = 0.0\nfn f(x: Double): Double { var s = 0.0\n for i in 0 ..< 3 { s = s + x * -1.0 }\n return s }\nprint(f(z))\nprint(z * -1.0 + z * -1.0)\nprint(z * -1.0 - z)\nprint(-(z * -1.0))");
@@ -147,8 +150,9 @@ public final class VmRuntimeTest {
         same("val a = [1.0, 2.0]\nfor i in 0 ..< 2 { print(a[i - 1]) }");
         same("val a = [1, 2]\nval big = 2147483647\nfor i in 1 ..< 2 { print(a[big * i + 0]) }");
         same("val a = [1, 2]\nval big = 2147483647\nprint(a[big * 2 + 1])");
-        fails("val a = [1, 2]\nval big = 2147483647\nfor i in 1 ..< 2 { print(a[big + i]) }", "! Int overflow");
-        fails("val a = [1, 2]\nval low = -2147483647\nprint(a[low - 5])", "! Int overflow");
+        fails("val a = [1, 2]\nval big = 9223372036854775807\nfor i in 1 ..< 2 { print(a[big + i]) }", "! Int overflow");
+        fails("val a = [1, 2]\nval low = -9223372036854775807\nprint(a[low - 5])", "! Int overflow");
+        fails("val a = [1, 2]\nval big = 2147483647\nfor i in 1 ..< 2 { print(a[big + i]) }", "! Array index out of bounds");
         same("val z = 0.0\nval n = z * -1.0\nprint(n)\nprint(z * -1.0 + z * -1.0)\nprint(z * -1.0 - z)\nprint(z - z)\nprint(-(z * -1.0 + 1.0) + 1.0)\nprint(z * -1.0 == z)\nprint(-z < z)\nprint(-4.0 % 2.0)\nprint((z * -1.0).toString())");
         same("val b = 1.0e200\nprint(b * b < 1.0)");
     }
@@ -160,6 +164,8 @@ public final class VmRuntimeTest {
         same("val s = 0\nfor i in 0 ..< 5 step s { print(i) }");
         same("val s = 0\nfor i in 5 ..< 0 step s { print(i) }");
         same("for i in -2147483647 .. 2147483647 step 1000000000 { print(i) }");
+        same("for i in -9223372036854775807 .. 9223372036854775807 step 1000000000000000000 { print(i) }");
+        same("for i in 9223372036854775800 ..< 9223372036854775807 { print(i) }");
         same("var a = [1, 2, 3]\na = a.updated(0, 5)\nfor i, v in a { a = a.updated(i, v * 10); a = a.updated(2, 0); print(v) }\nprint(a)");
         same("var a = [0, 0, 0, 0]\nval b = a\nfor i in 0 ..< 4 step 2 { a = a.updated(i, a[i + 1] + i) }\nprint(a)\nprint(b)");
         same("var a = [0, 0]\nfor i in 0 ..< 6 step 2 { a = a.updated(i, 1) }");
@@ -210,12 +216,15 @@ public final class VmRuntimeTest {
         same("print(\"\"[0])");
         same("val a = [1, 2, 3]\nprint(a.reversed())\nprint(a.cumsum())\nprint([1.5, 2.5].reversed())\nprint([\"a\", \"b\"].reversed())\nprint((a * 2 + a) / 2 % 3)\nprint(10 - (a - 1))\nprint(12 / a)\nprint(a)");
         same("print([2147483647, 1] + 1)");
-        same("print([-2147483647, 1] - 2)");
+        same("print([9223372036854775807, 1] + 1)");
+        same("print([-9223372036854775807, 1] - 2)");
+        same("print([4294967296, 1] * 4294967296)");
         same("print([65536, 1] * 65536)");
         same("print([1, 2] / [1, 0])");
         same("print([5, 6] % 0)");
         same("print([2147483647, 1].cumsum())");
-        same("print([-2147483647 - 1, 1] / -1)");
+        same("print([9223372036854775807, 1].cumsum())");
+        same("print([-9223372036854775807 - 1, 1] / -1)");
     }
 
     /** The message agrees, though the place may be the element instead of its index. */
@@ -335,7 +344,8 @@ public final class VmRuntimeTest {
         // .. includes its end
         same("fn f(n: Int): Int { var t = 0\nfor i in 0 .. n { if i == 3 { continue }\nt += i }\nreturn t }\nprint([f(-1), f(0), f(9)])\nval xs = [1, 2, 3, 4]\nval r = 1 .. 2\n"
                 + "print(xs[r])\nprint(xs[0 .. xs.length - 1])\nprint(2 in r)\nprint(3 in 1 .. 2)\nprint(3 in 1 .. 3)\nfor i in 0 .. xs.length - 1 { print(xs[i]) }\nfn g(n: Int): IntRange = 0 .. n\nprint(g(4))");
-        same("fn last(): Int = 2147483647\nfor i in 2147483645 .. last() - 1 { print(i) }\nfor i in 0 .. last() { print(i) }");
+        same("fn last(): Int = 2147483647\nfor i in 2147483645 .. last() - 1 { print(i) }\nfor i in last() - 2 .. last() { print(i) }");
+        same("fn last(): Int = 9223372036854775807\nfor i in 9223372036854775805 .. last() - 1 { print(i) }\nfor i in 0 .. last() { print(i) }");
         same("val xs = [1, 2]\nfor i in 0 .. xs.length { print(xs[i]) }");
         // += on texts, in a variable, a captured one, a field and with a value that changes the variable
         same("fn f(n: Int): String { var s = \"\"\nval add: (Int) -> String = (i: Int) => { s += i.toString() + \",\"\nreturn s }\nfor i in 0 ..< n { add(i) }\ns += s\nreturn s }\nprint(f(4))\n"

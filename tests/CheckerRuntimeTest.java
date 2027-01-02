@@ -34,7 +34,7 @@ public final class CheckerRuntimeTest {
             "box.ln", "class Box<T>(var value: T) { fn get(): T = this.value }\nfn boxed<T>(value: T): Box<T> = Box(value)");
     /** What a tree made by the parser cannot lead to; saved models can, or an earlier check says it first. */
     private static final Set<String> UNREACHABLE = Set.of(
-            "Repeated nullable wrapper is not supported", "Type argument count mismatch", "Supertype argument count mismatch",
+            "Repeated nullable wrapper is not supported", "Supertype argument count mismatch",
             "mean needs a one-dimensional array, not", ", column", "Unresolved generic function", "Target has no type parameters",
             "Generic value argument count mismatch", "Positional argument after named argument", "Duplicate or unknown named argument",
             "Foreign type parameter in signature", "Missing generic parameter type", "Unresolved variable in type inference",

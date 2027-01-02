@@ -65,7 +65,7 @@ print(a.std())
 //!   at language-3.ln:2:9
 //---
 print(["a"].median())
-//! language-3.ln:1:13: median needs an array of Int, Long or Double, not Array<String>
+//! language-3.ln:1:13: median needs an array of Int or Double, not Array<String>
 //---
 val r = [1, 2, 3].cumsum()
 print(r)
@@ -220,6 +220,6 @@ val a = 1 / 0
 //! Division by zero
 //!   at language-3.ln:1:11
 //---
-val a = 2147483647 + 1
+val a = 9223372036854775807 + 1
 //! Int overflow
-//!   at language-3.ln:1:20
+//!   at language-3.ln:1:29

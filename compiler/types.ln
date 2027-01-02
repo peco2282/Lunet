@@ -6,7 +6,7 @@ val maxTypeDepth = 128
 val nominalTypes = [Kind.RecordType, Kind.ClassType, Kind.InterfaceType]
 val argumentTypes = [Kind.RecordType, Kind.ClassType, Kind.InterfaceType, Kind.EnumType, Kind.ResultType]
 val simpleTypes = [Kind.AnyType, Kind.IntType, Kind.IntRangeType, Kind.StringType, Kind.BoolType, Kind.TaskType,
-    Kind.NothingType, Kind.DoubleType, Kind.LongType, Kind.UnitType]
+    Kind.NothingType, Kind.DoubleType, Kind.UnitType]
 val callables = [Kind.FunctionDeclaration, Kind.NativeFunctionDeclaration, Kind.LambdaBody, Kind.MethodDeclaration,
     Kind.AbstractMethodDeclaration]
 
@@ -30,8 +30,6 @@ fn isNominal(type: Node): Bool = nominalTypes.contains(type.kind)
 fn isArray(type: Node?): Bool = type != null && type.kind == Kind.ArrayType
 
 fn isDouble(type: Node?): Bool = type != null && type.kind == Kind.DoubleType
-
-fn isLong(type: Node?): Bool = type != null && type.kind == Kind.LongType
 
 /** 本体のあるメソッドか */
 fn concrete(method: Node): Bool =

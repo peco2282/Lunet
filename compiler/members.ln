@@ -14,11 +14,9 @@ val alongNames = ["product", "cumsum", "argmax", "argmin"]
 val statisticNames = ["mean", "variance", "std", "median"]
 val shapeNames = ["flatten", "reshape", "select", "column", "variance", "std", "median"]
 val extraNames = ["cumsum", "product", "argmax", "argmin", "count", "contains", "take", "drop", "reduce", "sortedBy"]
-val textNames = ["indexOf", "reversed", "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull", "toLong", "toLongOrNull"]
-/** Long のメンバー */
-val longNames = ["toInt", "toDouble", "abs", "sign"]
+val textNames = ["indexOf", "reversed", "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull"]
 /** 大小が決まるか、まだ分からない型 */
-val orderedKinds = [Kind.IntType, Kind.DoubleType, Kind.LongType, Kind.StringType, Kind.TypeParameterType, Kind.AnyType,
+val orderedKinds = [Kind.IntType, Kind.DoubleType, Kind.StringType, Kind.TypeParameterType, Kind.AnyType,
     Kind.NullableType, Kind.NothingType]
 
 /** 引数なし、引数1つの文字列の操作 */
@@ -502,16 +500,6 @@ fn builtIn(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scop
         // 結果の型は、toInt などなら Int、ほかは Double です
         return Success(simple(wholeNames.contains(name) ? Kind.IntType : Kind.DoubleType))
     }
-    if kind == Kind.LongType && longNames.contains(name) {
-        valuesOf(node, 0)?
-        becomeNamed(node, Kind.NumberOperation, Role.Operand, receiver)
-        return Success(simple(name == "toInt" || name == "sign" ? Kind.IntType : name == "toDouble" ? Kind.DoubleType : Kind.LongType))
-    }
-    if (kind == Kind.IntType || kind == Kind.DoubleType) && name == "toLong" {
-        valuesOf(node, 0)?
-        becomeNamed(node, Kind.NumberOperation, Role.Operand, receiver)
-        return Success(simple(Kind.LongType))
-    }
     if kind == Kind.IntType && (name == "abs" || name == "sign") {
         valuesOf(node, 0)?
         become(node, name == "abs" ? Kind.IntAbsolute : Kind.IntSign, Role.Operand, receiver)
@@ -527,8 +515,7 @@ fn stringMember(checker: Checker, node: Node, receiver: Node, scope: Scope): Res
         val values = valuesOf(node, name == "indexOf" ? 1 : 0)?
         becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
         for value in values { give(checker, node, Role.Value, value, text, "Argument of " + name, scope)? }
-        val result = simple(name == "reversed" ? Kind.StringType : name.startsWith("toDouble") ? Kind.DoubleType :
-            name.startsWith("toLong") ? Kind.LongType : Kind.IntType)
+        val result = simple(name == "reversed" ? Kind.StringType : name.startsWith("toDouble") ? Kind.DoubleType : Kind.IntType)
         return Success(keepResult(node, name.endsWith("OrNull") ? simple(Kind.NullableType).add(Role.BaseType, result) : result))
     }
     val plain = stringNames.indexOf(name)
@@ -619,8 +606,7 @@ fn arrayMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: 
     } else if kind == Kind.ArrayReduction {
         node.operator = name
         if isDouble(element) { node.element = Kind.DoubleType }
-        if isLong(element) { node.element = Kind.LongType }
-        require(receiver, arrayOf(if isDouble(element) || isLong(element) then element else whole), type, name)?
+        require(receiver, arrayOf(if isDouble(element) then element else whole), type, name)?
     } else if kind == Kind.ArrayJoin {
         give(checker, node, Role.Right, values[0], simple(Kind.StringType), "Argument of " + name, scope)?
     } else if kind == Kind.ArrayUpdated {
@@ -652,7 +638,7 @@ fn numeric(checker: Checker, node: Node, values: Array<Node>, type: Node, scope:
     val element = numericElement(node, type, name)?
     val depth = rank(type)
     if name == "toDouble" {
-        if element.kind != Kind.IntType && element.kind != Kind.LongType { return wrong(node, "toDouble needs Int or Long elements, not " + typeText(type)) }
+        if element.kind != Kind.IntType { return wrong(node, "toDouble needs Int elements, not " + typeText(type)) }
         return Success(keepResult(node, nested(simple(Kind.DoubleType), depth)))
     }
     if name == "mean" { return Success(keepResult(node, simple(Kind.DoubleType))) }
@@ -756,7 +742,7 @@ fn extra(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope)
     var result: Node? = type
     becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
     if single {
-        if element == null || (element.kind != Kind.IntType && element.kind != Kind.DoubleType && element.kind != Kind.LongType) {
+        if element == null || (element.kind != Kind.IntType && element.kind != Kind.DoubleType) {
             return wrong(node, name + " needs a one-dimensional array of numbers, not " + typeText(type))
         }
         if name != "cumsum" { result = if name == "product" then element else whole }

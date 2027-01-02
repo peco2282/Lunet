@@ -71,16 +71,16 @@ Java版で指定なしに動かすと、評価の深さは10,000まで（式の�
 
 ## 型
 
-`Int` `Long` `Double` `String` `Bool` `Unit` `Any` `IntRange` `Task` `Nothing`、`Array<T>`、`Result<T, E>`、関数型`(Int, Int) -> Int`、nullableの`T?`（`?`は型に続けて書きます）。
+`Int` `Double` `String` `Bool` `Unit` `Any` `IntRange` `Task` `Nothing`、`Array<T>`、`Result<T, E>`、関数型`(Int, Int) -> Int`、nullableの`T?`（`?`は型に続けて書きます）。
 
 ## 数値
 
-`Int`は32bit整数、`Double`は64bit浮動小数点数です。小数点か指数があると`Double`になります（`1.5`、`2.0`、`1e9`、`1.0e-3`。`1.`や`.5`は書けません）。`Double`は`.ln`だけの型で、MPSにはありません。
+`Int`は64bit整数（-9223372036854775808から9223372036854775807）、`Double`は64bit浮動小数点数です。小数点か指数があると`Double`になります（`1.5`、`2.0`、`1e9`、`1.0e-3`。`1.`や`.5`は書けません）。`Double`は`.ln`だけの型で、MPSにはありません。
 
 - `+ - * / %`と比較は、両辺が同じ型である必要があります。`Int`と混ぜる場合は`n.toDouble()`で変換します。
-- `Long`は64bit整数で、`5_000_000_000L`のように`L`を付けて書きます（10進だけ）。`Long`どうしで`+ - * / %`と比較ができ、桁あふれとゼロ除算はエラーです。`Long`を求めているところ（`val n: Long = 7`、`a + 1`、`a > 1`、引数）の整数のリテラルは`Long`になります。それ以外の`Int`は`n.toLong()`で変換し、`Long`は`toInt()`（収まらなければエラー）、`toDouble()`、`abs()`、`sign()`、`toString()`が使えます。`"123".toLong()`と`toLongOrNull()`でも作れます。`**`には使えません。辞書のキーや並べ替えには使えます。`Long`の配列も`xs * 2L`、`xs > 1L`、`sum() min() max() product() cumsum() argmax() argmin() toDouble() abs()`でまとめて計算できます（`mean`などの統計と、軸の指定は`Int`と`Double`だけ）。
+- `Int`の桁あふれはエラーです（`9223372036854775807 + 1`）。リテラルは`5_000_000_000`のように区切りを入れて書け、16進は`0x7FFF_FFFF_FFFF_FFFF`まで、2進は63桁までです。最小の数は`-9223372036854775807 - 1`と書きます。別の`Long`型はありません。
 - `Int`に戻すときは`toInt()`（0方向へ切り捨て）、`floor()`、`ceil()`、`round()`（ちょうど半分は大きい方）を使います。
-- `text.toIntOrNull()`、`text.toLongOrNull()`、`text.toDoubleOrNull()`は、読めない数や範囲を超える数なら`null`を返します。
+- `text.toIntOrNull()`と`text.toDoubleOrNull()`は、読めない数や範囲を超える数なら`null`を返します。
 - 無限大や非数にはなりません。0で割るとエラー、表せる範囲を超えてもエラーです。
 - 文字列から読むには、`stdlib/std.ln`の`toDouble(text)`を使います。
 
@@ -580,8 +580,8 @@ print(prettyJson(made))                   // 字下げと改行つき
 
 - 読む: `parseJson(文字列)`は`Result<Json, String>`で、読めなければ理由と位置（`Expected ':' at line 1, column 6`）が失敗に入ります。
 - たどる: `field(名前)`、`get(位置)`、`at("a.b.0")`。なければ`Json.Null`が返り、`isNull()`で分かります。`has(名前)`、`keys()`、`items()`、`entries()`、`size()`。
-- 取り出す: `text()` `int()` `long()` `double()` `bool()`は型が違えば`""`、`0`、`0L`、`0.0`、`false`。`textOrNull()`などは`null`。配列は`strings()` `ints()` `doubles()`。
-- 作る: `jsonOf(組の配列)`、`jsonString` `jsonInt` `jsonLong` `jsonDouble` `jsonBool`、`jsonStrings` `jsonInts` `jsonDoubles`、`Json.Null`、`Json.Items(配列)`。`set(名前, 値)`と`without(名前)`は新しい値を返します。
+- 取り出す: `text()` `int()` `double()` `bool()`は型が違えば`""`、`0`、`0.0`、`false`。`textOrNull()`などは`null`。配列は`strings()` `ints()` `doubles()`。
+- 作る: `jsonOf(組の配列)`、`jsonString` `jsonInt` `jsonDouble` `jsonBool`、`jsonStrings` `jsonInts` `jsonDoubles`、`Json.Null`、`Json.Items(配列)`。`set(名前, 値)`と`without(名前)`は新しい値を返します。
 - 書く: `jsonText(値)`は1行、`prettyJson(値, 字下げ = 2)`は読みやすい形。実行例は`examples/json.ln`です。
 
 ## 日付と時刻
@@ -595,7 +595,7 @@ val t = now()                                   // この機械の時間帯。ut
 print(t.toString())                             // 2027-01-02T10:05:09.123+09:00
 print(t.format("yyyy/M/d (E) HH:mm"))           // 2027/1/2 (Sat) 10:05
 print(t.plusDays(30).dateText())                // 2027-02-01
-print(t.toMillis())                             // 1970-01-01T00:00Z からのミリ秒（Long）
+print(t.toMillis())                             // 1970-01-01T00:00Z からのミリ秒
 val d = parseDateTime("2027-01-02T10:05:09+09:00")   // 読めなければ null
 ```
 

@@ -2,6 +2,7 @@
 // 実行時ライブラリ lunet.c は含みません。前に置く行は header で、仕様は docs/NATIVE.md です
 import "node.ln"
 import "program.ln"
+import "numbers.ln"
 import "../stdlib/map.ln"
 import "../stdlib/text.ln"
 
@@ -9,7 +10,6 @@ import "../stdlib/text.ln"
 val placed = ["getInt", "getDouble", "getIntAt", "getDoubleAt", "product", "get", "getBool", "setInt", "setDouble", "poll"]
 /** 失敗しないもの */
 val safe = ["length", "boxInt", "boxBool", "maxInt", "minInt", "signInt", "absDouble", "nothing", "unit", "absent", "cell",
-    "intToLong", "longSign", "longToDouble",
     "cellInt", "cellDouble", "cellValue", "setCellInt", "setCellDouble", "setCellValue", "within", "bothTrue", "eitherTrue",
     "taskCount", "quiet"]
 val calling = [Op.CALL, Op.CALLV, Op.CALLC, Op.RT, Op.EVAL, Op.NATIVE, Op.PRINT]
@@ -27,7 +27,7 @@ fn translated(program: Program, files: Bool, runs: Bool): Result<Array<String>, 
     return if failure == null then Success(writer.lines) else Failure(failure)
 }
 
-fn cType(kind: Int): String = kind == 'D' ? "double" : kind == 'R' ? "V" : kind == 'V' ? "void" : "int32_t"
+fn cType(kind: Int): String = kind == 'D' ? "double" : kind == 'R' ? "V" : kind == 'V' ? "void" : "int64_t"
 
 /** レジスタの種類。0 は Int と Bool、1 は Double、2 はその他 */
 fn bankOf(kind: Int): Int = kind == 'I' || kind == 'i' || kind == 'B' || kind == 'b' ? 0 : kind == 'D' || kind == 'd' ? 1 : 2
@@ -68,7 +68,10 @@ fn cText(text: String): String {
     return fromCodes(result, 0, result.length)
 }
 
-fn cInteger(value: Int): String = value == -2147483647 - 1 ? "INT32_MIN" : value.toString()
+fn cInteger(value: Int): String = value.toString()
+
+/** 64ビットの定数。最小の数はリテラルで書けないので、名前で書きます */
+fn cWide(value: Int): String = value.toString() == "-9223372036854775808" ? "INT64_MIN" : value.toString() + "LL"
 
 /** 1つの命令。reads と writes は registerOf の番号です */
 class Step(val pc: Int, val op: Op, val reads: Array<Int>, val writes: Array<Int>, val target: Int) {
@@ -98,7 +101,7 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
         val variable = tasks ? "" : "static "
         for i in 0 ..< program.globals.length {
             val kind = program.globals[i]
-            if kind != 'R' { this.line(variable + (kind == 'D' ? "double" : "int32_t") + $" g${i};") }
+            if kind != 'R' { this.line(variable + (kind == 'D' ? "double" : "int64_t") + $" g${i};") }
             this.line(variable + $"int ready${i};")
         }
         if tasks {
@@ -158,7 +161,6 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
         val kind = test.kind
         if kind == 'I' { return $"is_int(${value})" }
         if kind == 'D' { return $"(tag_of(${value}) == T_DOUBLE)" }
-        if kind == 'L' { return $"(tag_of(${value}) == T_LONG)" }
         if kind == 'B' { return $"(tag_of(${value}) == T_BOOL)" }
         if kind == 'S' { return $"(tag_of(${value}) == T_STRING)" }
         if kind == 'U' { return $"(tag_of(${value}) == T_UNIT)" }
@@ -264,7 +266,7 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
                 return (matrix ? "site_matmul(" : "site_dot(") + $"${array}, ${given(site, operands, Role.Other)}, ${doubles})"
             }
             ArrayExtra => {
-                if ["toArray", "cumsum", "argmax", "argmin", "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull", "toLong", "toLongOrNull"].contains(operation) {
+                if ["toArray", "cumsum", "argmax", "argmin", "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull"].contains(operation) {
                     return $"site_${operation}(${array})"
                 }
                 if operation == "product" { return $"site_product(${array}, ${doubles})" }
@@ -547,7 +549,7 @@ class FunctionWriter(val writer: Writer, val number: Int, val function: Code, va
         this.kept = if guarded then this.keptRegisters() else none
         out.line("/* " + function.name.split("*/").join("") + " */")
         out.line(out.signature(this.number) + " {")
-        this.declare("int32_t", 0, function.ints)
+        this.declare("int64_t", 0, function.ints)
         this.declare("double", 1, function.doubles)
         this.declare("V", 2, function.refs)
         this.apart = this.separate()
@@ -609,6 +611,7 @@ class FunctionWriter(val writer: Writer, val number: Int, val function: Code, va
         val jump = $"goto L${step.target};"
         match step.op {
             ICONST => return $"${to} = ${cInteger(code[pc + 2])};"
+            LCONST => return $"${to} = ${cWide(fromWords(code[pc + 3], code[pc + 2]))};"
             DCONST => return $"${to} = ${program.numbers[code[pc + 2]]};"
             STR => return $"${to} = &s${code[pc + 2]}.h;"
             NULL => return $"${to} = NOTHING;"
@@ -683,7 +686,7 @@ class FunctionWriter(val writer: Writer, val number: Int, val function: Code, va
                 val all = this.names(reads)
                 val result = to == "" ? "" : to + " = "
                 if placed.contains(name) { return result + "rt_" + name + "(" + all + (all == "" ? "" : ", ") + $"${at});" }
-                val failing = name == "sqrt" ? a + " < 0" : name == "negate" || name == "absInt" ? a + " == INT32_MIN" :
+                val failing = name == "sqrt" ? a + " < 0" : name == "negate" || name == "absInt" ? a + " == INT64_MIN" :
                     name == "finite" || name == "bounded" ? $"!(fabs(${a}) <= DBL_MAX)" : ""
                 return (safe.contains(name) ? "" : (failing == "" ? "" : $"if (UNLIKELY(${failing})) ") + $"place = ${at}; ") +
                     result + "rt_" + name + "(" + all + ");"
@@ -736,4 +739,4 @@ fn finite(a: String, to: String, at: Int): String =
     $"if (UNLIKELY(!(fabs(${a}) <= DBL_MAX))) fail_at(${at}, \"Double overflow\"); ${to} = ${a}"
 
 fn checkedOperation(operation: String, a: String, b: String, to: String, at: Int): String =
-    $"{ int32_t t; if (UNLIKELY(__builtin_${operation}_overflow(${a}, ${b}, &t))) overflow_at(${at}); ${to} = t; }"
+    $"{ int64_t t; if (UNLIKELY(__builtin_${operation}_overflow(${a}, ${b}, &t))) overflow_at(${at}); ${to} = t; }"

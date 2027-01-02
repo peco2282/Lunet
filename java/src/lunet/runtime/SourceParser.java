@@ -32,12 +32,12 @@ public final class SourceParser {
             "record", "class", "interface", "abstract", "override", "native", "import", "defer", "async", "await",
             "cancel", "yield", "collect", "taskScope", "this", "is", "as", "concat", "with");
     private static final Set<String> BUILT_IN_TYPES = Set.of("Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing",
-            "Double", "Unit", "Long");
+            "Double", "Unit");
     private static final List<String> SYMBOLS = List.of("??=", "..<", "**", "?.", "?:", "=>", "->", "|>", "::", "..",
             "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "(", ")", "{", "}", "[", "]", ",", ":",
             ";", "=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ".", "&", "|");
 
-    enum Kind { NAME, INT, DOUBLE, LONG, STRING, TEMPLATE, SYMBOL, END }
+    enum Kind { NAME, INT, DOUBLE, STRING, TEMPLATE, SYMBOL, END }
 
     /**
      * `lead` counts the characters from the start of a template to its text, and is 0 when the text begins on the next
@@ -569,9 +569,9 @@ public final class SourceParser {
                 boolean hex = text.charAt(1) == 'x' || text.charAt(1) == 'X';
                 String digits = hex ? "[0-9a-fA-F]+" : "[01]+";
                 String number = text.substring(2).replace("_", "").replaceFirst("^0+(?=.)", "");
-                if (!text.substring(2).matches(digits + "(_" + digits + ")*") || number.length() > (hex ? 8 : 31)
-                        || hex && number.length() == 8 && number.charAt(0) > '7') throw error(line, column, "Invalid number: " + text);
-                text = Integer.toString(Integer.parseInt(number, hex ? 16 : 2));
+                if (!text.substring(2).matches(digits + "(_" + digits + ")*") || number.length() > (hex ? 16 : 63)
+                        || hex && number.length() == 16 && number.charAt(0) > '7') throw error(line, column, "Invalid number: " + text);
+                text = Long.toString(Long.parseLong(number, hex ? 16 : 2));
             } else if (c >= '0' && c <= '9') {
                 while (index < source.length() && isNamePart(source.charAt(index))) index++;
                 kind = Kind.INT;
@@ -590,12 +590,7 @@ public final class SourceParser {
                 text = source.substring(start, index);
                 // `1_000_000`: a separator stands only between two digits
                 String digits = "[0-9]+(_[0-9]+)*";
-                // `123L` is a Long
-                if (kind == Kind.INT && text.endsWith("L")) {
-                    kind = Kind.LONG;
-                    text = text.substring(0, text.length() - 1);
-                }
-                if (!text.matches(kind != Kind.DOUBLE ? digits : digits + "(\\." + digits + ")?([eE][+-]?[0-9]+)?")) {
+                if (!text.matches(kind == Kind.INT ? digits : digits + "(\\." + digits + ")?([eE][+-]?[0-9]+)?")) {
                     throw error(line, column, "Invalid number: " + text);
                 }
                 text = text.replace("_", "");
@@ -1095,7 +1090,7 @@ public final class SourceParser {
     /** Evaluating it changes no variable. */
     private static boolean calm(Node node) {
         if (listsAxes(node)) return node.children("elements").stream().allMatch(SourceParser::calm);
-        if (node.property("call") != null || !Set.of("IntLiteral", "DoubleLiteral", "LongLiteral", "StringLiteral", "BoolLiteral", "VariableReference",
+        if (node.property("call") != null || !Set.of("IntLiteral", "DoubleLiteral", "StringLiteral", "BoolLiteral", "VariableReference",
                 "ThisExpression", "Member", "ArrayAccess", "BinaryExpression", "NegateExpression",
                 "ComparisonExpression", "ConditionalExpression", "IfExpression").contains(node.kind())) return false;
         for (String role : List.of("receiver", "array", "index", "left", "right", "operand", "condition", "trueValue", "falseValue")) {
@@ -1979,7 +1974,6 @@ public final class SourceParser {
             String found = switch (value.kind) {
                 case INT -> "IntType";
                 case DOUBLE -> "DoubleType";
-                case LONG -> "LongType";
                 case STRING, TEMPLATE -> "StringType";
                 default -> value.is("true") || value.is("false") ? "BoolType" : null;
             };
@@ -2101,7 +2095,7 @@ public final class SourceParser {
             return typeOf(declaration, name);
         }
         switch (token.text) {
-            case "Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing", "Double", "Unit", "Long" -> {
+            case "Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing", "Double", "Unit" -> {
                 return new SourceNode(token.text + "Type").at(token);
             }
             case "Array" -> {
@@ -2460,20 +2454,11 @@ public final class SourceParser {
         if (token.kind == Kind.INT) {
             advance();
             try {
-                Integer.parseInt(token.text);
+                Long.parseLong(token.text);
             } catch (NumberFormatException error) {
                 throw error(token, "Int literal is out of range: " + token.text);
             }
             return new SourceNode("IntLiteral").at(token).with("value", token.text);
-        }
-        if (token.kind == Kind.LONG) {
-            advance();
-            try {
-                Long.parseLong(token.text);
-            } catch (NumberFormatException error) {
-                throw error(token, "Long literal is out of range: " + token.text);
-            }
-            return new SourceNode("LongLiteral").at(token).with("value", token.text);
         }
         if (token.kind == Kind.DOUBLE) {
             advance();

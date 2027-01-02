@@ -2,7 +2,7 @@
 import "letters.ln"
 import "../stdlib/text.ln"
 
-enum TokenKind { Name, Int, Double, Long, String, Template, Symbol, End }
+enum TokenKind { Name, Int, Double, String, Template, Symbol, End }
 
 /** column は UTF-16 で数えます。newline と space は、直前に改行や空白があったか */
 /**
@@ -76,6 +76,8 @@ fn wholeNumber(all: Array<Int>): Int {
     val hex = all[1] == 'x' || all[1] == 'X'
     val base = if hex then 16 else 2
     var result = 0
+    // 先頭の0を除いた桁数。16進は16桁（16桁なら先頭は7まで）、2進は63桁までが64ビットに収まります
+    var significant = 0
     for i in 2 ..< all.length {
         val c = all[i]
         if c == '_' {
@@ -84,7 +86,9 @@ fn wholeNumber(all: Array<Int>): Int {
         }
         if !(if hex then isHexDigit(c) else c == '0' || c == '1') { return -1 }
         val digit = if isDigitCode(c) then c - '0' else if c >= 'a' then c - 'a' + 10 else c - 'A' + 10
-        if result > (2147483647 - digit) / base { return -1 }
+        if result != 0 || digit != 0 { significant += 1 }
+        if hex && (significant > 16 || significant == 16 && result >= 8 * 16 * 16 * 16 * 16 * 16 * 16 * 16 * 16 * 16 * 16 * 16 * 16 * 16 * 16) { return -1 }
+        if !hex && significant > 63 { return -1 }
         result = result * base + digit
     }
     return if all.length == 2 then -1 else result
@@ -207,20 +211,16 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
         if c == '0' && ['x', 'X', 'b', 'B'].contains(this.peek(1)) {
             this.skipName()
             val value = wholeNumber(this.codes[start ..< this.at])
-            // 16進や2進の Long（`0xFFL`）は書けません
-            if value < 0 || this.codes[this.at - 1] == 'L' { return Failure(SourceError(line, column, "Invalid number: " + this.text(start, this.at))) }
+            if value < 0 { return Failure(SourceError(line, column, "Invalid number: " + this.text(start, this.at))) }
             return Success(Token(TokenKind.Int, value.toString(), line, column, newline, space))
         }
         if isDigitCode(c) {
             val double = this.number()
-            // `123L` は Long です
-            val long = !double && this.codes[this.at - 1] == 'L'
-            val end = long ? this.at - 1 : this.at
-            val text = this.text(start, end)
-            if !this.isNumber(start, end, double) {
-                return Failure(SourceError(line, column, "Invalid number: " + this.text(start, this.at)))
+            val text = this.text(start, this.at)
+            if !this.isNumber(start, this.at, double) {
+                return Failure(SourceError(line, column, "Invalid number: " + text))
             }
-            val kind = long ? TokenKind.Long : double ? TokenKind.Double : TokenKind.Int
+            val kind = double ? TokenKind.Double : TokenKind.Int
             return Success(Token(kind, text.split("_").join(""), line, column, newline, space))
         }
         if this.tripled(0) || (c == '$' && this.tripled(1)) {

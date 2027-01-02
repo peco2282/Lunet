@@ -11,19 +11,19 @@ print(0.0 * -1.0)
 //> 0.0
 //> 0.0
 //---
-val a = 2147483647
+val a = 9223372036854775807
 print(a + 1)
 //! Int overflow
 //!   at programs-1.ln:2:9
 //---
-val a = -2147483647 - 1
+val a = -9223372036854775807 - 1
 print(a)
 print(-a)
-//> -2147483648
+//> -9223372036854775808
 //! Integer overflow
 //!   at programs-1.ln:3:7
 //---
-val a = -2147483647 - 1
+val a = -9223372036854775807 - 1
 print(a / -1)
 //! Int overflow
 //!   at programs-1.ln:2:9
@@ -55,7 +55,7 @@ print((-3).abs())
 //> 3.0
 //> 3
 //---
-print((1.0e10).toInt())
+print((1.0e19).toInt())
 //! Int overflow
 //!   at programs-1.ln:1:16
 //---
@@ -493,7 +493,7 @@ for i in 1 ..< 2 { print(a[big * i + 0]) }
 //!   at programs-1.ln:3:27
 //---
 val a = [1, 2]
-val big = 2147483647
+val big = 9223372036854775807
 print(a[big * 2 + 1])
 //! Int overflow
 //!   at programs-1.ln:3:13
@@ -931,9 +931,9 @@ for i in 5 ..< 0 step s { print(i) }
 //! Division by zero
 //!   at programs-1.ln:2:23
 //---
-for i in -2147483647 .. 2147483647 step 1000000000 { print(i) }
+for i in -9223372036854775807 .. 9223372036854775807 step 1000000000000000000 { print(i) }
 //! Int overflow
-//!   at programs-1.ln:1:41
+//!   at programs-1.ln:1:59
 //---
 var a = [1, 2, 3]
 a = a.updated(0, 5)
@@ -1027,17 +1027,17 @@ print((-2) ** 31)
 //> -2147483648
 //---
 val x = 1
-print(2 ** 31)
+print(2 ** 63)
 //! Int overflow
 //!   at programs-1.ln:2:9
 //---
 val x = 1
-print(3 ** 20)
+print(3 ** 40)
 //! Int overflow
 //!   at programs-1.ln:2:9
 //---
 val x = 1
-print((-2) ** 32)
+print((-2) ** 64)
 //! Int overflow
 //!   at programs-1.ln:2:12
 //---
@@ -1072,7 +1072,7 @@ print([1, 2] ** [1, 2, 3])
 //!   at programs-1.ln:2:14
 //---
 val x = 1
-print([2, 3] ** 31)
+print([2, 3] ** 63)
 //! Int overflow
 //!   at programs-1.ln:2:14
 //---
@@ -1092,7 +1092,7 @@ print([0.0] ** -1)
 //!   at programs-1.ln:2:13
 //---
 val x = 1
-print([[2], [3]] ** [30, 31])
+print([[2], [3]] ** [62, 63])
 //! Int overflow
 //!   at programs-1.ln:2:18
 //---
@@ -1374,17 +1374,17 @@ print(a)
 //> [12, 6, 4]
 //> [1, 2, 3]
 //---
-print([2147483647, 1] + 1)
+print([9223372036854775807, 1] + 1)
+//! Int overflow
+//!   at programs-1.ln:1:32
+//---
+print([-9223372036854775807, 1] - 2)
+//! Int overflow
+//!   at programs-1.ln:1:33
+//---
+print([4294967296, 1] * 4294967296)
 //! Int overflow
 //!   at programs-1.ln:1:23
-//---
-print([-2147483647, 1] - 2)
-//! Int overflow
-//!   at programs-1.ln:1:24
-//---
-print([65536, 1] * 65536)
-//! Int overflow
-//!   at programs-1.ln:1:18
 //---
 print([1, 2] / [1, 0])
 //! Division by zero
@@ -1394,13 +1394,13 @@ print([5, 6] % 0)
 //! Remainder by zero
 //!   at programs-1.ln:1:14
 //---
-print([2147483647, 1].cumsum())
+print([9223372036854775807, 1].cumsum())
 //! Int overflow
-//!   at programs-1.ln:1:23
+//!   at programs-1.ln:1:32
 //---
-print([-2147483647 - 1, 1] / -1)
+print([-9223372036854775807 - 1, 1] / -1)
 //! Int overflow
-//!   at programs-1.ln:1:28
+//!   at programs-1.ln:1:37
 //---
 fn counter(): () -> Int { var n = 0
  return () => { n += 1
