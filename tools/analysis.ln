@@ -292,7 +292,9 @@ private fn typed(before: String, declaration: Node): String {
 }
 
 /** `x: Int = …` */
-fn parameterText(parameter: Node): String = typed("", parameter) + (parameter.has(Role.DefaultValue) ? " = …" : "")
+/** メソッドとフィールドの既定値は、`?型.名前` という名前の関数になっていて、target がそれを指します */
+fn parameterText(parameter: Node): String =
+    typed("", parameter) + (parameter.has(Role.DefaultValue) || (parameter.target?.name ?: "").startsWith("?") ? " = …" : "")
 
 /** 呼ぶときに渡す引数。拡張関数の `this` は入りません */
 fn parametersOf(declaration: Node): Array<Node> {

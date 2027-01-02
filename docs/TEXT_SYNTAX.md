@@ -110,7 +110,7 @@ print([[1, 2], [3, 4]].dot([[5, 6], [7, 8]]))   // 行列の積 [[19, 22], [43, 
 - `variance() std() median()`も同じ指定ができ、結果は`Double`です。分散と標準偏差は、NumPyの既定と同じく要素数で割ります（不偏分散ではありません）。CSVの形のデータを集計する例は`examples/stats.ln`です。
 - `stdlib/array.ln`を`import`すると、`zeros(n)`、`ones(n)`、`zerosMatrix(行, 列)`、`onesMatrix(行, 列)`、`identity(n)`、`filled(n, 値)`、`filledMatrix(行, 列, 値)`で`Double`の配列を作れます。
 - `Int`と`Double`は自動で変換しません。`toDouble()`で変換します。例外は`**`の右側だけです（下の「べき乗」）。
-- `dot(other)`はベクトルなら内積、行列なら行列の積です。`mean()`は平均（`Double`）です。
+- `dot(other)`はベクトルどうしなら内積、行列どうしなら行列の積です。行列とベクトル（`m.dot(v)`は行ごと、`v.dot(m)`は列ごとの内積）はどちらの順でもベクトルになります。`mean()`は平均（`Double`）です。
 - 要素ごとの関数は`x.map((v) => v.sqrt())`のように書きます。
 - MPSの型規則が認めるのは、左が`Array<Int>`で右が`Int`か`Array<Int>`の場合だけです。それ以外は`.ln`だけで使えます。
 
@@ -461,9 +461,11 @@ values.map(n => n * 2)     // 引数が1つなら、括弧も省けます
 values.map({ it * 2 })     // 引数が1つなら it。括弧の外に書く形は下
 val f = (n: Int) => n + 1
 val g: (Int) -> Int = { it + 1 }
-val g = function<(Int) -> Int> { (n) => n * 10 }
+val g = function<(Int) -> Int> { (n) => n * 10 }     // { it * 10 } や { n => n * 10 } とも書ける
 ::add      ::object.method      ::object?.method      ::Type.method
 ```
+
+期待する型が`fun interface`なら、ラムダをそのまま書けます（`xs.keep { it > 1 }`、`val p: Pred<String> = { it.startsWith("a") }`、`twice(() => "y")`）。`Pred<Int> { … }`のように型を書く形も残っています。
 
 genericな宣言の中では、型引数`T`の値には`T`そのものと`null`（`T?`のとき）だけを入れられます。`T`の値は、`T?`、`Any?`と、境界に書いた型（`T: Named`なら`Named`）として使えます。境界のない`T`には`null`も入るので、`Any`としては使えません（`T: Any`と書きます）。`T`をほかのgenericな関数や型の型引数にも渡せます（`emptyMap<T, Int>()`）。その境界も守ります。
 
@@ -503,7 +505,7 @@ tailrec fn gcd(a: Int, b: Int): Int = if b == 0 then a else gcd(b, a % b)
 
 - 引数の型と、期待する型。`val b: Box<Int> = Box(empty())`や`c ? empty() : [1]`のように、入れ子の引数や条件式でも使います。
 - ブロックのラムダの結果は、`return`した値の型です。`return`する値がなければ`Unit`です。`Int`と`null`を返せば`Int?`になります。
-- `J { (a) => a }`（`fun interface J<T>`）の型引数は、期待する型から決まります。期待する型がなければ`J<Int> { … }`と書きます。
+- `J { (a) => a }`（`fun interface J<T>`）の型引数は、期待する型から決まります。期待する型がなければ`J<Int> { … }`と書きます。中は`{ it }`や`{ a => a }`でもよく、メソッドに引数がなく`it`を使っていなければ、引数のないメソッドになります（`Maker { "x" }`）。
 
 ## 入力と引数
 
@@ -775,7 +777,7 @@ val p = Point(1, 2) with { y = 5 }
 val dog = Dog("Pochi", 0)            // 引数は、継承したフィールドが先です
 val s = Shape<Int>.Circle(2)
 val n = match s { Circle(r) => r, else => 0 }
-val m = Mapper<Int> { (x) => x * 3 }
+val m = Mapper<Int> { (x) => x * 3 }       // Mapper<Int> { it * 3 }、期待する型があれば { it * 3 } だけでもよい
 ```
 
 - フィールドは指定がなければ変更できません。classでは`var`で変更できます。
@@ -786,7 +788,7 @@ val m = Mapper<Int> { (x) => x * 3 }
 - `typealias Table<T> = Array<Array<T>>`で、型に別の名前を付けられます。元の型と区別はしません。
 - 型パラメータには`out`、`in`、上限`T: A & B`を付けられます。上限が型パラメータなら（`<T: Named, U: T>`）、その上限のメンバーも使えます。
 - `match`は列挙子をすべて書くか、`else`が必要です。`Result`は`Success(v)`と`Failure(e)`で分けます。値を使わなければ`Success =>`のように名前を省けます。
-- 場合の中の値も、その場で分けられます（`Some(Circle(r)) => …`、`Node(Leaf(a), Node(_, Leaf(c))) => …`）。使わない値は`_`と書きます。同じ場合を分けて書いたときは、上から順に最初に合うものが選ばれ、網羅性は入れ子の場合も数えます。入れ子にできるのは`enum`の値だけで、`Result`の中は名前で受けてから別の`match`で分けます。結果の型が決まらない場合は`match s as Int { … }`と書きます。
+- 場合の中の値も、その場で分けられます（`Some(Circle(r)) => …`、`Node(Leaf(a), Node(_, Leaf(c))) => …`）。使わない値は`_`と書きます。中に書いた名前が、同じファイルか直接importしたファイルの`enum`の、フィールドのない場合の名前なら、束縛でなくその場合を表します（`Node(Leaf, _, Leaf)`、`Some(Paint(Red, other))`）。同じ場合を分けて書いたときは、上から順に最初に合うものが選ばれ、網羅性は入れ子の場合も数えます。入れ子にできるのは`enum`の値だけで、`Result`の中は名前で受けてから別の`match`で分けます。結果の型が決まらない場合は`match s as Int { … }`と書きます。
 
 ### 演算子
 

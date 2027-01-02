@@ -56,7 +56,7 @@
 | `sin(): Array<Double>` | 全要素の正弦 |
 | `cos(): Array<Double>` | 全要素の余弦 |
 | `pow(exponent: Double): Array<Double>` | 全要素のべき乗 |
-| `dot(other: Array<T>): T` | ベクトルの内積か、行列の積 |
+| `dot(other: Array<T>): T` | ベクトルどうしの内積か、行列どうしの積。行列とベクトルなら、どちらの順でもベクトル |
 | `flatten(): Array<T>` | 1次元にしたもの |
 | `reshape(size: Int…): Array<…>` | 形を変えたもの。1つだけ -1 にすると、残りから決まる |
 | `transpose(axis: Int…): Array<…>` | 軸の順を変えたもの。書かなければ逆の順 |
@@ -443,3 +443,121 @@ Int の配列:
 | `fn env(name: String): String` | 環境変数。なければ空の文字列 |
 | `fn programPath(): String` | 実行ファイル自身の場所。実行ファイルでなければ空の文字列 |
 | `fn exit(code: Int): Bool` | すぐに終わります。code は終了コード |
+
+## `stdlib/json.ln`
+
+JSON の読み書き。`parseJson(文字列)` で読み、`jsonText(値)` か `prettyJson(値)` で書きます
+
+| 宣言 | 内容 |
+| --- | --- |
+| `enum Json { Null, Flag(value: Bool), Number(text: String), Text(text: String), Items(items: Array<Json>), Fields(keys: Array<String>, values: Array<Json>) }` | JSON の値。数は書いてあるままの文字で持つので、大きな整数も崩れません |
+| `fn parseJson(text: String): Result<Json, String>` | 文字列を読みます。正しい JSON でなければ、理由と位置が Failure に入ります |
+| `fn jsonText(json: Json): String` | 空白なしの1行 |
+| `fn prettyJson(json: Json, indent: Int = …): String` | 字下げと改行を入れた読みやすい形。空の配列と組は1行です |
+
+作る:
+
+| 宣言 | 内容 |
+| --- | --- |
+| `fn jsonOf(fields: Array<Pair<String, Json>>): Json` | 組の配列から。`jsonOf([Pair("name", jsonString("a")), Pair("n", jsonInt(1))])` |
+| `fn jsonInt(value: Int): Json` |  |
+| `fn jsonDouble(value: Double): Json` |  |
+| `fn jsonString(text: String): Json` |  |
+| `fn jsonBool(value: Bool): Json` |  |
+| `fn jsonInts(values: Array<Int>): Json` |  |
+| `fn jsonDoubles(values: Array<Double>): Json` |  |
+| `fn jsonStrings(values: Array<String>): Json` |  |
+| `fn Json.set(name: String, value: Json): Json` | 組にフィールドを足すか、同じ名前の値を替えた新しい値。組でなければ、その1つだけの組 |
+| `fn Json.without(name: String): Json` | そのフィールドを除いた新しい組 |
+
+読む:
+
+| 宣言 | 内容 |
+| --- | --- |
+| `fn Json.field(name: String): Json` | 組のフィールド。なければ、組でなければ Null |
+| `fn Json.get(index: Int): Json` | 配列の要素。範囲の外なら、配列でなければ Null |
+| `fn Json.at(path: String): Json` | `json.at("user.address.city")` のように、点で区切ってたどります。数は配列の位置です（`"items.0.name"`）。なければ Null |
+| `fn Json.has(name: String): Bool` |  |
+| `fn Json.isNull(): Bool` |  |
+| `fn Json.size(): Int` | 配列の要素の数か、組のフィールドの数。ほかは 0 |
+| `fn Json.keys(): Array<String>` | 組のフィールド名を順に。組でなければ空 |
+| `fn Json.items(): Array<Json>` | 配列の要素。配列でなければ空 |
+| `fn Json.entries(): Array<Pair<String, Json>>` | 組のフィールドを順に。`for (name, value) in json.entries()` |
+| `fn Json.textOrNull(): String?` | 文字列なら中身。ほかは null |
+| `fn Json.text(): String` | 文字列なら中身。ほかは "" |
+| `fn Json.intOrNull(): Int?` | 整数の数なら値。1.0 のような小数点つきの整数も読みます。ほかは null |
+| `fn Json.int(): Int` | 整数の数なら値。ほかは 0 |
+| `fn Json.doubleOrNull(): Double?` | 数なら値。ほかは null |
+| `fn Json.double(): Double` | 数なら値。ほかは 0.0 |
+| `fn Json.boolOrNull(): Bool?` | true か false なら値。ほかは null |
+| `fn Json.bool(): Bool` | true か false なら値。ほかは false |
+| `fn Json.ints(): Array<Int>` | 数の配列なら、その整数。ほかの要素は 0 |
+| `fn Json.doubles(): Array<Double>` |  |
+| `fn Json.strings(): Array<String>` | 文字列の配列なら、その中身。ほかの要素は "" |
+
+## `stdlib/time.ln`
+
+日付と時刻。UTC からのずれを分で持ち、1970-01-01T00:00Z からのミリ秒（Int）と行き来します
+
+| 宣言 | 内容 |
+| --- | --- |
+| `fn epochMillis(): Int` | 1970-01-01T00:00Z からのミリ秒 |
+| `fn zoneOffset(): Int` | この機械の時間帯の、UTC からのずれ（分）。日本なら 540 |
+| `fn daysFromCivil(year: Int, month: Int, day: Int): Int` | 1970-01-01 からの日数。月と日が範囲を外れていても、そのまま数えます |
+| `fn civilFromDays(days: Int): Array<Int>` | 1970-01-01 からの日数を、年・月・日に |
+| `record DateTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, millisecond: Int, offset: Int)` | 日付と時刻。offset は UTC からのずれ（分）です。`now()`、`fromMillis()`、`dateTimeOf()`、`parseDateTime()` で作ります |
+| `fn fromMillis(millis: Int, offset: Int = …): DateTime` | 1970-01-01T00:00Z からのミリ秒を、その時間帯の日付と時刻に |
+| `fn now(): DateTime` | 今。この機械の時間帯で |
+| `fn utcNow(): DateTime` | 今。UTC で |
+| `fn dateTimeOf(year: Int, month: Int, day: Int, hour: Int = …, minute: Int = …, second: Int = …, millisecond: Int = …, offset: Int = …): DateTime` | 日付と時刻を組み立てます。範囲を外れていればエラー |
+| `fn parseDateTime(text: String, offset: Int = …): DateTime?` | `2027-01-02`、`2027-01-02T10:05`、`2027-01-02T10:05:09.123+09:00`、末尾の `Z` を読みます。 時間帯がなければ offset の時間帯（省けば UTC）とします。読めなければ null |
+| `fn daysBetweenDates(a: DateTime, b: DateTime): Int` | a から b までの日数。日付だけを見ます |
+
+`DateTime`のメソッド:
+
+| メソッド | 内容 |
+| --- | --- |
+| `fn toMillis(): Int` | 1970-01-01T00:00Z からのミリ秒 |
+| `fn withOffset(offset: Int): DateTime` | 同じ瞬間を、別の時間帯で |
+| `fn toUtc(): DateTime` |  |
+| `fn plusMillis(millis: Int): DateTime` |  |
+| `fn plusSeconds(seconds: Int): DateTime` |  |
+| `fn plusMinutes(minutes: Int): DateTime` |  |
+| `fn plusHours(hours: Int): DateTime` |  |
+| `fn plusDays(days: Int): DateTime` | 日だけを進めます。時刻はそのままです |
+| `fn plusMonths(months: Int): DateTime` | 月を進めます。日が月の長さを超えれば、月末にします |
+| `fn weekday(): Int` | 曜日。0 が日曜、6 が土曜 |
+| `fn dayOfYear(): Int` | その年の何日目か。1月1日が 1 |
+| `fn dateText(): String` | 日付だけ。`2027-01-02` |
+| `fn timeText(): String` | 時刻だけ。`10:05:09` |
+| `fn toString(): String` | ISO 8601。`2027-01-02T10:05:09.123+09:00`。ミリ秒が 0 なら省きます |
+| `fn format(pattern: String): String` | 書式に沿った文字列。`yyyy` 年、`MM` 月、`dd` 日、`HH` 時、`mm` 分、`ss` 秒、`SSS` ミリ秒、`M` `d` `H` `m` `s` は0詰めなし、 `E` は曜日（Sun..Sat）、`xxx` は `+09:00`、`Z` は `+0900`。ほかの文字はそのままです |
+
+## `stdlib/regex.ln`
+
+正規表現。Lunet だけで書いてあるので、どの実行方式でも同じに動きます。
+
+| 宣言 | 内容 |
+| --- | --- |
+| `record Match(value: String, start: Int, end: Int, groups: Array<String?>)` | 見つかったところ。start と end は文字の位置（end は含まない）。groups は `( )` ごとの文字列で、合わなかった組は null |
+| `class Regex(val pattern: String, val ignoreCase: Bool)` | コンパイル済みの正規表現。`regex("\\d+")` で作ります |
+| `fn regex(pattern: String, ignoreCase: Bool = …): Regex` | 正規表現を作ります。書き方が違えばエラー。`ignoreCase` で大文字と小文字を区別しません |
+| `fn tryRegex(pattern: String, ignoreCase: Bool = …): Result<Regex, String>` | 正規表現を作ります。書き方が違えば、その理由が Failure に入ります |
+
+`Match`のメソッド:
+
+| メソッド | 内容 |
+| --- | --- |
+| `fn group(n: Int): String` | n 番目の `( )` の文字列。0 は全体。なければ "" |
+
+`Regex`のメソッド:
+
+| メソッド | 内容 |
+| --- | --- |
+| `fn matches(text: String): Bool` | 文字列全体が合うか |
+| `fn containsMatch(text: String): Bool` | 合うところがあるか |
+| `fn find(text: String, from: Int = …): Match?` | 最初に合うところ。なければ null |
+| `fn findAll(text: String): Array<Match>` | 合うところをすべて、前から順に。重なりません |
+| `fn replace(text: String, replacement: String): String` | 合うところを replacement で置き換えます。`$1` は組、`$0` は全体、`$$` は `$` |
+| `fn replaceWith(text: String, change: (Match) -> String): String` | 合うところを、関数の結果で置き換えます |
+| `fn split(text: String): Array<String>` | 合うところで分けます |

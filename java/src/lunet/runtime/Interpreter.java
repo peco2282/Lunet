@@ -2677,6 +2677,25 @@ public final class Interpreter {
         List<Value> other = array(evaluateExpression(node.child("other"), env)).values();
         Node result = require(node.child("resultType"), "dot result type");
         if (!"ArrayType".equals(result.kind())) return dot(source, other, result);
+        if ("matvec".equals(operation)) {
+            // a matrix and a vector: one dot product per row
+            List<Value> rows = new ArrayList<>();
+            for (Value row : source) rows.add(dot(array(row).values(), other, result.child("elementType")));
+            return new Value.ArrayValue(rows);
+        }
+        if ("vecmat".equals(operation)) {
+            // a vector and a matrix: one dot product per column
+            int width = other.isEmpty() ? 0 : array(other.get(0)).values().size();
+            for (Value line : other) if (array(line).values().size() != width) throw new RuntimeError("Array shapes differ");
+            if (source.size() != other.size()) throw new RuntimeError("Array lengths differ");
+            List<Value> cells = new ArrayList<>();
+            for (int column = 0; column < width; column++) {
+                List<Value> down = new ArrayList<>();
+                for (Value line : other) down.add(array(line).values().get(column));
+                cells.add(dot(source, down, result.child("elementType")));
+            }
+            return new Value.ArrayValue(cells);
+        }
         Value.ArrayValue product = NumberArrays.product(source, other);
         if (product != null) {
             tick((long) source.size() * other.size() * array(other.get(0)).size());

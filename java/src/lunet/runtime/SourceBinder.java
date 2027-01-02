@@ -1775,9 +1775,13 @@ final class SourceBinder {
     /** What a lambda without parameter types is expected to be, once its inputs are known. The body may tell the result. */
     private Node lambdaType(Node formal, List<Node> parameters, Map<Node, Node> found, Map<Node, Node> receiver, Environment env) {
         Node type = strip(formal);
+        Map<Node, Node> all = joined(receiver, found);
+        if ("InterfaceType".equals(type.kind()) && type.target() != null && "FunctionalInterfaceDeclaration".equals(type.target().kind())) {
+            // the lambda becomes a value of the fun interface once its type arguments are known
+            return settled(type, parameters, found) ? substitute(all, type, env) : null;
+        }
         if (!"FunctionType".equals(type.kind())) return null;
         List<Node> inputs = new ArrayList<>();
-        Map<Node, Node> all = joined(receiver, found);
         for (Node input : type.children("parameterTypes")) {
             if (!settled(input, parameters, found)) return null;
             inputs.add(substitute(all, input, env));
@@ -2135,7 +2139,10 @@ final class SourceBinder {
         SourceNode implementation = node.node("implementation");
         Environment local = new Environment(env);
         Map<Node, Node> contextual = new IdentityHashMap<>();
-        List<Node> parameters = implementation.children("params"), formals = contract.children("params");
+        List<Node> formals = contract.children("params");
+        // `{ … }` that does not use it may also implement a method without parameters
+        if (formals.isEmpty() && "it".equals(implementation.property("operator"))) implementation.children.remove("params");
+        List<Node> parameters = implementation.children("params");
         if (parameters.size() != formals.size()) {
             throw error(node, argumentCount(declaration.property("name"), formals.size(), parameters.size()));
         }
@@ -2226,6 +2233,14 @@ final class SourceBinder {
 
     private Node functionLambda(SourceNode node, Node expected, Environment env) {
         SourceNode implementation = node.node("implementation");
+        // where a fun interface is expected, the lambda is a value of that interface (`xs.keep { it > 1 }`)
+        Node hinted = strip(expected);
+        if (node.child("type") == null && hinted != null && "InterfaceType".equals(hinted.kind()) && hinted.target() != null
+                && "FunctionalInterfaceDeclaration".equals(hinted.target().kind())) {
+            node.kind = "LambdaExpression";
+            place(node, "type", SourceNode.copy(hinted));
+            return interfaceLambda(node, hinted, env);
+        }
         Environment context = new Environment(env);
         if (expected != null && "FunctionType".equals(strip(expected).kind())) {
             context.bindContextualTypes(Map.of(node, expected));
@@ -2978,9 +2993,21 @@ final class SourceBinder {
                 result = scalar("DoubleType");
             } else {
                 if (!vector && !matrix) throw error(node, "dot needs vectors or matrices, not " + name(type));
-                node.add("other", values.get(0));
-                require(values.get(0), type, expression((SourceNode) values.get(0), type, env), "Argument of dot");
-                result = vector ? element : type;
+                // vectors give their inner product, matrices their product, a matrix and a vector in either order a vector
+                SourceNode value = (SourceNode) values.get(0);
+                node.add("other", value);
+                Node given = expression(value, null, env);
+                int depth = vector ? 1 : 2;
+                if (given == null) {
+                    result = vector ? element : type;
+                } else {
+                    int otherDepth = rank(given);
+                    if (otherDepth < 1 || otherDepth > 2 || !ObjectSupport.sameType(nested(element, otherDepth), given)) {
+                        throw error(value, "Argument of dot must be " + name(type) + ", not " + name(given));
+                    }
+                    node.with("operation", depth == 2 && otherDepth == 2 ? "matmul" : depth == 2 ? "matvec" : otherDepth == 2 ? "vecmat" : "dot");
+                    result = depth == otherDepth ? (vector ? element : type) : nested(element, 1);
+                }
             }
             SourceNode copy = SourceNode.copy(result);
             node.add("resultType", copy);

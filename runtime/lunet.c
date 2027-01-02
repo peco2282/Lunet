@@ -2573,6 +2573,21 @@ static V site_matmul(V left, V right, int doubles) {
     }
     return &out->h;
 }
+/* matrix . vector: one dot product per row */
+static V site_matvec(V left, V right, int doubles) {
+    Array *a = array(left), *out = new_items(a->size);
+    for (int64_t row = 0; row < a->size; row++) ITEMS(out)[row] = site_dot(element(a, row), right, doubles);
+    return &unboxed(out)->h;
+}
+/* vector . matrix: one dot product per column */
+static V site_vecmat(V left, V right, int doubles) {
+    Array *b = array(right);
+    int64_t width = matrix_width(b);
+    if (array(left)->size != b->size) fail("Array lengths differ");
+    Array *out = new_items(width);
+    for (int64_t i = 0; i < width; i++) ITEMS(out)[i] = site_dot(left, &column_of(b, i)->h, doubles);
+    return &unboxed(out)->h;
+}
 
 /* ---- more text ---- */
 

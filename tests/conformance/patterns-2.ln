@@ -1,0 +1,54 @@
+// 入れ子のパターンの中の、フィールドのない場合は名前だけで書ける
+enum Tree { Leaf, Node(left: Tree, value: Int, right: Tree) }
+fn shape(t: Tree): String = match t {
+    Leaf => "leaf"
+    Node(Leaf, _, Leaf) => "single"
+    Node(Leaf, v, _) => $"left-empty $v"
+    Node(_, _, Leaf) => "right-empty"
+    Node(Node(Leaf, a, Leaf), b, Node(_, c, _)) => $"balanced $a $b $c"
+    Node(_, v, _) => $"other $v"
+}
+val leaf = Tree.Leaf
+print(shape(leaf))
+print(shape(Tree.Node(leaf, 1, leaf)))
+print(shape(Tree.Node(leaf, 2, Tree.Node(leaf, 3, leaf))))
+print(shape(Tree.Node(Tree.Node(leaf, 1, leaf), 2, Tree.Node(leaf, 3, leaf))))
+print(shape(Tree.Node(Tree.Node(leaf, 1, leaf), 2, leaf)))
+print(shape(Tree.Node(Tree.Node(Tree.Node(leaf, 0, leaf), 1, leaf), 2, Tree.Node(leaf, 3, leaf))))
+//> leaf
+//> single
+//> left-empty 2
+//> balanced 1 2 3
+//> right-empty
+//> other 2
+//---
+// ほかの enum の場合の名前も使える。フィールドのある場合の名前は束縛のまま
+enum Color { Red, Green, Blue(level: Int) }
+enum Wrap { Some(a: Color, b: Color), None }
+fn mix(c: Color): Int = match c { Red => 1, Green => 2, Blue(level) => level }
+fn both(w: Wrap): String = match w {
+    Some(Red, Red) => "all red"
+    Some(Red, other) => $"red and ${mix(other)}"
+    Some(Blue(level), Green) => $"blue $level and green"
+    Some(a, b) => $"${mix(a)} ${mix(b)}"
+    None => "none"
+}
+print(both(Wrap.Some(Color.Red, Color.Red)))
+print(both(Wrap.Some(Color.Red, Color.Blue(4))))
+print(both(Wrap.Some(Color.Green, Color.Red)))
+print(both(Wrap.Some(Color.Blue(9), Color.Green)))
+print(both(Wrap.None))
+//> all red
+//> red and 4
+//> 2 1
+//> blue 9 and green
+//> none
+//---
+// 網羅性は、名前だけの場合も数える
+enum Tree { Leaf, Node(left: Tree, value: Int, right: Tree) }
+fn f(t: Tree): Int = match t {
+    Leaf => 0
+    Node(Leaf, v, Leaf) => v
+    Node(Node(_, _, _), v, _) => v
+}
+//! patterns-2.ln:3:22: match is not exhaustive: missing Node

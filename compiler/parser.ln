@@ -243,6 +243,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     var inner: Array<Array<Token>> = []
     /** `private` な名前 */
     val secrets: Names = noNames()
+    /** このファイルと import したファイルの、フィールドのない enum の場合の名前。入れ子のパターンでは、束縛でなく場合として読みます */
+    val constants: Names = noNames()
     /** `import … as` の名前と、そのファイル。この名前と点の後ろで、そのファイルの名前を使います */
     var spaces: Array<Space> = []
     /** カーソルの場所で見える変数と、`this.` を省けるメンバー。カーソルがなければ null */
@@ -268,6 +270,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 continue
             }
             if braces != 0 || token.kind != TokenKind.Name { continue }
+            if open == 0 && token.text == "enum" { this.scanEntries(i) }
             val starts = open == 0 && (i == 0 || token.newline || this.tokens[i - 1].reads(";"))
             if starts { secret = token.text == "private" }
             val begins = starts || (open == 0 && this.follows(i, "private"))
@@ -288,7 +291,10 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 if !this.ownValues.has(declared) {
                     val value = node(Kind.VariableDeclaration, name).named(declared)
                     this.ownValues.put(declared, value)
-                    if secret { this.secrets.put(declared, value) }
+                    if secret {
+                        value.hidden = true
+                        this.secrets.put(declared, value)
+                    }
                 }
                 continue
             }
@@ -345,6 +351,30 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             place += 1
         }
         return name + "."
+    }
+
+    /** `enum` の本体から、フィールドのない場合の名前を集めます。本体は場合だけなので、`{` `,` `;` か行頭に続く名前が場合です */
+    fn scanEntries(from: Int) {
+        var i = from
+        while i < this.tokens.length - 1 && !this.tokens[i].reads("{") { i += 1 }
+        var depth = 0
+        var open = 0
+        while i < this.tokens.length - 1 {
+            val token = this.tokens[i]
+            if token.kind == TokenKind.Symbol {
+                if token.text == "{" { depth += 1 }
+                else if token.text == "}" {
+                    depth -= 1
+                    if depth == 0 { return }
+                }
+                else if token.text == "(" || token.text == "[" { open += 1 }
+                else if (token.text == ")" || token.text == "]") && open > 0 { open -= 1 }
+            } else if depth == 1 && open == 0 && token.kind == TokenKind.Name && !keywords.contains(token.text) && !this.tokens[i + 1].reads("(") {
+                val before = this.tokens[i - 1]
+                if before.reads("{") || before.reads(",") || before.reads(";") || token.newline { this.constants.put(token.text, node(Kind.Holder, token)) }
+            }
+            i += 1
+        }
     }
 
     fn declarationKind(at: Int): Kind? {
@@ -419,6 +449,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             if apart { continue }
             this.importNames(this.types, module.ownTypes, module.secrets)?
             this.importNames(this.functions, module.ownFunctions, module.secrets)?
+            for i, name in module.constants.keys { this.constants.put(name, module.constants.nodes[i]) }
         }
         this.importNames(this.types, this.ownTypes, noNames())?
         this.importNames(this.functions, this.ownFunctions, noNames())?
@@ -1181,6 +1212,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                     val inner = node(Kind.EnumCase, binding).named(binding.text)
                     this.bindings(inner)?
                     matchCase.add(Role.Bindings, inner)
+                } else if this.constants.has(binding.text) {
+                    // `Node(Leaf, _, Leaf)` の Leaf は、束縛でなくフィールドのない場合です
+                    matchCase.add(Role.Bindings, node(Kind.EnumCase, binding).named(binding.text))
                 } else {
                     val parameter = node(Kind.Parameter, binding).named(binding.text)
                     if this.accept(":") { parameter.add(Role.TypeAnnotation, this.type()?) }
@@ -1920,14 +1954,20 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
 
     /** `{ it * 2 }`、`{ x => x * 2 }`、`{ a, b => a + b }`。値の前に文を書けます */
     fn trailingLambda(): Result<Node, SourceError> {
+        val brace = this.peek()
+        return Success(node(Kind.FunctionLambdaExpression, brace).add(Role.Implementation, this.bracedLambda()?))
+    }
+
+    /** `{` から `}` までのラムダの中身。`{ (x) => … }`、`{ it * 2 }`、`{ x => … }` のどれでも書けます */
+    fn bracedLambda(): Result<Node, SourceError> {
+        if !this.at("{") { return fail(this.peek(), "Expected '{'") }
         val brace = this.advance()
-        val lambda = node(Kind.FunctionLambdaExpression, brace)
         if this.at("(") && this.startsLambda() {
             this.parentheses += 1
-            lambda.add(Role.Implementation, this.lambdaBody()?)
+            val body = this.lambdaBody()?
             this.parentheses -= 1
             this.expect("}")?
-            return Success(lambda)
+            return Success(body)
         }
         val body = node(Kind.LambdaBody, brace)
         this.openScope()
@@ -1970,7 +2010,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.closeScope()
         // 引数を使わなければ、引数のない関数にもなれます
         if !named && !refers(body, implied) { body.operator = "it" }
-        return Success(lambda.add(Role.Implementation, body))
+        return Success(body)
     }
 
     /** `(a, b = 1)`。名前付き引数は、関数を名前で呼ぶときだけ使えます */
@@ -2268,15 +2308,6 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             .add(Role.Implementation, this.bracedLambda()?))
     }
 
-    fn bracedLambda(): Result<Node, SourceError> {
-        this.expect("{")?
-        this.parentheses += 1
-        val body = this.lambdaBody()?
-        this.parentheses -= 1
-        this.expect("}")?
-        return Success(body)
-    }
-
     /** `(値)`、ラムダ `(x: Int) => ...`、パイプラインの引数 `(a, b) |> f` */
     fn parenthesized(): Result<Node, SourceError> {
         if this.startsLambda() {
@@ -2359,7 +2390,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         val outerParentheses = this.parentheses
         this.inFunction = true
         this.loops = 0
-        val arrow = this.accept("=>")
+        this.accept("=>")
         val outerPlain = this.plain
         this.plain = []
         if this.at("{") {
@@ -2368,10 +2399,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
             if (this.plain ?: []).length > 0 { this.gives(block, Kind.ReturnStatement) }
             this.settled()?
             body.add(Role.Body, block)
-        } else if arrow {
-            body.add(Role.ExpressionBody, this.expression()?)
         } else {
-            return fail(this.peek(), "Expected '=>' or '{'")
+            // ここに来るのは、呼ぶ側が `=>` か `{` の続くことを確かめた後だけです
+            body.add(Role.ExpressionBody, this.expression()?)
         }
         this.plain = outerPlain
         this.inFunction = outerFunction

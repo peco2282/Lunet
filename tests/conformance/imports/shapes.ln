@@ -1,0 +1,2 @@
+// constants-1.ln が import する enum
+enum Shape { Circle(r: Int), Rect(w: Int, h: Int), Dot }

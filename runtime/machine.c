@@ -111,7 +111,7 @@ static const Operation OPERATIONS_[] = {
     SITE(site_slice, 3, 0) SITE(site_reverse, 1, 0) SITE(site_distinct, 1, 0) SITE(site_sorted, 1, 0) SITE(site_joinStrings, 2, 0)
     SITE(site_split, 2, 0) SITE(site_repeat, 2, 0) SITE(site_removePrefix, 2, 0) SITE(site_removeSuffix, 2, 0) SITE(site_trim, 1, 0)
     SITE(site_lowercase, 1, 0) SITE(site_uppercase, 1, 0) SITE(site_chars, 1, 0) SITE(site_mean, 1, 0) SITE(site_matmul, 2, 1)
-    SITE(site_dot, 2, 1) SITE(site_toArray, 1, 0) SITE(site_cumsum, 1, 0) SITE(site_argmax, 1, 0) SITE(site_argmin, 1, 0)
+    SITE(site_dot, 2, 1) SITE(site_matvec, 2, 1) SITE(site_vecmat, 2, 1) SITE(site_toArray, 1, 0) SITE(site_cumsum, 1, 0) SITE(site_argmax, 1, 0) SITE(site_argmin, 1, 0)
     SITE(site_toInt, 1, 0) SITE(site_toDouble, 1, 0) SITE(site_toIntOrNull, 1, 0) SITE(site_toDoubleOrNull, 1, 0)
     SITE(site_product, 1, 1) SITE(site_pow, 2, 0) SITE(site_format, 2, 0) SITE(site_columns, 2, 0) SITE(site_take, 2, 0)
     SITE(site_drop, 2, 0) SITE(site_join, 2, 0) SITE(site_pick, 2, 0) SITE(site_count, 1, 1) SITE(site_put, 3, 2)

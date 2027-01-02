@@ -2,6 +2,15 @@
 
 更新日: 2027-01-02。コード実装、Java検証、MPS実機確認を分離する。
 
+## 実際のプログラムを流して見つけた不足（2027-01-02、`native-c`ブランチ）
+
+- 銀行の帳簿、行列の計算、文章の処理、generic の木、ライフゲーム、JSONと日時の往復の6本を書いて流し、インタプリタと`--native`の出力が同じことを確かめたうえで、書けなかったところを直した。
+- 行列とベクトルの`dot`: `m.dot(v)`（行ごとの内積）と`v.dot(m)`（列ごとの内積）がベクトルを返す。検査では引数の型を先に調べて形を決め、`node.operator`に`dot` `matmul` `matvec` `vecmat`のどれかを置く。Cの`site_matvec`／`site_vecmat`を加え、命令列の実行の表にも足した。引数が配列のリテラルなら、前は要素ごとの誤り（`Array element must be Int`）だったものが、`Argument of dot must be …`になる。
+- 入れ子のパターンの中のフィールドのない場合: `Node(Leaf, _, Leaf)`の`Leaf`は束縛でなく場合になる。構文解析の前に`enum`の本体を見て、フィールドのない場合の名前を集め（import したファイルのものも）、その名前だけをこう読む。フィールドのある場合の名前は束縛のまま。`tests/conformance/patterns-1.ln`の`Some(Dot)`は、これまで何でも受ける束縛として通っていた。
+- 期待する型が`fun interface`ならラムダをそのまま書ける（`xs.keep { it > 1 }`、`twice(() => "y")`、`val p: Pred<String> = { … }`）。検査の`functionLambda`で、期待する型（generic の推論が持つ期待も含む）が`fun interface`なら`LambdaExpression`に作り替えて`interfaceLambda`で調べる。`Pred<Int> { … }`と`function<…> { … }`の中は`{ it }`と`{ x => … }`でもよくなり、メソッドに引数がなく`it`を使わなければ引数なしの実装になる。
+- `docs/LIBRARY.md`に`json.ln` `time.ln` `regex.ln`を加え、`private val`を載せず、メソッドとフィールドの引数の既定値を`= …`と出すようにした。
+- 検証: `tests/conformance/shapes-1.ln` `patterns-2.ln` `lambdas-1.ln`を加え、文言の変わった3件を書き直して全件成功。3段目の自己コンパイルは同じ。Java版も同じように直した（下の項目の検証を参照）。
+
 ## `Int`を64ビットにして`Long`を廃止（2027-01-02、`native-c`ブランチ）
 
 - `Int`は64ビットの符号つき整数になった。リテラルは9223372036854775807まで（16進は16桁で先頭7まで、2進は63桁まで）。桁あふれの検査はそのまま。`Long`型、`L`つきのリテラル、`toLong()`などはなくなり、`time.epochMillis()`は`Int`を返す。

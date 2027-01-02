@@ -1,0 +1,39 @@
+// 行列とベクトルの dot。どちらの順でもベクトルになる
+val m = [[1, 2, 3], [4, 5, 6]]
+val v = [1, 0, -1]
+print(m.dot(v))
+print([1, 1].dot(m))
+print([[1.0, 2.0], [3.0, 4.0]].dot([0.5, 0.5]))
+print([2.0, 1.0].dot([[1.0, 2.0], [3.0, 4.0]]))
+print(m.dot([[1, 0], [0, 1], [1, 1]]))
+print(v.dot(v))
+val e: Array<Array<Int>> = []
+print(e.dot(v))
+fn Array<Array<Double>>.apply(x: Array<Double>): Array<Double> = this.dot(x)
+print([[2.0, 0.0], [0.0, 3.0]].apply([1.0, 1.0]))
+//> [-2, -2]
+//> [5, 7, 9]
+//> [1.5, 3.5]
+//> [5.0, 8.0]
+//> [[4, 5], [10, 11]]
+//> 2
+//> []
+//> [2.0, 3.0]
+//---
+// 要素の型は同じでなければならない
+print([[1, 2]].dot([1.0, 2.0]))
+//! shapes-1.ln:2:20: Argument of dot must be Array<Array<Int>>, not Array<Double>
+//---
+// 長さが合わなければ実行時のエラー
+print([[1, 2]].dot([1, 2, 3]))
+//! Array lengths differ
+//!   at shapes-1.ln:2:16
+//---
+print([1, 2].dot([[1, 2], [3, 4], [5, 6]]))
+//! Array lengths differ
+//!   at shapes-1.ln:1:14
+//---
+// 桁あふれも調べる
+print([[9223372036854775807, 1]].dot([1, 1]))
+//! Int overflow
+//!   at shapes-1.ln:2:34

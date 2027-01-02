@@ -232,7 +232,6 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
         val right = given(site, operands, Role.Right)
         val operand = given(site, operands, Role.Operand)
         var type = node.child(Role.ResultType)
-        val matrix = type != null && type.kind == Kind.ArrayType
         while type != null && type.kind == Kind.ArrayType { type = type.child(Role.ElementType) }
         val doubles = type != null && type.kind == Kind.DoubleType ? 1 : 0
         match node.kind {
@@ -263,7 +262,7 @@ class Writer(val program: Program, var lines: Array<String>, val places: Map<Str
             ArrayNumeric => {
                 if operation == "toDouble" { return $"site_number(${array}, N_toDouble)" }
                 if operation == "mean" { return $"site_mean(${array})" }
-                return (matrix ? "site_matmul(" : "site_dot(") + $"${array}, ${given(site, operands, Role.Other)}, ${doubles})"
+                return $"site_${operation}(${array}, ${given(site, operands, Role.Other)}, ${doubles})"
             }
             ArrayExtra => {
                 if ["toArray", "cumsum", "argmax", "argmin", "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull"].contains(operation) {

@@ -1998,8 +1998,10 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val contract = this.strict(node, onlyMethod(declaration))?
         val implementation = need(node, Role.Implementation)?
         if contract == null { return Success(type) }
-        val parameters = implementation.children(Role.Params)
         val formals = contract.children(Role.Params)
+        // `{ … }` で it を使っていなければ、引数のないメソッドにもなれます
+        if formals.length == 0 && implementation.operator == "it" { implementation.remove(Role.Params) }
+        val parameters = implementation.children(Role.Params)
         if parameters.length != formals.length {
             return wrong(node, argumentCount(nameOf(declaration), formals.length, parameters.length))
         }
@@ -2020,6 +2022,13 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         if written != null { require(implementation, result, written, "Result of the lambda")? }
         this.lambdaBody(implementation, result, expecting(scope, context))?
         return Success(type)
+    }
+
+    /** generic な呼び出しの推論が、この値に期待している型。なければ null */
+    fn hintedType(node: Node, scope: Scope): Result<Node?, SourceError> {
+        val context = scope.expectedType(node)
+        if context == null { return Success(null) }
+        return Success(strip(resolve(context, scope, 0)?))
     }
 
     fn lambdaBody(implementation: Node, result: Node?, scope: Scope): Result<Bool, SourceError> {
@@ -2089,6 +2098,13 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     fn functionLambda(node: Node, expected: Node?, scope: Scope): Result<Node?, SourceError> {
         val implementation = need(node, Role.Implementation)?
         val base = strip(expected)
+        // 期待する型が fun interface なら、ラムダはその interface の値になります（`xs.keep { it > 1 }`）
+        val hinted = if base != null then base else this.hintedType(node, scope)?
+        if !node.has(Role.Type) && hinted != null && hinted.kind == Kind.InterfaceType && hinted.target?.kind == Kind.FunctionalInterfaceDeclaration {
+            node.kind = Kind.LambdaExpression
+            attach(node, Role.Type, copyType(hinted))
+            return this.interfaceLambda(node, hinted, scope)
+        }
         val outer = noBindings()
         if expected != null && base != null && base.kind == Kind.FunctionType { outer.put(node, expected) }
         val context = expecting(scope, outer)

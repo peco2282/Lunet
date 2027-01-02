@@ -67,6 +67,7 @@ public final class SourceParserRuntimeTest {
         positions();
         files();
         indirect();
+        importedConstants();
         console();
         several();
         deep();
@@ -173,6 +174,22 @@ public final class SourceParserRuntimeTest {
         fails("val a = [[1, 2], [3, 4]] + [1, 2, 3]", "Array lengths differ");
         fails("var a = [1]\na += [[1]]", "more dimensions");
         fails("val a = [[1, 2]].dot([[1, 2]])", "Array lengths differ");
+        // a matrix and a vector, in either order, give a vector
+        value("[[1, 2, 3], [4, 5, 6]].dot([1, 0, -1])", "[-2, -2]");
+        value("[1, 1].dot([[1, 2, 3], [4, 5, 6]])", "[5, 7, 9]");
+        value("[[1.0, 2.0], [3.0, 4.0]].dot([0.5, 0.5])", "[1.5, 3.5]");
+        value("[2.0, 1.0].dot([[1.0, 2.0], [3.0, 4.0]])", "[5.0, 8.0]");
+        value("val e: Array<Array<Int>> = []\nval r = e.dot([1, 2])", "r", "[]");
+        value("fn Array<Array<Double>>.apply(x: Array<Double>): Array<Double> = this.dot(x)\nval r = [[2.0, 0.0], [0.0, 3.0]].apply([1.0, 1.0])", "r", "[2.0, 3.0]");
+        fails("val a = [[1, 2]].dot([1.0, 2.0])", "Line 1, column 22: Argument of dot must be Array<Array<Int>>, not Array<Double>");
+        fails("val a = [1, 2].dot([[1.0, 2.0]])", "Line 1, column 20: Argument of dot must be Array<Int>, not Array<Array<Double>>");
+        fails("val a = [1, 2].dot(3)", "Argument of dot must be Array<Int>, not Int");
+        fails("val a = [[1, 2]].dot([[[1]]])", "Argument of dot must be Array<Array<Int>>, not Array<Array<Array<Int>>>");
+        fails("val a = [[1, 2]].dot([1, 2, 3])", "Array lengths differ");
+        fails("val a = [1, 2].dot([[1, 2], [3, 4], [5, 6]])", "Array lengths differ");
+        fails("val a = [1, 2].dot([[1, 2], [3]])", "Array shapes differ");
+        fails("val a = [[9223372036854775807, 1]].dot([2, 0])", "Int overflow");
+        fails("val a = [[1, 2]].dot([])", "Array lengths differ");
         fails("val a = [1] / 0", "Division by zero");
         fails("var a = 1\na += [1]", "Right side of +=");
     }
@@ -358,6 +375,56 @@ public final class SourceParserRuntimeTest {
         value("class C(val base: Int) { fn plus(n: Int): Int = this.base + n }\nval f = ::C(1).plus\n"
                 + "val g = ::C.plus\nval r = f(2) + g(C(10), 3)", "r", "16");
         value("fun interface M { fn apply(n: Int): Int }\nval m = M { (x) => x * 3 }\nval r = m.apply(4)", "r", "12");
+        // inside the braces of an interface lambda, it and `x =>` are enough; a lambda where a fun interface is expected becomes one
+        value("fun interface M { fn apply(n: Int): Int }\nval r = M { it * 3 }.apply(4) + M { x => x + 1 }.apply(4)", "r", "17");
+        value("fun interface Maker { fn make(): String }\nfn twice(m: Maker): String = m.make() + m.make()\n"
+                + "val r = twice(Maker { \"x\" }) + twice { \"ab\" } + twice(() => \"y\")", "r", "xxababyy");
+        value("fun interface Pred<T> { fn test(v: T): Bool }\nfn Array<T>.keep<T>(p: Pred<T>): Array<T> = this.filter { p.test(it) }\n"
+                + "val r = [1, 2, 3, 4].keep { it % 2 == 0 }.concat([1, 2, 3, 4].keep((x) => x > 2)).concat([1, 2, 3].keep(Pred<Int> { it > 1 }))",
+                "r", "[2, 4, 3, 4, 2, 3]");
+        value("fun interface Pred<T> { fn test(v: T): Bool }\nfn Array<T>.keep<T>(p: Pred<T>): Array<T> = this.filter { p.test(it) }\n"
+                + "val r = [\"a\", \"bb\"].keep { s => s.length() > 1 }", "r", "[bb]");
+        value("fun interface Joiner { fn join(a: String, b: String): String }\n"
+                + "fn combine(j: Joiner, xs: Array<String>): String = xs.reduce { a, b => j.join(a, b) }\n"
+                + "val r = combine({ a, b => a + \"-\" + b }, [\"p\", \"q\"]) + combine(Joiner { (a, b) => b + a }, [\"p\", \"q\"])", "r", "p-qqp");
+        value("fun interface Pred<T> { fn test(v: T): Bool }\nfn firstOk(p: Pred<Int>, xs: Array<Int>): Int? = xs.find { p.test(it) }\n"
+                + "val r = [firstOk({ it > 2 }, [1, 2, 3, 4]), firstOk((x: Int) => x > 9, [1, 2])]", "r", "[3, null]");
+        value("fun interface Pred<T> { fn test(v: T): Bool }\nval p: Pred<String> = { it.startsWith(\"a\") }\nval q: Pred<Int>? = (n) => n < 0\n"
+                + "val preds: Array<Pred<Int>> = [{ it > 0 }, (x) => x == 0]\nval r = [p.test(\"abc\"), q?.test(-1) == true, preds[0].test(0), preds[1].test(0)]",
+                "r", "[true, true, false, true]");
+        value("fun interface Pred<T> { fn test(v: T): Bool }\nfun interface Maker { fn make(): String }\n"
+                + "fn pick(flag: Bool): Pred<Int> = if flag then (x) => x > 0 else (x) => x <= 0\nfn make(): Maker { return { \"made\" } }\n"
+                + "val r = $\"${make().make()} ${pick(true).test(5)} ${pick(false).test(-5)}\"", "r", "made true true");
+        value("val g = function<(Int) -> Int> { it * 10 }\nval h = function<(Int) -> Int> { x => x + 1 }\nval r = g(4) + h(1)", "r", "42");
+        fails("fun interface Pred<T> { fn test(v: T): Bool }\nfn Array<T>.keep<T>(p: Pred<T>): Array<T> = this.filter { p.test(it) }\n"
+                + "print([1, 2].keep { a, b => a > b })", "Line 3, column 19: Wrong argument count for 'Pred': expected 1, got 2");
+        fails("fun interface Pred<T> { fn test(v: T): Bool }\nfn Array<T>.keep<T>(p: Pred<T>): Array<T> = this.filter { p.test(it) }\n"
+                + "print([1, 2].keep { it + 1 })", "Line 3, column 24: Lambda body must be Bool, not Int");
+        fails("fun interface Maker { fn make(): String }\nval m: Maker = { it }", "Wrong argument count for 'Maker': expected 0, got 1");
+        fails("interface Plain { fn make(): String }\nval m: Plain = { \"x\" }", "Write the type of it");
+        // a bare name inside a pattern that names a field-less entry of an enum of this file is that case, not a binding
+        value("enum Tree { Leaf, Node(left: Tree, value: Int, right: Tree) }\n"
+                + "fn shape(t: Tree): String = match t {\n  Leaf => \"leaf\"\n  Node(Leaf, _, Leaf) => \"single\"\n  Node(Leaf, v, _) => $\"left $v\"\n"
+                + "  Node(_, _, Leaf) => \"right\"\n  Node(Node(Leaf, a, Leaf), b, Node(_, c, _)) => $\"balanced $a $b $c\"\n  Node(_, v, _) => $\"other $v\"\n}\n"
+                + "val l = Tree.Leaf\nval r = [shape(l), shape(Tree.Node(l, 1, l)), shape(Tree.Node(l, 2, Tree.Node(l, 3, l))),\n"
+                + "  shape(Tree.Node(Tree.Node(l, 1, l), 2, Tree.Node(l, 3, l))), shape(Tree.Node(Tree.Node(l, 1, l), 2, l)),\n"
+                + "  shape(Tree.Node(Tree.Node(Tree.Node(l, 0, l), 1, l), 2, Tree.Node(l, 3, l)))]",
+                "r", "[leaf, single, left 2, balanced 1 2 3, right, other 2]");
+        value("enum Color { Red, Green, Blue(level: Int) }\nenum Wrap { Some(a: Color, b: Color), None }\n"
+                + "fn mix(c: Color): Int = match c { Red => 1, Green => 2, Blue(level) => level }\n"
+                + "fn both(w: Wrap): String = match w {\n  Some(Red, Red) => \"all red\"\n  Some(Red, other) => $\"red and ${mix(other)}\"\n"
+                + "  Some(Blue(level), Green) => $\"deep $level\"\n  Some(a, b) => $\"${mix(a)} ${mix(b)}\"\n  None => \"none\"\n}\n"
+                + "val r = [both(Wrap.Some(Color.Red, Color.Red)), both(Wrap.Some(Color.Red, Color.Blue(4))),\n"
+                + "  both(Wrap.Some(Color.Green, Color.Red)), both(Wrap.Some(Color.Blue(9), Color.Green)), both(Wrap.None)]",
+                "r", "[all red, red and 4, 2 1, deep 9, none]");
+        // the name of an entry with fields stays a binding; a constant pattern counts for exhaustiveness like Leaf()
+        value("enum Tree { Leaf, Node(left: Tree, value: Int, right: Tree) }\n"
+                + "fn f(t: Tree): Int = match t { Leaf => 0, Node(Node, v, _) => v + (match Node { Leaf => 0, Node(_, w, _) => w }) }\n"
+                + "val r = f(Tree.Node(Tree.Node(Tree.Leaf, 1, Tree.Leaf), 2, Tree.Leaf))", "r", "3");
+        fails("enum Tree { Leaf, Node(left: Tree, value: Int, right: Tree) }\n"
+                + "fn f(t: Tree): Int = match t {\n  Leaf => 0\n  Node(Leaf, v, Leaf) => v\n  Node(Node(_, _, _), v, _) => v\n}", "match is not exhaustive: missing Node");
+        fails("enum Tree { Leaf, Node(left: Tree, value: Int) }\nfn f(t: Tree): Int = match t { Leaf => 0, Node(Leaf(x), v) => v, Node(_, v) => v }",
+                "Wrong argument count for 'Leaf': expected 0, got 1");
         value("val t = async 6 * 7\nval r = await t as Int", "r", "42");
         value("val r = collect as Array<Int> { for i in 0 ..< 3 { yield i } }", "r", "[0, 1, 2]");
         value("var r = 0\nif true { defer { r = r * 2 }\n r = 5 }", "r", "10");
@@ -479,6 +546,32 @@ public final class SourceParserRuntimeTest {
                 checks++;
             } finally {
                 for (String name : java.util.List.of("item.ln", "lib.ln", "main.ln")) java.nio.file.Files.delete(directory.resolve(name));
+                java.nio.file.Files.delete(directory);
+            }
+        } catch (java.io.IOException error) {
+            throw new java.io.UncheckedIOException(error);
+        }
+    }
+
+    /** The field-less entries of an imported file's enums are cases in nested patterns too, unless the file is imported `as`. */
+    private static void importedConstants() {
+        try {
+            var directory = java.nio.file.Files.createTempDirectory("lunet-constants-");
+            java.nio.file.Files.writeString(directory.resolve("lib.ln"), "enum Color { Red, Green, Blue(level: Int) }");
+            var entry = java.nio.file.Files.writeString(directory.resolve("main.ln"), "import \"lib.ln\"\nenum Wrap { Some(a: Color, b: Color), None }\n"
+                    + "fn f(w: Wrap): String = match w { Some(Red, Green) => \"rg\", Some(Red, other) => \"r?\", Some(a, b) => \"??\", None => \"-\" }\n"
+                    + "val r = f(Wrap.Some(Color.Red, Color.Green)) + f(Wrap.Some(Color.Red, Color.Blue(1))) + f(Wrap.Some(Color.Green, Color.Red)) + f(Wrap.None)");
+            var apart = java.nio.file.Files.writeString(directory.resolve("apart.ln"), "import \"lib.ln\" as c\nenum Wrap { Some(a: c.Color, b: c.Color), None }\n"
+                    + "fn f(w: Wrap): String = match w { Some(Red, b) => \"bound\", None => \"-\" }\nval r = f(Wrap.Some(c.Color.Green, c.Color.Red))");
+            try {
+                String found = Value.display(new Interpreter().executeFile(SourceParser.load(entry)).get("r"));
+                if (!found.equals("rgr???-")) throw new AssertionError("Imported constants -> " + found);
+                checks++;
+                found = Value.display(new Interpreter().executeFile(SourceParser.load(apart)).get("r"));
+                if (!found.equals("bound")) throw new AssertionError("Constants of a file imported as -> " + found);
+                checks++;
+            } finally {
+                for (String name : java.util.List.of("lib.ln", "main.ln", "apart.ln")) java.nio.file.Files.delete(directory.resolve(name));
                 java.nio.file.Files.delete(directory);
             }
         } catch (java.io.IOException error) {

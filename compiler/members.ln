@@ -643,8 +643,17 @@ fn numeric(checker: Checker, node: Node, values: Array<Node>, type: Node, scope:
     }
     if name == "mean" { return Success(keepResult(node, simple(Kind.DoubleType))) }
     if depth > 2 { return wrong(node, "dot needs vectors or matrices, not " + typeText(type)) }
-    give(checker, node, Role.Other, values[0], type, "Argument of dot", scope)?
-    return Success(keepResult(node, if depth == 1 then element else type))
+    // ベクトルどうしは内積、行列どうしは行列の積、行列とベクトルはどちらの順でもベクトルです
+    val value = values[0]
+    node.add(Role.Other, value)
+    val given = checker.expression(value, null, scope)?
+    if given == null { return Success(keepResult(node, if depth == 1 then element else type)) }
+    val otherDepth = rank(given)
+    if otherDepth < 1 || otherDepth > 2 || !sameType(nested(copyType(element), otherDepth), given) {
+        return wrong(value, "Argument of dot must be " + typeText(type) + ", not " + typeText(given))
+    }
+    node.operator = if depth == 2 && otherDepth == 2 then "matmul" else if depth == 2 then "matvec" else if otherDepth == 2 then "vecmat" else "dot"
+    return Success(keepResult(node, if depth == otherDepth then (if depth == 1 then element else type) else nested(copyType(element), 1)))
 }
 
 /** 数の関数を、配列の要素ごとに使います */

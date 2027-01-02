@@ -312,7 +312,7 @@ public final class CTranslator {
             case "ArrayNumeric" -> switch (operation) {
                 case "toDouble" -> "site_number(" + array + ", N_toDouble)";
                 case "mean" -> "site_mean(" + array + ")";
-                default -> ("ArrayType".equals(site.child("resultType").kind()) ? "site_matmul(" : "site_dot(") + array + ", "
+                default -> "site_" + operation + "(" + array + ", "
                         + roles.get("other") + ", " + doubles + ")";
             };
             case "ArrayExtra" -> switch (operation) {

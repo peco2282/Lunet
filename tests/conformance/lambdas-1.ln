@@ -1,0 +1,65 @@
+// 期待する型が fun interface なら、ラムダをそのまま書ける
+fun interface Pred<T> { fn test(v: T): Bool }
+fun interface Maker { fn make(): String }
+fun interface Joiner { fn join(a: String, b: String): String }
+fn Array<T>.keep<T>(p: Pred<T>): Array<T> = this.filter { p.test(it) }
+fn twice(m: Maker): String = m.make() + m.make()
+fn combine(j: Joiner, xs: Array<String>): String = xs.reduce { a, b => j.join(a, b) }
+fn firstOk(p: Pred<Int>, xs: Array<Int>): Int? = xs.find { p.test(it) }
+print([1, 2, 3, 4].keep { it % 2 == 0 })
+print([1, 2, 3, 4].keep((x) => x > 2))
+print(["a", "bb"].keep { s => s.length() > 1 })
+print([1, 2, 3].keep(Pred<Int> { it > 1 }))
+print(twice { "ab" })
+print(twice(Maker { "x" }))
+print(twice(() => "y"))
+print(combine({ a, b => a + "-" + b }, ["p", "q", "r"]))
+print(combine(Joiner { (a, b) => b + a }, ["p", "q", "r"]))
+print(firstOk({ it > 2 }, [1, 2, 3, 4]))
+print(firstOk((x: Int) => x > 9, [1, 2, 3, 4]))
+val p: Pred<String> = { it.startsWith("a") }
+print(p.test("abc"))
+val q: Pred<Int>? = (n) => n < 0
+print(q?.test(-1))
+val preds: Array<Pred<Int>> = [{ it > 0 }, (x) => x == 0]
+print(preds.map { it.test(0) })
+fn pick(flag: Bool): Pred<Int> = if flag then (x) => x > 0 else (x) => x <= 0
+print(pick(true).test(5) && pick(false).test(-5))
+fn make(): Maker { return { "made" } }
+print(make().make())
+val g = function<(Int) -> Int> { it * 10 }
+print(g(4))
+//> [2, 4]
+//> [3, 4]
+//> [bb]
+//> [2, 3]
+//> abab
+//> xx
+//> yy
+//> p-q-r
+//> rqp
+//> 3
+//> null
+//> true
+//> true
+//> [false, true]
+//> true
+//> made
+//> 40
+//---
+// 引数の数が合わなければ誤り
+fun interface Pred<T> { fn test(v: T): Bool }
+fn Array<T>.keep<T>(p: Pred<T>): Array<T> = this.filter { p.test(it) }
+print([1, 2].keep { a, b => a > b })
+//! lambdas-1.ln:4:19: Wrong argument count for 'Pred': expected 1, got 2
+//---
+// 本体の型も調べる
+fun interface Pred<T> { fn test(v: T): Bool }
+fn Array<T>.keep<T>(p: Pred<T>): Array<T> = this.filter { p.test(it) }
+print([1, 2].keep { it + 1 })
+//! lambdas-1.ln:4:24: Lambda body must be Bool, not Int
+//---
+// 期待する型が分からなければ、これまでどおり型を書く
+fun interface Pred<T> { fn test(v: T): Bool }
+val p = { it > 1 }
+//! lambdas-1.ln:3:9: Write the type of it

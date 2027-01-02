@@ -69,6 +69,8 @@ public final class SourceParser {
     private final Map<String, SourceNode> ownValues = new LinkedHashMap<>();
     /** What `private` keeps from other files. */
     private final Set<String> hidden = new java.util.HashSet<>();
+    /** The field-less entries of the enums of this file and the files it imports; nested in a pattern, such a name is a case, not a binding. */
+    private final Set<String> constants = new java.util.HashSet<>();
     /** The files imported with `as`, whose names come after that name and a dot. */
     private final Map<String, SourceParser> spaces = new LinkedHashMap<>();
     /** The labels of the loops around, as far as they have one. */
@@ -233,6 +235,7 @@ public final class SourceParser {
             if (token.is("(") || token.is("[")) open++;
             if (token.is(")") || token.is("]")) open = Math.max(0, open - 1);
             if (braces != 0 || token.kind != Kind.NAME) continue;
+            if (open == 0 && token.is("enum")) scanEntries(i);
             if (open == 0 && startsStatement(i)) secret = token.is("private");
             Token name = tokens.get(i + 1);
             if (name.kind != Kind.NAME || KEYWORDS.contains(name.text)) continue;
@@ -247,7 +250,10 @@ public final class SourceParser {
             if (token.is("val") && open == 0 && (startsStatement(i) || tokens.get(i - 1).is("private"))) {
                 SourceNode stub = new SourceNode("VariableDeclaration").at(name).with("name", declared);
                 // a second one of the same name is reported where it is declared
-                if (ownValues.putIfAbsent(declared, stub) == null && secret) hidden.add(declared);
+                if (ownValues.putIfAbsent(declared, stub) == null && secret) {
+                    stub.with("hidden", "true");
+                    hidden.add(declared);
+                }
                 continue;
             }
             if (token.is("fn") && extension(i + 1) > 0) {
@@ -276,6 +282,29 @@ public final class SourceParser {
             if (names.put(declared, stub) != null
                     || names == ownTypes && (BUILT_IN_TYPES.contains(name.text) || aliases.containsKey(name.text))) {
                 throw error(name, "Duplicate " + (names == ownTypes ? "type" : "function") + " name: " + name.text);
+            }
+        }
+    }
+
+    /**
+     * Collects the field-less entries from the body of an `enum`. The body holds entries only, so a name after `{`, `,`, `;`
+     * or at the start of a line is one.
+     */
+    private void scanEntries(int from) {
+        int i = from;
+        while (i + 1 < tokens.size() && !tokens.get(i).is("{")) i++;
+        int depth = 0, open = 0;
+        for (; i + 1 < tokens.size(); i++) {
+            Token token = tokens.get(i);
+            if (token.kind == Kind.SYMBOL) {
+                if (token.is("{")) depth++;
+                else if (token.is("}")) {
+                    if (--depth == 0) return;
+                } else if (token.is("(") || token.is("[")) open++;
+                else if ((token.is(")") || token.is("]")) && open > 0) open--;
+            } else if (depth == 1 && open == 0 && token.kind == Kind.NAME && !KEYWORDS.contains(token.text) && !tokens.get(i + 1).is("(")) {
+                Token before = tokens.get(i - 1);
+                if (before.is("{") || before.is(",") || before.is(";") || token.newlineBefore) constants.add(token.text);
             }
         }
     }
@@ -337,6 +366,7 @@ public final class SourceParser {
             if (apart) continue;
             module.ownTypes.forEach((name, type) -> { if (!module.hidden.contains(name)) importName(types, name, type); });
             module.ownFunctions.forEach((name, function) -> { if (!module.hidden.contains(name)) importName(functions, name, function); });
+            constants.addAll(module.constants);
         }
         ownTypes.forEach((name, type) -> importName(types, name, type));
         ownFunctions.forEach((name, function) -> importName(functions, name, function));
@@ -1399,6 +1429,9 @@ public final class SourceParser {
                     SourceNode inner = new SourceNode("EnumCase").at(binding).with("name", binding.text);
                     bindings(inner);
                     matchCase.add("bindings", inner);
+                } else if (constants.contains(binding.text)) {
+                    // the Leaf of `Node(Leaf, _, Leaf)` is a field-less case, not a binding
+                    matchCase.add("bindings", new SourceNode("EnumCase").at(binding).with("name", binding.text));
                 } else {
                     SourceNode parameter = new SourceNode("Parameter").at(binding).with("name", binding.text);
                     if (accept(":")) parameter.add("typeAnnotation", type());
@@ -2366,14 +2399,20 @@ public final class SourceParser {
 
     /** `{ it * 2 }`, `{ x => x * 2 }` or `{ a, b => a + b }`; statements may stand before the value. */
     private SourceNode trailingLambda() {
+        Token brace = peek();
+        return new SourceNode("FunctionLambdaExpression").at(brace).add("implementation", bracedLambda());
+    }
+
+    /** The inside of a lambda from `{` to `}`: `{ (x) => … }`, `{ it * 2 }` or `{ x => … }`. */
+    private SourceNode bracedLambda() {
+        if (!peek().is("{")) throw error(peek(), "Expected '{'");
         Token brace = advance();
-        SourceNode lambda = new SourceNode("FunctionLambdaExpression").at(brace);
         if (peek().is("(") && startsLambda()) {
             parentheses++;
-            lambda.add("implementation", lambdaBody(peek()));
+            SourceNode body = lambdaBody(peek());
             parentheses--;
             expect("}");
-            return lambda;
+            return body;
         }
         SourceNode body = new SourceNode("LambdaBody").at(brace);
         scopes.push(new HashMap<>());
@@ -2417,7 +2456,7 @@ public final class SourceParser {
         scopes.pop();
         // it may then also stand for a function without parameters
         if (implied != null && !refers(body, implied)) body.with("operator", "it");
-        return lambda.add("implementation", body);
+        return body;
     }
 
     static boolean refers(Node node, Node declaration) {
@@ -2675,12 +2714,7 @@ public final class SourceParser {
             return value;
         }
         if (type.kind.equals("InterfaceType")) {
-            expect("{");
-            parentheses++;
-            SourceNode implementation = lambdaBody(peek());
-            parentheses--;
-            expect("}");
-            return new SourceNode("LambdaExpression").at(token).add("type", type).add("implementation", implementation);
+            return new SourceNode("LambdaExpression").at(token).add("type", type).add("implementation", bracedLambda());
         }
         SourceNode construction = new SourceNode(type.kind.equals("ClassType") ? "ClassConstruction" : "RecordConstruction")
                 .at(token).add("type", type);
@@ -2704,12 +2738,7 @@ public final class SourceParser {
         expect("<");
         SourceNode type = type();
         expect(">");
-        expect("{");
-        parentheses++;
-        SourceNode implementation = lambdaBody(peek());
-        parentheses--;
-        expect("}");
-        return new SourceNode("FunctionLambdaExpression").at(token).add("type", type).add("implementation", implementation);
+        return new SourceNode("FunctionLambdaExpression").at(token).add("type", type).add("implementation", bracedLambda());
     }
 
     /** `(value)`, a lambda `(x: Int) => ...`, or the arguments of a pipeline `(a, b) |> f`. */
@@ -2788,7 +2817,7 @@ public final class SourceParser {
         int outerLoops = loops, outerParentheses = parentheses;
         inFunction = true;
         loops = 0;
-        boolean arrow = accept("=>");
+        accept("=>");
         Map<SourceNode, Token> outerPlain = plain;
         plain = new LinkedHashMap<>();
         if (peek().is("{")) {
@@ -2798,8 +2827,8 @@ public final class SourceParser {
             settled();
             body.add("body", block);
         }
-        else if (arrow) body.add("expressionBody", expression());
-        else throw error(peek(), "Expected '=>' or '{'");
+        // only reached after the caller has seen `=>` or `{` ahead
+        else body.add("expressionBody", expression());
         plain = outerPlain;
         inFunction = outerFunction;
         loops = outerLoops;

@@ -48,7 +48,7 @@ private val arrayMembers = [
     "sin(): Array<Double> // 全要素の正弦",
     "cos(): Array<Double> // 全要素の余弦",
     "pow(exponent: Double): Array<Double> // 全要素のべき乗",
-    "dot(other: Array<T>): T // ベクトルの内積か、行列の積",
+    "dot(other: Array<T>): T // ベクトルどうしの内積か、行列どうしの積。行列とベクトルなら、どちらの順でもベクトル",
     "flatten(): Array<T> // 1次元にしたもの",
     "reshape(size: Int…): Array<…> // 形を変えたもの。1つだけ -1 にすると、残りから決まる",
     "transpose(axis: Int…): Array<…> // 軸の順を変えたもの。書かなければ逆の順",

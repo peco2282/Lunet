@@ -16,8 +16,9 @@
 - [x] 結果型の推論`fn f(a: Int) = a`（再帰、本体の`return`と`?`、`override`では必須）
 - [x] 64ビットの整数（`Int`自体を64ビットにした。`Long`は廃止）
 - [x] 日付と時刻（`stdlib/time.ln`）、正規表現（`stdlib/regex.ln`、Lunetで実装）
-- [x] `match`の入れ子のパターンと`_`（`Some(Circle(r))`。網羅性は入れ子も数える）
-- [ ] 1引数関数の型省略の拡大`xs.map(x => x * 2)`、`apply({ it * 2 }, 1)`、`val f: (Int) -> Int = { it + 1 }`）
+- [x] `match`の入れ子のパターンと`_`（`Some(Circle(r))`。網羅性は入れ子も数える）。入れ子の中のフィールドのない場合は名前だけで書ける（`Node(Leaf, _, Leaf)`）
+- [x] 期待する型が`fun interface`ならラムダをそのまま渡せる（`xs.keep { it > 1 }`）。`Pred<Int> { it > 1 }`の中の`it`と`x =>`も使える
+- [x] 1引数関数の型省略の拡大`xs.map(x => x * 2)`、`apply({ it * 2 }, 1)`、`val f: (Int) -> Int = { it + 1 }`）
 - [x] genericな宣言の中で、型引数`T`の型も調べる（`T`には`T`と`Nothing`だけが入り、`T`は境界の型として使える）
 - [x] genericな宣言の中で、ほかのgeneric関数を呼んだ結果の型を推論する（`val m = emptyMap<K, V>()`と書ける。境界に合わない型引数は、genericの中でも誤り）
 - [x] `if c { a } else { b }`と`when { c -> a, else -> b }`を値にする
@@ -34,6 +35,7 @@
 ## 配列と数値計算
 
 - [x] `cumsum()`、`product()`
+- [x] 行列とベクトルの`dot`（`m.dot(v)`、`v.dot(m)`）
 - [x] `argmax()`、`argmin()`
 - [x] `count()`（真の数）、`count(条件)`
 - [x] `contains(値)`

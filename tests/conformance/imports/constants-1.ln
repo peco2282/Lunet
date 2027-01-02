@@ -1,0 +1,17 @@
+// import したファイルの場合の名前も使える
+import "shapes.ln"
+enum Box { Of(shape: Shape), Empty }
+fn tell(b: Box): String = match b {
+    Of(Dot) => "a dot"
+    Of(Circle(r)) => $"circle $r"
+    Of(_) => "something"
+    Empty => "empty"
+}
+print(tell(Box.Of(Shape.Dot)))
+print(tell(Box.Of(Shape.Circle(2))))
+print(tell(Box.Of(Shape.Rect(1, 1))))
+print(tell(Box.Empty))
+//> a dot
+//> circle 2
+//> something
+//> empty

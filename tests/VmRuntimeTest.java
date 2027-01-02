@@ -193,6 +193,15 @@ public final class VmRuntimeTest {
         same(start + "m = m.updated(0, m[0].updated(0, 9))\nval s = m[0 ..< 1]\nval t = m[0][0 ..< 2]\nm = m.updated(0, m[0].updated(0, 7))\nprint(s)\nprint(t)\nprint(m[0].sum())");
         same(start + "fn sum(x: Array<Array<Int>>): Int = x[0][0] + x[1][0]\nm = m.updated(0, m[0].updated(1, sum(m)))\nprint(m)\nprint(first)");
         same("val row = [1.0, 2.0]\nvar m = [row, row]\nm = m.updated(0, m[0].updated(1, 5.0))\nprint(m)\nprint(row)");
+        // dot of a matrix and a vector, in either order
+        same("val m = [[1, 2, 3], [4, 5, 6]]\nval v = [1, 0, -1]\nprint(m.dot(v))\nprint([1, 1].dot(m))\nprint([[1.0, 2.0], [3.0, 4.0]].dot([0.5, 0.5]))\n"
+                + "print([2.0, 1.0].dot([[1.0, 2.0], [3.0, 4.0]]))\nprint(m.dot([[1, 0], [0, 1], [1, 1]]))\nprint(v.dot(v))\nval e: Array<Array<Int>> = []\nprint(e.dot(v))\n"
+                + "fn Array<Array<Double>>.apply(x: Array<Double>): Array<Double> = this.dot(x)\nprint([[2.0, 0.0], [0.0, 3.0]].apply([1.0, 1.0]))");
+        same("print([[1, 2]].dot([1, 2, 3]))");
+        same("print([1, 2].dot([[1, 2], [3, 4], [5, 6]]))");
+        same("print([1, 2].dot([[1, 2], [3]]))");
+        same("print([[9223372036854775807, 1]].dot([2, 0]))");
+        same("print([2, 0].dot([[9223372036854775807, 1], [1, 1]]))");
         same(start + "m = m.updated(2, m[2].updated(0, 1))");
         same(start + "m = m.updated(0, m[0].updated(2, 1 / 0))");
         same(start + "m = m.updated(0, m[0].updated(1, 1 / 0))");
