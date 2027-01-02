@@ -33,7 +33,7 @@ public final class CTranslator {
     /** Those that never fail, so that it does not matter where they are. */
     private static final Set<String> SAFE = Set.of("length", "boxInt", "boxBool", "maxInt", "minInt", "signInt", "absDouble", "nothing",
             "unit", "absent", "cell", "cellInt", "cellDouble", "cellValue", "setCellInt", "setCellDouble", "setCellValue",
-            "within", "bothTrue", "eitherTrue", "taskCount", "quiet");
+            "within", "bothTrue", "eitherTrue", "taskCount", "quiet", "intToLong", "longSign", "longToDouble");
 
     private final VmProgram program;
     private final StringBuilder out = new StringBuilder();
@@ -216,6 +216,7 @@ public final class CTranslator {
         return switch (test.kind()) {
             case 'I' -> "is_int(" + value + ")";
             case 'D' -> "(tag_of(" + value + ") == T_DOUBLE)";
+            case 'L' -> "(tag_of(" + value + ") == T_LONG)";
             case 'B' -> "(tag_of(" + value + ") == T_BOOL)";
             case 'S' -> "(tag_of(" + value + ") == T_STRING)";
             case 'U' -> "(tag_of(" + value + ") == T_UNIT)";
@@ -327,7 +328,7 @@ public final class CTranslator {
                 case "sortedBy" -> "site_sortedBy(" + array + ", " + roles.get("function") + ")";
                 case "indexOf" -> "site_find(" + array + ", " + value + ")";
                 case "reversed" -> "site_reversedText(" + array + ")";
-                case "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull" -> "site_" + operation + "(" + array + ")";
+                case "toInt", "toDouble", "toIntOrNull", "toDoubleOrNull", "toLong", "toLongOrNull" -> "site_" + operation + "(" + array + ")";
                 default -> throw new VmCompiler.Unsupported("the array member " + operation);
             };
             default -> throw new VmCompiler.Unsupported("the operation " + site.kind());

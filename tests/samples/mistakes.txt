@@ -2366,3 +2366,6 @@ print($"""a ${qq}""")
 print($"${$"in ${ww}"}")
 print($"${a b}")
 print($"${'ab'}")
+---
+val a = 7L
+print(a ** 2)

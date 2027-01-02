@@ -82,6 +82,7 @@ static int matches(const Test *test, V v) {
     switch (test->kind) {
         case 'I': return is_int(v);
         case 'D': return tag_of(v) == T_DOUBLE;
+        case 'L': return tag_of(v) == T_LONG;
         case 'B': return tag_of(v) == T_BOOL;
         case 'S': return tag_of(v) == T_STRING;
         case 'U': return tag_of(v) == T_UNIT;
@@ -113,6 +114,7 @@ static const Operation OPERATIONS_[] = {
     SITE(site_lowercase, 1, 0) SITE(site_uppercase, 1, 0) SITE(site_chars, 1, 0) SITE(site_mean, 1, 0) SITE(site_matmul, 2, 1)
     SITE(site_dot, 2, 1) SITE(site_toArray, 1, 0) SITE(site_cumsum, 1, 0) SITE(site_argmax, 1, 0) SITE(site_argmin, 1, 0)
     SITE(site_toInt, 1, 0) SITE(site_toDouble, 1, 0) SITE(site_toIntOrNull, 1, 0) SITE(site_toDoubleOrNull, 1, 0)
+    SITE(site_toLong, 1, 0) SITE(site_toLongOrNull, 1, 0)
     SITE(site_product, 1, 1) SITE(site_pow, 2, 0) SITE(site_format, 2, 0) SITE(site_columns, 2, 0) SITE(site_take, 2, 0)
     SITE(site_drop, 2, 0) SITE(site_join, 2, 0) SITE(site_pick, 2, 0) SITE(site_count, 1, 1) SITE(site_put, 3, 2)
     SITE(site_sortedBy, 2, 0) SITE(site_find, 2, 0) SITE(site_reversedText, 1, 0)

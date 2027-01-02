@@ -54,12 +54,14 @@
 typedef struct Obj { uint64_t tag; } Obj;
 typedef Obj *V;
 
-enum { T_INT, T_DOUBLE, T_BOOL, T_STRING, T_NULL, T_UNIT, T_INTS, T_DOUBLES, T_ITEMS, T_RANGE, T_RESULT, T_OBJECT,
+enum { T_INT, T_DOUBLE, T_LONG, T_BOOL, T_STRING, T_NULL, T_UNIT, T_INTS, T_DOUBLES, T_ITEMS, T_RANGE, T_RESULT, T_OBJECT,
     T_CELL, T_BUFFER, T_BUILDER, T_CAUGHT, T_TASK };
 /* an object of the program has its type number above the lowest byte */
 #define OBJECT_TAG(type) ((uint64_t) T_OBJECT | (uint64_t) (type) << 8)
 
 typedef struct { Obj h; double value; } Double;
+/* a 64-bit integer; Ints are tagged pointers, these are boxed */
+typedef struct { Obj h; int64_t value; } Long;
 typedef struct { int64_t used, capacity; char bytes[]; } Text;
 /* UTF-8; points is the number of characters, or -1 until somebody asks */
 typedef struct { Obj h; const char *p; int64_t length, points; Text *room; } String;
@@ -875,6 +877,7 @@ static void put_value(Buffer *b, V v) {
     switch (kind_of(v)) {
         case T_INT: put(b, number, show_int(unbox(v), number)); break;
         case T_DOUBLE: put(b, number, show_double(((Double *) v)->value, number)); break;
+        case T_LONG: put(b, number, snprintf(number, sizeof number, "%lld", (long long) ((Long *) v)->value)); break;
         case T_BOOL: puts_(b, v == &TRUE_ ? "true" : "false"); break;
         case T_STRING: put_string(b, S(v)); break;
         case T_NULL: puts_(b, "null"); break;
@@ -1392,6 +1395,7 @@ static int equal_slowly(V a, V b) {
             || TYPES[a->tag >> 8].identity != TYPES[b->tag >> 8].identity)) return 0;
     switch (kind_of(a)) {
         case T_DOUBLE: return ((Double *) a)->value == ((Double *) b)->value;
+        case T_LONG: return ((Long *) a)->value == ((Long *) b)->value;
         case T_RANGE: return ((Range *) a)->start == ((Range *) b)->start && ((Range *) a)->end == ((Range *) b)->end;
         case T_RESULT: return ((Result *) a)->success == ((Result *) b)->success
                 && rt_equal(((Result *) a)->value, ((Result *) b)->value);
@@ -1419,6 +1423,10 @@ static int order(V a, V b, const char *message) {
         double x = ((Double *) a)->value, y = ((Double *) b)->value;
         return (x > y) - (x < y);
     }
+    if (kind == T_LONG && tag_of(b) == T_LONG) {
+        int64_t x = ((Long *) a)->value, y = ((Long *) b)->value;
+        return (x > y) - (x < y);
+    }
     if (kind != T_STRING || tag_of(b) != T_STRING) fail("%s", message);
     return text_order(S(a), S(b));
 }
@@ -1437,7 +1445,7 @@ static int indexable(V v) {
         }
         return 1;
     }
-    return kind == T_INT || kind == T_DOUBLE || kind == T_STRING || kind == T_BOOL;
+    return kind == T_INT || kind == T_DOUBLE || kind == T_LONG || kind == T_STRING || kind == T_BOOL;
 }
 static uint64_t mix(uint64_t h) { h *= 0x9E3779B97F4A7C15u; return h ^ h >> 32; }
 static uint64_t hash(V v) {
@@ -1445,6 +1453,7 @@ static uint64_t hash(V v) {
     switch (kind_of(v)) {
         case T_INT: return mix((uint64_t) (uint32_t) unbox(v));
         case T_DOUBLE: memcpy(&h, &((Double *) v)->value, 8); return mix(h);
+        case T_LONG: return mix((uint64_t) ((Long *) v)->value + 3);
         case T_BOOL: return v == &TRUE_ ? 1 : 2;
         case T_STRING: {
             String *s = S(v);
@@ -1731,16 +1740,98 @@ static V broadcast(V left, int rank_a, V right, int rank_b, int operator_, Array
     }
     return &unboxed(out)->h;
 }
+static V long_operation(int64_t a, int64_t b, int operator_);
 static V rt_elementwise(V left, V right, int32_t operator_) {
+    if (tag_of(left) == T_LONG && tag_of(right) == T_LONG) return long_operation(((Long *) left)->value, ((Long *) right)->value, operator_);
     return broadcast(left, rank_of(left), right, rank_of(right), operator_, NULL);
 }
 /* The same for operands of which some are results that nothing else uses: bit 0 for the left one, bit 1 for the other. */
 static V rt_elementwiseReusing(V left, V right, int32_t operator_, int32_t free_) {
+    if (tag_of(left) == T_LONG && tag_of(right) == T_LONG) return long_operation(((Long *) left)->value, ((Long *) right)->value, operator_);
     Array *room = (free_ & 1) && is_array(left) ? A(left) : (free_ & 2) && is_array(right) ? A(right) : NULL;
     return broadcast(left, rank_of(left), right, rank_of(right), operator_, room);
 }
+/* ---- Long ---- */
+static V new_long(int64_t value) {
+    Long *result = allocate(sizeof(Long), 1);
+    result->h.tag = T_LONG;
+    result->value = value;
+    return &result->h;
+}
+static int64_t long_of(V v) {
+    if (UNLIKELY(tag_of(v) != T_LONG)) fail("Expected Long");
+    return ((Long *) v)->value;
+}
+static V long_operation(int64_t a, int64_t b, int operator_) {
+    int64_t result;
+    int wrong;
+    switch (operator_) {
+        case O_ADD: wrong = __builtin_add_overflow(a, b, &result); break;
+        case O_SUB: wrong = __builtin_sub_overflow(a, b, &result); break;
+        case O_MUL: wrong = __builtin_mul_overflow(a, b, &result); break;
+        case O_DIV:
+            if (b == 0) fail("Division by zero");
+            if (a == INT64_MIN && b == -1) fail("Long overflow");
+            return new_long(a / b);
+        case O_REM:
+            if (b == 0) fail("Remainder by zero");
+            if (b == -1) return new_long(0);
+            return new_long(a % b);
+        default: fail("This operator is not for Long");
+    }
+    if (wrong) fail("Long overflow");
+    return new_long(result);
+}
+/* Reads a decimal Long; 0 when the text is not one. */
+static int read_long(String *s, int64_t *value) {
+    int64_t i = s->length > 0 && (s->p[0] == '-' || s->p[0] == '+');
+    int negative = s->length > 0 && s->p[0] == '-', good = i < s->length;
+    uint64_t total = 0;
+    for (; good && i < s->length; i++) {
+        good = s->p[i] >= '0' && s->p[i] <= '9';
+        if (good && total > (UINT64_MAX - 9) / 10) good = 0;
+        if (good) total = total * 10 + (uint64_t) (s->p[i] - '0');
+    }
+    if (!good || total > (uint64_t) INT64_MAX + (negative ? 1 : 0)) return 0;
+    *value = negative ? (int64_t) (0 - total) : (int64_t) total;
+    return 1;
+}
+/* The value of a literal, which the compiler checked. */
+static V rt_longOf(V text) {
+    int64_t value;
+    if (!read_long(S(text), &value)) fail_with("Not a Long: ", S(text));
+    return new_long(value);
+}
+static int32_t rt_longToInt(V v) {
+    int64_t value = long_of(v);
+    if (value != (int32_t) value) fail("Long does not fit into Int: %lld", (long long) value);
+    return (int32_t) value;
+}
+static double rt_longToDouble(V v) { return (double) long_of(v); }
+static V rt_longAbs(V v) {
+    int64_t value = long_of(v);
+    if (value == INT64_MIN) fail("Long overflow");
+    return new_long(value < 0 ? -value : value);
+}
+static int32_t rt_longSign(V v) { int64_t value = long_of(v); return (value > 0) - (value < 0); }
+static V rt_intToLong(int32_t value) { return new_long(value); }
+static V rt_doubleToLong(double value) {
+    if (!(value > -9223372036854775809.0 && value < 9223372036854775808.0)) fail("Double does not fit into Long");
+    return new_long((int64_t) value);
+}
+static V site_toLong(V v) {
+    int64_t value;
+    if (!read_long(string(v), &value)) fail_with("Not a Long: ", S(v));
+    return new_long(value);
+}
+static V site_toLongOrNull(V v) {
+    int64_t value;
+    return read_long(string(v), &value) ? new_long(value) : &NULL_;
+}
+
 static V rt_combine(V left, V right, int32_t operator_) {
     if (operator_ == O_ADD && tag_of(left) == T_STRING) return rt_concat(left, right);
+    if (tag_of(left) == T_LONG && tag_of(right) == T_LONG) return long_operation(((Long *) left)->value, ((Long *) right)->value, operator_);
     return rt_elementwise(left, right, operator_);
 }
 
@@ -1810,6 +1901,7 @@ static V call1(V function, V a) {
 static V site_negate(V v) {
     if (is_int(v)) return box(int_operation(0, unbox(v), O_SUB));
     if (tag_of(v) == T_DOUBLE) return rt_boxDouble(-((Double *) v)->value);
+    if (tag_of(v) == T_LONG) return long_operation(0, ((Long *) v)->value, O_SUB);
     Array *a = is_array(v) ? A(v) : NULL;
     if (a == NULL) fail("Expected Int");
     if (v->tag == T_DOUBLES) {
@@ -2119,7 +2211,7 @@ static V site_sorted(V v) {
     }
     for (int64_t i = 0; i < a->size; i++) {
         int kind = kind_of(ITEMS(a)[i]);
-        if (kind != T_INT && kind != T_DOUBLE && kind != T_STRING) fail("sorted requires numbers or Strings");
+        if (kind != T_INT && kind != T_DOUBLE && kind != T_LONG && kind != T_STRING) fail("sorted requires numbers or Strings");
     }
     return &sorted_by(a, a)->h;
 }
@@ -3443,6 +3535,7 @@ static V copied(Copier *c, V v) {
             copier_open(c, result);
             break;
         case T_DOUBLE: size = sizeof(Double); plain = 1; break;
+        case T_LONG: size = sizeof(Long); plain = 1; break;
         case T_RANGE: size = sizeof(Range); plain = 1; break;
         case T_RESULT: size = sizeof(Result); break;
         case T_CELL: size = sizeof(Cell); break;

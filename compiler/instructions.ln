@@ -15,7 +15,7 @@ val leavingKinds = [Kind.BreakStatement, Kind.ContinueStatement, Kind.ReturnStat
 val callKinds = [Kind.FunctionCall, Kind.GenericFunctionCall, Kind.PipelineCall, Kind.FunctionValueCall,
     Kind.SafeFunctionValueCall, Kind.MethodCall, Kind.SafeMethodCall]
 val referenceKinds = [Kind.FunctionReference, Kind.MethodReference, Kind.SafeMethodReference, Kind.UnboundMethodReference]
-val literalKinds = [Kind.IntLiteral, Kind.DoubleLiteral, Kind.StringLiteral, Kind.BoolLiteral, Kind.NullLiteral, Kind.UnitLiteral]
+val literalKinds = [Kind.IntLiteral, Kind.DoubleLiteral, Kind.LongLiteral, Kind.StringLiteral, Kind.BoolLiteral, Kind.NullLiteral, Kind.UnitLiteral]
 /** 型の中の型 */
 val typeRoles = [Role.ElementType, Role.BaseType, Role.TypeArguments, Role.ParameterTypes, Role.ReturnType]
 /** 構文木のまま計算していた操作で、専用の命令がないもの */
@@ -24,7 +24,7 @@ val siteKinds = [Kind.ArrayNumeric, Kind.StringTrim, Kind.StringLowercase, Kind.
     Kind.ArraySlice, Kind.ArrayTranspose, Kind.ArrayFlatten, Kind.ArrayReshape, Kind.ArrayAggregate, Kind.ArraySelect,
     Kind.ArrayColumn, Kind.ArrayDistinct, Kind.ArraySorted, Kind.MaskNot]
 val typeNodeKinds = [Kind.IntType, Kind.StringType, Kind.BoolType, Kind.AnyType, Kind.IntRangeType, Kind.TaskType,
-    Kind.NothingType, Kind.DoubleType, Kind.UnitType, Kind.ArrayType, Kind.ResultType, Kind.FunctionType, Kind.NullableType,
+    Kind.NothingType, Kind.DoubleType, Kind.LongType, Kind.UnitType, Kind.ArrayType, Kind.ResultType, Kind.FunctionType, Kind.NullableType,
     Kind.IntersectionType, Kind.TypeParameterType, Kind.RecordType, Kind.EnumType, Kind.ClassType, Kind.InterfaceType]
 
 /** 宣言や変数について、変換の間だけ覚えておくこと */
@@ -2079,6 +2079,7 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
             IntLiteral => return this.constant(textOf(node).toInt())
             BoolLiteral => return this.produce(Op.ICONST, 'B', [node.value == "true" ? 1 : 0])
             DoubleLiteral => return this.produce(Op.DCONST, 'D', [this.compiler.number(textOf(node).toDouble())])
+            LongLiteral => return this.rt("longOf", [this.text(textOf(node))])
             StringLiteral => return this.text(textOf(node))
             UnitLiteral => return this.produce(Op.UNIT, 'R', [])
             NullLiteral => return this.produce(Op.NULL, 'R', [])
@@ -2405,7 +2406,17 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
     fn numberOperation(node: Node): Operand {
         val value = this.operand(node)
         val operation = signOf(node)
-        if value.kind == 'R' { return this.site(node, [Role.Operand], [value]) }
+        if value.kind == 'R' {
+            // Long の操作。配列や、箱に入った数は、組み込みの操作に任せます
+            if isLong(the(node, Role.Operand).type) {
+                if operation == "toInt" { return this.rt("longToInt", [value]) }
+                if operation == "toDouble" { return this.rt("longToDouble", [value]) }
+                if operation == "abs" { return this.rt("longAbs", [value]) }
+                if operation == "sign" { return this.rt("longSign", [value]) }
+            }
+            return this.site(node, [Role.Operand], [value])
+        }
+        if operation == "toLong" { return this.rt(value.kind == 'I' ? "intToLong" : "doubleToLong", [this.coerce(value, value.kind)]) }
         if value.kind == 'I' {
             if operation == "toDouble" { return this.produce(Op.I2D, 'D', [value.register]) }
             if operation == "abs" { return this.rt("absInt", [value]) }
@@ -2963,6 +2974,7 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
         match type.kind {
             IntType => return Test('I', 0, null)
             DoubleType => return Test('D', 0, null)
+            LongType => return Test('L', 0, null)
             BoolType => return Test('B', 0, null)
             StringType => return Test('S', 0, null)
             UnitType => return Test('U', 0, null)

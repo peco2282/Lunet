@@ -356,3 +356,11 @@ fn Json.doubles(): Array<Double> = this.items().map { it.double() }
 
 /** 文字列の配列なら、その中身。ほかの要素は "" */
 fn Json.strings(): Array<String> = this.items().map { it.text() }
+
+/** 64ビットの整数の数なら値。ほかは null */
+fn Json.longOrNull(): Long? = match this { Number(text) => text.toLongOrNull(), else => null }
+
+/** 64ビットの整数の数なら値。ほかは 0 */
+fn Json.long(): Long = this.longOrNull() ?: 0L
+
+fn jsonLong(value: Long): Json = Json.Number(value.toString())

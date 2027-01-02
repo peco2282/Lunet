@@ -5,7 +5,7 @@ import "../stdlib/io.ln"
 
 fn kindName(kind: TokenKind): String =
     match kind {
-        Name => "NAME", Int => "INT", Double => "DOUBLE", String => "STRING",
+        Name => "NAME", Int => "INT", Double => "DOUBLE", Long => "LONG", String => "STRING",
         Template => "TEMPLATE", Symbol => "SYMBOL", End => "END"
     }
 

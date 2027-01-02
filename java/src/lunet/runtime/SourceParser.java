@@ -32,12 +32,12 @@ public final class SourceParser {
             "record", "class", "interface", "abstract", "override", "native", "import", "defer", "async", "await",
             "cancel", "yield", "collect", "taskScope", "this", "is", "as", "concat", "with");
     private static final Set<String> BUILT_IN_TYPES = Set.of("Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing",
-            "Double", "Unit");
+            "Double", "Unit", "Long");
     private static final List<String> SYMBOLS = List.of("??=", "..<", "**", "?.", "?:", "=>", "->", "|>", "::", "..",
             "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "(", ")", "{", "}", "[", "]", ",", ":",
             ";", "=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ".", "&", "|");
 
-    enum Kind { NAME, INT, DOUBLE, STRING, TEMPLATE, SYMBOL, END }
+    enum Kind { NAME, INT, DOUBLE, LONG, STRING, TEMPLATE, SYMBOL, END }
 
     /**
      * `lead` counts the characters from the start of a template to its text, and is 0 when the text begins on the next
@@ -590,7 +590,12 @@ public final class SourceParser {
                 text = source.substring(start, index);
                 // `1_000_000`: a separator stands only between two digits
                 String digits = "[0-9]+(_[0-9]+)*";
-                if (!text.matches(kind == Kind.INT ? digits : digits + "(\\." + digits + ")?([eE][+-]?[0-9]+)?")) {
+                // `123L` is a Long
+                if (kind == Kind.INT && text.endsWith("L")) {
+                    kind = Kind.LONG;
+                    text = text.substring(0, text.length() - 1);
+                }
+                if (!text.matches(kind != Kind.DOUBLE ? digits : digits + "(\\." + digits + ")?([eE][+-]?[0-9]+)?")) {
                     throw error(line, column, "Invalid number: " + text);
                 }
                 text = text.replace("_", "");
@@ -1090,7 +1095,7 @@ public final class SourceParser {
     /** Evaluating it changes no variable. */
     private static boolean calm(Node node) {
         if (listsAxes(node)) return node.children("elements").stream().allMatch(SourceParser::calm);
-        if (node.property("call") != null || !Set.of("IntLiteral", "DoubleLiteral", "StringLiteral", "BoolLiteral", "VariableReference",
+        if (node.property("call") != null || !Set.of("IntLiteral", "DoubleLiteral", "LongLiteral", "StringLiteral", "BoolLiteral", "VariableReference",
                 "ThisExpression", "Member", "ArrayAccess", "BinaryExpression", "NegateExpression",
                 "ComparisonExpression", "ConditionalExpression", "IfExpression").contains(node.kind())) return false;
         for (String role : List.of("receiver", "array", "index", "left", "right", "operand", "condition", "trueValue", "falseValue")) {
@@ -1965,6 +1970,7 @@ public final class SourceParser {
             String found = switch (value.kind) {
                 case INT -> "IntType";
                 case DOUBLE -> "DoubleType";
+                case LONG -> "LongType";
                 case STRING, TEMPLATE -> "StringType";
                 default -> value.is("true") || value.is("false") ? "BoolType" : null;
             };
@@ -2086,7 +2092,7 @@ public final class SourceParser {
             return typeOf(declaration, name);
         }
         switch (token.text) {
-            case "Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing", "Double", "Unit" -> {
+            case "Int", "String", "Bool", "Any", "IntRange", "Task", "Nothing", "Double", "Unit", "Long" -> {
                 return new SourceNode(token.text + "Type").at(token);
             }
             case "Array" -> {
@@ -2450,6 +2456,15 @@ public final class SourceParser {
                 throw error(token, "Int literal is out of range: " + token.text);
             }
             return new SourceNode("IntLiteral").at(token).with("value", token.text);
+        }
+        if (token.kind == Kind.LONG) {
+            advance();
+            try {
+                Long.parseLong(token.text);
+            } catch (NumberFormatException error) {
+                throw error(token, "Long literal is out of range: " + token.text);
+            }
+            return new SourceNode("LongLiteral").at(token).with("value", token.text);
         }
         if (token.kind == Kind.DOUBLE) {
             advance();

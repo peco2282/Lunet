@@ -88,14 +88,27 @@
 | `toIntOrNull(): Int?` | 整数として読んだ値。読めなければ null |
 | `toDouble(): Double` | 小数として読んだ値。読めなければエラー |
 | `toDoubleOrNull(): Double?` | 小数として読んだ値。読めなければ null |
+| `toLong(): Long` | 64ビットの整数として読んだ値。読めなければエラー |
+| `toLongOrNull(): Long?` | 64ビットの整数として読んだ値。読めなければ null |
 | `toString(): String` | そのままの文字列 |
 
 ### `Int`
 
 | メンバー | 内容 |
 | --- | --- |
+| `toLong(): Long` | Long にしたもの |
 | `toDouble(): Double` | Double にしたもの |
 | `abs(): Int` | 絶対値 |
+| `sign(): Int` | 正なら 1、負なら -1、0 なら 0 |
+| `toString(): String` | 文字列にしたもの |
+
+### `Long`
+
+| メンバー | 内容 |
+| --- | --- |
+| `toInt(): Int` | Int にしたもの。範囲を超えればエラー |
+| `toDouble(): Double` | Double にしたもの |
+| `abs(): Long` | 絶対値 |
 | `sign(): Int` | 正なら 1、負なら -1、0 なら 0 |
 | `toString(): String` | 文字列にしたもの |
 
@@ -111,6 +124,7 @@
 | `sin(): Double` | 正弦 |
 | `cos(): Double` | 余弦 |
 | `toInt(): Int` | 0 に近いほうへ切った整数 |
+| `toLong(): Long` | 0 に近いほうへ切った Long。範囲を超えればエラー |
 | `floor(): Int` | 切り下げ |
 | `ceil(): Int` | 切り上げ |
 | `round(): Int` | 四捨五入。ちょうど半分なら大きいほう |

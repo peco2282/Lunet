@@ -339,12 +339,20 @@ final class TypeInference {
             case "StringChars" -> wrapper("ArrayType", "elementType", scalar("StringType"));
             case "ArrayFlatten", "ArrayReshape", "ArrayAggregate", "ArraySelect", "ArrayColumn", "ArrayExtra" -> expression.child("resultType");
             case "IntLiteral" -> scalar("IntType");
+            case "LongLiteral" -> scalar("LongType");
             case "StringLiteral", "StringTemplate" -> scalar("StringType");
             case "DoubleLiteral" -> scalar("DoubleType");
             case "UnitLiteral" -> scalar("UnitType");
-            case "NumberOperation" -> expression.child("resultType") != null ? expression.child("resultType")
-                    : scalar(Set.of("toInt", "floor", "ceil", "round").contains(expression.property("operation"))
-                            ? "IntType" : "DoubleType");
+            case "NumberOperation" -> {
+                if (expression.child("resultType") != null) yield expression.child("resultType");
+                String operation = expression.property("operation");
+                if (operation.equals("toLong")) yield scalar("LongType");
+                Node operand = known(caller.resolveType(expression(expression.child("operand"), caller, depth + 1)));
+                if ("LongType".equals(operand.kind())) {
+                    yield scalar(operation.equals("toDouble") ? "DoubleType" : operation.equals("abs") ? "LongType" : "IntType");
+                }
+                yield scalar(Set.of("toInt", "floor", "ceil", "round").contains(operation) ? "IntType" : "DoubleType");
+            }
             case "ComparisonExpression" -> expression.child("resultType") != null
                     ? expression.child("resultType") : scalar("BoolType");
             case "BoolLiteral", "StringComparisonExpression", "BoolComparisonExpression",
@@ -433,14 +441,14 @@ final class TypeInference {
                     if (dimensions(caller.resolveType(right)) > dimensions(caller.resolveType(left))) yield right;
                 }
                 if ("ArrayType".equals(kind)) yield left;
-                yield "DoubleType".equals(kind) ? left : scalar("IntType");
+                yield "DoubleType".equals(kind) || "LongType".equals(kind) ? left : scalar("IntType");
             }
             case "RemainderExpression", "NegateExpression" -> {
                 Node first = expression(expression.child("NegateExpression".equals(expression.kind()) ? "operand" : "left"),
                         caller, depth + 1);
                 String kind = known(caller.resolveType(first)).kind();
                 if ("ArrayType".equals(kind)) yield first;
-                yield scalar("DoubleType".equals(kind) ? "DoubleType" : "IntType");
+                yield scalar("DoubleType".equals(kind) ? "DoubleType" : "LongType".equals(kind) ? "LongType" : "IntType");
             }
             case "ArrayNumeric" -> expression.child("resultType");
             case "ArrayReduction" -> scalar("DoubleType".equals(expression.property("element")) ? "DoubleType" : "IntType");

@@ -67,6 +67,7 @@ public final class ParserRuntimeTest {
             "record R(a: Int) { fn f(): Int = 1\n fn g<T>(): Int = 1 }\nfn h(): Int = 1\nval r = R(1)\nval a = ::r.f\nval b = ::R.f\nval c = ::R(1).f\nval d = ::h\nval e = ::r?.f\nval g = ::r.g<Int>\nval i = ::R.g<Int>\nval j = ::r.f()\nval k = ::r\nval l = ::R<Int\nval m = ::", "val h = 1\nfn h(): Int = 1\nval a = ::h",
             "val a = collect as Array<Int> { yield 1 }\nval b = taskScope as Int { yield 1 }\nval c = collect { }", "val a = Success(1)\nval b = Failure\nval c = Success()", "val a = null as Int?\nval b = null as\nval c = if true 1", "val a = if true then 1", "val a = 1 with { x = 1, y = 2 }\nval b = 1 with { x 1 }",
             "val a = 2147483647\nval b = 2147483648\nval c = 00002147483647\nval d = 99999999999\nval e = 0\nval f = 4147483647", "val a = '\u6F22'",
+            "val a = 9223372036854775807L\nval b = 0L\nval c = 1_000L + 2L\nval d = -5L", "val b = 9223372036854775808L", "val c = 0x1FL", "val d = 1.5L",
             "val a = 1.5e308\nval b = 1.8e308\nval c = 1.0e999999999999\nval d = 0.0e999999999999\nval e = 1.0e-999999999999\nval f = 0.0001e312\nval g = 0.0001e313\nval h = 1000.0e305\nval i = 1000.0e306\nval j = 1.5E+308\nval k = 1.0e0000000000000001",
             "val a = 1.7976931348623157e308\nval b = 1.7976931348623158e308\nval c = 1.7976931348623159e308\nval d = 1.797693134862315807e308\nval e = 1.797693134862315808e308",
             // templates

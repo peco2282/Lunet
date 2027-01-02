@@ -2,7 +2,7 @@
 import "letters.ln"
 import "../stdlib/text.ln"
 
-enum TokenKind { Name, Int, Double, String, Template, Symbol, End }
+enum TokenKind { Name, Int, Double, Long, String, Template, Symbol, End }
 
 /** column は UTF-16 で数えます。newline と space は、直前に改行や空白があったか */
 /**
@@ -207,16 +207,21 @@ class Lexer(val codes: Array<Int>, var at: Int, var line: Int, var lineStart: In
         if c == '0' && ['x', 'X', 'b', 'B'].contains(this.peek(1)) {
             this.skipName()
             val value = wholeNumber(this.codes[start ..< this.at])
-            if value < 0 { return Failure(SourceError(line, column, "Invalid number: " + this.text(start, this.at))) }
+            // 16進や2進の Long（`0xFFL`）は書けません
+            if value < 0 || this.codes[this.at - 1] == 'L' { return Failure(SourceError(line, column, "Invalid number: " + this.text(start, this.at))) }
             return Success(Token(TokenKind.Int, value.toString(), line, column, newline, space))
         }
         if isDigitCode(c) {
             val double = this.number()
-            val text = this.text(start, this.at)
-            if !this.isNumber(start, this.at, double) {
-                return Failure(SourceError(line, column, "Invalid number: " + text))
+            // `123L` は Long です
+            val long = !double && this.codes[this.at - 1] == 'L'
+            val end = long ? this.at - 1 : this.at
+            val text = this.text(start, end)
+            if !this.isNumber(start, end, double) {
+                return Failure(SourceError(line, column, "Invalid number: " + this.text(start, this.at)))
             }
-            return Success(Token(double ? TokenKind.Double : TokenKind.Int, text.split("_").join(""), line, column, newline, space))
+            val kind = long ? TokenKind.Long : double ? TokenKind.Double : TokenKind.Int
+            return Success(Token(kind, text.split("_").join(""), line, column, newline, space))
         }
         if this.tripled(0) || (c == '$' && this.tripled(1)) {
             this.at += if c == '$' then 4 else 3

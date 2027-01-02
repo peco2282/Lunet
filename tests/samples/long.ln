@@ -1,0 +1,39 @@
+// 64ビットの整数 Long
+import "../../stdlib/map.ln"
+val big = 9_007_199_254_740_993L
+print(big)                                   //> 9007199254740993
+print(big + 1)                               //> 9007199254740994
+print(big * 1000L)                           //> 9007199254740993000
+print(-big)                                  //> -9007199254740993
+print(big / 7L)                              //> 1286742750677284
+print(big % 7L)                              //> 5
+print(big > 1L)                              //> true
+print(1 < big)                               //> true
+print(big == 9007199254740993L)              //> true
+print(big != big)                            //> false
+var sum = 0L
+for i in 0 ..< 100 { sum += i.toLong() * 1_000_000_000L }
+print(sum)                                   //> 4950000000000
+print(sum.toDouble())                        //> 4.95E12
+print(2_000_000_000L.toInt() + 1)            //> 2000000001
+print((-5L).abs())                           //> 5
+print((-5L).sign())                          //> -1
+print(3.9.toLong())                          //> 3
+print((-3.9).toLong())                       //> -3
+print("123456789012".toLong() + 1)           //> 123456789013
+print("12x".toLongOrNull())                  //> null
+print($"big=${big}")                         //> big=9007199254740993
+print([3L, 1L, 2L].sorted())                 //> [1, 2, 3]
+print([3L, 1L, 2L].contains(2L))             //> true
+print([3L, 1L, 2L].indexOf(2L))              //> 2
+val xs: Array<Long> = [1, 2, 3]
+print(xs)                                    //> [1, 2, 3]
+fn twice(n: Long): Long = n * 2
+print(twice(21))                             //> 42
+print(big is Long)                           //> true
+print(9223372036854775807L)                  //> 9223372036854775807
+print(-9223372036854775807L - 1)             //> -9223372036854775808
+val m = emptyMap<Long, String>()
+m[10_000_000_000L] = "ten billion"
+print(m[10000000000L])                       //> ten billion
+print(m.has(1L))                             //> false

@@ -1832,6 +1832,7 @@ public final class VmCompiler {
                 case "IntLiteral" -> { return constant(Integer.parseInt(node.property("value"))); }
                 case "BoolLiteral" -> { return produce(Op.ICONST, 'B', "true".equals(node.property("value")) ? 1 : 0); }
                 case "DoubleLiteral" -> { return produce(Op.DCONST, 'D', number(Double.parseDouble(node.property("value")) + 0.0)); }
+                case "LongLiteral" -> { return rt("longOf", text(node.property("value"))); }
                 case "StringLiteral" -> { return text(node.property("value")); }
                 case "UnitLiteral" -> { return produce(Op.UNIT, 'R'); }
                 case "NullLiteral" -> { return produce(Op.NULL, 'R'); }
@@ -2183,7 +2184,20 @@ public final class VmCompiler {
         private Operand numberOperation(Node node) {
             Operand value = expression(node.child("operand"));
             String operation = node.property("operation");
-            if (value.kind == 'R') return site(node, List.of(value));
+            if (value.kind == 'R') {
+                // the operations of a Long; arrays and boxed numbers go to the built-in operation
+                if (is(type(node.child("operand")), "LongType")) {
+                    switch (operation) {
+                        case "toInt" -> { return rt("longToInt", value); }
+                        case "toDouble" -> { return rt("longToDouble", value); }
+                        case "abs" -> { return rt("longAbs", value); }
+                        case "sign" -> { return rt("longSign", value); }
+                        default -> { }
+                    }
+                }
+                return site(node, List.of(value));
+            }
+            if (operation.equals("toLong")) return rt(value.kind == 'I' ? "intToLong" : "doubleToLong", coerce(value, value.kind));
             if (value.kind == 'I') {
                 if (operation.equals("toDouble")) return produce(Op.I2D, 'D', value.register);
                 if (operation.equals("abs")) return rt("absInt", value);
@@ -2705,6 +2719,7 @@ public final class VmCompiler {
             return switch (type.kind()) {
                 case "IntType" -> new VmProgram.Test('I', 0, null);
                 case "DoubleType" -> new VmProgram.Test('D', 0, null);
+                case "LongType" -> new VmProgram.Test('L', 0, null);
                 case "BoolType" -> new VmProgram.Test('B', 0, null);
                 case "StringType" -> new VmProgram.Test('S', 0, null);
                 case "UnitType" -> new VmProgram.Test('U', 0, null);

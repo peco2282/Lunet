@@ -2,12 +2,13 @@ package lunet.runtime;
 
 import java.util.List;
 
-public sealed interface Value permits Value.IntValue, Value.StringValue, Value.BoolValue,
+public sealed interface Value permits Value.IntValue, Value.LongValue, Value.StringValue, Value.BoolValue,
         Value.ArrayValue, Value.RangeValue, Value.RecordValue, Value.NullValue, Value.TaskValue, Value.ResultValue,
         Value.ObjectValue, Value.LambdaValue, Value.FunctionValue, Value.EnumValue, Value.DoubleValue, Value.UnitValue,
         VmObject, VmObject.Cell, VmObject.Buffer, VmObject.Builder, VmObject.Caught {
     static String display(Value value) {
         if (value instanceof IntValue integer) return Integer.toString(integer.value());
+        if (value instanceof LongValue number) return Long.toString(number.value());
         if (value instanceof DoubleValue number) return Double.toString(number.value());
         if (value instanceof UnitValue) return "()";
         if (value instanceof BoolValue bool) return Boolean.toString(bool.value());
@@ -38,6 +39,8 @@ public sealed interface Value permits Value.IntValue, Value.StringValue, Value.B
     }
 
     record IntValue(int value) implements Value {}
+    /** A 64-bit integer. */
+    record LongValue(long value) implements Value {}
     /** Always finite, and there is no negative zero, so equals agrees with ==. */
     record DoubleValue(double value) implements Value {
         public DoubleValue {

@@ -467,8 +467,35 @@ public final class VmRuntime {
     }
 
     /** What `x op= y` does when only running tells whether x is a number or an array. */
+    // ---- Long ----
+    public static Value longOf(Value text) {
+        try {
+            return new Value.LongValue(Long.parseLong(((Value.StringValue) text).value()));
+        } catch (NumberFormatException error) {
+            throw new RuntimeError("Not a Long: " + ((Value.StringValue) text).value());
+        }
+    }
+    public static int longToInt(Value value) {
+        long big = Interpreter.longValue(value);
+        if (big != (int) big) throw new RuntimeError("Long does not fit into Int: " + big);
+        return (int) big;
+    }
+    public static double longToDouble(Value value) { return (double) Interpreter.longValue(value); }
+    public static Value longAbs(Value value) {
+        long big = Interpreter.longValue(value);
+        if (big == Long.MIN_VALUE) throw new RuntimeError("Long overflow");
+        return new Value.LongValue(Math.abs(big));
+    }
+    public static int longSign(Value value) { return Long.signum(Interpreter.longValue(value)); }
+    public static Value intToLong(int value) { return new Value.LongValue(value); }
+    public static Value doubleToLong(double value) {
+        if (!(value > -9223372036854775809.0 && value < 9223372036854775808.0)) throw new RuntimeError("Double does not fit into Long");
+        return new Value.LongValue((long) value);
+    }
+
     public static Value combine(Value left, Value right, int operator) {
         if (left instanceof Value.StringValue && OPERATORS[operator].equals("+")) return concat(left, right);
+        if (left instanceof Value.LongValue && right instanceof Value.LongValue) return Interpreter.longOperation(left, right, OPERATORS[operator]);
         if (left instanceof Value.IntValue && right instanceof Value.IntValue) {
             int a = unboxInt(left), b = unboxInt(right);
             return boxInt(switch (OPERATORS[operator]) {
@@ -547,6 +574,7 @@ public final class VmRuntime {
     public static int order(Value left, Value right) {
         if (left instanceof Value.IntValue a && right instanceof Value.IntValue b) return Integer.compare(a.value(), b.value());
         if (left instanceof Value.DoubleValue a && right instanceof Value.DoubleValue b) return Double.compare(a.value(), b.value());
+        if (left instanceof Value.LongValue a && right instanceof Value.LongValue b) return Long.compare(a.value(), b.value());
         return text(left).compareTo(text(right));
     }
 
@@ -604,6 +632,7 @@ public final class VmRuntime {
         return switch (test.kind()) {
             case 'I' -> value instanceof Value.IntValue;
             case 'D' -> value instanceof Value.DoubleValue;
+            case 'L' -> value instanceof Value.LongValue;
             case 'B' -> value instanceof Value.BoolValue;
             case 'S' -> value instanceof Value.StringValue;
             case 'U' -> value instanceof Value.UnitValue;

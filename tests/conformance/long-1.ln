@@ -1,0 +1,94 @@
+// Long: 64ビットの整数
+val a = 5_000_000_000L
+print(a)
+print(a + 1)
+print(a * 2 - 1)
+print(a / 3)
+print(a % 3)
+print(-a)
+print(a > 4_999_999_999L && 1 < a && a == 5000000000L && a != 1L)
+//> 5000000000
+//> 5000000001
+//> 9999999999
+//> 1666666666
+//> 2
+//> -5000000000
+//> true
+//---
+// Int は、Long を求めているところの整数のリテラルだけが Long になる
+val n = 3
+val a: Long = 7
+print(a + n)
+//! long-1.ln:4:11: Right side of + must be Long, not Int
+//---
+// 同じ型どうしでしか計算しない
+val a = 7L
+print(a + 1.5)
+//! long-1.ln:3:11: Right side of + must be Long, not Double
+//---
+val a = 7L
+print(a ** 2)
+//! long-1.ln:2:9: ** is not for Long; multiply, or use Double
+//---
+// 桁あふれとゼロ除算はエラー
+val a = 9223372036854775807L
+print(a + 1)
+//! Long overflow
+//!   at long-1.ln:3:9
+//---
+val a = 1L
+print(a / 0L)
+//! Division by zero
+//!   at long-1.ln:2:9
+//---
+print(-9223372036854775807L - 1)
+print(9223372036854775808L)
+//! long-1.ln:2:7: Long literal is out of range: 9223372036854775808
+//---
+// 変換は明示する
+val a = 3_000_000_000L
+print(a.toInt())
+//! Long does not fit into Int: 3000000000
+//!   at long-1.ln:3:9
+//---
+print(3_000_000_000L.toDouble() == 3e9)
+print(2147483647.toLong() + 1)
+print((-2.9).toLong())
+print(1e19.toLong())
+//> true
+//> 2147483648
+//> -2
+//! Double does not fit into Long
+//!   at long-1.ln:4:12
+//---
+print("9223372036854775807".toLong())
+print("9223372036854775808".toLongOrNull())
+print("-9223372036854775808".toLong())
+print("12.5".toLongOrNull())
+print("x".toLong())
+//> 9223372036854775807
+//> null
+//> -9223372036854775808
+//> null
+//! Not a Long: x
+//!   at long-1.ln:5:11
+//---
+record Pair(a: Long, b: Long)
+val p = Pair(1L, 2L)
+print(p == Pair(1, 2))
+print(p)
+print(p.a is Long)
+print([1L, 2L].map(x => x * 1_000_000_000_000L))
+//> true
+//> Pair(1, 2)
+//> true
+//> [1000000000000, 2000000000000]
+//---
+var total = 0L
+for i in 0 ..< 10 { total += i.toLong() * 1_000_000_000L }
+print(total)
+print(total.abs() == total)
+print((-total).sign())
+//> 45000000000
+//> true
+//> -1

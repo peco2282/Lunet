@@ -13,7 +13,7 @@ val maxTreeDepth = 128
 val maxMistakes = 20
 val typeDeclarations = [Kind.RecordDeclaration, Kind.ClassDeclaration, Kind.AbstractClassDeclaration,
     Kind.InterfaceDeclaration, Kind.FunctionalInterfaceDeclaration]
-val scalarKinds = [Kind.IntType, Kind.StringType, Kind.BoolType, Kind.DoubleType]
+val scalarKinds = [Kind.IntType, Kind.StringType, Kind.BoolType, Kind.DoubleType, Kind.LongType]
 /** 結果を使わなくてもよい式 */
 val callKinds = [Kind.FunctionCall, Kind.GenericFunctionCall, Kind.PipelineCall, Kind.FunctionValueCall,
     Kind.SafeFunctionValueCall, Kind.MethodCall, Kind.SafeMethodCall, Kind.TryExpression]
@@ -215,6 +215,14 @@ fn open(type: Node?): Bool {
 }
 
 /** ほかから型が分かるまで、自分の型を言えない値か */
+/** 整数のリテラルを Long のリテラルにします */
+fn adoptLong(literal: Node): Node {
+    literal.kind = Kind.LongLiteral
+    val type = simple(Kind.LongType)
+    literal.type = type
+    return type
+}
+
 /** いつ求めても同じ値か */
 fn unchanging(node: Node): Bool {
     val kind = node.kind
@@ -952,7 +960,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             return Success(true)
         }
         val text = operator == "+=" && declared != null && declared.kind == Kind.StringType
-        val number = simple(text ? Kind.StringType : isDouble(declared) ? Kind.DoubleType : Kind.IntType)
+        val number = simple(text ? Kind.StringType : isDouble(declared) ? Kind.DoubleType : isLong(declared) ? Kind.LongType : Kind.IntType)
         require(node, number, declared, "Left side of " + operator)?
         return this.fitting(value, number, "Right side of " + operator, scope)
     }
@@ -1272,6 +1280,8 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         val used = node.target
         if used != null { this.resultOf(used, node)? }
         if kind == Kind.Member { return member(this, node, expected, scope) }
+        // Long を求めているところの整数のリテラルは Long です
+        if kind == Kind.IntLiteral && isLong(strip(expected) ?: expected) { return Success(adoptLong(node)) }
         if kind == Kind.NullLiteral { return this.nullLiteral(node, expected) }
         if kind == Kind.ArrayLiteral { return this.arrayLiteral(node, expected, scope) }
         if kind == Kind.BinaryExpression || kind == Kind.StringConcatenation { return this.arithmetic(node, scope) }
@@ -1295,6 +1305,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val operand = need(node, Role.Operand)?
             val type = widen(this.expression(operand, null, scope)?)
             if isDouble(type) { return Success(simple(Kind.DoubleType)) }
+            if isLong(type) { return Success(simple(Kind.LongType)) }
             if this.has(node, operand.type, "unaryMinus")? { return this.asCall(node, "unaryMinus", operand, null, expected, scope) }
             if isArray(type) {
                 numericElement(node, type, "-")?
@@ -1436,7 +1447,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     fn arithmetic(node: Node, scope: Scope): Result<Node?, SourceError> {
         val first = need(node, Role.Left)?
         var second = need(node, Role.Right)?
-        val left = this.expression(first, null, scope)?
+        var left = this.expression(first, null, scope)?
         val operator = node.operator ?: "+"
         val method = operatorMethod(operator)
         if this.has(node, left, method)? { return this.asCall(node, method, first, second, null, scope) }
@@ -1472,7 +1483,10 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         }
         // 左が分からなければ配列かもしれないので、何も決めません
         if left == null { return Success(null) }
-        val number = simple(isDouble(left) ? Kind.DoubleType : Kind.IntType)
+        if isLong(right) && first.kind == Kind.IntLiteral { left = adoptLong(first) }
+        if isLong(left) && second.kind == Kind.IntLiteral { right = adoptLong(second) }
+        if isLong(left) && operator == "**" { return wrong(node, "** is not for Long; multiply, or use Double") }
+        val number = simple(isDouble(left) ? Kind.DoubleType : isLong(left) ? Kind.LongType : Kind.IntType)
         require(first, number, left, "Left side of " + operator)?
         require(second, number, right, "Right side of " + operator)?
         return Success(number)
@@ -1505,7 +1519,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             this.expression(operand, null, scope)?
             return Success(bool)
         }
-        val left = this.expression(first, null, scope)?
+        var left = this.expression(first, null, scope)?
         if !equality && this.has(node, left, "compareTo")? {
             val order = nodeAt(Kind.Member, node.line, node.column)
             val zero = nodeAt(Kind.IntLiteral, node.line, node.column).valued("0")
@@ -1517,7 +1531,9 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             attach(node, Role.Right, zero)
             return Success(bool)
         }
-        val right = this.expression(second, if equality && !isArray(left) then left else null, scope)?
+        var right = this.expression(second, if equality && !isArray(left) then left else null, scope)?
+        if isLong(left) && second.kind == Kind.IntLiteral { right = adoptLong(second) }
+        if isLong(right) && first.kind == Kind.IntLiteral { left = adoptLong(first) }
         if isArray(left) || isArray(right) {
             // 要素ごとに比べて、Bool の配列を返します。等しいかはどの要素でも、大小は数だけです
             val inLeft = isArray(left)
@@ -1535,7 +1551,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         }
         if !equality {
             node.textOrder = isString(left)
-            val ordered = simple(isDouble(left) ? Kind.DoubleType : isString(left) ? Kind.StringType : Kind.IntType)
+            val ordered = simple(isDouble(left) ? Kind.DoubleType : isLong(left) ? Kind.LongType : isString(left) ? Kind.StringType : Kind.IntType)
             require(first, ordered, left, "Left side of " + operator)?
             require(second, ordered, right, "Right side of " + operator)?
             return Success(bool)

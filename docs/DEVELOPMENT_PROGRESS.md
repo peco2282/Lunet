@@ -2,6 +2,14 @@
 
 更新日: 2027-01-02。コード実装、Java検証、MPS実機確認を分離する。
 
+## 64ビットの整数 `Long`（2027-01-02、`native-c`ブランチ）
+
+- 型`Long`と、`5_000_000_000L`のリテラル（10進だけ。16進・2進は不可）を加えた。`Long`どうしの`+ - * / %`、比較、単項の`-`ができ、桁あふれとゼロ除算はエラー。`**`と配列のまとめた計算は使えない。
+- `Long`を求めているところの整数のリテラル（`val n: Long = 7`、`a + 1`、`a > 1`、引数、`+=`）は`Long`になる。ほかの変換は明示する: `n.toLong()`（`Int`と`Double`から）、`toInt()`（収まらなければエラー）、`toDouble()`、`abs()`、`sign()`、`"…".toLong()`と`toLongOrNull()`。
+- 実装: 命令列では`Long`は箱に入った値（レジスタの種類`R`）で、計算は`rt_combine`／`rt_elementwise`が`T_LONG`どうしのときに64ビットで行う。リテラルは`rt_longOf(文字列)`で作る。新しい命令はない。実行時の関数`longOf longToInt longToDouble longAbs longSign intToLong doubleToLong`と、組み込みの操作`toLong` `toLongOrNull`を加えた（命令列の版が変わる）。辞書のキー、並べ替え、等値比較、`is Long`、JSONの`long()`／`jsonLong`に対応。
+- Java版も同じ規則にした（`LongValue`）。`tests/samples/long.ln`と`tests/conformance/long-1.ln`が、Lunet版・Java版（構文木、命令列、JVM）・Cへの変換で同じ結果になる。
+- 検証: `tests/run.ln`はすべて成功、`tests/run_tests.py`は78個すべて成功（Java側の比較のテストには、Longのリテラルの例を足した）。
+
 ## デバッガとプロファイラ（2027-01-02、`native-c`ブランチ）
 
 - `lunet --profile a.ln`は、実行の後に、行ごとの時間と回数、関数ごとの時間と呼び出し回数の表を標準エラーに出す。`lunet --debug a.ln`は、最初の文の前で止まり、`b 行`、`c`、`s`、`n`、`f`、`p [変数]`、`bt`、`l`、`q`の命令で動かす（[説明](DEBUG.md)）。

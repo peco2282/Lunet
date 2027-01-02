@@ -55,10 +55,18 @@ fn typeOf(expression: Node?, scope: Scope, depth: Int): Result<Node?, SourceErro
         return Success(expression.child(Role.ResultType) ?: simple(Kind.BoolType))
     }
     if kind == Kind.NumberOperation {
-        return Success(expression.child(Role.ResultType) ?:
-            simple(wholeNames.contains(expression.operator ?: "") ? Kind.IntType : Kind.DoubleType))
+        val kept = expression.child(Role.ResultType)
+        if kept != null { return Success(kept) }
+        val operation = expression.operator ?: ""
+        if operation == "toLong" { return Success(simple(Kind.LongType)) }
+        val operand = resolveAny(typeOf(expression.child(Role.Operand), scope, depth + 1)?, scope)?
+        if isLong(operand) {
+            return Success(simple(operation == "toDouble" ? Kind.DoubleType : operation == "abs" ? Kind.LongType : Kind.IntType))
+        }
+        return Success(simple(wholeNames.contains(operation) ? Kind.IntType : Kind.DoubleType))
     }
     if kind == Kind.DoubleLiteral { return Success(simple(Kind.DoubleType)) }
+    if kind == Kind.LongLiteral { return Success(simple(Kind.LongType)) }
     if kind == Kind.UnitLiteral { return Success(simple(Kind.UnitType)) }
     if kind == Kind.AsyncExpression { return Success(simple(Kind.TaskType)) }
     if kind == Kind.RangeExpression { return Success(simple(Kind.IntRangeType)) }
@@ -104,13 +112,13 @@ fn typeOf(expression: Node?, scope: Scope, depth: Int): Result<Node?, SourceErro
             val right = typeOf(expression.child(Role.Right), scope, depth + 1)?
             if rank(resolveAny(right, scope)?) > rank(first) { return Success(right) }
         }
-        return Success(if isArray(first) || isDouble(first) then left else simple(Kind.IntType))
+        return Success(if isArray(first) || isDouble(first) || isLong(first) then left else simple(Kind.IntType))
     }
     if kind == Kind.NegateExpression {
         val first = typeOf(expression.child(Role.Operand), scope, depth + 1)?
         val type = resolve(known(first)?, scope, 0)?
         if isArray(type) { return Success(first) }
-        return Success(simple(isDouble(type) ? Kind.DoubleType : Kind.IntType))
+        return Success(simple(isDouble(type) ? Kind.DoubleType : isLong(type) ? Kind.LongType : Kind.IntType))
     }
     if kind == Kind.ArrayReduction { return Success(simple(expression.element ?: Kind.IntType)) }
     if kind == Kind.ArrayMap {

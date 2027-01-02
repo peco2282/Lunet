@@ -71,15 +71,16 @@ Java版で指定なしに動かすと、評価の深さは10,000まで（式の�
 
 ## 型
 
-`Int` `Double` `String` `Bool` `Unit` `Any` `IntRange` `Task` `Nothing`、`Array<T>`、`Result<T, E>`、関数型`(Int, Int) -> Int`、nullableの`T?`（`?`は型に続けて書きます）。
+`Int` `Long` `Double` `String` `Bool` `Unit` `Any` `IntRange` `Task` `Nothing`、`Array<T>`、`Result<T, E>`、関数型`(Int, Int) -> Int`、nullableの`T?`（`?`は型に続けて書きます）。
 
 ## 数値
 
 `Int`は32bit整数、`Double`は64bit浮動小数点数です。小数点か指数があると`Double`になります（`1.5`、`2.0`、`1e9`、`1.0e-3`。`1.`や`.5`は書けません）。`Double`は`.ln`だけの型で、MPSにはありません。
 
 - `+ - * / %`と比較は、両辺が同じ型である必要があります。`Int`と混ぜる場合は`n.toDouble()`で変換します。
+- `Long`は64bit整数で、`5_000_000_000L`のように`L`を付けて書きます（10進だけ）。`Long`どうしで`+ - * / %`と比較ができ、桁あふれとゼロ除算はエラーです。`Long`を求めているところ（`val n: Long = 7`、`a + 1`、`a > 1`、引数）の整数のリテラルは`Long`になります。それ以外の`Int`は`n.toLong()`で変換し、`Long`は`toInt()`（収まらなければエラー）、`toDouble()`、`abs()`、`sign()`、`toString()`が使えます。`"123".toLong()`と`toLongOrNull()`でも作れます。`**`と配列のまとめた計算には使えません。辞書のキーや並べ替えには使えます。
 - `Int`に戻すときは`toInt()`（0方向へ切り捨て）、`floor()`、`ceil()`、`round()`（ちょうど半分は大きい方）を使います。
-- `text.toIntOrNull()`と`text.toDoubleOrNull()`は、読めない数や範囲を超える数なら`null`を返します。
+- `text.toIntOrNull()`、`text.toLongOrNull()`、`text.toDoubleOrNull()`は、読めない数や範囲を超える数なら`null`を返します。
 - 無限大や非数にはなりません。0で割るとエラー、表せる範囲を超えてもエラーです。
 - 文字列から読むには、`stdlib/std.ln`の`toDouble(text)`を使います。
 
@@ -579,8 +580,8 @@ print(prettyJson(made))                   // 字下げと改行つき
 
 - 読む: `parseJson(文字列)`は`Result<Json, String>`で、読めなければ理由と位置（`Expected ':' at line 1, column 6`）が失敗に入ります。
 - たどる: `field(名前)`、`get(位置)`、`at("a.b.0")`。なければ`Json.Null`が返り、`isNull()`で分かります。`has(名前)`、`keys()`、`items()`、`entries()`、`size()`。
-- 取り出す: `text()` `int()` `double()` `bool()`は型が違えば`""`、`0`、`0.0`、`false`。`textOrNull()`などは`null`。配列は`strings()` `ints()` `doubles()`。
-- 作る: `jsonOf(組の配列)`、`jsonString` `jsonInt` `jsonDouble` `jsonBool`、`jsonStrings` `jsonInts` `jsonDoubles`、`Json.Null`、`Json.Items(配列)`。`set(名前, 値)`と`without(名前)`は新しい値を返します。
+- 取り出す: `text()` `int()` `long()` `double()` `bool()`は型が違えば`""`、`0`、`0L`、`0.0`、`false`。`textOrNull()`などは`null`。配列は`strings()` `ints()` `doubles()`。
+- 作る: `jsonOf(組の配列)`、`jsonString` `jsonInt` `jsonLong` `jsonDouble` `jsonBool`、`jsonStrings` `jsonInts` `jsonDoubles`、`Json.Null`、`Json.Items(配列)`。`set(名前, 値)`と`without(名前)`は新しい値を返します。
 - 書く: `jsonText(値)`は1行、`prettyJson(値, 字下げ = 2)`は読みやすい形。実行例は`examples/json.ln`です。
 
 ## 辞書

@@ -22,6 +22,13 @@ fn atLeast(a: Array<Int>, b: Array<Int>): Bool {
 }
 
 /** text は数字だけ */
+/** 64ビットに収まるか。数は文字のまま比べます */
+fn fitsLong(text: String): Bool {
+    var digits = text
+    while digits.length() > 1 && digits.startsWith("0") { digits = digits.removePrefix("0") }
+    return digits.length() < 19 || digits.length() == 19 && digits <= "9223372036854775807"
+}
+
 fn fitsInt(text: String): Bool {
     val all = codes(text)
     val digits = all.drop(leadingZeros(all))
