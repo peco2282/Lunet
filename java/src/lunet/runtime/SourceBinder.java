@@ -1955,9 +1955,9 @@ final class SourceBinder {
             SourceNode matchCase = (SourceNode) item;
             Node entry = entry(declaration, matchCase);
             matchCase.target = entry;
+            pattern(matchCase, type);
             // after a case that takes every value, the same case is not reached again
             if (covered.contains(entry)) throw error(matchCase, "Duplicate case: " + matchCase.property("name"));
-            pattern(matchCase, type);
             if (irrefutable(matchCase)) covered.add(entry);
         }
         if (node.child("elseValue") != null || node.child("elseBody") != null) return;

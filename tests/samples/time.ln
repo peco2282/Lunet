@@ -1,0 +1,32 @@
+// 日付と時刻。決まった瞬間だけを確かめる（now() は年だけ）
+import "../../stdlib/time.ln"
+
+val t = fromMillis(1_767_341_109_123L, 540)            // 2026-01-02T16:05:09.123+09:00
+print(t.toString())                                   //> 2026-01-02T17:05:09.123+09:00
+print(t.toMillis())                                   //> 1767341109123
+print(t.toUtc().toString())                           //> 2026-01-02T08:05:09.123Z
+print(t.dateText() + " " + t.timeText())              //> 2026-01-02 17:05:09
+print(t.format("yyyy/M/d (E) HH:mm xxx"))             //> 2026/1/2 (Fri) 17:05 +09:00
+print(t.weekday())                                    //> 5
+print(t.dayOfYear())                                  //> 2
+print(t.plusDays(30).dateText())                      //> 2026-02-01
+print(t.plusMonths(1).dateText())                     //> 2026-02-02
+print(dateTimeOf(2026, 1, 31).plusMonths(1).dateText())   //> 2026-02-28
+print(t.plusHours(8).toString())                      //> 2026-01-03T01:05:09.123+09:00
+print(t.plusMillis(-123L).plusSeconds(-9).timeText()) //> 17:05:00
+print(fromMillis(0L).toString())                      //> 1970-01-01T00:00:00Z
+print(fromMillis(-1L).toString())                     //> 1969-12-31T23:59:59.999Z
+print(fromMillis(0L, -300).toString())                //> 1969-12-31T19:00:00-05:00
+print(parseDateTime("2000-02-29")?.toString())                    //> 2000-02-29T00:00:00Z
+print(parseDateTime("2026-01-02T16:05+09:00")?.toString())        //> 2026-01-02T16:05:00+09:00
+print(parseDateTime("2026-01-02T16:05:09.123Z")?.toString())      //> 2026-01-02T16:05:09.123Z
+print(parseDateTime("2026-01-02 16:05:09", 540)?.toString())   //> 2026-01-02T16:05:09+09:00
+print(parseDateTime("2026-02-30"))                    //> null
+print(parseDateTime("2026-1-2"))                      //> null
+print(daysBetweenDates(dateTimeOf(2026, 1, 1), dateTimeOf(2027, 1, 1)))   //> 365
+print(daysFromCivil(1970, 1, 1))                      //> 0
+print(civilFromDays(20000))                           //> [2024, 10, 4]
+print(dateTimeOf(2024, 2, 29, 23, 59, 59, 999, -720).toMillis())   //> 1709294399999
+print(now().year >= 2027)                             //> true
+print(utcNow().offset)                                //> 0
+print(epochMillis() > 1_700_000_000_000L)             //> true

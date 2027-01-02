@@ -584,6 +584,47 @@ print(prettyJson(made))                   // 字下げと改行つき
 - 作る: `jsonOf(組の配列)`、`jsonString` `jsonInt` `jsonLong` `jsonDouble` `jsonBool`、`jsonStrings` `jsonInts` `jsonDoubles`、`Json.Null`、`Json.Items(配列)`。`set(名前, 値)`と`without(名前)`は新しい値を返します。
 - 書く: `jsonText(値)`は1行、`prettyJson(値, 字下げ = 2)`は読みやすい形。実行例は`examples/json.ln`です。
 
+## 日付と時刻
+
+`stdlib/time.ln`です。`DateTime`は年月日・時分秒・ミリ秒と、UTCからのずれ（分）を持ちます。
+
+```
+import "../stdlib/time.ln"
+
+val t = now()                                   // この機械の時間帯。utcNow() は UTC
+print(t.toString())                             // 2027-01-02T10:05:09.123+09:00
+print(t.format("yyyy/M/d (E) HH:mm"))           // 2027/1/2 (Sat) 10:05
+print(t.plusDays(30).dateText())                // 2027-02-01
+print(t.toMillis())                             // 1970-01-01T00:00Z からのミリ秒（Long）
+val d = parseDateTime("2027-01-02T10:05:09+09:00")   // 読めなければ null
+```
+
+- 作る: `now()`、`utcNow()`、`fromMillis(ミリ秒, ずれ)`、`dateTimeOf(年, 月, 日, 時, 分, 秒, ミリ秒, ずれ)`（範囲を外れればエラー）、`parseDateTime(文字列, ずれ)`（`2027-01-02`、`T10:05`、`:09.123`、`Z`や`+09:00`まで）。
+- 進める: `plusMillis` `plusSeconds` `plusMinutes` `plusHours` `plusDays` `plusMonths`（月末を超えれば月末）。`withOffset(分)`と`toUtc()`は同じ瞬間を別の時間帯で。
+- 見る: `weekday()`（0が日曜）、`dayOfYear()`、`dateText()`、`timeText()`、`toString()`（ISO 8601）、`format(書式)`（`yyyy MM dd HH mm ss SSS`、0詰めなしの`M d H m s`、`E`曜日、`xxx`ずれ）。`daysBetweenDates(a, b)`、`epochMillis()`、`zoneOffset()`。
+- 暦の計算は`daysFromCivil(年, 月, 日)`と`civilFromDays(日数)`（1970-01-01からの日数）で、`stdlib/std.ln`の`isLeapYear` `daysInMonth`も使えます。
+
+## 正規表現
+
+`stdlib/regex.ln`です。Lunetだけで書いてあるので、どの実行方式でも同じに動きます。
+
+```
+import "../stdlib/regex.ln"
+
+val date = regex("(\\d{4})-(\\d{2})-(\\d{2})")
+val m = date.find("on 2027-01-02")               // 最初に合うところ。なければ null
+print(m?.group(1))                               // 2027
+print(date.findAll(text).map { it.value })
+print(date.replace(text, "$3.$2.$1"))            // $1 は組、$0 は全体
+print(regex(",\\s*").split("a, b,c"))          // [a, b, c]
+print(regex("hello", true).matches("HeLLo"))     // 大文字と小文字を区別しない
+```
+
+- 書けるもの: 文字、`.`、`[a-z]` `[^…]`、`\d \w \s`と大文字の否定、`\b \B`、`^ $`、`( )`と`(?: )`、`|`、`* + ? {n} {n,} {n,m}`と後ろの`?`（最短）、`\.`や`\u0041`のエスケープ。
+- `regex(文字列)`は書き方が違えばエラーにします。`tryRegex`は`Result<Regex, String>`を返します。
+- `Match`は`value` `start` `end`（文字の位置。`end`は含まない）と`groups`（組ごとの文字列。合わなかった組は`null`）を持ち、`group(n)`でも取れます。
+- `matches`（全体が合うか）、`containsMatch`、`find(text, from)`、`findAll`、`replace`、`replaceWith((m) => …)`、`split`。照合は後戻りで、繰り返しが深いと`Regex takes too many steps`で止まります。
+
 ## 辞書
 
 `stdlib/map.ln`の`Map<K, V>`を`import`して使います。

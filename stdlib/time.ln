@@ -1,0 +1,220 @@
+// 日付と時刻。UTC からのずれを分で持ち、1970-01-01T00:00Z からのミリ秒（Long）と行き来します
+import "std.ln"
+
+private native fn timeFail(message: String): Bool = "core.fail"
+
+/** 1970-01-01T00:00Z からのミリ秒 */
+native fn epochMillis(): Long = "time.epochMillis"
+
+/** この機械の時間帯の、UTC からのずれ（分）。日本なら 540 */
+native fn zoneOffset(): Int = "time.zoneOffset"
+
+/** 1970-01-01 からの日数。月と日が範囲を外れていても、そのまま数えます */
+fn daysFromCivil(year: Int, month: Int, day: Int): Int {
+    val y = month <= 2 ? year - 1 : year
+    val era = (y >= 0 ? y : y - 399) / 400
+    val yoe = y - era * 400
+    val doy = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
+    val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+}
+
+/** 1970-01-01 からの日数を、年・月・日に */
+fn civilFromDays(days: Int): Array<Int> {
+    val z = days + 719468
+    val era = (z >= 0 ? z : z - 146096) / 146097
+    val doe = z - era * 146097
+    val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    val mp = (5 * doy + 2) / 153
+    val day = doy - (153 * mp + 2) / 5 + 1
+    val month = mp < 10 ? mp + 3 : mp - 9
+    return [yoe + era * 400 + (month <= 2 ? 1 : 0), month, day]
+}
+
+private fn two(n: Int): String = padStart(n.toString(), 2, "0")
+
+private fn offsetText(offset: Int): String {
+    if offset == 0 { return "Z" }
+    val size = offset.abs()
+    return (offset < 0 ? "-" : "+") + two(size / 60) + ":" + two(size % 60)
+}
+
+/** 日付と時刻。offset は UTC からのずれ（分）です。`now()`、`fromMillis()`、`dateTimeOf()`、`parseDateTime()` で作ります */
+record DateTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, millisecond: Int, offset: Int) {
+    /** 1970-01-01T00:00Z からのミリ秒 */
+    fn toMillis(): Long {
+        val days = daysFromCivil(this.year, this.month, this.day).toLong()
+        val seconds = days * 86400L + this.hour.toLong() * 3600L + this.minute.toLong() * 60L + this.second.toLong() - this.offset.toLong() * 60L
+        return seconds * 1000L + this.millisecond.toLong()
+    }
+
+    /** 同じ瞬間を、別の時間帯で */
+    fn withOffset(offset: Int): DateTime = fromMillis(this.toMillis(), offset)
+
+    fn toUtc(): DateTime = this.withOffset(0)
+
+    fn plusMillis(millis: Long): DateTime = fromMillis(this.toMillis() + millis, this.offset)
+
+    fn plusSeconds(seconds: Int): DateTime = this.plusMillis(seconds.toLong() * 1000L)
+
+    fn plusMinutes(minutes: Int): DateTime = this.plusMillis(minutes.toLong() * 60000L)
+
+    fn plusHours(hours: Int): DateTime = this.plusMillis(hours.toLong() * 3600000L)
+
+    /** 日だけを進めます。時刻はそのままです */
+    fn plusDays(days: Int): DateTime {
+        val moved = civilFromDays(daysFromCivil(this.year, this.month, this.day) + days)
+        return DateTime(moved[0], moved[1], moved[2], this.hour, this.minute, this.second, this.millisecond, this.offset)
+    }
+
+    /** 月を進めます。日が月の長さを超えれば、月末にします */
+    fn plusMonths(months: Int): DateTime {
+        val total = this.year * 12 + this.month - 1 + months
+        val year = (total >= 0 ? total : total - 11) / 12
+        val month = total - year * 12 + 1
+        val day = this.day.min(daysInMonth(year, month))
+        return DateTime(year, month, day, this.hour, this.minute, this.second, this.millisecond, this.offset)
+    }
+
+    /** 曜日。0 が日曜、6 が土曜 */
+    fn weekday(): Int {
+        val days = daysFromCivil(this.year, this.month, this.day)
+        return ((days % 7) + 11) % 7
+    }
+
+    /** その年の何日目か。1月1日が 1 */
+    fn dayOfYear(): Int = daysFromCivil(this.year, this.month, this.day) - daysFromCivil(this.year, 1, 1) + 1
+
+    /** 日付だけ。`2027-01-02` */
+    fn dateText(): String = padStart(this.year.toString(), 4, "0") + "-" + two(this.month) + "-" + two(this.day)
+
+    /** 時刻だけ。`10:05:09` */
+    fn timeText(): String = two(this.hour) + ":" + two(this.minute) + ":" + two(this.second)
+
+    /** ISO 8601。`2027-01-02T10:05:09.123+09:00`。ミリ秒が 0 なら省きます */
+    fn toString(): String =
+        this.dateText() + "T" + this.timeText() + (this.millisecond == 0 ? "" : "." + padStart(this.millisecond.toString(), 3, "0")) +
+        offsetText(this.offset)
+
+    /**
+     * 書式に沿った文字列。`yyyy` 年、`MM` 月、`dd` 日、`HH` 時、`mm` 分、`ss` 秒、`SSS` ミリ秒、`M` `d` `H` `m` `s` は0詰めなし、
+     * `E` は曜日（Sun..Sat）、`xxx` は `+09:00`、`Z` は `+0900`。ほかの文字はそのままです
+     */
+    fn format(pattern: String): String {
+        val names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        var result = ""
+        var rest = pattern
+        while rest.length() > 0 {
+            val piece = if rest.startsWith("yyyy") then Pair(4, padStart(this.year.toString(), 4, "0"))
+                else if rest.startsWith("SSS") then Pair(3, padStart(this.millisecond.toString(), 3, "0"))
+                else if rest.startsWith("xxx") then Pair(3, offsetText(this.offset) == "Z" ? "+00:00" : offsetText(this.offset))
+                else if rest.startsWith("MM") then Pair(2, two(this.month))
+                else if rest.startsWith("dd") then Pair(2, two(this.day))
+                else if rest.startsWith("HH") then Pair(2, two(this.hour))
+                else if rest.startsWith("mm") then Pair(2, two(this.minute))
+                else if rest.startsWith("ss") then Pair(2, two(this.second))
+                else if rest.startsWith("M") then Pair(1, this.month.toString())
+                else if rest.startsWith("d") then Pair(1, this.day.toString())
+                else if rest.startsWith("H") then Pair(1, this.hour.toString())
+                else if rest.startsWith("m") then Pair(1, this.minute.toString())
+                else if rest.startsWith("s") then Pair(1, this.second.toString())
+                else if rest.startsWith("E") then Pair(1, names[this.weekday()])
+                else if rest.startsWith("Z") then Pair(1, (offsetText(this.offset) == "Z" ? "+00:00" : offsetText(this.offset)).split(":").join(""))
+                else Pair(1, rest[0 ..< 1])
+            result += piece.second
+            rest = rest[piece.first ..< rest.length()]
+        }
+        return result
+    }
+}
+
+/** 1970-01-01T00:00Z からのミリ秒を、その時間帯の日付と時刻に */
+fn fromMillis(millis: Long, offset: Int = 0): DateTime {
+    val shifted = millis + offset.toLong() * 60000L
+    var days = shifted / 86400000L
+    var rest = shifted - days * 86400000L
+    if rest < 0L {
+        days -= 1L
+        rest += 86400000L
+    }
+    val civil = civilFromDays(days.toInt())
+    val ms = rest.toInt()
+    return DateTime(civil[0], civil[1], civil[2], ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000, offset)
+}
+
+/** 今。この機械の時間帯で */
+fn now(): DateTime = fromMillis(epochMillis(), zoneOffset())
+
+/** 今。UTC で */
+fn utcNow(): DateTime = fromMillis(epochMillis(), 0)
+
+/** 日付と時刻を組み立てます。範囲を外れていればエラー */
+fn dateTimeOf(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0, second: Int = 0, millisecond: Int = 0,
+        offset: Int = 0): DateTime {
+    if month < 1 || month > 12 { timeFail($"Month out of range: ${month}") }
+    if day < 1 || day > daysInMonth(year, month) { timeFail($"Day out of range: ${year}-${month}-${day}") }
+    if hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 || millisecond < 0 || millisecond > 999 {
+        timeFail($"Time out of range: ${hour}:${minute}:${second}.${millisecond}")
+    }
+    if offset < -1080 || offset > 1080 { timeFail($"Offset out of range: ${offset}") }
+    return DateTime(year, month, day, hour, minute, second, millisecond, offset)
+}
+
+private fn number(text: String, from: Int, to: Int): Int? =
+    if to > text.length() then null else text[from ..< to].toIntOrNull()
+
+/**
+ * `2027-01-02`、`2027-01-02T10:05`、`2027-01-02T10:05:09.123+09:00`、末尾の `Z` を読みます。
+ * 時間帯がなければ offset の時間帯（省けば UTC）とします。読めなければ null
+ */
+fn parseDateTime(text: String, offset: Int = 0): DateTime? {
+    val year = number(text, 0, 4)
+    val month = number(text, 5, 7)
+    val day = number(text, 8, 10)
+    if year == null || month == null || day == null || text[4 ..< 5] != "-" || text[7 ..< 8] != "-" { return null }
+    if month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month) { return null }
+    var hour = 0
+    var minute = 0
+    var second = 0
+    var millisecond = 0
+    var zone = offset
+    var at = 10
+    if text.length() > 10 {
+        if text[10 ..< 11] != "T" && text[10 ..< 11] != " " { return null }
+        val h = number(text, 11, 13)
+        val mi = number(text, 14, 16)
+        if h == null || mi == null || text[13 ..< 14] != ":" { return null }
+        hour = h
+        minute = mi
+        at = 16
+        if at < text.length() && text[at ..< at + 1] == ":" {
+            val s = number(text, at + 1, at + 3)
+            if s == null { return null }
+            second = s
+            at += 3
+            if at < text.length() && text[at ..< at + 1] == "." {
+                val ms = number(text, at + 1, at + 4)
+                if ms == null { return null }
+                millisecond = ms
+                at += 4
+            }
+        }
+        if at < text.length() {
+            val sign = text[at ..< at + 1]
+            if sign == "Z" { zone = 0 }
+            else if sign == "+" || sign == "-" {
+                val zh = number(text, at + 1, at + 3)
+                val zm = number(text, at + 4, at + 6)
+                if zh == null || zm == null || text[at + 3 ..< at + 4] != ":" || at + 6 != text.length() { return null }
+                zone = (zh * 60 + zm) * (sign == "-" ? -1 : 1)
+            } else { return null }
+            at = text.length()
+        }
+    }
+    if at != text.length() || hour > 23 || minute > 59 || second > 59 { return null }
+    return DateTime(year, month, day, hour, minute, second, millisecond, zone)
+}
+
+/** a から b までの日数。日付だけを見ます */
+fn daysBetweenDates(a: DateTime, b: DateTime): Int = daysFromCivil(b.year, b.month, b.day) - daysFromCivil(a.year, a.month, a.day)

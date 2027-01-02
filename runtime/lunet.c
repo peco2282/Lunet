@@ -3037,6 +3037,35 @@ static V nat_array_random(V seed, V count) { return random_array(seed, count, ra
 static V nat_array_randomNormal(V seed, V count) { return random_array(seed, count, random_normal); }
 static V nat_core_fail(V message) { fail_text(string(message)); }
 static V nat_time_millis(void) { return new_double(now()); }
+/* milliseconds since 1970-01-01T00:00Z */
+static V nat_time_epochMillis(void) {
+#ifdef _WIN32
+    FILETIME t;
+    GetSystemTimeAsFileTime(&t);
+    uint64_t ticks = ((uint64_t) t.dwHighDateTime << 32) | t.dwLowDateTime;
+    return new_long((int64_t) (ticks / 10000) - 11644473600000LL);
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    return new_long((int64_t) t.tv_sec * 1000 + t.tv_nsec / 1000000);
+#endif
+}
+/* the offset of this machine's time zone from UTC now, in minutes */
+static V nat_time_zoneOffset(void) {
+    time_t now_ = time(NULL);
+    struct tm local, utc;
+#ifdef _WIN32
+    localtime_s(&local, &now_);
+    gmtime_s(&utc, &now_);
+#else
+    localtime_r(&now_, &local);
+    gmtime_r(&now_, &utc);
+#endif
+    int64_t minutes = ((int64_t) local.tm_hour * 60 + local.tm_min) - ((int64_t) utc.tm_hour * 60 + utc.tm_min);
+    int days = local.tm_yday - utc.tm_yday;
+    if (days > 1 || (days < 0 && days > -300)) minutes -= 1440; else if (days == 1 || days < -300) minutes += 1440;
+    return box((int32_t) minutes);
+}
 static V nat_string_count(V v, V part) {
     if (string(part)->length == 0) fail("count requires a non-empty part");
     return box((int32_t) occurrences(string(v), string(part)));

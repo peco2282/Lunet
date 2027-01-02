@@ -1,0 +1,414 @@
+// 正規表現。Lunet だけで書いてあるので、どの実行方式でも同じに動きます。
+// 書けるもの: 文字、`.`、`[a-z]` `[^…]`、`\d \w \s \D \W \S \b \B`、`^ $`、`( )` `(?: )`、`|`、`* + ? {n} {n,} {n,m}` と後ろの `?`（最短）、`\.` などのエスケープ
+import "text.ln"
+
+private native fn regexFail(message: String): Bool = "core.fail"
+
+/** 正規表現の1つの部品 */
+private enum Part {
+    Char(code: Int),
+    Any,
+    Set(ranges: Array<Int>, negated: Bool),
+    Start,
+    End,
+    WordEdge(at: Bool),
+    Group(alternatives: Array<Array<Part>>, index: Int),
+    Repeat(part: Part, least: Int, most: Int, greedy: Bool)
+}
+
+private class PatternReader(val codes: Array<Int>, val ignoreCase: Bool) {
+    var at = 0
+    var groups = 0
+    var reason: String? = null
+
+    fn fail(message: String) { if reason == null { reason = message } }
+
+    fn peek(): Int = at < codes.length ? codes[at] : 0
+
+    fn alternatives(): Array<Array<Part>> {
+        var result: Array<Array<Part>> = []
+        var current: Array<Part> = []
+        while at < codes.length && peek() != ')' && reason == null {
+            if peek() == '|' {
+                at++
+                result = result.append(current)
+                current = []
+                continue
+            }
+            val atom = this.atom()
+            if atom == null { continue }
+            current = current.append(this.repeated(atom))
+        }
+        return result.append(current)
+    }
+
+    fn repeated(atom: Part): Part {
+        var least = -1
+        var most = -1
+        val c = peek()
+        if c == '*' { least = 0; most = -1; at++ }
+        else if c == '+' { least = 1; most = -1; at++ }
+        else if c == '?' { least = 0; most = 1; at++ }
+        else if c == '{' && this.countsAhead() {
+            at++
+            least = this.number()
+            most = least
+            if peek() == ',' {
+                at++
+                most = peek() == '}' ? -1 : this.number()
+            }
+            at++
+            if most >= 0 && most < least { fail("Repeat count out of order") }
+        } else { return atom }
+        var greedy = true
+        if peek() == '?' {
+            at++
+            greedy = false
+        }
+        return Part.Repeat(atom, least, most, greedy)
+    }
+
+    /** `{` の後が `n}` か `n,}` か `n,m}` か。そうでなければ `{` はただの文字です */
+    fn countsAhead(): Bool {
+        var i = at + 1
+        var digits = 0
+        while i < codes.length && isDigit(codes[i]) { i++; digits++ }
+        if digits == 0 { return false }
+        if i < codes.length && codes[i] == '}' { return true }
+        if i >= codes.length || codes[i] != ',' { return false }
+        i++
+        while i < codes.length && isDigit(codes[i]) { i++ }
+        return i < codes.length && codes[i] == '}'
+    }
+
+    fn number(): Int {
+        var result = 0
+        while isDigit(peek()) {
+            result = result * 10 + (peek() - '0')
+            at++
+        }
+        return result
+    }
+
+    fn atom(): Part? {
+        val c = peek()
+        at++
+        if c == '(' {
+            var index = -1
+            if peek() == '?' && at + 1 < codes.length && codes[at + 1] == ':' { at += 2 }
+            else {
+                groups++
+                index = groups
+            }
+            val inner = this.alternatives()
+            if peek() != ')' { fail("Missing ')'") } else { at++ }
+            return Part.Group(inner, index)
+        }
+        if c == ')' { fail("Unexpected ')'"); return null }
+        if c == '[' { return this.set() }
+        if c == '.' { return Part.Any }
+        if c == '^' { return Part.Start }
+        if c == '$' { return Part.End }
+        if c == '*' || c == '+' || c == '?' { fail("Nothing to repeat"); return null }
+        if c == '\\' { return this.escape(false) }
+        return Part.Char(this.folded(c))
+    }
+
+    fn folded(c: Int): Int = ignoreCase && c >= 'A' && c <= 'Z' ? c + 32 : c
+
+    /** `\` の後。集合の中では `\b` は後退です */
+    fn escape(inSet: Bool): Part? {
+        if at >= codes.length { fail("Pattern ends after \\"); return null }
+        val c = codes[at]
+        at++
+        if c == 'd' { return Part.Set(['0', '9'], false) }
+        if c == 'D' { return Part.Set(['0', '9'], true) }
+        if c == 'w' { return Part.Set(['a', 'z', 'A', 'Z', '0', '9', '_', '_'], false) }
+        if c == 'W' { return Part.Set(['a', 'z', 'A', 'Z', '0', '9', '_', '_'], true) }
+        if c == 's' { return Part.Set([' ', ' ', '\t', '\t', '\n', '\n', '\r', '\r', 12, 12, 11, 11], false) }
+        if c == 'S' { return Part.Set([' ', ' ', '\t', '\t', '\n', '\n', '\r', '\r', 12, 12, 11, 11], true) }
+        if c == 'b' { return inSet ? Part.Char(8) : Part.WordEdge(true) }
+        if c == 'B' && !inSet { return Part.WordEdge(false) }
+        if c == 'n' { return Part.Char('\n') }
+        if c == 't' { return Part.Char('\t') }
+        if c == 'r' { return Part.Char('\r') }
+        if c == 'f' { return Part.Char(12) }
+        if c == 'u' {
+            var code = 0
+            for i in 0 ..< 4 {
+                val h = peek()
+                val digit = h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : -1
+                if digit < 0 { fail("\\u needs 4 hex digits"); return null }
+                code = code * 16 + digit
+                at++
+            }
+            return Part.Char(this.folded(code))
+        }
+        if isLetterOrDigit(c) { fail("Unknown escape \\" + fromCodes([c], 0, 1)); return null }
+        return Part.Char(this.folded(c))
+    }
+
+    /** `[` の後 */
+    fn set(): Part? {
+        var negated = false
+        if peek() == '^' { negated = true; at++ }
+        var ranges: Array<Int> = []
+        var first = true
+        while at < codes.length && (peek() != ']' || first) && reason == null {
+            first = false
+            var c = peek()
+            at++
+            var low = c
+            if c == '\\' {
+                val part = this.escape(true)
+                if part == null { return null }
+                match part {
+                    Set(inner, inverted) => {
+                        if inverted { fail("\\D, \\W and \\S cannot stand in a set"); return null }
+                        ranges = ranges.concat(inner)
+                        continue
+                    }
+                    Char(code) => { low = code }
+                    else => { fail("Unknown escape in set"); return null }
+                }
+            }
+            var high = low
+            if peek() == '-' && at + 1 < codes.length && codes[at + 1] != ']' {
+                at++
+                high = peek()
+                at++
+                if high == '\\' {
+                    val escaped = this.escape(true)
+                    if escaped == null { return null }
+                    match escaped {
+                        Char(code) => { high = code }
+                        else => { fail("A range needs single characters"); return null }
+                    }
+                }
+                if high < low { fail("Range out of order in set"); return null }
+            }
+            if ignoreCase {
+                ranges = ranges.concat(this.caseRange(low, high))
+            } else { ranges = ranges.append(low).append(high) }
+        }
+        if peek() != ']' { fail("Missing ']'"); return null }
+        at++
+        return Part.Set(ranges, negated)
+    }
+
+    /** 大文字と小文字を区別しないとき、両方の文字を含めます */
+    fn caseRange(low: Int, high: Int): Array<Int> {
+        var result = [low, high]
+        val lowerFrom = low.max('a')
+        val lowerTo = high.min('z')
+        if lowerFrom <= lowerTo { result = result.append(lowerFrom - 32).append(lowerTo - 32) }
+        val upperFrom = low.max('A')
+        val upperTo = high.min('Z')
+        if upperFrom <= upperTo { result = result.append(upperFrom + 32).append(upperTo + 32) }
+        return result
+    }
+}
+
+private fn isDigit(c: Int): Bool = c >= '0' && c <= '9'
+
+private fn isLetterOrDigit(c: Int): Bool = isDigit(c) || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+
+private fn isWord(c: Int): Bool = isLetterOrDigit(c) || c == '_'
+
+/** 見つかったところ。start と end は文字の位置（end は含まない）。groups は `( )` ごとの文字列で、合わなかった組は null */
+record Match(value: String, start: Int, end: Int, groups: Array<String?>) {
+    /** n 番目の `( )` の文字列。0 は全体。なければ "" */
+    fn group(n: Int): String = n == 0 ? this.value : (n <= this.groups.length ? this.groups[n - 1] ?: "" : "")
+}
+
+/** 照合の状態。text は文字の番号、starts と ends は組ごとの位置です */
+private class Matcher(val text: Array<Int>, val ignoreCase: Bool, var starts: Array<Int>, var ends: Array<Int>) {
+    var steps = 0
+
+    fn fold(c: Int): Int = ignoreCase && c >= 'A' && c <= 'Z' ? c + 32 : c
+
+    fn inSet(ranges: Array<Int>, c: Int): Bool {
+        var i = 0
+        while i + 1 < ranges.length {
+            if c >= ranges[i] && c <= ranges[i + 1] { return true }
+            i += 2
+        }
+        return false
+    }
+
+    /** parts を at から照合し、続きを rest に任せます。合った終わりの位置、合わなければ -1 */
+    fn run(parts: Array<Part>, from: Int, at: Int, rest: (Int) -> Int): Int {
+        steps++
+        if steps > 5_000_000 { regexFail("Regex takes too many steps") }
+        if from == parts.length { return rest(at) }
+        val next = (end: Int) => this.run(parts, from + 1, end, rest)
+        match parts[from] {
+            Char(code) => return at < text.length && this.fold(text[at]) == code ? next(at + 1) : -1
+            Any => return at < text.length && text[at] != '\n' ? next(at + 1) : -1
+            Set(ranges, negated) => return at < text.length && this.inSet(ranges, this.fold(text[at])) != negated ? next(at + 1) : -1
+            Start => return at == 0 ? next(at) : -1
+            End => return at == text.length ? next(at) : -1
+            WordEdge(wanted) => {
+                val before = at > 0 && isWord(text[at - 1])
+                val after = at < text.length && isWord(text[at])
+                return (before != after) == wanted ? next(at) : -1
+            }
+            Group(alternatives, index) => return this.group(alternatives, index, at, next)
+            Repeat(part, least, most, greedy) => return this.repeat(part, least, most, greedy, 0, at, -1, next)
+        }
+    }
+
+    fn group(alternatives: Array<Array<Part>>, index: Int, at: Int, next: (Int) -> Int): Int {
+        for alternative in alternatives {
+            val savedStart = index > 0 ? this.starts[index - 1] : 0
+            val savedEnd = index > 0 ? this.ends[index - 1] : 0
+            val found = this.run(alternative, 0, at, (end) => {
+                if index > 0 {
+                    this.starts[index - 1] = at
+                    this.ends[index - 1] = end
+                }
+                val after = next(end)
+                if after < 0 && index > 0 {
+                    this.starts[index - 1] = savedStart
+                    this.ends[index - 1] = savedEnd
+                }
+                return after
+            })
+            if found >= 0 { return found }
+        }
+        return -1
+    }
+
+    /** part を count 回合わせた後。空の繰り返しは1回で止めます */
+    fn repeat(part: Part, least: Int, most: Int, greedy: Bool, count: Int, at: Int, previous: Int, next: (Int) -> Int): Int {
+        val canStop = count >= least
+        val canGo = (most < 0 || count < most) && at != previous
+        val more = () => canGo ? this.run([part], 0, at, (end) => this.repeat(part, least, most, greedy, count + 1, end, at, next)) : -1
+        if greedy {
+            val found = more()
+            if found >= 0 { return found }
+            return canStop ? next(at) : -1
+        }
+        if canStop {
+            val found = next(at)
+            if found >= 0 { return found }
+        }
+        return more()
+    }
+}
+
+/** コンパイル済みの正規表現。`regex("\\d+")` で作ります */
+class Regex(val pattern: String, val ignoreCase: Bool, private val parts: Array<Part>, private val groups: Int) {
+    private fn matchAt(codes: Array<Int>, at: Int, whole: Bool): Match? {
+        val matcher = Matcher(codes, this.ignoreCase, (0 ..< this.groups).map((i) => -1), (0 ..< this.groups).map((i) => -1))
+        val end = matcher.run(this.parts, 0, at, (end) => whole && end != codes.length ? -1 : end)
+        if end < 0 { return null }
+        val groups = (0 ..< this.groups).map((i) =>
+            matcher.starts[i] < 0 ? null as String? : fromCodes(codes, matcher.starts[i], matcher.ends[i]))
+        return Match(fromCodes(codes, at, end), at, end, groups)
+    }
+
+    /** 文字列全体が合うか */
+    fn matches(text: String): Bool = this.matchAt(codes(text), 0, true) != null
+
+    /** 合うところがあるか */
+    fn containsMatch(text: String): Bool = this.find(text) != null
+
+    /** 最初に合うところ。なければ null */
+    fn find(text: String, from: Int = 0): Match? {
+        val all = codes(text)
+        for at in from ..< all.length + 1 {
+            val found = this.matchAt(all, at, false)
+            if found != null { return found }
+        }
+        return null
+    }
+
+    /** 合うところをすべて、前から順に。重なりません */
+    fn findAll(text: String): Array<Match> {
+        val all = codes(text)
+        var result: Array<Match> = []
+        var at = 0
+        while at <= all.length {
+            val found = this.matchAt(all, at, false)
+            if found == null { at++ }
+            else {
+                result = result.append(found)
+                at = found.end > at ? found.end : at + 1
+            }
+        }
+        return result
+    }
+
+    /** 合うところを replacement で置き換えます。`$1` は組、`$0` は全体、`$$` は `$` */
+    fn replace(text: String, replacement: String): String = this.replaceWith(text, (found) => expand(replacement, found))
+
+    /** 合うところを、関数の結果で置き換えます */
+    fn replaceWith(text: String, change: (Match) -> String): String {
+        val all = codes(text)
+        var result = ""
+        var last = 0
+        for found in this.findAll(text) {
+            result += fromCodes(all, last, found.start) + change(found)
+            last = found.end
+        }
+        return result + fromCodes(all, last, all.length)
+    }
+
+    /** 合うところで分けます */
+    fn split(text: String): Array<String> {
+        val all = codes(text)
+        var result: Array<String> = []
+        var last = 0
+        for found in this.findAll(text) {
+            if found.end == found.start && (found.start == 0 || found.start == all.length) { continue }
+            result = result.append(fromCodes(all, last, found.start))
+            last = found.end
+        }
+        return result.append(fromCodes(all, last, all.length))
+    }
+}
+
+private fn expand(replacement: String, found: Match): String {
+    val all = codes(replacement)
+    var result = ""
+    var i = 0
+    while i < all.length {
+        val c = all[i]
+        if c == '$' && i + 1 < all.length {
+            val d = all[i + 1]
+            if d == '$' {
+                result += "$"
+                i += 2
+                continue
+            }
+            if isDigit(d) {
+                result += found.group(d - '0')
+                i += 2
+                continue
+            }
+        }
+        result += fromCodes(all, i, i + 1)
+        i++
+    }
+    return result
+}
+
+/** 正規表現を作ります。書き方が違えばエラー。`ignoreCase` で大文字と小文字を区別しません */
+fn regex(pattern: String, ignoreCase: Bool = false): Regex = match tryRegex(pattern, ignoreCase) {
+    Success(made) => made
+    Failure(reason) => {
+        regexFail("Invalid regex: " + reason)
+        yield Regex(pattern, ignoreCase, [], 0)
+    }
+}
+
+/** 正規表現を作ります。書き方が違えば、その理由が Failure に入ります */
+fn tryRegex(pattern: String, ignoreCase: Bool = false): Result<Regex, String> {
+    val reader = PatternReader(codes(pattern), ignoreCase)
+    val alternatives = reader.alternatives()
+    if reader.reason == null && reader.at < reader.codes.length { reader.fail("Unexpected ')'") }
+    val reason = reader.reason
+    if reason != null { return Failure(reason + " in /" + pattern + "/") }
+    return Success(Regex(pattern, ignoreCase, [Part.Group(alternatives, 0)], reader.groups))
+}

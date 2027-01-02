@@ -2,6 +2,12 @@
 
 更新日: 2027-01-02。コード実装、Java検証、MPS実機確認を分離する。
 
+## 日付と時刻、正規表現（2027-01-02、`native-c`ブランチ）
+
+- `stdlib/time.ln`: `DateTime`（年月日、時分秒、ミリ秒、UTCからのずれ）。`now()` `utcNow()` `fromMillis` `dateTimeOf` `parseDateTime`、`plus…`、`format`、`toString`（ISO 8601）など（[使い方](TEXT_SYNTAX.md#日付と時刻)）。暦の計算はLunetで書き、`native fn`は`time.epochMillis(): Long`と`time.zoneOffset(): Int`の2つだけ（C、Java版に加えた）。
+- `stdlib/regex.ln`: 後戻りの正規表現をLunetで書いた（[使い方](TEXT_SYNTAX.md#正規表現)）。どの実行方式でも同じ結果になり、Cにも Java にも別の実装は要らない。速さは要るようになったら考える。
+- 検証: `tests/samples/time.ln`（決まった瞬間の変換と書式。`now()`は年だけ）、`tests/samples/regex.ln`（40件ほど）。どちらもLunet版とJava版（構文木、命令列）で同じ出力。`tests/run.ln`はすべて成功、`tests/run_tests.py`は78個すべて成功（壊したソースで、場合の重複と引数の数の誤りの順がJava版と違ったので、Java版をそろえて流し直した）。
+
 ## `match`の入れ子のパターン（2027-01-02、`native-c`ブランチ）
 
 - 場合の中の値をその場で分けられるようにした: `Some(Circle(r)) => …`、`Node(Leaf(a), Node(_, Leaf(c))) => …`。`_`は使わない値。generic な enum の入れ子（`Some(Some(n))`）も同じ。

@@ -171,6 +171,9 @@ public final class NativeLibrary {
                 }),
                 function("time.millis", List.of(), "Double",
                         a -> new Value.DoubleValue(System.nanoTime() / 1_000_000.0)),
+                function("time.epochMillis", List.of(), "Long", a -> new Value.LongValue(System.currentTimeMillis())),
+                function("time.zoneOffset", List.of(), INT,
+                        a -> new Value.IntValue(java.time.ZoneId.systemDefault().getRules().getOffset(java.time.Instant.now()).getTotalSeconds() / 60)),
                 function("array.identity", List.of(INT), "Array<Array<Double>>", a -> {
                     int size = checkSize(i(a, 0));
                     checkSize((long) size * size);

@@ -1,0 +1,43 @@
+// 正規表現
+import "../../stdlib/regex.ln"
+
+val digits = regex("\\d+")
+print(digits.matches("123"))                           //> true
+print(digits.matches("12a"))                           //> false
+print(digits.find("ab 12 cd 345")?.value)              //> 12
+print(digits.findAll("ab 12 cd 345").map { it.value }) //> [12, 345]
+print(digits.findAll("a1b22").map { $"${it.start}-${it.end}" })   //> [1-2, 3-5]
+print(digits.replace("a1b22", "#"))                    //> a#b#
+print(digits.split("a1b22c"))                          //> [a, b, c]
+print(regex(",\\s*").split("a, b,c ,d"))               //> [a, b, c , d]
+
+val date = regex("(\\d{4})-(\\d{2})-(\\d{2})")
+val found = date.find("on 2027-01-02 and 2027-02-03")
+print((found?.group(1) ?: "") + "/" + (found?.group(2) ?: ""))   //> 2027/01
+print(date.replace("2027-01-02", "$3.$2.$1 ($0)"))     //> 02.01.2027 (2027-01-02)
+print(date.replaceWith("1-2 2027-01-02", (m) => m.group(3) + "日"))   //> 1-2 02日
+
+print(regex("a|bc").findAll("xbcay").map { it.value }) //> [bc, a]
+print(regex("colou?r").matches("color") && regex("colou?r").matches("colour"))   //> true
+print(regex("^a.*z$").matches("abcz"))                 //> true
+print(regex("a.*z").find("xxabczz")?.value)            //> abczz
+print(regex("a.*?z").find("xxabczz")?.value)           //> abcz
+print(regex("[^aeiou\\s]+").findAll("hello world").map { it.value })   //> [h, ll, w, rld]
+print(regex("\\bcat\\b").containsMatch("a cat sat"))   //> true
+print(regex("\\bcat\\b").containsMatch("concatenate")) //> false
+print(regex("(ab)+").find("xababy")?.value)            //> abab
+print(regex("(a)|(b)").find("b")?.groups)              //> [null, b]
+print(regex("x{2,3}").findAll("x xx xxxx").map { it.value })   //> [xx, xxx]
+print(regex("x{2}").find("xxx")?.end)                  //> 2
+print(regex("\\w+@\\w+\\.com").matches("me@site.com")) //> true
+print(regex("hello", true).matches("HeLLo"))           //> true
+print(regex("[a-c]+", true).find("xxABcD")?.value)     //> ABc
+print(regex("a{,2}").matches("a{,2}"))                 //> true
+print(regex("\\u0041\\.").matches("A."))               //> true
+print(regex("(?:ab)+c").matches("ababc"))              //> true
+print(regex("(a*)*b").matches("aaab"))                 //> true
+print(regex("a*").findAll("baa").map { $"${it.start}:${it.value}" })   //> [0:, 1:aa, 3:]
+print(regex("").split("abc"))                          //> [a, b, c]
+match tryRegex("(ab") { Success => print("ok"), Failure(reason) => print(reason) }   //> Missing ')' in /(ab/
+match tryRegex("a**") { Success => print("ok"), Failure(reason) => print(reason) }   //> Nothing to repeat in /a**/
+match tryRegex("[z-a]") { Success => print("ok"), Failure(reason) => print(reason) } //> Range out of order in set in /[z-a]/
