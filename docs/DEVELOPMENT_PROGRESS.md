@@ -2,6 +2,12 @@
 
 更新日: 2027-01-02。コード実装、Java検証、MPS実機確認を分離する。
 
+## `Long`の配列のまとめた計算（2027-01-02、`native-c`ブランチ）
+
+- `Array<Long>`で、要素ごとの`+ - * / %`と比較、単項の`-`、`sum` `min` `max` `product` `cumsum` `argmax` `argmin`、`toDouble()`、`abs()`ができるようにした。形の違う配列の補完も`Int`と同じ。`mean`などの統計、軸の指定、`**`は`Int`と`Double`だけのまま。
+- 実装: `Long`の配列は箱に入った値の配列のままで、実行時の`scalar_operation`（要素ごと）、`aggregate`／`site_product`／`site_cumsum`／`site_number`に`Long`の分岐を加え、`sum min max`は`rt_longsSum`などの関数にした。Java版も同じ。速さは`Int`の配列より落ちる（`long[]`で持つのは後の課題）。
+- 検証: `tests/samples/long.ln`に18件足し、Lunet版・Java版（構文木、命令列）・Cへの変換で同じ結果。誤りの文言「needs an array of Int, Long or Double」に合わせて保存結果14件とJavaのテストを直した。`tests/run.ln`はすべて成功、`tests/run_tests.py`は78個すべて成功。
+
 ## 日付と時刻、正規表現（2027-01-02、`native-c`ブランチ）
 
 - `stdlib/time.ln`: `DateTime`（年月日、時分秒、ミリ秒、UTCからのずれ）。`now()` `utcNow()` `fromMillis` `dateTimeOf` `parseDateTime`、`plus…`、`format`、`toString`（ISO 8601）など（[使い方](TEXT_SYNTAX.md#日付と時刻)）。暦の計算はLunetで書き、`native fn`は`time.epochMillis(): Long`と`time.zoneOffset(): Int`の2つだけ（C、Java版に加えた）。

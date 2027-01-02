@@ -581,7 +581,7 @@ print(a.pop())
 //! hidden-1.ln:15:9: sortedBy needs a key that can be ordered, not Array<Int>
 //! hidden-1.ln:18:14: sorted needs numbers or Strings, not Bool
 //! hidden-1.ln:19:9: Wrong argument count for 'reversed': expected 0, got 1
-//! hidden-1.ln:21:13: toDouble needs Int elements, not Array<Double>
+//! hidden-1.ln:21:13: toDouble needs Int or Long elements, not Array<Double>
 //! hidden-1.ln:27:14: Array element must be Int, not Double
 //! hidden-1.ln:29:17: dot needs vectors or matrices, not Array<Array<Array<Double>>>
 //! hidden-1.ln:30:9: columns needs a matrix, not Array<Int>

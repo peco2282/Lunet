@@ -2272,7 +2272,8 @@ public final class Interpreter {
 
     private Value aggregate(List<Value> values, String operation, boolean doubles) {
         if ("product".equals(operation)) {
-            Value total = doubles ? new Value.DoubleValue(1) : new Value.IntValue(1);
+            Value total = !values.isEmpty() && values.get(0) instanceof Value.LongValue ? new Value.LongValue(1)
+                    : doubles ? new Value.DoubleValue(1) : new Value.IntValue(1);
             for (Value value : values) {
                 tick();
                 total = scalarOperation(total, value, "*");
@@ -2303,7 +2304,8 @@ public final class Interpreter {
             return new Value.DoubleValue(statistic(numbers, operation));
         }
         Value result = "sum".equals(operation)
-                ? (doubles ? new Value.DoubleValue(0) : new Value.IntValue(0)) : values.get(0);
+                ? (!values.isEmpty() && values.get(0) instanceof Value.LongValue ? new Value.LongValue(0)
+                        : doubles ? new Value.DoubleValue(0) : new Value.IntValue(0)) : values.get(0);
         for (Value value : values) {
             tick();
             if ("sum".equals(operation)) result = scalarOperation(result, value, "+");
@@ -2538,8 +2540,8 @@ public final class Interpreter {
                 boolean sum = "cumsum".equals(operation);
                 Node type = require(node.child("resultType"), "result type");
                 if ("ArrayType".equals(type.kind())) type = type.child("elementType");
-                Value total = "DoubleType".equals(type.kind())
-                        ? new Value.DoubleValue(sum ? 0 : 1) : new Value.IntValue(sum ? 0 : 1);
+                Value total = "DoubleType".equals(type.kind()) ? new Value.DoubleValue(sum ? 0 : 1)
+                        : "LongType".equals(type.kind()) ? new Value.LongValue(sum ? 0 : 1) : new Value.IntValue(sum ? 0 : 1);
                 Value.ArrayValue totals = sum ? NumberArrays.cumulative(new Value.ArrayValue(items)) : null;
                 if (totals != null) return totals;
                 List<Value> running = new ArrayList<>(sum ? items.size() : 0);
@@ -2693,9 +2695,11 @@ public final class Interpreter {
         }
         if (operator.startsWith("<") || operator.startsWith(">")) {
             int order = left instanceof Value.DoubleValue ? Double.compare(number(left), number(right))
+                    : left instanceof Value.LongValue || right instanceof Value.LongValue ? Long.compare(longValue(left), longValue(right))
                     : Integer.compare(integer(left), integer(right));
             return new Value.BoolValue(ordered(operator, order));
         }
+        if (left instanceof Value.LongValue || right instanceof Value.LongValue) return longOperation(left, right, operator);
         return left instanceof Value.DoubleValue ? doubleOperation(left, right, operator)
                 : intOperation(integer(left), integer(right), operator);
     }
@@ -2725,6 +2729,7 @@ public final class Interpreter {
             Value fast = NumberArrays.toDoubles(items);
             return fast != null ? fast : new Value.ArrayValue(items.values().stream().map(this::toDoubles).toList());
         }
+        if (value instanceof Value.LongValue big) return new Value.DoubleValue((double) big.value());
         return new Value.DoubleValue(integer(value));
     }
 
@@ -3049,6 +3054,9 @@ public final class Interpreter {
         }
         if (array.values().isEmpty() && !"sum".equals(operation)) {
             throw new RuntimeError("Cannot reduce empty array with " + operation);
+        }
+        if ("LongType".equals(node.property("element")) || !array.values().isEmpty() && array.values().get(0) instanceof Value.LongValue) {
+            return "sum".equals(operation) ? VmRuntime.longsSum(array) : "min".equals(operation) ? VmRuntime.longsMin(array) : VmRuntime.longsMax(array);
         }
         boolean doubles = array.values().isEmpty()
                 ? "DoubleType".equals(node.property("element")) : array.values().get(0) instanceof Value.DoubleValue;

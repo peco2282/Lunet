@@ -488,6 +488,26 @@ public final class VmRuntime {
     }
     public static int longSign(Value value) { return Long.signum(Interpreter.longValue(value)); }
     public static Value intToLong(int value) { return new Value.LongValue(value); }
+    private static Value longsFold(Value value, String operation) {
+        List<Value> values = ((Value.ArrayValue) value).values();
+        if (values.isEmpty()) {
+            if (!operation.equals("sum")) throw new RuntimeError(operation + " of an empty array");
+            return new Value.LongValue(0);
+        }
+        long best = Interpreter.longValue(values.get(0));
+        for (int i = 1; i < values.size(); i++) {
+            long x = Interpreter.longValue(values.get(i));
+            try {
+                best = operation.equals("sum") ? Math.addExact(best, x) : operation.equals("min") ? Math.min(best, x) : Math.max(best, x);
+            } catch (ArithmeticException error) {
+                throw new RuntimeError("Long overflow");
+            }
+        }
+        return new Value.LongValue(best);
+    }
+    public static Value longsSum(Value value) { return longsFold(value, "sum"); }
+    public static Value longsMin(Value value) { return longsFold(value, "min"); }
+    public static Value longsMax(Value value) { return longsFold(value, "max"); }
     public static Value doubleToLong(double value) {
         if (!(value > -9223372036854775809.0 && value < 9223372036854775808.0)) throw new RuntimeError("Double does not fit into Long");
         return new Value.LongValue((long) value);

@@ -44,7 +44,7 @@
 | `argmax(axis: Int…): Int` | 最大値の位置。軸は1つまで |
 | `argmin(axis: Int…): Int` | 最小値の位置。軸は1つまで |
 | `cumsum(axis: Int…): Array<T>` | そこまでの合計。軸は1つまで |
-| `toDouble(): Array<Double>` | 全要素を Double に |
+| `toDouble(): Array<Double>` | 全要素を Double に（Int か Long の配列） |
 | `toInt(): Array<Int>` | 全要素を Int に。0 に近いほうへ切る |
 | `floor(): Array<Int>` | 全要素を切り下げ |
 | `ceil(): Array<Int>` | 全要素を切り上げ |

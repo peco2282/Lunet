@@ -575,8 +575,8 @@ val b: Int = [[1, 2]].product(0)
 //! types-1.ln:6:16: argmax takes one axis, not 2
 //! types-1.ln:7:16: cumsum takes one axis, not 2
 //! types-1.ln:8:16: Array<Array<Int>> has 2 axes, not 3
-//! types-1.ln:9:15: product needs an array of Int or Double, not Array<Array<String>>
-//! types-1.ln:10:15: argmax needs an array of Int or Double, not Array<Array<String>>
+//! types-1.ln:9:15: product needs an array of Int, Long or Double, not Array<Array<String>>
+//! types-1.ln:10:15: argmax needs an array of Int, Long or Double, not Array<Array<String>>
 //! types-1.ln:11:23: Axis of argmin must be Int, not String
 //! types-1.ln:12:32: Value of 'a' must be Array<Double>, not Array<Int>
 //! types-1.ln:13:23: Value of 'b' must be Int, not Array<Int>

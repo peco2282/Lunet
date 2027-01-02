@@ -347,7 +347,7 @@ val a = [[1]] + [1.0]
 //! language-2.ln:1:17: Right side of + must be Array<Int>, not Array<Double>
 //---
 val a = ["x"] * 2
-//! language-2.ln:1:15: * needs an array of Int or Double, not Array<String>
+//! language-2.ln:1:15: * needs an array of Int, Long or Double, not Array<String>
 //---
 val a = [1, 2] + [1, 2, 3]
 //! Array lengths differ: 2 and 3
@@ -523,7 +523,7 @@ val a = [1].select([1])
 //! language-2.ln:1:20: Mask of select must be Array<Bool>, not Array<Int>
 //---
 val a = [["x"]].sum()
-//! language-2.ln:1:17: sum needs an array of Int or Double, not Array<Array<String>>
+//! language-2.ln:1:17: sum needs an array of Int, Long or Double, not Array<Array<String>>
 //---
 val r = [1, 2, 3, 4][1 ..< 3]
 print(r)

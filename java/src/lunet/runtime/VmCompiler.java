@@ -1996,7 +1996,7 @@ public final class VmCompiler {
                 }
                 case "ArrayReduction" -> {
                     Operand array = borrowed(node.child("array"));
-                    return rt(("DoubleType".equals(node.property("element")) ? "doubles" : "ints")
+                    return rt(("DoubleType".equals(node.property("element")) ? "doubles" : "LongType".equals(node.property("element")) ? "longs" : "ints")
                             + switch (node.property("operation")) {
                                 case "sum" -> "Sum";
                                 case "min" -> "Min";

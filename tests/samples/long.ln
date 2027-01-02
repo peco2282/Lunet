@@ -37,3 +37,22 @@ val m = emptyMap<Long, String>()
 m[10_000_000_000L] = "ten billion"
 print(m[10000000000L])                       //> ten billion
 print(m.has(1L))                             //> false
+// 配列のまとめた計算
+val ls = [3L, 1L, 2L]
+print(ls * 2L)                               //> [6, 2, 4]
+print(ls + ls)                               //> [6, 2, 4]
+print(ls - 1L)                               //> [2, 0, 1]
+print(ls > 1L)                               //> [true, false, true]
+print(ls == 2L)                              //> [false, false, true]
+print(-ls)                                   //> [-3, -1, -2]
+print(ls.sum())                              //> 6
+print(ls.min() + ls.max())                   //> 4
+print(ls.product())                          //> 6
+print(ls.cumsum())                           //> [3, 4, 6]
+print(ls.argmax())                           //> 0
+print(ls.toDouble())                         //> [3.0, 1.0, 2.0]
+print([-5L, 4L].abs())                       //> [5, 4]
+print([1L, 2L, 3L].select([1L, 2L, 3L] > 1L))   //> [2, 3]
+print([[1L, 2L], [3L, 4L]] * 10L)            //> [[10, 20], [30, 40]]
+print(([] as Array<Long>).sum())             //> 0
+print([4_000_000_000L, 4_000_000_000L].sum())   //> 8000000000

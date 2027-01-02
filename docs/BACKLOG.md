@@ -14,7 +14,7 @@
 - [x] 番号付きの繰り返し`for i, x in xs`
 - [x] べき乗の演算子`**`
 - [x] 結果型の推論`fn f(a: Int) = a`（再帰、本体の`return`と`?`、`override`では必須）
-- [x] 64ビットの整数`Long`（`5_000_000_000L`。`Int`との混在は明示の変換）
+- [x] 64ビットの整数`Long`（`5_000_000_000L`。`Int`との混在は明示の変換。配列のまとめた計算も`+ - * / %`、比較、`sum min max product cumsum argmax argmin toDouble abs`）
 - [x] 日付と時刻（`stdlib/time.ln`）、正規表現（`stdlib/regex.ln`、Lunetで実装）
 - [x] `match`の入れ子のパターンと`_`（`Some(Circle(r))`。網羅性は入れ子も数える）
 - [ ] 1引数関数の型省略の拡大`xs.map(x => x * 2)`、`apply({ it * 2 }, 1)`、`val f: (Int) -> Int = { it + 1 }`）

@@ -414,8 +414,11 @@ fn includeEnd(range: Node): Result<Bool, SourceError> {
 
 fn numericElement(node: Node, array: Node?, operator: String): Result<Node, SourceError> {
     val element = innermost(array)
-    if element != null && (element.kind == Kind.IntType || element.kind == Kind.DoubleType) { return Success(element) }
-    return wrong(node, operator + " needs an array of Int or Double, not " + typeText(array))
+    if isLong(element) && operator == "**" { return wrong(node, "** is not for Long; multiply, or use Double") }
+    if element != null && (element.kind == Kind.IntType || element.kind == Kind.DoubleType || element.kind == Kind.LongType) {
+        return Success(element)
+    }
+    return wrong(node, operator + " needs an array of Int, Long or Double, not " + typeText(array))
 }
 
 /** 名前で指した enum の場合 */

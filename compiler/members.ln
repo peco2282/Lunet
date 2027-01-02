@@ -619,7 +619,8 @@ fn arrayMember(checker: Checker, node: Node, receiver: Node, type: Node, scope: 
     } else if kind == Kind.ArrayReduction {
         node.operator = name
         if isDouble(element) { node.element = Kind.DoubleType }
-        require(receiver, arrayOf(if isDouble(element) then element else whole), type, name)?
+        if isLong(element) { node.element = Kind.LongType }
+        require(receiver, arrayOf(if isDouble(element) || isLong(element) then element else whole), type, name)?
     } else if kind == Kind.ArrayJoin {
         give(checker, node, Role.Right, values[0], simple(Kind.StringType), "Argument of " + name, scope)?
     } else if kind == Kind.ArrayUpdated {
@@ -651,7 +652,7 @@ fn numeric(checker: Checker, node: Node, values: Array<Node>, type: Node, scope:
     val element = numericElement(node, type, name)?
     val depth = rank(type)
     if name == "toDouble" {
-        if element.kind != Kind.IntType { return wrong(node, "toDouble needs Int elements, not " + typeText(type)) }
+        if element.kind != Kind.IntType && element.kind != Kind.LongType { return wrong(node, "toDouble needs Int or Long elements, not " + typeText(type)) }
         return Success(keepResult(node, nested(simple(Kind.DoubleType), depth)))
     }
     if name == "mean" { return Success(keepResult(node, simple(Kind.DoubleType))) }
@@ -755,7 +756,7 @@ fn extra(checker: Checker, node: Node, receiver: Node, type: Node, scope: Scope)
     var result: Node? = type
     becomeNamed(node, Kind.ArrayExtra, Role.Array, receiver)
     if single {
-        if element == null || (element.kind != Kind.IntType && element.kind != Kind.DoubleType) {
+        if element == null || (element.kind != Kind.IntType && element.kind != Kind.DoubleType && element.kind != Kind.LongType) {
             return wrong(node, name + " needs a one-dimensional array of numbers, not " + typeText(type))
         }
         if name != "cumsum" { result = if name == "product" then element else whole }

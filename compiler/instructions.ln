@@ -2173,7 +2173,7 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
             ArrayReduction => {
                 val array = this.borrowed(the(node, Role.Array), null)
                 val name = node.operator
-                return this.rt((node.element == Kind.DoubleType ? "doubles" : "ints") +
+                return this.rt((node.element == Kind.DoubleType ? "doubles" : node.element == Kind.LongType ? "longs" : "ints") +
                     (name == "sum" ? "Sum" : name == "min" ? "Min" : "Max"), [array])
             }
             ArrayMap => return this.walk(node, node.kind)

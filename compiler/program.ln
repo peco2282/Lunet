@@ -53,7 +53,7 @@ val helperTable = ("absDouble D D, absInt I I, absent R B, addBool RI V, addDoub
     "doublesMin R D, doublesSum R D, eitherTrue II B, elementwise RRI R, elementwiseReusing RRII R, endsWith RR B, " +
     "equal RR B, exp D D, failure R R, finite D D, floor D I, get RI R, getBool RI B, getDouble RI D, getDoubleAt RII D, " +
     "getInt RI I, getIntAt RII I, intToLong I R, intsMax R I, intsMin R I, intsSum R I, isBlank R B, join RR R, joinTasks II V, length R I, " +
-    "log D D, longAbs R R, longOf R R, longSign R I, longToDouble R D, longToInt R I, maxInt II I, minInt II I, negate I I, nothing - R, order RR I, own RI R, ownRow RIR R, payload R R, poll - V, position RR I, " +
+    "log D D, longAbs R R, longOf R R, longSign R I, longToDouble R D, longToInt R I, longsMax R R, longsMin R R, longsSum R R, maxInt II I, minInt II I, negate I I, nothing - R, order RR I, own RI R, ownRow RIR R, payload R R, poll - V, position RR I, " +
     "pow DD D, powInt II I, product II I, quiet I V, range II R, rangeEnd R I, rangeSize II I, rangeStart R I, remainder II I, " +
     "remainderDouble DD D, round D I, setCellDouble RD V, setCellInt RI V, setCellValue RR V, setDouble RID V, setInt RII V, " +
     "share R R, show R R, showBool I R, showDouble D R, showInt I R, signInt I I, sin D D, sqrt D D, start R R, startsWith RR B, " +

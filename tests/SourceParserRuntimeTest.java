@@ -155,7 +155,7 @@ public final class SourceParserRuntimeTest {
         fails("val a = [1.0] * 2", "Right side of * must be Double, not Int");
         fails("val a = 2 * [1.0]", "Left side of * must be Double, not Int");
         fails("val a = [[1]] + [1.0]", "Right side of +");
-        fails("val a = [\"x\"] * 2", "needs an array of Int or Double");
+        fails("val a = [\"x\"] * 2", "needs an array of Int, Long or Double");
         fails("val a = [1, 2] + [1, 2, 3]", "Array lengths differ: 2 and 3");
         value("[1, 2] + [10]", "[11, 12]");
         value("[[1, 2], [3, 4]] + [10, 20]", "[[11, 22], [13, 24]]");
@@ -202,7 +202,7 @@ public final class SourceParserRuntimeTest {
         fails("val a = [1].sum(0)", "takes an axis only for a matrix");
         fails("val a = [[1]].sum(2)", "Axis must be 0 or 1");
         fails("val a = [1].select([1])", "Mask of select must be Array<Bool>");
-        fails("val a = [[\"x\"]].sum()", "needs an array of Int or Double");
+        fails("val a = [[\"x\"]].sum()", "needs an array of Int, Long or Double");
     }
 
     private static void members() {

@@ -451,7 +451,7 @@ final class TypeInference {
                 yield scalar("DoubleType".equals(kind) ? "DoubleType" : "LongType".equals(kind) ? "LongType" : "IntType");
             }
             case "ArrayNumeric" -> expression.child("resultType");
-            case "ArrayReduction" -> scalar("DoubleType".equals(expression.property("element")) ? "DoubleType" : "IntType");
+            case "ArrayReduction" -> scalar(expression.property("element") != null ? expression.property("element") : "IntType");
             case "ArrayLength", "ArraySize", "ArrayIndexOf", "StringLength", "IntAbsolute", "IntSign" -> scalar("IntType");
             case "StringTrim", "StringLowercase", "StringUppercase", "ToStringExpression",
                  "StringConcatenation", "StringRemovePrefix", "StringRemoveSuffix", "StringRepeat", "ArrayJoin" -> scalar("StringType");

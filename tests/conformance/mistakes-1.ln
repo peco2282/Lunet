@@ -242,7 +242,7 @@ print([5] % [2])
 //! mistakes-1.ln:10:13: Right side of + must be Array<Int>, not Array<Double>
 //! mistakes-1.ln:11:13: Right side of + must be String, not Array<Int>
 //! mistakes-1.ln:14:11: Right side of % must be Int, not Double
-//! mistakes-1.ln:16:14: + needs an array of Int or Double, not Array<Bool>
+//! mistakes-1.ln:16:14: + needs an array of Int, Long or Double, not Array<Bool>
 //! mistakes-1.ln:19:7: Left side of * must be Double, not Int
 //! mistakes-1.ln:20:15: Right side of * must be Array<Int>, not Array<Double>
 //! mistakes-1.ln:22:11: Right side of + must be Int, not an empty array
@@ -327,7 +327,7 @@ print(m.transpose(1))
 //! mistakes-1.ln:20:17: Wrong argument count for 'select': expected 1, got 2
 //! mistakes-1.ln:23:13: mean takes an axis only for a matrix, not Array<Double>
 //! mistakes-1.ln:24:9: Array<Array<Int>> has no member 'argMax'
-//! mistakes-1.ln:25:14: sum needs an array of Int or Double, not Array<Bool>
+//! mistakes-1.ln:25:14: sum needs an array of Int, Long or Double, not Array<Bool>
 //! mistakes-1.ln:28:11: transpose needs a matrix, not Array<Int>
 //! mistakes-1.ln:29:9: Wrong argument count for 'transpose': expected 2, got 1
 //---
@@ -366,7 +366,7 @@ print(1 & 2)
 print(true && 1)
 print(1 || true)
 //! mistakes-1.ln:1:13: Right side of > must be Int, not String
-//! mistakes-1.ln:2:7: > needs an array of Int or Double, not Array<String>
+//! mistakes-1.ln:2:7: > needs an array of Int, Long or Double, not Array<String>
 //! mistakes-1.ln:3:13: Right side of > must be Array<Int>, not Array<Double>
 //! mistakes-1.ln:7:13: Right side of < must be String, not Int
 //! mistakes-1.ln:8:11: Right side of < must be Int, not String
@@ -838,9 +838,9 @@ print([].mean())
 //! mistakes-1.ln:1:14: Missing type argument
 //! mistakes-1.ln:2:17: Missing type argument
 //! mistakes-1.ln:4:10: Cannot infer type argument; provide explicit type arguments
-//! mistakes-1.ln:9:10: toDouble needs an array of Int or Double, not Array<unknown>
+//! mistakes-1.ln:9:10: toDouble needs an array of Int, Long or Double, not Array<unknown>
 //! mistakes-1.ln:10:10: cumsum needs a one-dimensional array of numbers, not Array<unknown>
-//! mistakes-1.ln:11:10: mean needs an array of Int or Double, not Array<unknown>
+//! mistakes-1.ln:11:10: mean needs an array of Int, Long or Double, not Array<unknown>
 //---
 val s = "abc"
 print(s.length)
@@ -1828,8 +1828,8 @@ print(([1] > 0).select([[1]], 2))
 print(([1] > 0).select(1, [[2]]))
 //! mistakes-1.ln:3:13: Right side of < must be String, not String?
 //! mistakes-1.ln:4:7: Left side of < must be Int, not String?
-//! mistakes-1.ln:5:7: > needs an array of Int or Double, not Array<String>
-//! mistakes-1.ln:6:13: > needs an array of Int or Double, not Array<String>
+//! mistakes-1.ln:5:7: > needs an array of Int, Long or Double, not Array<String>
+//! mistakes-1.ln:6:13: > needs an array of Int, Long or Double, not Array<String>
 //! mistakes-1.ln:10:13: Right side of < must be Double, not Int
 //! mistakes-1.ln:11:12: The value before ?: is never null
 //! mistakes-1.ln:13:14: Expected String, not null
@@ -2165,7 +2165,7 @@ print([1, 2] ** 2.0)
 //! mistakes-1.ln:1:12: Right side of ** must be Int, not Double
 //! mistakes-1.ln:2:7: Left side of ** must be Int, not String
 //! mistakes-1.ln:3:16: Right side of ** must be Array<Double>, not Array<Int>
-//! mistakes-1.ln:4:13: ** needs an array of Int or Double, not Array<String>
+//! mistakes-1.ln:4:13: ** needs an array of Int, Long or Double, not Array<String>
 //! mistakes-1.ln:5:7: Left side of ** must be Double, not Int
 //! mistakes-1.ln:6:17: Right side of ** must be Int, not Double
 //---

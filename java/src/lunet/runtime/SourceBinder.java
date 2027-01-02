@@ -1407,8 +1407,9 @@ final class SourceBinder {
     private Node numericElement(SourceNode node, Node array, String operator) {
         Node element = array;
         while (isArray(element)) element = element.child("elementType");
-        if (element == null || !("IntType".equals(element.kind()) || "DoubleType".equals(element.kind()))) {
-            throw error(node, operator + " needs an array of Int or Double, not " + name(array));
+        if (isLong(element) && operator.equals("**")) throw error(node, "** is not for Long; multiply, or use Double");
+        if (element == null || !("IntType".equals(element.kind()) || "DoubleType".equals(element.kind()) || "LongType".equals(element.kind()))) {
+            throw error(node, operator + " needs an array of Int, Long or Double, not " + name(array));
         }
         return element;
     }
@@ -2692,7 +2693,7 @@ final class SourceBinder {
         Node result;
         switch (name) {
             case "cumsum", "product", "argmax", "argmin" -> {
-                if (element == null || !Set.of("IntType", "DoubleType").contains(element.kind())) {
+                if (element == null || !Set.of("IntType", "DoubleType", "LongType").contains(element.kind())) {
                     throw error(node, name + " needs a one-dimensional array of numbers, not " + name(type));
                 }
                 result = name.equals("cumsum") ? type : name.equals("product") ? element : scalar("IntType");
@@ -2949,10 +2950,11 @@ final class SourceBinder {
         if (kind.equals("NumberOperation")) node.with("operation", name);
         if (kind.equals("ArraySorted")) requireOrdered(node, type.child("elementType"), "sorted needs numbers or Strings");
         if (kind.equals("ArrayTranspose") && rank(type) < 2) throw error(node, "transpose needs a matrix, not " + name(type));
-        Node reduced = kind.equals("ArrayReduction") && isDouble(type.child("elementType")) ? scalar("DoubleType") : null;
+        Node reduced = kind.equals("ArrayReduction") && isDouble(type.child("elementType")) ? scalar("DoubleType")
+                : kind.equals("ArrayReduction") && isLong(type.child("elementType")) ? scalar("LongType") : null;
         if (kind.equals("ArrayReduction")) {
             node.with("operation", name);
-            if (reduced != null) node.with("element", "DoubleType");
+            if (reduced != null) node.with("element", reduced.kind());
         }
         if (role.equals("left")) {
             node.add("right", values.get(0));
@@ -2982,7 +2984,7 @@ final class SourceBinder {
             boolean matrix = !vector && !isArray(type.child("elementType").child("elementType"));
             Node result;
             if (name.equals("toDouble")) {
-                if (!"IntType".equals(element.kind())) throw error(node, "toDouble needs Int elements, not " + name(type));
+                if (!"IntType".equals(element.kind()) && !"LongType".equals(element.kind())) throw error(node, "toDouble needs Int or Long elements, not " + name(type));
                 result = doubles(type);
             } else if (name.equals("mean")) {
                 if (!vector) throw error(node, "mean needs a one-dimensional array, not " + name(type));
@@ -3025,7 +3027,7 @@ final class SourceBinder {
                 }
             }
         }
-        if (Set.of("sum", "min", "max").contains(name)) require(receiver, TypeInferenceTypes.array(reduced != null ? "DoubleType" : "IntType"), type, name);
+        if (Set.of("sum", "min", "max").contains(name)) require(receiver, TypeInferenceTypes.array(reduced != null ? reduced.kind() : "IntType"), type, name);
         return typeOf(node, env);
     }
 

@@ -62,6 +62,9 @@ enum { T_INT, T_DOUBLE, T_LONG, T_BOOL, T_STRING, T_NULL, T_UNIT, T_INTS, T_DOUB
 typedef struct { Obj h; double value; } Double;
 /* a 64-bit integer; Ints are tagged pointers, these are boxed */
 typedef struct { Obj h; int64_t value; } Long;
+static V long_operation(int64_t a, int64_t b, int operator_);
+static int64_t long_of(V v);
+static V longs_fold(V v, int operation);
 typedef struct { int64_t used, capacity; char bytes[]; } Text;
 /* UTF-8; points is the number of characters, or -1 until somebody asks */
 typedef struct { Obj h; const char *p; int64_t length, points; Text *room; } String;
@@ -1613,6 +1616,11 @@ static V scalar_operation(V a, V b, int operator_) {
         if (operator_ >= O_LT) return rt_boxBool(holds(operator_, x < y, x == y));
         return rt_boxDouble(double_operation(x, y, operator_));
     }
+    if (tag_of(a) == T_LONG || tag_of(b) == T_LONG) {
+        int64_t x = long_of(a), y = long_of(b);
+        if (operator_ >= O_LT) return rt_boxBool(holds(operator_, x < y, x == y));
+        return long_operation(x, y, operator_);
+    }
     int32_t x = rt_unboxInt(a), y = rt_unboxInt(b);
     if (operator_ >= O_LT) return rt_boxBool(holds(operator_, x < y, x == y));
     return box(int_operation(x, y, operator_));
@@ -1954,6 +1962,11 @@ static V site_number(V v, int operation) {
         for (int64_t i = 0; i < a->size; i++) ITEMS(out)[i] = site_number(element(a, i), operation);
         return &unboxed(out)->h;
     }
+    if (tag_of(v) == T_LONG) {
+        if (operation == N_toDouble) return new_double((double) ((Long *) v)->value);
+        if (operation == N_abs) return rt_longAbs(v);
+        fail("This operation is not for Long");
+    }
     if (operation == N_toDouble) return new_double(rt_unboxInt(v));
     if (operation == N_abs && is_int(v)) return box(rt_absInt(unbox(v)));
     double x = rt_unboxDouble(v);
@@ -2242,6 +2255,7 @@ static double statistic(Array *a, int operation) {
 static V site_product(V v, int doubles);
 static V site_argmax(V v);
 static V site_argmin(V v);
+static int longs(Array *a);
 static V aggregate(Array *a, int operation, int doubles) {
     if (operation == G_product) return site_product(&a->h, doubles);
     if (a->size == 0) {
@@ -2250,6 +2264,7 @@ static V aggregate(Array *a, int operation, int doubles) {
     }
     if (operation == G_argmax) return site_argmax(&a->h);
     if (operation == G_argmin) return site_argmin(&a->h);
+    if (longs(a) && operation <= G_max) return longs_fold(&a->h, operation);
     if (a->h.tag == T_INTS) {
         if (operation == G_sum) return box(ints_sum(a));
         if (operation == G_min) return box(rt_intsMin(&a->h));
@@ -2533,6 +2548,15 @@ static V site_joinStrings(V v, V separator) { return join_with(v, separator, 1);
 static V site_cumsum(V v) {
     Array *a = array(v);
     if (a->size == 0) return v;
+    if (longs(a)) {
+        Array *out = new_items(a->size);
+        int64_t total = 0;
+        for (int64_t i = 0; i < a->size; i++) {
+            if (__builtin_add_overflow(total, long_of(element(a, i)), &total)) fail("Long overflow");
+            ITEMS(out)[i] = new_long(total);
+        }
+        return &out->h;
+    }
     if (v->tag == T_INTS) {
         Array *out = new_ints(a->size);
         int64_t total = 0;
@@ -2551,9 +2575,27 @@ static V site_cumsum(V v) {
     if (!(fabs(total) <= DBL_MAX)) fail("Double overflow");
     return &out->h;
 }
+static int longs(Array *a) { return a->h.tag == T_ITEMS && a->size > 0 && tag_of(ITEMS(a)[0]) == T_LONG; }
+static V longs_fold(V v, int operation) {
+    Array *a = array(v);
+    if (a->size == 0) {
+        if (operation != G_sum) fail("%s of an empty array", AGGREGATES[operation]);
+        return new_long(0);
+    }
+    int64_t best = long_of(element(a, 0));
+    for (int64_t i = 1; i < a->size; i++) {
+        int64_t x = long_of(element(a, i));
+        if (operation == G_sum) { if (__builtin_add_overflow(best, x, &best)) fail("Long overflow"); }
+        else if (operation == G_min ? x < best : x > best) best = x;
+    }
+    return new_long(best);
+}
+static V rt_longsSum(V v) { return longs_fold(v, G_sum); }
+static V rt_longsMin(V v) { return longs_fold(v, G_min); }
+static V rt_longsMax(V v) { return longs_fold(v, G_max); }
 static V site_product(V v, int doubles) {
     Array *a = array(v);
-    V total = doubles ? new_double(1) : box(1);
+    V total = longs(a) ? new_long(1) : doubles ? new_double(1) : box(1);
     for (int64_t i = 0; i < a->size; i++) total = scalar_operation(total, element(a, i), O_MUL);
     return total;
 }
