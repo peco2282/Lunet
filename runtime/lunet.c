@@ -3278,27 +3278,56 @@ static V nat_io_listFiles(V path) {
 
 /* ---- threads ---- */
 
-#define STACK_SIZE ((size_t) 512 << 20)
+/* The stack is only reserved: memory is used as the recursion deepens. 4GB gives about 4 million calls of the
+ * instruction runner and tens of millions in a translated program. Where so much cannot be reserved, less is tried. */
+#define STACK_SIZE (sizeof(void *) >= 8 ? (size_t) 4 << 30 : (size_t) 256 << 20)
+#define LEAST_STACK ((size_t) 64 << 20)
+static LOCAL size_t stack_size = STACK_SIZE;
 static void use_stack(char *here) {
     stack_base = (char *) ((uintptr_t) here & ~(uintptr_t) 7);
-    stack_end = stack_base - STACK_SIZE + (1 << 20);
+    stack_end = stack_base - stack_size + (1 << 20);
 }
+typedef struct { void (*body)(void); size_t size; } Start;
+static Start thread_starts[64];
+static int threads_started;
 /* Runs the body in a thread with a large stack. */
 #ifdef _WIN32
 typedef HANDLE Thread;
-static DWORD WINAPI thread_main(void *body) { ((void (*)(void)) body)(); return 0; }
+static DWORD WINAPI thread_main(void *start) {
+    stack_size = ((Start *) start)->size;
+    ((Start *) start)->body();
+    return 0;
+}
 static int start_thread(Thread *thread, void (*body)(void)) {
-    *thread = CreateThread(NULL, STACK_SIZE, thread_main, (void *) body, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
-    return *thread != NULL;
+    int slot = __atomic_fetch_add(&threads_started, 1, __ATOMIC_RELAXED);
+    Start *start = &thread_starts[slot < 63 ? slot : 63];
+    for (size_t size = STACK_SIZE; size >= LEAST_STACK; size /= 2) {
+        *start = (Start) {body, size};
+        *thread = CreateThread(NULL, size, thread_main, start, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+        if (*thread != NULL) return 1;
+    }
+    return 0;
 }
 #else
 typedef pthread_t Thread;
-static void *thread_main(void *body) { ((void (*)(void)) body)(); return NULL; }
+static void *thread_main(void *start) {
+    stack_size = ((Start *) start)->size;
+    ((Start *) start)->body();
+    return NULL;
+}
 static int start_thread(Thread *thread, void (*body)(void)) {
-    pthread_attr_t attributes;
-    pthread_attr_init(&attributes);
-    pthread_attr_setstacksize(&attributes, STACK_SIZE);
-    return pthread_create(thread, &attributes, thread_main, (void *) body) == 0;
+    int slot = __atomic_fetch_add(&threads_started, 1, __ATOMIC_RELAXED);
+    Start *start = &thread_starts[slot < 63 ? slot : 63];
+    for (size_t size = STACK_SIZE; size >= LEAST_STACK; size /= 2) {
+        pthread_attr_t attributes;
+        pthread_attr_init(&attributes);
+        pthread_attr_setstacksize(&attributes, size);
+        *start = (Start) {body, size};
+        int made = pthread_create(thread, &attributes, thread_main, start) == 0;
+        pthread_attr_destroy(&attributes);
+        if (made) return 1;
+    }
+    return 0;
 }
 #endif
 

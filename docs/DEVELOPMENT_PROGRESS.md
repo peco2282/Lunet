@@ -2,6 +2,13 @@
 
 更新日: 2027-01-02。コード実装、Java検証、MPS実機確認を分離する。
 
+## 再帰の深さ（2027-01-02、`native-c`ブランチ）
+
+- 実行時のスレッドに予約するスタックを、512MBから4GB（32ビットでは256MB）にした。予約はアドレスだけで、メモリーは使った分だけ消費する。予約できない環境では半分ずつ減らし、64MBまで試す。タスクのスレッドも同じ。
+- 単純な再帰（`fn down(n) = if n == 0 then 0 else 1 + down(n - 1)`）の深さは、`lunet`（命令列の実行）で約50万段から約500万段に、実行ファイルで約1,000万段から約5,000万段になった。500万段で5.7秒、実行ファイルの1,000万段で1.3秒。
+- 命令列の実行では1回の呼び出しに約800バイトのCのスタックを使う。これを減らすのは、`steps`の大きな関数の作りを変える必要があり、今回はしていない。
+- 検証（Windows、clang 22）: 上の深さを測り、`async`のタスクが動くことを確かめた。`tests/run.ln`はすべて成功、`tests/run_tests.py`は78個すべて成功。Linuxの`pthread`での4GBの予約は未確認（失敗すれば小さい予約に下がる）。
+
 ## JSON（2027-01-02、`native-c`ブランチ）
 
 - `stdlib/json.ln`を加えた（[使い方](TEXT_SYNTAX.md#json)）。言語サーバーが使っていた`tools/json.ln`を移して広げたもので、`parseJson`は`Result<Json, String>`になり、読めない理由と行・列を返す。数の文法（先頭の0、`1.`、`+`）と文字列の中の制御文字を調べ、`\/`を読む。`prettyJson`、`get`、`at("items.0.name")`、`has`、`size`、`keys`、`entries`、`set`、`without`、`textOrNull`などの`OrNull`、`ints`・`doubles`・`strings`、`jsonInt`・`jsonDouble`・`jsonString`・`jsonBool`・`jsonInts`・`jsonDoubles`・`jsonStrings`を加えた。
