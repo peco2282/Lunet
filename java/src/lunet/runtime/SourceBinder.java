@@ -1955,28 +1955,89 @@ final class SourceBinder {
             SourceNode matchCase = (SourceNode) item;
             Node entry = entry(declaration, matchCase);
             matchCase.target = entry;
-            if (!covered.add(entry)) throw error(matchCase, "Duplicate case: " + matchCase.property("name"));
-            List<Node> bindings = matchCase.children("bindings"), fields = entry.children("fields");
-            if (!bindings.isEmpty() && bindings.size() != fields.size()) {
-                throw error(matchCase, argumentCount(matchCase.property("name"), fields.size(), bindings.size()));
-            }
-            for (int i = 0; i < bindings.size(); i++) {
-                SourceNode binding = (SourceNode) bindings.get(i);
-                Node field = memberType(type, fields.get(i).child("typeAnnotation"));
-                Node written = binding.child("typeAnnotation");
-                if (written == null && field != null) {
-                    SourceNode copy = SourceNode.copy(field);
-                    binding.add("typeAnnotation", copy);
-                    parents.put(copy, binding);
-                } else if (field != null && !ObjectSupport.sameType(written, field)) {
-                    throw error(binding, "'" + binding.property("name") + "' is " + name(field) + ", not " + name(written));
-                }
-            }
+            // after a case that takes every value, the same case is not reached again
+            if (covered.contains(entry)) throw error(matchCase, "Duplicate case: " + matchCase.property("name"));
+            pattern(matchCase, type);
+            if (irrefutable(matchCase)) covered.add(entry);
         }
         if (node.child("elseValue") != null || node.child("elseBody") != null) return;
-        for (Node entry : declaration.children("entries")) {
-            if (!covered.contains(entry)) throw error(node, "match is not exhaustive: missing " + entry.property("name"));
+        List<List<Node>> rows = new ArrayList<>();
+        for (Node item : node.children("cases")) rows.add(List.of(item));
+        String missing = missing(rows, java.util.Collections.singletonList(type));
+        if (missing != null) throw error(node, "match is not exhaustive: missing " + missing);
+    }
+
+    /** Types a pattern and binds the values it takes out; a nested case needs an enum value. */
+    private Node pattern(SourceNode each, Node type) {
+        if (!"EnumType".equals(type.kind())) throw error(each, "A pattern needs an enum value, not " + name(type));
+        Node entry = entry(type.target(), each);
+        each.target = entry;
+        List<Node> bindings = each.children("bindings"), fields = entry.children("fields");
+        if (!bindings.isEmpty() && bindings.size() != fields.size()) {
+            throw error(each, argumentCount(each.property("name"), fields.size(), bindings.size()));
         }
+        for (int i = 0; i < bindings.size(); i++) {
+            SourceNode binding = (SourceNode) bindings.get(i);
+            Node field = memberType(type, fields.get(i).child("typeAnnotation"));
+            if ("EnumCase".equals(binding.kind)) {
+                if (field == null) throw error(binding, "Cannot tell the type of this value; add a type annotation");
+                pattern(binding, field);
+                continue;
+            }
+            Node written = binding.child("typeAnnotation");
+            if (written == null && field != null) {
+                SourceNode copy = SourceNode.copy(field);
+                binding.add("typeAnnotation", copy);
+                parents.put(copy, binding);
+            } else if (field != null && !ObjectSupport.sameType(written, field)) {
+                throw error(binding, "'" + binding.property("name") + "' is " + name(field) + ", not " + name(written));
+            }
+        }
+        return entry;
+    }
+
+    /** A case of names and `_` only, which takes every value of its entry. */
+    private static boolean irrefutable(Node matchCase) {
+        return matchCase.children("bindings").stream().allMatch(binding -> "Parameter".equals(binding.kind()));
+    }
+
+    /**
+     * The name of an entry that the rows of patterns leave out for the columns of types, or null when they cover
+     * everything. The first column is split by the entries of its enum; a name or `_` takes every value.
+     */
+    private String missing(List<List<Node>> rows, List<Node> types) {
+        if (types.isEmpty()) return rows.isEmpty() ? "" : null;
+        List<Node> rest = types.subList(1, types.size());
+        if (rows.stream().allMatch(row -> "Parameter".equals(row.get(0).kind()))) {
+            return missing(rows.stream().map(row -> row.subList(1, row.size())).toList(), rest);
+        }
+        Node type = types.get(0);
+        if (type == null || !"EnumType".equals(type.kind())) return "";
+        for (Node entry : type.target().children("entries")) {
+            List<Node> fields = entry.children("fields");
+            List<List<Node>> subrows = new ArrayList<>();
+            for (List<Node> row : rows) {
+                Node head = row.get(0);
+                List<Node> tail = row.subList(1, row.size());
+                if ("Parameter".equals(head.kind()) || head.target() == entry && head.children("bindings").isEmpty()) {
+                    List<Node> made = new ArrayList<>();
+                    for (Node field : fields) made.add(new SourceNode("Parameter").with("name", "?"));
+                    made.addAll(tail);
+                    subrows.add(made);
+                } else if (head.target() == entry) {
+                    List<Node> made = new ArrayList<>(head.children("bindings"));
+                    made.addAll(tail);
+                    subrows.add(made);
+                }
+            }
+            if (subrows.isEmpty()) return entry.property("name");
+            List<Node> columns = new ArrayList<>();
+            for (Node field : fields) columns.add(memberType(type, field.child("typeAnnotation")));
+            columns.addAll(rest);
+            String found = missing(subrows, columns);
+            if (found != null) return found.isEmpty() ? entry.property("name") : found;
+        }
+        return null;
     }
 
     private void matchStatement(SourceNode node, Environment env) {
@@ -2004,6 +2065,7 @@ final class SourceBinder {
     private SourceNode resultBinding(SourceNode matchCase, Node type) {
         String name = matchCase.property("name");
         SourceNode parameter = matchCase.node("bindings");
+        if ("EnumCase".equals(parameter.kind)) throw error(parameter, "A Result case binds a name; match the value inside");
         Node side = type.children("typeArguments").size() == 2
                 ? type.children("typeArguments").get(name.equals("Success") ? 0 : 1) : null;
         if (parameter.child("typeAnnotation") == null) {

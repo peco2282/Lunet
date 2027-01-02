@@ -1169,15 +1169,24 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     }
 
     /** `Circle(r)` の `(r)`。ケースの値につける名前 */
+    /** `(a, b)`、`(n: Int)`、使わない値の `_`、入れ子の場合分け `Some(Pair(a, _))` */
     fn bindings(matchCase: Node): Result<Bool, SourceError> {
         if !this.accept("(") { return Success(true) }
         if !this.at(")") {
             do {
                 val binding = this.name()?
-                val parameter = node(Kind.Parameter, binding).named(binding.text)
-                if this.accept(":") { parameter.add(Role.TypeAnnotation, this.type()?) }
-                this.declare(binding, parameter)?
-                matchCase.add(Role.Bindings, parameter)
+                if binding.text == "_" {
+                    matchCase.add(Role.Bindings, node(Kind.Parameter, binding).named("?"))
+                } else if this.at("(") {
+                    val inner = node(Kind.EnumCase, binding).named(binding.text)
+                    this.bindings(inner)?
+                    matchCase.add(Role.Bindings, inner)
+                } else {
+                    val parameter = node(Kind.Parameter, binding).named(binding.text)
+                    if this.accept(":") { parameter.add(Role.TypeAnnotation, this.type()?) }
+                    this.declare(binding, parameter)?
+                    matchCase.add(Role.Bindings, parameter)
+                }
             } while this.accept(",")
         }
         return this.expect(")")

@@ -1,0 +1,102 @@
+// 入れ子のパターン。場合の中の値も、その場で分ける
+enum Shape { Circle(r: Int), Rect(w: Int, h: Int), Dot }
+enum Option { Some(shape: Shape), None }
+fn describe(o: Option): String = match o {
+    Some(Circle(r)) => $"circle ${r}"
+    Some(Rect(w, _)) => $"rect ${w} wide"
+    Some(Dot) => "dot"
+    None => "nothing"
+}
+print(describe(Option.Some(Shape.Circle(3))))
+print(describe(Option.Some(Shape.Rect(2, 5))))
+print(describe(Option.Some(Shape.Dot)))
+print(describe(Option.None))
+//> circle 3
+//> rect 2 wide
+//> dot
+//> nothing
+//---
+// 文の match でも同じ。上から順に、先に合うものが選ばれる
+enum Tree { Leaf(n: Int), Node(left: Tree, right: Tree) }
+fn sum(t: Tree): Int = match t { Leaf(n) => n, Node(l, r) => sum(l) + sum(r) }
+val t = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)))
+match t {
+    Node(Leaf(a), Leaf(b)) => print("two leaves " + (a + b).toString())
+    Node(Leaf(a), Node(_, Leaf(c))) => print($"leaf and node ${a} ${c}")
+    Node(_, _) => print("node")
+    Leaf(n) => print("leaf")
+}
+match Tree.Node(Tree.Leaf(1), Tree.Leaf(2)) {
+    Node(Leaf(a), Leaf(b)) => print("two leaves " + (a + b).toString())
+    Node(Leaf(a), Node(_, Leaf(c))) => print($"leaf and node ${a} ${c}")
+    Node(_, _) => print("node")
+    Leaf(n) => print("leaf")
+}
+print(sum(t))
+//> leaf and node 1 3
+//> two leaves 3
+//> 6
+//---
+// 網羅性は、入れ子の場合も数える
+enum Tree { Leaf(n: Int), Node(left: Tree, right: Tree) }
+fn f(t: Tree): Int = match t {
+    Node(Leaf(a), r) => a
+    Leaf(n) => n
+}
+//! patterns-1.ln:3:22: match is not exhaustive: missing Node
+//---
+enum Tree { Leaf(n: Int), Node(left: Tree, right: Tree) }
+fn f(t: Tree): Int = match t {
+    Node(Leaf(a), Leaf(b)) => a + b
+    Node(Node(_, _), _) => 1
+    Node(_, Node(_, _)) => 2
+    Leaf(n) => n
+}
+print(f(Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)))))
+print(f(Tree.Node(Tree.Node(Tree.Leaf(1), Tree.Leaf(2)), Tree.Leaf(3))))
+//> 2
+//> 1
+//---
+// すべての値を受ける場合の後に、同じ場合は書けない
+enum Option { Some(n: Int), None }
+fn f(o: Option): Int = match o {
+    Some(n) => n
+    Some(_) => 0
+    None => 0
+}
+//! patterns-1.ln:5:5: Duplicate case: Some
+//---
+// 入れ子にできるのは enum の値だけ
+enum Option { Some(n: Int), None }
+fn f(o: Option): Int = match o {
+    Some(Leaf(x)) => x
+    None => 0
+}
+//! patterns-1.ln:4:10: A pattern needs an enum value, not Int
+//---
+// generic な enum の入れ子
+enum Opt<T> { Some(value: T), None }
+fn inner(o: Opt<Opt<Int>>): Int = match o {
+    Some(Some(n)) => n
+    Some(None) => -1
+    None => -2
+}
+print(inner(Opt<Opt<Int>>.Some(Opt<Int>.Some(5))))
+print(inner(Opt<Opt<Int>>.Some(Opt<Int>.None)))
+print(inner(Opt<Opt<Int>>.None))
+//> 5
+//> -1
+//> -2
+//---
+// Result の中は名前で受けて、別の match で分ける
+enum Opt { Some(value: Int), None }
+fn f(r: Result<Opt, String>): Int = match r { Success(Some(n)) => n, Failure(e) => 0 }
+//! patterns-1.ln:3:55: A Result case binds a name; match the value inside
+//---
+// `_` は値を使わない。名前のない場合の束縛は、場合の中の値をすべて受ける
+enum Pair { Of(a: Int, b: Int) }
+val p = Pair.Of(1, 2)
+print(match p { Of(_, b) => b })
+print(match p { Of => 7 })
+//> 2
+//> 7

@@ -419,6 +419,9 @@ fn numericElement(node: Node, array: Node?, operator: String): Result<Node, Sour
 }
 
 /** 名前で指した enum の場合 */
+/** 名前だけの束縛と `_` だけの場合。その場合の値はすべて受けます */
+fn irrefutable(matchCase: Node): Bool = matchCase.children(Role.Bindings).all((each) => each.kind == Kind.Parameter)
+
 fn entryOf(declaration: Node, use: Node): Result<Node, SourceError> {
     for entry in declaration.children(Role.Entries) { if entry.name == use.name { return Success(entry) } }
     return wrong(use, nameOf(declaration) + " has no case " + nameOf(use))
@@ -1158,6 +1161,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
     }
 
     fn resultBinding(matchCase: Node, parameter: Node, type: Node): Result<Bool, SourceError> {
+        if parameter.kind == Kind.EnumCase { return wrong(parameter, "A Result case binds a name; match the value inside") }
         val side = sideOf(type, nameOf(matchCase))
         val written = parameter.child(Role.TypeAnnotation)
         if written != null { return require(parameter, written, side, "Value of " + nameOf(matchCase)) }
@@ -1195,35 +1199,78 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         return Success(result)
     }
 
-    /** 場合の名前から enum の宣言を探し、取り出す値に型を付けます */
+    /** 場合の名前から enum の宣言を探し、取り出す値に型を付けます。入れ子の場合分けも見ます */
     fn enumCases(node: Node, type: Node): Result<Bool, SourceError> {
         val declaration = need(type, null)?
-        var covered: Array<Node> = []
+        // すべての値を受ける場合の後に、同じ場合をもう一度書いても届きません
+        var settled: Array<Node> = []
         for each in node.children(Role.Cases) {
-            val entry = entryOf(declaration, each)?
-            each.target = entry
-            if covered.contains(entry) { return wrong(each, "Duplicate case: " + nameOf(each)) }
-            covered = covered.append(entry)
-            val bindings = each.children(Role.Bindings)
-            val fields = entry.children(Role.Fields)
-            if bindings.length != 0 && bindings.length != fields.length {
-                return wrong(each, argumentCount(nameOf(each), fields.length, bindings.length))
-            }
-            for i in 0 ..< bindings.length {
-                val field = this.memberType(type, fields[i].child(Role.TypeAnnotation))
-                val written = bindings[i].child(Role.TypeAnnotation)
-                if field == null { continue }
-                if written == null { attach(bindings[i], Role.TypeAnnotation, copyType(field)) }
-                else if !sameType(written, field) {
-                    return wrong(bindings[i], "'" + nameOf(bindings[i]) + "' is " + typeText(field) + ", not " + typeText(written))
-                }
-            }
+            val entry = this.pattern(each, type)?
+            if settled.contains(entry) { return wrong(each, "Duplicate case: " + nameOf(each)) }
+            if irrefutable(each) { settled = settled.append(entry) }
         }
         if node.has(Role.ElseValue) || node.has(Role.ElseBody) { return Success(true) }
-        for entry in declaration.children(Role.Entries) {
-            if !covered.contains(entry) { return wrong(node, "match is not exhaustive: missing " + nameOf(entry)) }
-        }
+        val rows = node.children(Role.Cases).map((each) => [each])
+        val missing = this.missing(rows, [type as Node?])?
+        if missing != null { return wrong(node, "match is not exhaustive: missing " + missing) }
         return Success(true)
+    }
+
+    /** 場合分けのパターンに型を付け、取り出す値を束縛します。入れ子は、その値が enum のときだけです */
+    fn pattern(each: Node, type: Node): Result<Node, SourceError> {
+        if type.kind != Kind.EnumType { return wrong(each, "A pattern needs an enum value, not " + typeText(type)) }
+        val declaration = need(type, null)?
+        val entry = entryOf(declaration, each)?
+        each.target = entry
+        val bindings = each.children(Role.Bindings)
+        val fields = entry.children(Role.Fields)
+        if bindings.length != 0 && bindings.length != fields.length {
+            return wrong(each, argumentCount(nameOf(each), fields.length, bindings.length))
+        }
+        for i in 0 ..< bindings.length {
+            val field = this.memberType(type, fields[i].child(Role.TypeAnnotation))
+            val binding = bindings[i]
+            if binding.kind == Kind.EnumCase {
+                if field == null { return wrong(binding, "Cannot tell the type of this value; add a type annotation") }
+                this.pattern(binding, field)?
+                continue
+            }
+            val written = binding.child(Role.TypeAnnotation)
+            if field == null { continue }
+            if written == null { attach(binding, Role.TypeAnnotation, copyType(field)) }
+            else if !sameType(written, field) {
+                return wrong(binding, "'" + nameOf(binding) + "' is " + typeText(field) + ", not " + typeText(written))
+            }
+        }
+        return Success(entry)
+    }
+
+    /**
+     * 場合の並び（行）が、型の並び（列）のどの値も受けるか。受けない値があれば、その場合の名前です。
+     * 先頭の列を、その enum の場合ごとに分けて調べます。名前だけの束縛と `_` は、どの値も受けます
+     */
+    fn missing(rows: Array<Array<Node>>, types: Array<Node?>): Result<String?, SourceError> {
+        if types.length == 0 { return Success(rows.length == 0 ? "" : null) }
+        val rest = types.drop(1)
+        if rows.all((row) => row[0].kind == Kind.Parameter) { return this.missing(rows.map((row) => row.drop(1)), rest) }
+        val type = types[0]
+        if type == null || type.kind != Kind.EnumType { return Success("") }
+        for entry in (need(type, null)?).children(Role.Entries) {
+            val fields = entry.children(Role.Fields)
+            var subrows: Array<Array<Node>> = []
+            for row in rows {
+                val head = row[0]
+                val tail = row.drop(1)
+                if head.kind == Kind.Parameter || head.target == entry && !head.has(Role.Bindings) {
+                    subrows = subrows.append(fields.map((field) => nodeAt(Kind.Parameter, 0, 0).named("?")).concat(tail))
+                } else if head.target == entry { subrows = subrows.append(head.children(Role.Bindings).concat(tail)) }
+            }
+            if subrows.length == 0 { return Success(nameOf(entry)) }
+            val columns = fields.map((field) => this.memberType(type, field.child(Role.TypeAnnotation))).concat(rest)
+            val found = this.missing(subrows, columns)?
+            if found != null { return Success(found == "" ? nameOf(entry) : found) }
+        }
+        return Success(null)
     }
 
     /** Result の match の式は、成功と失敗の関数を1つずつ持つノードにします */

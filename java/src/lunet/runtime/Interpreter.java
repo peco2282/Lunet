@@ -408,7 +408,7 @@ public final class Interpreter {
         if (ObjectSupport.callable(node)) checkNames(node.children("params"), "Parameter");
         if ("RecordDeclaration".equals(node.kind())) checkNames(node.children("fields"), "RecordField");
         if ("EnumEntry".equals(node.kind())) checkNames(node.children("fields"), "Parameter");
-        if ("EnumCase".equals(node.kind())) checkNames(node.children("bindings"), "Parameter");
+        if ("EnumCase".equals(node.kind())) checkPatternNames(node.children("bindings"));
         for (String role : List.of("statements", "params", "typeParameters", "typeArguments", "upperBound", "returnType", "body", "expressionBody", "elseBody",
                 "condition", "value", "typeAnnotation", "left", "right", "operand", "arguments", "function", "parameterTypes",
                 "elements", "array", "index", "iterable", "in", "start", "end", "defaultValue", "variable",
@@ -417,6 +417,25 @@ public final class Interpreter {
                 "entries", "subject", "cases", "elseValue", "bindings", "other")) {
             for (Node child : node.children(role)) index(child, node, nesting + 1);
         }
+    }
+
+    /** The names of a pattern, through its nested cases. */
+    private static void checkPatternNames(List<Node> bindings) {
+        for (Node binding : bindings) {
+            if ("EnumCase".equals(binding.kind())) checkPatternNames(binding.children("bindings"));
+            else checkNames(List.of(binding), "Parameter");
+        }
+    }
+
+    /** The binding of that name in a pattern, through its nested cases; null when there is none. */
+    private static Node patternBinding(List<Node> bindings, String name) {
+        for (Node binding : bindings) {
+            if ("EnumCase".equals(binding.kind())) {
+                Node found = patternBinding(binding.children("bindings"), name);
+                if (found != null) return found;
+            } else if (name.equals(binding.property("name"))) return binding;
+        }
+        return null;
     }
 
     private static void checkNames(List<Node> declarations, String kind) {
@@ -620,17 +639,33 @@ public final class Interpreter {
         } else throw new RuntimeError("match requires an enum or a Result");
         for (Node matchCase : node.children("cases")) {
             tick();
-            if (!name.equals(matchCase.property("name"))) continue;
-            List<Node> bindings = matchCase.children("bindings");
-            Environment local = bindings.isEmpty() ? env : new Environment(env);
-            for (int i = 0; i < bindings.size(); i++) {
-                checkType(resolveDeclaredType(bindings.get(i).child("typeAnnotation"), env), fields.get(i), true);
-                local.define(bindings.get(i), fields.get(i));
-            }
+            Environment local = new Environment(env);
+            if (!fits(matchCase, name, subject instanceof Value.EnumValue constant ? constant.entry() : null, fields, local)) continue;
             executeBlock(matchCase.child("body"), local);
             return;
         }
         executeBlock(require(node.child("elseBody"), "match else body"), env);
+    }
+
+    /**
+     * Whether the case fits the entry, by identity where the case refers to one (saved models may only do that) and
+     * otherwise by name, and through nested cases its fields; binds the names into local.
+     */
+    private boolean fits(Node matchCase, String name, Node entry, List<Value> fields, Environment local) {
+        boolean same = matchCase.target() != null && entry != null ? matchCase.target() == entry : name.equals(matchCase.property("name"));
+        if (!same) return false;
+        List<Node> bindings = matchCase.children("bindings");
+        for (int i = 0; i < bindings.size(); i++) {
+            Node binding = bindings.get(i);
+            Value field = fields.get(i);
+            if ("EnumCase".equals(binding.kind())) {
+                if (!(field instanceof Value.EnumValue inner) || !fits(binding, inner.entry().property("name"), inner.entry(), inner.fields(), local)) return false;
+            } else {
+                checkType(resolveDeclaredType(binding.child("typeAnnotation"), local), field, true);
+                local.define(binding, field);
+            }
+        }
+        return true;
     }
 
     private void executeWhile(Node node, Environment env) {
@@ -1180,40 +1215,44 @@ public final class Interpreter {
         List<Node> entries = constant.declaration().children("entries");
         Environment instantiated = new Environment(null);
         instantiated.bindTypes(ObjectSupport.bindings(constant.declaration(), constant.typeArguments()));
-        Set<Node> covered = Collections.newSetFromMap(new IdentityHashMap<>());
         Node chosen = null;
-        List<Node> chosenBindings = List.of();
+        Environment branch = env;
+        Set<Node> covered = Collections.newSetFromMap(new IdentityHashMap<>());
+        boolean nested = false;
         for (Node matchCase : node.children("cases")) {
             tick();
             Node entry = require(matchCase.target(), "case entry");
             if (entries.stream().noneMatch(e -> e == entry)) throw new RuntimeError("Case does not belong to the matched enum");
-            if (!covered.add(entry)) throw new RuntimeError("Duplicate case: " + entry.property("name"));
+            // a case of names only takes every value of its entry, so the same entry is not reached again;
+            // with nested cases the checker has looked at the rest
+            if (covered.contains(entry)) throw new RuntimeError("Duplicate case: " + entry.property("name"));
             List<Node> bindings = matchCase.children("bindings"), fields = entry.children("fields");
             if (!bindings.isEmpty()) {
                 if (bindings.size() != fields.size()) throw new RuntimeError("Case binding count mismatch: " + entry.property("name"));
                 for (int i = 0; i < bindings.size(); i++) {
+                    if ("EnumCase".equals(bindings.get(i).kind())) continue;
                     Node bound = require(bindings.get(i).child("typeAnnotation"), "binding type");
                     if (!sameType(env.resolveType(bound), instantiated.resolveType(fields.get(i).child("typeAnnotation")))) {
                         throw new RuntimeError("Case binding type mismatch");
                     }
                 }
             }
-            if (entry == constant.entry()) {
+            if (bindings.stream().allMatch(b -> "Parameter".equals(b.kind()))) covered.add(entry);
+            else nested = true;
+            if (chosen != null) continue;
+            Environment local = new Environment(env);
+            if (fits(matchCase, constant.entry().property("name"), constant.entry(), constant.fields(), local)) {
                 chosen = require(matchCase.child("value"), "case value");
-                chosenBindings = bindings;
+                branch = local;
             }
         }
         Node otherwise = node.child("elseValue");
-        if (otherwise == null) {
+        if (otherwise == null && !nested) {
             for (Node entry : entries) {
                 if (!covered.contains(entry)) throw new RuntimeError("match is not exhaustive: missing " + entry.property("name"));
             }
         }
-        Environment branch = env;
-        if (!chosenBindings.isEmpty()) {
-            branch = new Environment(env);
-            for (int i = 0; i < chosenBindings.size(); i++) branch.define(chosenBindings.get(i), constant.fields().get(i));
-        }
+        if (chosen == null && otherwise == null) throw new RuntimeError("match is not exhaustive: missing " + constant.entry().property("name"));
         Value result = evaluateArgument(chosen != null ? chosen : otherwise, resultType, branch);
         checkType(resultType, result, true);
         return result;
@@ -1852,9 +1891,8 @@ public final class Interpreter {
                 }
             }
             if ("EnumCase".equals(parent.kind()) && (current == parent.child("value") || current == parent.child("body"))) {
-                for (Node binding : parent.children("bindings")) {
-                    if (name.equals(binding.property("name"))) return binding == target;
-                }
+                Node bound = patternBinding(parent.children("bindings"), name);
+                if (bound != null) return bound == target;
             }
             if (Set.of("ForStatement", "LetExpression").contains(parent.kind()) && parent.child("variable") == target) {
                 return current == parent.child("ForStatement".equals(parent.kind()) ? "body" : "expression");

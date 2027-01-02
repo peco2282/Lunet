@@ -2612,10 +2612,7 @@ public final class VmCompiler {
                 if (i < cases.size() - 1 || node.child("elseValue") != null || node.child("elseBody") != null) {
                     jump(Op.JNE, next, tag.register, constant(type.tag).register);
                 }
-                List<Node> bindings = matchCase.children("bindings");
-                for (int k = 0; k < bindings.size(); k++) {
-                    bind(bindings.get(k), coerce(field(subject, type, k), kind(bindings.get(k).child("typeAnnotation"))));
-                }
+                destructure(subject, type, matchCase, next);
                 if (statement) block(matchCase.child("body"));
                 else {
                     expect(matchCase.child("value"), node.child("type"), environment);
@@ -2630,6 +2627,21 @@ public final class VmCompiler {
             if (node.child("elseValue") != null) branch(result, () -> expression(node.child("elseValue")));
             mark(end);
             return result;
+        }
+
+        /** Binds the values of a case; a nested case that does not fit jumps to next. */
+        private void destructure(Operand subject, Type type, Node pattern, Label next) {
+            List<Node> bindings = pattern.children("bindings");
+            for (int k = 0; k < bindings.size(); k++) {
+                Node binding = bindings.get(k);
+                if ("EnumCase".equals(binding.kind())) {
+                    Operand inner = field(subject, type, k);
+                    Type innerType = type(binding.target(), false);
+                    Operand tag = produce(Op.TAG, 'I', inner.register);
+                    jump(Op.JNE, next, tag.register, constant(innerType.tag).register);
+                    destructure(inner, innerType, binding, next);
+                } else bind(binding, coerce(field(subject, type, k), kind(binding.child("typeAnnotation"))));
+            }
         }
 
         private void matchResultStatement(Node node) {

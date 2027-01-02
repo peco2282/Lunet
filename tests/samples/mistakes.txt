@@ -2369,3 +2369,9 @@ print($"${'ab'}")
 ---
 val a = 7L
 print(a ** 2)
+---
+enum Option { Some(n: Int), None }
+fn f(o: Option): Int = match o { Some(Leaf(x)) => x, None => 0 }
+---
+enum Opt { Some(value: Int), None }
+fn g(r: Result<Opt, String>): Int = match r { Success(Some(n)) => n, Failure(e) => 0 }

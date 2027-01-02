@@ -355,6 +355,10 @@ fn visible(statement: Node): Array<Node> {
 /** 宣言と、分解した中の宣言 */
 fn declaredIn(node: Node, before: Array<Node>): Array<Node> {
     var result = before
+    if node.kind == Kind.EnumCase {
+        for each in node.children(Role.Bindings) { result = declaredIn(each, result) }
+        return result
+    }
     if node.kind == Kind.VariableDeclaration || node.kind == Kind.MutableVariableDeclaration || node.kind == Kind.Parameter {
         if node.name != null { result = result.append(node) }
         for group in node.groups {
@@ -2855,10 +2859,7 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
                 val wanted = this.constant(entry.tag)
                 this.jump(Op.JNE, next, [tag.register, wanted.register])
             }
-            val bindings = matchCase.children(Role.Bindings)
-            for k in 0 ..< bindings.length {
-                this.bind(bindings[k], this.coerce(this.field(subject, entry, k), kindOf(bindings[k].child(Role.TypeAnnotation))))
-            }
+            this.destructure(subject, entry, matchCase, next)
             if statement { this.block(the(matchCase, Role.Body)) }
             else {
                 val value = the(matchCase, Role.Value)
@@ -2876,6 +2877,23 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
         }
         this.mark(end)
         return result
+    }
+
+    /** 場合の値を束縛します。入れ子の場合分けは、合わなければ next へ飛びます */
+    fn destructure(subject: Operand, entry: ObjectType, pattern: Node, next: Label) {
+        val bindings = pattern.children(Role.Bindings)
+        for k in 0 ..< bindings.length {
+            val binding = bindings[k]
+            if binding.kind == Kind.EnumCase {
+                val inner = this.field(subject, entry, k)
+                val innerEntry = this.compiler.type(aim(binding), false)
+                val tag = this.produce(Op.TAG, 'I', [inner.register])
+                this.jump(Op.JNE, next, [tag.register, this.constant(innerEntry.tag).register])
+                this.destructure(inner, innerEntry, binding, next)
+            } else {
+                this.bind(binding, this.coerce(this.field(subject, entry, k), kindOf(binding.child(Role.TypeAnnotation))))
+            }
+        }
     }
 
     fn matchResultStatement(node: Node) {

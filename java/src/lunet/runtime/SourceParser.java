@@ -1392,15 +1392,24 @@ public final class SourceParser {
     }
 
     /** The names for the values of a case, as in `Circle(r)`. */
+    /** `(a, b)`, `(n: Int)`, `_` for a value that is not used, and nested cases such as `Some(Pair(a, _))`. */
     private void bindings(SourceNode matchCase) {
         if (!accept("(")) return;
         if (!peek().is(")")) {
             do {
                 Token binding = name();
-                SourceNode parameter = new SourceNode("Parameter").at(binding).with("name", binding.text);
-                if (accept(":")) parameter.add("typeAnnotation", type());
-                declare(binding, parameter);
-                matchCase.add("bindings", parameter);
+                if (binding.text.equals("_")) {
+                    matchCase.add("bindings", new SourceNode("Parameter").at(binding).with("name", "?"));
+                } else if (peek().is("(")) {
+                    SourceNode inner = new SourceNode("EnumCase").at(binding).with("name", binding.text);
+                    bindings(inner);
+                    matchCase.add("bindings", inner);
+                } else {
+                    SourceNode parameter = new SourceNode("Parameter").at(binding).with("name", binding.text);
+                    if (accept(":")) parameter.add("typeAnnotation", type());
+                    declare(binding, parameter);
+                    matchCase.add("bindings", parameter);
+                }
             } while (accept(","));
         }
         expect(")");
