@@ -362,7 +362,7 @@ $"${"}"}"
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)
 //---
 $"${ {a} }"
-//! lexer-1.ln:1:6: Expected a value
+//! lexer-1.ln:1:7: Unknown variable: a
 //---
 $"a{b}"
 //! lexer-1.ln:1:1: Expected a statement (a value on its own is not one; use print or val)

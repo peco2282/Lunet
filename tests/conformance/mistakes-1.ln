@@ -1977,7 +1977,7 @@ fn f(r: Result<Int, String>): Int { val a = match r { Success(x) => x, Failure(e
 //! mistakes-1.ln:1:93: Return value must be Int, not String
 //---
 for i in 0 ..< 2 { val a = i > 0 ? i : { continue } }
-//! mistakes-1.ln:1:40: Expected a value
+//! mistakes-1.ln:1:42: continue is only allowed inside a loop
 //---
 val a: Int? = 1
 print(a?.nothing())
@@ -2225,7 +2225,6 @@ record D(x: Int) { fn x2() = this.x * 2
 fn f(x: Int)
 fn g(x: Int) = { 1 }
 //! mistakes-1.ln:2:1: Expected ':' and a result type, or a block
-//! mistakes-1.ln:2:16: Expected a value
 //---
 val a = f()
 fn f() = a + 1

@@ -232,6 +232,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         var prelude: Parser? = null,
         // ブロックの前の値を読み始めたときの、開いている括弧の数。そこでの `{` は、ラムダではなくブロックの始まりです
         var head: Int = -1,
+        // `match` の値のパターンを読んでいる間。そこでの `x =>` はラムダではありません
+        var patterns: Bool = false,
         // `typealias` の名前。rank は、その名前の位置です
         val aliases: Names = noNames(), var collected: Bool = false) {
 
@@ -1112,7 +1114,9 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
                 var condition: Node? = null
                 do {
                     val at = this.peek()
+                    this.patterns = true
                     val value = this.binary(8)?
+                    this.patterns = false
                     val test = node(if value.kind == Kind.RangeExpression then Kind.InExpression else Kind.ComparisonExpression, at)
                     if value.kind != Kind.RangeExpression { test.operator = "==" }
                     test.add(Role.Left, again(subject)).add(Role.Right, value)
@@ -1982,6 +1986,8 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
 
     fn primary(): Result<Node, SourceError> {
         val token = this.peek()
+        // `apply({ it * 2 }, 1)` や `val f: (Int) -> Int = { it + 1 }` のように、値としてのラムダ
+        if token.reads("{") && this.parentheses != this.head { return this.trailingLambda() }
         match token.kind {
             Name => return this.word(token)
             Int => {
@@ -2069,6 +2075,7 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
     /** 名前か予約語で始まる値 */
     fn word(token: Token): Result<Node, SourceError> {
         val word = token.text
+        if this.next(1).reads("=>") && !this.patterns && !keywords.contains(word) { return this.shortLambda(token) }
         if word == "Success" || word == "Failure" {
             this.advance()
             this.expect("(")?
@@ -2322,6 +2329,22 @@ class Parser(var tokens: Array<Token>, var position: Int, val file: Node,
         this.parentheses -= 1
         this.expect(")")?
         if this.accept(":") { body.add(Role.ReturnType, this.type()?) }
+        return this.lambdaRest(body)
+    }
+
+    /** `x => x * 2`。引数が1つなら、括弧を省けます */
+    fn shortLambda(token: Token): Result<Node, SourceError> {
+        val body = node(Kind.LambdaBody, token)
+        this.openScope()
+        val name = this.name()?
+        val parameter = node(Kind.Parameter, name).named(name.text)
+        this.declare(name, parameter)?
+        body.add(Role.Params, parameter)
+        return Success(node(Kind.FunctionLambdaExpression, token).add(Role.Implementation, this.lambdaRest(body)?))
+    }
+
+    /** 引数の後の、`=> 式` か `{ … }` */
+    fn lambdaRest(body: Node): Result<Node, SourceError> {
         val outerFunction = this.inFunction
         val outerLoops = this.loops
         val outerParentheses = this.parentheses

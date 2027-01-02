@@ -1257,3 +1257,84 @@ print(a ?: a ?: 5)
 //> 3
 //> null
 //> 5
+//---
+// 括弧のないラムダ `x => …` と、値としての `{ it }`
+val xs = [1, 2, 3]
+print(xs.map(x => x * 2))
+print(xs.map({ it * 2 }))
+print(xs.filter(x => x > 1).map { it + 1 })
+val g: (Int) -> Int = n => n + 1
+val h: (Int) -> Int = { it + 1 }
+val k: (Int) -> Int = n => { val m = n * 2; return m + 1 }
+print(g(1) + h(1) + k(1))
+fn apply(f: (Int) -> Int, x: Int): Int = f(x)
+print(apply(n => n * 3, 2))
+print(apply({ it * 3 }, 2))
+print(apply(x => if x > 1 then x else 0, 2))
+print([[1, 2], [3]].map(row => row.map(x => x * 10)))
+print(xs.fold(0, (a, b) => a + b))
+val names = ["b", "a"]
+print(names.sortedBy(s => s))
+val r = match 2 { 1 => "one", 2 => "two", else => "more" }
+print(r)
+print(xs.any(x => x == 3) && !xs.all(x => x == 3))
+//> [2, 4, 6]
+//> [2, 4, 6]
+//> [3, 4]
+//> 7
+//> 6
+//> 6
+//> 2
+//> [[10, 20], [30]]
+//> 6
+//> [a, b]
+//> two
+//> true
+//---
+// 期待する型がなければ、引数の型が分からない
+val f = x => x + 1
+print(f(1))
+//! programs-2.ln:2:9: Write the type of x
+//---
+// 期待する型がなければ、it の型が分からない
+val g = { it + 1 }
+print(g(1))
+//! programs-2.ln:2:9: Write the type of it
+//---
+// 名前を付けたら it は使えない
+val h: (Int) -> Int = x => it + 1
+print(h(1))
+//! programs-2.ln:2:28: Unknown variable: it
+//! programs-2.ln:3:7: Unknown function: h
+//---
+// 引数の数が合わない
+val k: (Int, Int) -> Int = x => x
+print(k(1, 2))
+//! programs-2.ln:2:28: Wrong parameter count for this function type
+//---
+// 本体の型が合わない
+fn apply(f: (Int) -> Int, x: Int): Int = f(x)
+print(apply(x => x + "a", 2))
+//! programs-2.ln:3:18: Left side of + must be String, not Int
+//---
+// if や for の頭でも、括弧の中なら書ける
+val xs = [1, 2]
+if xs.any(x => x > 1) { print(1) }
+if (xs.any { it > 1 }) { print(2) }
+for x in xs.map(y => y * 2) { print(x) }
+//> 1
+//> 2
+//> 2
+//> 4
+//---
+// 本体を次の行に書く
+val m: (Int) -> Int = x =>
+    x + 1
+print(m(1))
+val n: (Int) -> Int = x => {
+    val y = x * 2
+    return y
+}
+print(n(3))
+//> 2
+//> 6

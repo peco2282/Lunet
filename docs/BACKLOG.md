@@ -14,7 +14,7 @@
 - [x] 番号付きの繰り返し`for i, x in xs`
 - [x] べき乗の演算子`**`
 - [x] 結果型の推論`fn f(a: Int) = a`（再帰、本体の`return`と`?`、`override`では必須）
-- [ ] 1引数関数の型省略の拡大
+- [x] 1引数関数の型省略の拡大（`xs.map(x => x * 2)`、`apply({ it * 2 }, 1)`、`val f: (Int) -> Int = { it + 1 }`）
 - [x] genericな宣言の中で、型引数`T`の型も調べる（`T`には`T`と`Nothing`だけが入り、`T`は境界の型として使える）
 - [x] genericな宣言の中で、ほかのgeneric関数を呼んだ結果の型を推論する（`val m = emptyMap<K, V>()`と書ける。境界に合わない型引数は、genericの中でも誤り）
 - [x] `if c { a } else { b }`と`when { c -> a, else -> b }`を値にする

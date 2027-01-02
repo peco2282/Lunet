@@ -88,6 +88,8 @@ public final class SourceParser {
     private boolean inFunction;
     /** How many parentheses were open where the value before a block began: there, `{` opens the block and no lambda. */
     private int head = -1;
+    /** While the value patterns of a `match` are read: `x =>` there is no lambda. */
+    private boolean patterns;
     /** Inside a block that gives a value: the values that stand as statements, until it is clear which of them it gives. */
     private Map<SourceNode, Token> plain;
     /** What the expression about to be parsed begins with, when that is already parsed. */
@@ -1328,7 +1330,9 @@ public final class SourceParser {
                 SourceNode condition = null;
                 do {
                     Token at = peek();
+                    patterns = true;
                     SourceNode value = binary(8), test;
+                    patterns = false;
                     if (value.kind.equals("RangeExpression")) test = new SourceNode("InExpression").at(at).add("left", again(subject)).add("right", value);
                     else {
                         test = new SourceNode("ComparisonExpression").at(at).with("operator", "==").add("left", again(subject)).add("right", value);
@@ -2460,6 +2464,8 @@ public final class SourceParser {
             advance();
             return template(token);
         }
+        // a lambda as a value, as in `apply({ it * 2 }, 1)` or `val f: (Int) -> Int = { it + 1 }`
+        if (token.is("{") && token.kind == Kind.SYMBOL && parentheses != head) return trailingLambda();
         if (token.is("(") && token.kind == Kind.SYMBOL) return parenthesized();
         if (token.is("[") && token.kind == Kind.SYMBOL) {
             advance();
@@ -2480,6 +2486,7 @@ public final class SourceParser {
             return reference(token);
         }
         if (token.kind != Kind.NAME) throw error(token, "Expected a value");
+        if (next(1).is("=>") && !patterns && !KEYWORDS.contains(token.text)) return shortLambda(token);
         switch (token.text) {
             case "true", "false" -> {
                 advance();
@@ -2752,6 +2759,22 @@ public final class SourceParser {
         parentheses--;
         expect(")");
         if (accept(":")) body.add("returnType", type());
+        return lambdaRest(body);
+    }
+
+    /** `x => x * 2`: one parameter needs no parentheses. */
+    private SourceNode shortLambda(Token token) {
+        SourceNode body = new SourceNode("LambdaBody").at(token);
+        scopes.push(new HashMap<>());
+        Token name = name();
+        SourceNode parameter = new SourceNode("Parameter").at(name).with("name", name.text);
+        declare(name, parameter);
+        body.add("params", parameter);
+        return new SourceNode("FunctionLambdaExpression").at(token).add("implementation", lambdaRest(body));
+    }
+
+    /** After the parameters: `=> value` or `{ … }`. */
+    private SourceNode lambdaRest(SourceNode body) {
         boolean outerFunction = inFunction;
         int outerLoops = loops, outerParentheses = parentheses;
         inFunction = true;
