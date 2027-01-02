@@ -41,6 +41,7 @@ val c: L<Array<Int>>? = null
 fn f<T>(a: B<T>): Int = 1
 //! types-1.ln:3:8: Type argument violates non-null Any bound
 //! types-1.ln:4:8: Type argument violates upper bound
+//! types-1.ln:6:12: Type argument violates non-null Any bound
 //---
 record R(a: Int, b: Int)
 val r = R(1, 2)
@@ -371,7 +372,7 @@ print(x is Result<Int, Int>)
 //> false
 //---
 fn f<T: Any>(a: T): Int = 1
-fn g<T>(a: T): Int = f<T>(a)
+fn g<T: Any>(a: T): Int = f<T>(a)
 fn h<T: Any>(a: T): Int = f<T>(a)
 fn i<T, U: T>(a: T, b: U): Int = 1
 fn j<T: U, U: T>(a: T, b: U): Int = 1
@@ -792,3 +793,47 @@ val b = Two<Int, String>([Pair(1, "a")])
 print(a.all()); print(b.again().all())
 val c = One<Int>(["x"])
 //! types-1.ln:8:19: Array element must be Int, not String
+//---
+// generic な宣言の中でも、境界に合わない型引数は誤り
+interface Named { fn name(): String }
+fn label<T: Named>(x: T): String = x.name()
+class Need<T: Named>(val t: T)
+class Holder<K>(val k: K) {
+    fn bad1(): String = label<K>(this.k)
+}
+record N(n: String) implements Named { override fn name(): String = this.n }
+print(1)
+//! types-1.ln:6:25: Type argument violates upper bound
+//---
+// generic な宣言の中でも、境界に合わない型引数は誤り
+interface Named { fn name(): String }
+fn label<T: Named>(x: T): String = x.name()
+class Need<T: Named>(val t: T)
+class Holder<K>(val k: K) {
+    fn bad2(): String = label(this.k)
+}
+record N(n: String) implements Named { override fn name(): String = this.n }
+print(1)
+//! types-1.ln:6:25: Type argument violates upper bound
+//---
+// generic な宣言の中でも、境界に合わない型引数は誤り
+interface Named { fn name(): String }
+fn label<T: Named>(x: T): String = x.name()
+class Need<T: Named>(val t: T)
+class Holder<K>(val k: K) {
+    fn bad3() { val n: Need<K>? = null }
+}
+record N(n: String) implements Named { override fn name(): String = this.n }
+print(1)
+//! types-1.ln:6:24: Type argument violates upper bound
+//---
+// generic な宣言の中でも、境界に合わない型引数は誤り
+interface Named { fn name(): String }
+fn label<T: Named>(x: T): String = x.name()
+class Need<T: Named>(val t: T)
+class Holder<K>(val k: K) {
+    fn bad4(): Need<K> = Need(this.k)
+}
+record N(n: String) implements Named { override fn name(): String = this.n }
+print(1)
+//! types-1.ln:6:16: Type argument violates upper bound

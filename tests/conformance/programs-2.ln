@@ -817,7 +817,7 @@ print(o.holds(3)); print(o.holds("s")); print((show(o) as (Any) -> Bool)(4)); pr
 //> true
 //> false
 //---
-fn kind<T>(x: T): String { val a: Any = x
+fn kind<T: Any>(x: T): String { val a: Any = x
  if a is T { return "same" }
  return "other" }
 fn call<T>(f: () -> T, x: Any): Bool { val r = f()
@@ -851,7 +851,7 @@ print((p with { b = 9 }) as Any is Pair<String, Int>); print(p with { b = 9 })
 //> true
 //> Pair(x, 9)
 //---
-class Counter<T>(var n: Int) { fn job(x: T): Task = async this.next(x)
+class Counter<T: Any>(var n: Int) { fn job(x: T): Task = async this.next(x)
  fn next(x: T): Any { this.n = this.n + 1
  return x } }
 val c = Counter<String>(0)

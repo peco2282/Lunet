@@ -1,0 +1,25 @@
+// generic な宣言の中で、型引数を渡す generic 関数の結果の型が分かる
+import "../../stdlib/map.ln"
+import "../../stdlib/set.ln"
+record Pairs<K, V>(xs: Array<Pair<K, V>>)
+fn ident<T>(x: T): T = x
+class Box<K, V>(var k: K, var v: V) {
+    fn m2(): Map<K, V> { val m = emptyMap<K, V>(); m.put(this.k, this.v); return m }
+    fn m3() { val m = Map<K, V>(); m.put(this.k, this.v); print(m.size()) }
+    fn m4(): K { val s = setOf([this.k]); return s.items()[0] }
+    fn m5(): Pairs<K, V> = Pairs([Pair(this.k, this.v)])
+    fn m6(): K = ident(this.k)
+    fn m7(): Array<K> = [this.k].map { ident(it) }
+    fn m8(): Map<K, V> = mapOf([Pair(this.k, this.v)])
+    fn m9(): Array<V> { val m = emptyMap<K, V>(); m.put(this.k, this.v); return m.values() }
+}
+val b = Box(1, "a")
+print(b.m2().keys()); b.m3(); print(b.m4()); print(b.m5()); print(b.m6()); print(b.m7()); print(b.m8().values()); print(b.m9())
+//> [1]
+//> 1
+//> 1
+//> Pairs([Pair(1, a)])
+//> 1
+//> [1]
+//> [a]
+//> [a]

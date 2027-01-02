@@ -46,7 +46,7 @@ public final class CheckerRuntimeTest {
             "Cannot infer generic record field type; provide explicit type arguments", "the declared type without its nullable wrapper",
             "Flow type inference nesting limit exceeded", "Missing function lambda implementation", "Function lambda requires a function type",
             "Type substitution nesting limit exceeded", "Missing or duplicate type parameter",
-            "Forwarded type parameter does not guarantee the required bound", "Bound nesting limit exceeded", "Incomplete intersection bound",
+            "Bound nesting limit exceeded", "Incomplete intersection bound",
             "Type nesting limit exceeded", "Type argument nesting limit exceeded", "Unresolved type parameter after substitution",
             "Invalid enum type argument target", "Unresolved type argument", "Invalid nominal type argument target", "Unsupported type argument:",
             "Type relation nesting limit exceeded", "Invalid superclass", "Invalid interface type", "Missing method target", "Cyclic override link",

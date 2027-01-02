@@ -535,7 +535,7 @@ public final class VmRuntimeTest {
                 + "fn show(o: Out<Any>): Any = ::o.holds\n"
                 + "val o = Out<Int>(3)\n"
                 + "print(o.holds(3)); print(o.holds(\"s\")); print((show(o) as (Any) -> Bool)(4)); print((show(Out(\"s\")) as (Any) -> Bool)(4)); print(o.swap(\"t\") is Out<String>); print(o.swap(\"t\") is Out<Int>)");
-        same("fn kind<T>(x: T): String { val a: Any = x\n"
+        same("fn kind<T: Any>(x: T): String { val a: Any = x\n"
                 + " if a is T { return \"same\" }\n"
                 + " return \"other\" }\n"
                 + "fn call<T>(f: () -> T, x: Any): Bool { val r = f()\n"
@@ -553,7 +553,7 @@ public final class VmRuntimeTest {
                 + "val p = swap(Pair(1, \"x\"))\n"
                 + "print((p as Any) is Pair<String, Int>); print((swap(p) as Any) is Pair<Int, String>); print(sum([Pair(1, 2), Pair(3, 4)], (q: Pair<Int, Int>) => q.a * q.b))\n"
                 + "print((p with { b = 9 }) as Any is Pair<String, Int>); print(p with { b = 9 })");
-        same("class Counter<T>(var n: Int) { fn job(x: T): Task = async this.next(x)\n"
+        same("class Counter<T: Any>(var n: Int) { fn job(x: T): Task = async this.next(x)\n"
                 + " fn next(x: T): Any { this.n = this.n + 1\n"
                 + " return x } }\n"
                 + "val c = Counter<String>(0)\n"

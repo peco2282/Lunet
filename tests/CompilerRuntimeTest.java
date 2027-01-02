@@ -50,7 +50,7 @@ public final class CompilerRuntimeTest {
             // a value of unknown type for an array of numbers
             "val none = []\nvar a = [1, 2]\nvar m = [[1.0, 2.0], [3.0, 4.0]]\nfor i in 0 ..< 2 { if i > 5 { a = a.updated(i, none[0]) } }\nfor i in 0 ..< 2 { if i > 5 { m = m.updated(i, m[i].updated(0, none[i])) } }\nprint(a)\nprint(m)",
             // type arguments that never end, and those that do
-            "record Box<T>(value: T)\nfn f<T>(a: T, n: Int): Any = if n == 0 then a else f(Box(a), n - 1)\nval x: Any = f(1, 3)\nprint(x is Box<Int>)",
+            "record Box<T>(value: T)\nfn f<T: Any>(a: T, n: Int): Any = if n == 0 then a else f(Box(a), n - 1)\nval x: Any = f(1, 3)\nprint(x is Box<Int>)",
             "record Box<T>(value: T)\nfn f<T>(a: T): Box<T> = Box(a)\nval x: Any = f(1)\nval y: Any = f(\"s\")\nprint(x is Box<Int>)\nprint(y is Box<Int>)\nval g = (a: Int) => Box(a)\nval h: Any = g\nprint(h is (Int) -> Box<Int>)");
 
     public static void main(String[] args) throws Exception {

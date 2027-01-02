@@ -36,18 +36,23 @@ final class TypeRelations {
         if (depth >= 128) throw new RuntimeError("Type relation nesting limit exceeded");
         if ("NullableType".equals(expected.kind())) {
             Node base = expected.child("baseType");
+            // every value fits Any?, a type parameter without a bound too
+            if (base != null && "AnyType".equals(base.kind())) return true;
             return subtype("NullableType".equals(actual.kind()) ? actual.child("baseType") : actual,
                     base, depth + 1);
         }
         if ("NullableType".equals(actual.kind())) return false;
-        if ("AnyType".equals(expected.kind())) return true;
         if (ObjectSupport.sameType(actual, expected)) return true;
-        if ("NothingType".equals(actual.kind())) return true;
         if ("TypeParameterType".equals(actual.kind())) {
-            // a type parameter can be used as its bounds
-            for (Node bound : bounds(actual)) if (subtype(bound, expected, depth + 1)) return true;
+            // a type parameter can be used as its bounds; without one it may be null, so it is no Any either
+            if (actual.target() == null) return false;
+            for (Node bound : TypeArguments.boundParts(actual.target().child("upperBound"), 0)) {
+                if (subtype(bound, expected, depth + 1)) return true;
+            }
             return false;
         }
+        if ("AnyType".equals(expected.kind())) return true;
+        if ("NothingType".equals(actual.kind())) return true;
         if ("ResultType".equals(actual.kind()) && "ResultType".equals(expected.kind())) {
             var written = expected.children("typeArguments");
             var found = actual.children("typeArguments");

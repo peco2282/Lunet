@@ -811,7 +811,7 @@ val f = () => a140
 //! limits-1.ln:142:9: Type inference nesting limit exceeded
 //---
 record Box<T>(value: T)
-fn f<T>(a: T, n: Int): Any = if n == 0 then a else f(Box(a), n - 1)
+fn f<T: Any>(a: T, n: Int): Any = if n == 0 then a else f(Box(a), n - 1)
 val x: Any = f(1, 3)
 print(x is Box<Int>)
 //! Cannot translate to C: instructions do not cover type arguments that grow without end

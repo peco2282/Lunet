@@ -69,7 +69,7 @@ public final class InferredGenericRuntimeTest {
         N u=tp("U"),x=param("x",tt(u)),forward=function("forward",u,x,infer(f,ref(x)));
         eq(run(f,forward,val("v",infer(forward,s("forward")))).get("v"),"forward");
         t.c("upperBound",type("Int"));
-        error("Forwarded type parameter",()->run(f,forward,val("v",infer(forward,i(1)))));
+        error("Type argument violates",()->run(f,forward,val("v",infer(forward,i(1)))));
         u.c("upperBound",type("Int"));eq(run(f,forward,val("v",infer(forward,i(2)))).get("v"),"2");
         N item=param("item",type("Any"));
         N narrow=n("FunctionDeclaration").p("name","narrow").c("params",item).c("returnType",type("Int"));

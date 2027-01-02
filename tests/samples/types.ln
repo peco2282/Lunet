@@ -41,7 +41,7 @@ print(triple.apply(5))      //> 15
 record Pair<A, B>(first: A, second: B)
 fn swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair<B, A>(p.second, p.first)
 print(swap(Pair<Int, String>(1, "one")).first)          //> one
-class Box<T: Any>(var value: T) { fn replaced<U>(other: U): Box<U> = Box<U>(other) }
+class Box<T: Any>(var value: T) { fn replaced<U: Any>(other: U): Box<U> = Box<U>(other) }
 print(Box<Int>(1).replaced<String>("s").value)          //> s
 
 enum Shape { Circle(r: Int), Rect(w: Int, h: Int); Empty }

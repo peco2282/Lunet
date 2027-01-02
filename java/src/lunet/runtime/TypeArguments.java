@@ -94,7 +94,8 @@ final class TypeArguments {
                 throw new RuntimeError("Missing or duplicate type parameter");
             }
             Node actual = caller.resolveType(arguments.get(i));
-            requireClosed(actual, 0);
+            // inside a generic declaration a type parameter itself can be passed on
+            if (!mentionsTypeParameter(actual, 0)) requireClosed(actual, 0);
             result.put(parameter, actual);
         }
         // Bounds may mention any parameter of the same declaration (also themselves), so they are
@@ -107,12 +108,14 @@ final class TypeArguments {
             if (bound == null) continue;
             Node actual = result.get(parameter);
             for (Node part : boundParts(bound, 0)) checkBound(instantiated.resolveType(part), actual);
+            // a forwarded type parameter must carry a bound that guarantees the required one
             if (!unrestricted(bound) && "TypeParameterType".equals(arguments.get(i).kind())) {
                 Node forwarded = arguments.get(i).target();
                 for (Node part : boundParts(bound, 0)) {
                     if (mentionsTypeParameter(part, 0)) continue;
                     if (forwarded == null || forwarded.child("upperBound") == null || !guarantees(forwarded.child("upperBound"), part)) {
-                        throw new RuntimeError("Forwarded type parameter does not guarantee the required bound");
+                        if ("AnyType".equals(part.kind())) throw new RuntimeError("Type argument violates non-null Any bound");
+                        throw new RuntimeError("Type argument violates upper bound");
                     }
                 }
             }
@@ -160,7 +163,8 @@ final class TypeArguments {
     /** Compare declared types before evaluating any value arguments. */
     private static void checkBound(Node bound, Node actual) {
         if (bound == null) return;
-        if (!TypeRelations.subtype(actual, bound)) {
+        boolean open = mentionsTypeParameter(bound, 0) || mentionsTypeParameter(actual, 0);
+        if (!(open ? TypeRelations.openSubtype(actual, bound) : TypeRelations.subtype(actual, bound))) {
             if ("AnyType".equals(bound.kind())) throw new RuntimeError("Type argument violates non-null Any bound");
             throw new RuntimeError("Type argument violates upper bound");
         }

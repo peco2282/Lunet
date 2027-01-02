@@ -48,9 +48,9 @@ public final class TypeBoundRuntimeTest {
         eq(run(f,forward,val("v",call(forward,type("String"),s("forward")))).get("v"),"forward");
         eq(run(f,forward,val("v",call(forward,type("Int"),i(6)))).get("v"),"6");
         u.c("upperBound");
-        error("Forwarded type parameter",()->run(f,forward,val("v",call(forward,type("String"),s("unbounded")))));
+        error("Type argument violates",()->run(f,forward,val("v",call(forward,type("String"),s("unbounded")))));
         u.c("upperBound",nullable(type("Any")));
-        error("Forwarded type parameter",()->run(f,forward,val("v",call(forward,type("String"),s("nullable bound")))));
+        error("Type argument violates",()->run(f,forward,val("v",call(forward,type("String"),s("nullable bound")))));
         u.c("upperBound",type("Any"));
         p.c("typeAnnotation",nullable(tt(t)));f.c("returnType",nullable(tt(t)));
         eq(run(f,val("v",call(f,type("Int"),nil(type("Int"))))).get("v"),"null");
@@ -81,7 +81,7 @@ public final class TypeBoundRuntimeTest {
         forward.c("returnType",type("Int"));
         eq(run(f,forward,val("v",call(forward,type("Int"),i(8)))).get("v"),"8");
         u.c("upperBound",type("Any"));
-        error("Forwarded type parameter",()->run(f,forward,val("v",call(forward,type("Int"),i(8)))));
+        error("Type argument violates",()->run(f,forward,val("v",call(forward,type("Int"),i(8)))));
         N iface=n("InterfaceDeclaration").p("name","Marker");
         N base=n("ClassDeclaration").p("name","Base").c("interfaces",type("Interface").t(iface));
         N derived=n("ClassDeclaration").p("name","Derived").c("superType",type("Class").t(base));

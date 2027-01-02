@@ -365,6 +365,9 @@ fn substitute(bindings: Bindings?, type: Node?, scope: Scope): Node? {
     return resolveAny(type, binding(scope, bindings)).unwrapOr(null)
 }
 
+/** generic な宣言の中でも確かな誤り。境界に合わない型引数と、食い違う推論です */
+fn decisive(message: String): Bool = message.contains("violates") || message.contains("Conflicting")
+
 /** 型がすべて分かっているか */
 fn settled(type: Node?, depth: Int): Bool {
     if type == null || depth > 64 { return false }
@@ -490,7 +493,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val omitted = count == 0 && parent != null && inferringKinds.contains(parent.kind) && parent.child(Role.Type) == node
             if count != needed && !omitted {
                 this.report(source, SourceError(node.line, node.column, typeArgumentCount(nameOf(declaration), needed, count)))
-            } else if count > 0 && !mentionsTypeParameter(node) {
+            } else if count > 0 {
                 match bind(declaration.children(Role.TypeParameters), node.children(Role.TypeArguments), this.root) {
                     Success => {}
                     Failure(error) => this.report(source, SourceError(node.line, node.column, error.message))
@@ -559,7 +562,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         match outcome {
             Success(value) => return Success(value)
             Failure(error) => {
-                if this.generic { return Success(null) }
+                if this.generic && !decisive(error.message) { return Success(null) }
                 return wrong(node, error.message)
             }
         }
@@ -1759,7 +1762,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
                 Failure(error) => {
                     reason = error.message
                     if holder.has(Role.TypeArguments) {
-                        if this.generic { return Success(Inferred(null, done)) }
+                        if this.generic && !decisive(error.message) { return Success(Inferred(null, done)) }
                         return wrong(node, error.message)
                     }
                 }
@@ -1775,7 +1778,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             match knownArguments(parameters, declared, known, pattern, expected, receiver, scope) {
                 Success(next) => found = next
                 Failure(error) => {
-                    if this.generic && reason != null { return Success(Inferred(null, done)) }
+                    if this.generic && reason != null && !decisive(reason) { return Success(Inferred(null, done)) }
                     return wrong(node, reason ?: error.message)
                 }
             }
@@ -1811,7 +1814,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
                     Failure(error) => reason = error.message
                 }
             }
-            if this.generic { return Success(Inferred(null, done)) }
+            if this.generic && !decisive(reason ?: "") { return Success(Inferred(null, done)) }
             return wrong(node, reason ?: "Cannot infer type argument; provide explicit type arguments")
         }
         val arguments = parameters.map((parameter) => found.found.find(parameter) ?: simple(Kind.NothingType))
@@ -1874,7 +1877,7 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
             val same = if outer != null && outer.target == declaration then outer else null
             val inferred = this.inferred(node, type, parameters, all, values, this.ready(values, 0, scope)?, itself(declaration, type.kind),
                 same, noBindings(), scope, () => constructionType(node, type, scope).flatMap((found) =>
-                    typeBindings(declaration, if found == null then [] as Array<Node> else found.children(Role.TypeArguments))))?
+                    if found == null then typeBindings(declaration, []) else receiverBindings(found, scope)))?
             done = inferred.done
             val bindings = inferred.bindings
             if bindings == null { result = null }

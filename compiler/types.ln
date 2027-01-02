@@ -299,7 +299,8 @@ fn bind(parameters: Array<Node>, arguments: Array<Node>, caller: Scope): Result<
     val result = noBindings()
     for i in 0 ..< parameters.length {
         val actual = resolve(arguments[i], caller, 0)?
-        requireClosed(actual, 0)?
+        // generic な宣言の中では、型引数そのものを渡せます
+        if !mentionsTypeParameter(actual) { requireClosed(actual, 0)? }
         result.put(parameters[i], actual)
     }
     // 境界は同じ宣言のどの型引数も使えるので、すべて決まってから調べます
@@ -313,7 +314,8 @@ fn bind(parameters: Array<Node>, arguments: Array<Node>, caller: Scope): Result<
 }
 
 fn checkBound(bound: Node, actual: Node): Result<Bool, SourceError> {
-    if subtype(actual, bound)? { return Success(true) }
+    val open = mentionsTypeParameter(bound) || mentionsTypeParameter(actual)
+    if (if open then fits(actual, bound, 0)? else subtype(actual, bound)?) { return Success(true) }
     return problem(bound.kind == Kind.AnyType ? "Type argument violates non-null Any bound" : "Type argument violates upper bound")
 }
 
@@ -375,14 +377,21 @@ fn subtype(actual: Node, expected: Node): Result<Bool, SourceError> {
 fn fits(actual: Node?, expected: Node?, depth: Int): Result<Bool, SourceError> {
     if actual == null || expected == null { return Success(false) }
     if depth >= maxTypeDepth { return problem("Type relation nesting limit exceeded") }
-    if expected.kind == Kind.NullableType { return fits(strip(actual), expected.child(Role.BaseType), depth + 1) }
+    if expected.kind == Kind.NullableType {
+        // Any? にはどの値も入ります。境界のない型引数も
+        if expected.child(Role.BaseType)?.kind == Kind.AnyType { return Success(true) }
+        return fits(strip(actual), expected.child(Role.BaseType), depth + 1)
+    }
     if actual.kind == Kind.NullableType { return Success(false) }
-    if expected.kind == Kind.AnyType || sameType(actual, expected) || actual.kind == Kind.NothingType { return Success(true) }
+    if sameType(actual, expected) { return Success(true) }
     if actual.kind == Kind.TypeParameterType {
-        // 型引数は、その境界として使えます
-        for bound in boundsOf(actual) { if fits(bound, expected, depth + 1)? { return Success(true) } }
+        // 型引数は、その境界として使えます。境界がなければ null になれるので、Any にも合いません
+        val parameter = actual.target
+        if parameter == null { return Success(false) }
+        for bound in boundParts(parameter.child(Role.UpperBound)) { if fits(bound, expected, depth + 1)? { return Success(true) } }
         return Success(false)
     }
+    if expected.kind == Kind.AnyType || actual.kind == Kind.NothingType { return Success(true) }
     if actual.kind == Kind.ResultType && expected.kind == Kind.ResultType {
         val written = expected.children(Role.TypeArguments)
         val found = actual.children(Role.TypeArguments)

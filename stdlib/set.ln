@@ -44,7 +44,7 @@ class Set<T>() {
 
     /** どちらかにあるもの */
     fn union(other: Set<T>): Set<T> {
-        val result: Set<T> = setOf(this.items())
+        val result = setOf(this.items())
         result.addAll(other.items())
         return result
     }

@@ -459,7 +459,7 @@ val g = function<(Int) -> Int> { (n) => n * 10 }
 ::add      ::object.method      ::object?.method      ::Type.method
 ```
 
-genericな宣言の中では、型引数`T`の値には`T`そのものと`null`（`T?`のとき）だけを入れられます。`T`の値は、`T?`、`Any`と、境界に書いた型（`T: Named`なら`Named`）として使えます。
+genericな宣言の中では、型引数`T`の値には`T`そのものと`null`（`T?`のとき）だけを入れられます。`T`の値は、`T?`、`Any?`と、境界に書いた型（`T: Named`なら`Named`）として使えます。境界のない`T`には`null`も入るので、`Any`としては使えません（`T: Any`と書きます）。`T`をほかのgenericな関数や型の型引数にも渡せます（`emptyMap<T, Int>()`）。その境界も守ります。
 
 最後の引数がラムダなら、括弧の外に`{ … }`で書けます。引数が1つなら`it`と書けます。
 

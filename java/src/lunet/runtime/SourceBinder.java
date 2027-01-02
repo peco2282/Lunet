@@ -89,7 +89,7 @@ final class SourceBinder {
             boolean omitted = arguments.isEmpty() && parent != null && INFERRING.contains(parent.kind()) && parent.child("type") == node;
             if (arguments.size() != parameters.size()) {
                 if (!omitted) wrong = typeArgumentCount(node.target.property("name"), parameters.size(), arguments.size());
-            } else if (!arguments.isEmpty() && !TypeArguments.mentionsTypeParameter(node, 0)) {
+            } else if (!arguments.isEmpty()) {
                 try {
                     TypeArguments.bind(parameters, arguments, root);
                 } catch (RuntimeError problem) {
@@ -1701,7 +1701,7 @@ final class SourceBinder {
                 problem = failure;
             }
             if (done == null) {
-                if (generic) return null;
+                if (generic && !decisive(problem)) return null;
                 throw error(node, problem.getMessage());
             }
         }
@@ -1714,7 +1714,7 @@ final class SourceBinder {
             try {
                 found = TypeInference.known(parameters, formals, known, pattern, expected, receiver, env, parents);
             } catch (RuntimeError failure) {
-                if (generic && problem != null) return null;
+                if (generic && problem != null && !decisive(problem)) return null;
                 throw error(node, (problem == null ? failure : problem).getMessage());
             }
             int next = -1;
@@ -1742,7 +1742,7 @@ final class SourceBinder {
                     problem = failure;
                 }
             }
-            if (generic) return null;
+            if (generic && !decisive(problem)) return null;
             throw error(node, problem != null ? problem.getMessage() : "Cannot infer type argument; provide explicit type arguments");
         }
         List<Node> arguments = parameters.stream().map(found::get).toList();
@@ -2990,14 +2990,20 @@ final class SourceBinder {
         try {
             return rule.get();
         } catch (RuntimeError problem) {
-            if (generic) return null;
+            if (generic && !decisive(problem)) return null;
             throw error(node, problem.getMessage());
         }
     }
 
+    /** A failure that is certain even inside generic code: a type argument against its bound, or conflicting inference. */
+    private static boolean decisive(RuntimeError problem) {
+        return problem != null && (problem.getMessage().contains("violates") || problem.getMessage().contains("Conflicting"));
+    }
+
     private static Map<Node, Node> bindings(Node type) {
         try {
-            return ObjectSupport.bindings(type.target(), type.children("typeArguments"));
+            // inside generic code the arguments may still be type parameters
+            return TypeInference.bindings(type.target(), type.children("typeArguments"));
         } catch (RuntimeException open) {
             return null;
         }

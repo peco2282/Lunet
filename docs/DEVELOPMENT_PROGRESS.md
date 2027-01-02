@@ -2,6 +2,13 @@
 
 更新日: 2027-01-02。コード実装、Java検証、MPS実機確認を分離する。
 
+## genericな宣言の中の型推論（2027-01-02、`native-c`ブランチ）
+
+- genericな宣言の中で、型引数`K`をそのまま渡す`emptyMap<K, V>()`や`setOf([this.k])`の結果の型が「分からない」とされ、`val m: Map<K, V> = …`と書く必要があった。型引数は閉じていなくてもよいことにし、結果の型が分かるようになった。`stdlib/set.ln`の回避の注釈を外した。
+- genericな宣言の中では推論の失敗を「分からない」として通していたが、境界に合わない型引数（`label<K>(…)`で`K`に境界がない、`Need<K>`と書く）と食い違う推論は、genericの中でも誤りにした。
+- 境界のない型引数`T`には`null`も入るので、`T`の値を`Any`として使うこと（`fn f<T>(x: T): Any = x`）と、`T`を`Any`が境界の型引数に渡すこと（`Box<T: Any>`に`Box<U>`）を誤りにした。`T: Any`と書けば通る。`Any?`にはどの値も入る。Java版だけにあった「Forwarded type parameter does not guarantee the required bound」は同じ誤りなので、メッセージを揃えた（保存済みモデルの実行で使う）。genericな宣言の中の`Pair(p.b, p.a)`のように、型引数が残る構築の型も両方の版で決まるようにした。
+- 検証（Windows、clang 22）: 保存結果のうち、この規則で誤りになった4件は`T: Any`を足し、誤りを調べる2件は新しい誤りの行を受け入れた。新しい4件と`tests/samples/generic-inside.ln`を加えた。`tests/run.ln`はすべて成功、`tests/run_tests.py`は75/75（最後の1つはJavaのテストに埋め込んだ例に`T: Any`を足して流し直した）。
+
 ## genericな宣言の中の型検査（2027-01-02、`native-c`ブランチ）
 
 - genericなclass・record・関数の中で、型引数`T`が絡む型の比較を飛ばしていた。`fn add(k: K)`に`"x"`を渡す、`Array<K>`のフィールドに`["x"]`を代入する、`K`を返す関数が`"x"`を返すなどが通り、実行すると`Array<Int>`に文字列が入っていた。
