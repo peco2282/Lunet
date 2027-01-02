@@ -67,6 +67,8 @@ class Node(var kind: Kind, var line: Int, var column: Int, var name: String?, va
         var hidden: Bool = false) {
     /** 呼び出しに書いてあった `x = 1` の形の引数。並べ直すと木から消えるので、エディタのために残します */
     var given: Array<Node>? = null
+    /** File だけ: 読んだ場所のパス。value は表示に使う名前です */
+    var path: String? = null
 
     /** その役割の子すべて。なければ空 */
     fn children(role: Role): Array<Node> {

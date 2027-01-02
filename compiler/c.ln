@@ -698,6 +698,7 @@ class FunctionWriter(val writer: Writer, val number: Int, val function: Code, va
             }
             FAIL => return $"place = ${at}; fail_text(&s${code[pc + 1]});"
             THROW => return $"raise_error(${a});"
+            MARK => return ""
         }
         return ""
     }

@@ -18,6 +18,10 @@ typedef struct {
     int32_t *code, *places;
     /* from, to, target and register of every place that takes errors */
     int32_t *handlers;
+    /* for --profile and --debug: the file, and the marks of the statements with the variables seen there (Code.marks) */
+    const char *file;
+    int32_t *marks, mark_count;
+    char **names;
 } Function;
 typedef struct Test {
     char kind;
@@ -158,6 +162,350 @@ enum { OPERATIONS OP_CALLI, OP_CALLD, OP_CALLVI, OP_CALLVD, OP_GETFI, OP_GETFD, 
 typedef struct { int32_t *i; double *d; V *r; } Banks;
 static Slot steps(const Function *function, Banks banks, const int32_t *start, const int32_t *volatile *now);
 
+/* ---- tracing: the profiler of `lunet --profile` and the debugger of `lunet --debug` ----
+ * Both compile a MARK at the start of every statement; without them nothing here runs. */
+static int tracing; /* 0: none, 1: profile, 2: debug */
+typedef struct { const Function *function, *caller; int32_t line, caller_line; double entered; int outermost; } Trace;
+static Trace *traces;
+static int trace_depth, trace_room;
+static const Function *now_function;
+static int32_t now_line;
+static double last_time, trace_start;
+typedef struct { double *time; int32_t *hits, lines; double inside; int64_t calls; int active; } Profile;
+static Profile *profiles;
+
+static void more_lines(Profile *profile, int32_t line) {
+    if (line < profile->lines) return;
+    int32_t lines = profile->lines ? profile->lines : 64;
+    while (lines <= line) lines *= 2;
+    double *time = room((size_t) lines, sizeof(double));
+    int32_t *hits = room((size_t) lines, sizeof(int32_t));
+    if (profile->lines) {
+        memcpy(time, profile->time, (size_t) profile->lines * sizeof(double));
+        memcpy(hits, profile->hits, (size_t) profile->lines * sizeof(int32_t));
+    }
+    profile->time = time;
+    profile->hits = hits;
+    profile->lines = lines;
+}
+/* The time since the last mark belongs to the line marked last. */
+static void attribute(double t) {
+    if (now_function != NULL) {
+        Profile *profile = &profiles[now_function - functions];
+        more_lines(profile, now_line);
+        profile->time[now_line] += t - last_time;
+    }
+    last_time = t;
+}
+static void trace_enter(const Function *function) {
+    if (trace_depth == trace_room) {
+        trace_room = trace_room ? trace_room * 2 : 1024;
+        Trace *more = room((size_t) trace_room, sizeof(Trace));
+        if (trace_depth) memcpy(more, traces, (size_t) trace_depth * sizeof(Trace));
+        traces = more;
+    }
+    Trace *trace = &traces[trace_depth++];
+    *trace = (Trace) {function, now_function, 0, now_line, 0, 0};
+    if (tracing == 1) {
+        Profile *profile = &profiles[function - functions];
+        profile->calls++;
+        if (profile->active++ == 0) {
+            trace->outermost = 1;
+            trace->entered = now();
+        }
+    }
+}
+static void trace_leave(void) {
+    if (trace_depth == 0) return;
+    Trace *trace = &traces[--trace_depth];
+    if (tracing == 1) {
+        double t = now();
+        attribute(t);
+        Profile *profile = &profiles[trace->function - functions];
+        profile->active--;
+        if (trace->outermost) profile->inside += t - trace->entered;
+    }
+    now_function = trace->caller;
+    now_line = trace->caller_line;
+}
+
+static int by_time(const void *a, const void *b) {
+    double x = *(const double *) a, y = *(const double *) b;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+static const char *short_name(const char *file) {
+    const char *slash = strrchr(file, '/'), *back = strrchr(file, '\\');
+    if (back != NULL && (slash == NULL || back > slash)) slash = back;
+    return slash == NULL ? file : slash + 1;
+}
+/* Prints the lines and the functions that took the most time, on standard error. */
+static void trace_report(void) {
+    if (tracing != 1 || profiles == NULL) return;
+    double total = now() - trace_start;
+    attribute(now());
+    tracing = 0;
+    flush();
+    int32_t count = 0;
+    for (int32_t f = 0; f < function_count; f++) {
+        for (int32_t line = 0; line < profiles[f].lines; line++) if (profiles[f].hits[line] > 0) count++;
+    }
+    // time, function, line: sorted by time
+    double (*rows)[3] = room((size_t) count + 1, sizeof(double[3]));
+    int32_t at = 0;
+    for (int32_t f = 0; f < function_count; f++) {
+        for (int32_t line = 0; line < profiles[f].lines; line++) {
+            if (profiles[f].hits[line] > 0) { rows[at][0] = profiles[f].time[line]; rows[at][1] = f; rows[at][2] = line; at++; }
+        }
+    }
+    qsort(rows, (size_t) count, sizeof(double[3]), by_time);
+    fprintf(stderr, "\nProfile: %.3f s in all. The lines that took the most time, with how often they ran:\n", total / 1000.0);
+    fprintf(stderr, "%10s %6s %11s  %s\n", "seconds", "share", "times", "line");
+    for (int32_t i = 0; i < count && i < 30; i++) {
+        const Function *f = &functions[(int32_t) rows[i][1]];
+        int32_t line = (int32_t) rows[i][2];
+        fprintf(stderr, "%10.3f %5.1f%% %11d  %s:%d in %s\n", rows[i][0] / 1000.0, total > 0 ? rows[i][0] * 100.0 / total : 0.0,
+            profiles[f - functions].hits[line], short_name(f->file), line, f->name);
+    }
+    count = 0;
+    for (int32_t f = 0; f < function_count; f++) if (profiles[f].calls > 0) count++;
+    double (*calls)[2] = room((size_t) count + 1, sizeof(double[2]));
+    at = 0;
+    for (int32_t f = 0; f < function_count; f++) if (profiles[f].calls > 0) { calls[at][0] = profiles[f].inside; calls[at][1] = f; at++; }
+    qsort(calls, (size_t) count, sizeof(double[2]), by_time);
+    fprintf(stderr, "\nThe functions that took the most time, including what they called:\n");
+    fprintf(stderr, "%10s %6s %11s  %s\n", "seconds", "share", "calls", "function");
+    for (int32_t i = 0; i < count && i < 20; i++) {
+        const Function *f = &functions[(int32_t) calls[i][1]];
+        fprintf(stderr, "%10.3f %5.1f%% %11lld  %s (%s)\n", calls[i][0] / 1000.0, total > 0 ? calls[i][0] * 100.0 / total : 0.0,
+            (long long) profiles[f - functions].calls, f->name, short_name(f->file));
+    }
+    fflush(stderr);
+}
+
+/* ---- the debugger ---- */
+static int step_mode; /* 0: run, 1: stop at the next statement, 2: next (same depth or above), 3: finish (above) */
+static int stop_depth;
+typedef struct { char file[256]; int32_t line; } Breakpoint;
+static Breakpoint breakpoints[64];
+static int breakpoint_count;
+static char last_command[512] = "s";
+/* the lines of one source file */
+static char **source_lines;
+static int32_t source_count;
+static char source_name[1024];
+
+static int breaks_at(const Function *function, int32_t line) {
+    for (int i = 0; i < breakpoint_count; i++) {
+        if (breakpoints[i].line != line) continue;
+        if (breakpoints[i].file[0] == 0) return 1;
+        size_t length = strlen(function->file), wanted = strlen(breakpoints[i].file);
+        if (length < wanted || strcmp(function->file + length - wanted, breakpoints[i].file)) continue;
+        if (length == wanted || function->file[length - wanted - 1] == '/' || function->file[length - wanted - 1] == '\\') return 1;
+    }
+    return 0;
+}
+static void load_source(const char *file) {
+    if (strcmp(source_name, file) == 0) return;
+    snprintf(source_name, sizeof source_name, "%s", file);
+    source_count = 0;
+    FILE *in = fopen(file, "rb");
+    if (in == NULL) return;
+    size_t size = 0, capacity = 1 << 16;
+    char *bytes = malloc(capacity);
+    for (size_t read; bytes != NULL && (read = fread(bytes + size, 1, capacity - size, in)) > 0;) {
+        size += read;
+        if (size == capacity) bytes = realloc(bytes, capacity *= 2);
+    }
+    fclose(in);
+    if (bytes == NULL) return;
+    int32_t lines = 1;
+    for (size_t i = 0; i < size; i++) if (bytes[i] == '\n') lines++;
+    source_lines = room((size_t) lines + 1, sizeof(char *));
+    source_lines[0] = "";
+    char *start = bytes;
+    for (size_t i = 0; i <= size; i++) {
+        if (i == size && start == bytes + size) break;
+        if (i == size || bytes[i] == '\n') {
+            if (i > 0 && i < size && bytes[i - 1] == '\r') bytes[i - 1] = 0;
+            if (i < size) bytes[i] = 0;
+            source_lines[++source_count] = start;
+            start = bytes + i + 1;
+        }
+    }
+}
+static void show_source(const Function *function, int32_t line, int around) {
+    load_source(function->file);
+    for (int32_t k = line - around; k <= line + around; k++) {
+        if (k < 1 || k > source_count) continue;
+        fprintf(stderr, "%s%5d  %s\n", k == line ? ">" : " ", k, source_lines[k]);
+    }
+}
+static void show_value(char kind, V v) {
+    if (kind == 'I') { fprintf(stderr, "%d", rt_unboxInt(v)); return; }
+    if (kind == 'B') { fputs(rt_unboxInt(v) ? "true" : "false", stderr); return; }
+    if (kind == 'D') { String *s = S(rt_showDouble(rt_unboxDouble(v))); fprintf(stderr, "%.*s", (int) s->length, s->p); return; }
+    if (v == NOTHING) { fputs("null", stderr); return; }
+    String *s = S(rt_show(v));
+    int quoted = tag_of(v) == T_STRING;
+    fprintf(stderr, quoted ? "\"%.*s\"" : "%.*s", (int) s->length, s->p);
+}
+/* A local variable at the mark: kind, register and whether a cell holds it. */
+static void show_local(const Function *function, const int32_t *entry, Banks banks) {
+    char kind = (char) entry[1];
+    int32_t at = entry[2];
+    fprintf(stderr, "  %s = ", function->names[entry[0]]);
+    if (banks.r == NULL && banks.i == NULL && banks.d == NULL) { fputs("(not available here)\n", stderr); return; }
+    if (entry[3]) {
+        V cell = banks.r[at];
+        if (kind == 'I' || kind == 'B') show_value(kind, rt_boxInt(rt_cellInt(cell)));
+        else if (kind == 'D') show_value('D', rt_boxDouble(rt_cellDouble(cell)));
+        else show_value('R', rt_cellValue(cell));
+    } else if (kind == 'I' || kind == 'B') show_value(kind, rt_boxInt(banks.i[at]));
+    else if (kind == 'D') show_value('D', rt_boxDouble(banks.d[at]));
+    else show_value('R', banks.r[at]);
+    fputc('\n', stderr);
+}
+static int show_global(const char *name) {
+    for (int32_t k = 0; k < global_count; k++) {
+        if (strcmp(global_names[k], name)) continue;
+        fprintf(stderr, "  %s = ", name);
+        if (!ready[k]) fputs("(not yet given a value)", stderr);
+        else if (global_at[k] >= 0) show_value('R', references[global_at[k]]);
+        else if (global_at[k] == -1) show_value('I', rt_boxInt(scalars[k].i));
+        else show_value('D', rt_boxDouble(scalars[k].d));
+        fputc('\n', stderr);
+        return 1;
+    }
+    return 0;
+}
+/* The variables of the mark at pc: all of them, or the named one. */
+static void show_variables(const Function *function, int32_t pc, Banks banks, const char *name) {
+    const int32_t *entry = function->marks, *end = function->marks + function->mark_count;
+    while (entry < end && entry[0] != pc) entry += 3 + 4 * entry[2];
+    int found = 0;
+    if (entry < end) {
+        for (int32_t k = 0; k < entry[2]; k++) {
+            const int32_t *variable = entry + 3 + 4 * k;
+            if (name == NULL || strcmp(function->names[variable[0]], name) == 0) { show_local(function, variable, banks); found = 1; }
+        }
+    }
+    if (name != NULL && !found) found = show_global(name);
+    if (name != NULL && !found) fprintf(stderr, "  No variable named %s here\n", name);
+    if (name == NULL && !found) fputs("  (no local variables here)\n", stderr);
+}
+static void show_frames(void) {
+    for (int i = trace_depth - 1; i >= 0; i--) {
+        const Function *f = traces[i].function;
+        fprintf(stderr, "  #%d %s:%d in %s\n", trace_depth - 1 - i, short_name(f->file), traces[i].line, f->name);
+    }
+}
+static void debugger_help(void) {
+    fputs("  c / continue         run until a breakpoint\n"
+          "  s / step             run to the next statement, into calls\n"
+          "  n / next             run to the next statement in this function\n"
+          "  f / finish           run until this function returns\n"
+          "  b [file:]line        stop at that line (b 12, b other.ln:5)\n"
+          "  d number             delete that breakpoint; b alone lists them\n"
+          "  p [name]             print the local variables, or one variable (globals too)\n"
+          "  bt                   the functions that are running, innermost first\n"
+          "  l                    the source around this line\n"
+          "  q                    stop the program\n"
+          "  an empty line repeats the last command\n", stderr);
+}
+/* Stops at a statement and reads commands until one lets the program go on. */
+static void console(const Function *function, int32_t line, int32_t pc, Banks banks) {
+    flush();
+    fprintf(stderr, "\n%s:%d in %s\n", short_name(function->file), line, function->name);
+    show_source(function, line, 0);
+    for (;;) {
+        char input[512];
+        fputs("(lunet) ", stderr);
+        fflush(stderr);
+        if (fgets(input, sizeof input, stdin) == NULL) { step_mode = 0; return; }
+        char *end = input + strlen(input);
+        while (end > input && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ')) *--end = 0;
+        char *start = input;
+        while (*start == ' ') start++;
+        if (*start == 0) start = last_command; else snprintf(last_command, sizeof last_command, "%s", start);
+        char word[32] = "", *rest = start;
+        int n = 0;
+        while (*rest && *rest != ' ' && n < 31) word[n++] = *rest++;
+        word[n] = 0;
+        while (*rest == ' ') rest++;
+        if (!strcmp(word, "c") || !strcmp(word, "continue")) { step_mode = 0; return; }
+        if (!strcmp(word, "s") || !strcmp(word, "step")) { step_mode = 1; return; }
+        if (!strcmp(word, "n") || !strcmp(word, "next")) { step_mode = 2; stop_depth = trace_depth; return; }
+        if (!strcmp(word, "f") || !strcmp(word, "finish")) { step_mode = 3; stop_depth = trace_depth; return; }
+        if (!strcmp(word, "q") || !strcmp(word, "quit")) { flush(); fputs("Stopped\n", stderr); fflush(stderr); _Exit(0); }
+        if (!strcmp(word, "h") || !strcmp(word, "help") || !strcmp(word, "?")) { debugger_help(); continue; }
+        if (!strcmp(word, "bt") || !strcmp(word, "where")) { show_frames(); continue; }
+        if (!strcmp(word, "l") || !strcmp(word, "list")) { show_source(function, line, 4); continue; }
+        if (!strcmp(word, "p") || !strcmp(word, "print")) { show_variables(function, pc, banks, *rest ? rest : NULL); continue; }
+        if (!strcmp(word, "b") || !strcmp(word, "break")) {
+            if (*rest == 0) {
+                for (int i = 0; i < breakpoint_count; i++) {
+                    if (breakpoints[i].line > 0) fprintf(stderr, "  %d: %s%s%d\n", i + 1, breakpoints[i].file, breakpoints[i].file[0] ? ":" : "", breakpoints[i].line);
+                }
+                continue;
+            }
+            if (breakpoint_count == 64) { fputs("  Too many breakpoints\n", stderr); continue; }
+            Breakpoint *b = &breakpoints[breakpoint_count];
+            char *colon = strrchr(rest, ':');
+            b->file[0] = 0;
+            if (colon != NULL) { snprintf(b->file, sizeof b->file, "%.*s", (int) (colon - rest), rest); rest = colon + 1; }
+            b->line = atoi(rest);
+            if (b->line <= 0) { fputs("  Write the line number: b 12 or b other.ln:5\n", stderr); continue; }
+            breakpoint_count++;
+            fprintf(stderr, "  Breakpoint %d at %s%s%d\n", breakpoint_count, b->file, b->file[0] ? ":" : "", b->line);
+            continue;
+        }
+        if (!strcmp(word, "d") || !strcmp(word, "delete")) {
+            int k = atoi(rest);
+            if (k < 1 || k > breakpoint_count) { fputs("  Name the breakpoint by its number\n", stderr); continue; }
+            breakpoints[k - 1].line = -1;
+            continue;
+        }
+        fprintf(stderr, "  Unknown command: %s (h for help)\n", word);
+    }
+}
+/* What a MARK does while tracing. */
+__attribute__((noinline)) static void marked(const Function *function, int32_t line, int32_t pc, Banks banks) {
+    if (tracing == 1) {
+        double t = now();
+        attribute(t);
+        now_function = function;
+        now_line = line;
+        Profile *profile = &profiles[function - functions];
+        more_lines(profile, line);
+        profile->hits[line]++;
+        return;
+    }
+    now_function = function;
+    now_line = line;
+    if (trace_depth > 0) traces[trace_depth - 1].line = line;
+    if (step_mode == 1 || (step_mode == 2 && trace_depth <= stop_depth) || (step_mode == 3 && trace_depth < stop_depth)
+            || breaks_at(function, line)) {
+        console(function, line, pc, banks);
+    }
+}
+/* An error that nothing catches, under the debugger: a last look before the program ends. */
+static void trace_failed(void) {
+    if (tracing != 2 || now_function == NULL) return;
+    tracing = 0;
+    fputs("The program stops here; you can still look around (bt, p, q).\n", stderr);
+    console(now_function, now_line, -1, (Banks) {NULL, NULL, NULL});
+}
+static void start_tracing(int mode) {
+    tracing = mode;
+    if (mode == 0) return;
+    profiles = room((size_t) function_count, sizeof(Profile));
+    trace_start = last_time = now();
+    if (mode == 2) {
+        step_mode = 1;
+        fputs("Lunet debugger. The program stops before its first statement; h lists the commands.\n", stderr);
+    }
+}
+
 /* Takes the arguments out of the registers of the caller. */
 INLINE void pass(const Function *function, Banks to, Banks from, const int32_t *at) {
     int32_t i = 0, d = 0, r = 0;
@@ -174,8 +522,11 @@ __attribute__((noinline)) static Slot guarded(const Function *function, Banks ba
     const int32_t *volatile start = function->code;
     Frame frame;
     frame.outer = frames;
+    frame.trace = trace_depth;
     frames = &frame;
     if (CATCH(&frame)) {
+        trace_depth = frame.trace;
+        if (tracing) now_function = function;
         int32_t at = (int32_t) (now - function->code), k = 0;
         const int32_t *handlers = function->handlers;
         while (k < function->guards && !(at >= handlers[4 * k] && at < handlers[4 * k + 1])) k++;
@@ -198,7 +549,11 @@ __attribute__((noinline)) static Slot invoke(const Function *function, Banks fro
     banks.d = (double *) room_ + function->refs;
     banks.i = (int32_t *) (banks.d + function->doubles);
     pass(function, banks, from, at);
-    return function->guards == 0 ? steps(function, banks, function->code, NULL) : guarded(function, banks);
+    if (LIKELY(!tracing)) return function->guards == 0 ? steps(function, banks, function->code, NULL) : guarded(function, banks);
+    trace_enter(function);
+    Slot result = function->guards == 0 ? steps(function, banks, function->code, NULL) : guarded(function, banks);
+    trace_leave();
+    return result;
 }
 /* What the runtime calls for a function value. */
 static const int32_t IN_ORDER[] = {0, 1};
@@ -326,6 +681,7 @@ L_RETI: result.i = i[c[1]]; return result;
 L_RETD: result.d = d[c[1]]; return result;
 L_FAIL: HERE; fail_text(texts[c[1]]);
 L_THROW: HERE; raise_error(r[c[1]]);
+L_MARK: if (UNLIKELY(tracing)) marked(function, c[1], (int32_t) (c - code), banks); NEXT(2);
     HELPERS
 overflow:
     HERE;
@@ -466,6 +822,13 @@ static void read_functions(const char *kinds) {
         while (from < f->length) f->places[from++] = now;
         f->guards = number();
         f->handlers = some(4 * f->guards);
+        f->name = word(NULL);
+        f->file = word(NULL);
+        f->mark_count = number();
+        f->marks = some(f->mark_count);
+        int32_t names = number();
+        f->names = room((size_t) names, sizeof(char *));
+        for (int32_t n = 0; n < names; n++) f->names[n] = word(NULL);
     }
     // the specialized instructions; `starts` says where each instruction begins
     for (int32_t k = 0; k < function_count; k++) {
@@ -573,5 +936,7 @@ __attribute__((noinline)) static void program(void) {
     arguments += 3;
     argument_count -= 3;
     make_globals();
+    start_tracing(permissions->length > 2 ? permissions->p[2] - '0' : 0);
     invoke(&functions[0], (Banks) {NULL, NULL, NULL}, NULL);
+    trace_report();
 }

@@ -30,6 +30,8 @@
 
 `bin/lunet`を作り直すときは、先にVS Codeを閉じます。Windowsでは、動いている実行ファイルを書き換えられません。サーバーがおかしいときは、コマンドの「Lunet: Restart Language Server」で起動し直します。記録は「出力」の「Lunet」にあります。
 
+デバッガはエディタからは使えず、コマンドラインの`lunet --debug`です（[説明](DEBUG.md)）。JetBrains製品から使うプラグインは今後の課題です。
+
 本物のVS Codeでの動作は未確認で、確認の予定もありません（JetBrains製品で確かめます）。拡張は、VS Codeの代わりの模型（`tests/editor.js`）で確かめています。`editors/vscode`の色分けの定義は、CLionでも使います。
 
 ## CLion

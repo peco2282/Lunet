@@ -113,6 +113,21 @@ fn conversation() {
     report("conversation", result.code == 0 && lines.join("\n") == wanted.join("\n"), result.text + result.errors)
 }
 
+/** デバッガに一連の命令を打ち、答えを tests/expected/debug.txt と比べます。プロファイラは、表が出ることだけを見ます */
+fn tracing() {
+    val typed = ["b 8", "c", "p", "bt", "n", "n", "p doubled", "d 1", "b debug.ln:18", "c", "p count", "p names", "s", "s", "bt", "f", "l", "q"]
+    val debugged = output([lunet, "--debug", "tests/debug.ln"], typed.join("\n") + "\n")
+    val path = "tests/expected/debug.txt"
+    if updates && debugged.code == 0 { writeFile(path, plain(debugged.errors)) }
+    val expected = fileExists(path) ? readFile(path) : ""
+    report("lunet --debug", debugged.code == 0 && plain(debugged.text) == "21\n610\n" && plain(debugged.errors) == plain(expected),
+        debugged.text + debugged.errors)
+    val profiled = output([lunet, "--profile", "tests/debug.ln"])
+    val told = plain(profiled.errors)
+    report("lunet --profile", profiled.code == 0 && plain(profiled.text) == "21\n610\n[a!, b!]\n" && told.contains("Profile: ") &&
+        told.contains(" in fib\n") && told.contains("  fib (debug.ln)\n"), profiled.text + profiled.errors)
+}
+
 /** 言語サーバーへの1つの知らせ。長さは UTF-8 のバイト数です */
 fn packed(body: String): String {
     val size = codes(body).map((c) => c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4).sum()
@@ -190,6 +205,7 @@ fn layout(folder: String) {
 for name in ["tests/conformance", "tests/conformance/imports", "tests/samples"] { saved(name + " (interpreted)", output(testing(name, false))) }
 val folder = temporaryDirectory()
 conversation()
+tracing()
 writeLong(folder)
 languageServer(folder)
 layout(folder)

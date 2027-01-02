@@ -2711,7 +2711,9 @@ fn parseProgram(path: String, text: String? = null): Result<Array<Node>, String>
     modules.open(resolved("", path), text)?
     modules.addPrelude()?
     var errors: Array<String> = []
-    for parser in modules.parsers {
+    for i, parser in modules.parsers {
+        // プレリュードには読んだ場所がありません
+        if i < modules.paths.length { parser.file.path = modules.paths[i] }
         for error in parser.parseFile() { errors = errors.append(errorText(parser.file.value ?: "", error)) }
     }
     if errors.length > 0 { return Failure(errors.take(maxErrors).join("\n")) }

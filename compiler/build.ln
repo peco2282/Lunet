@@ -8,16 +8,17 @@ import "../stdlib/files.ln"
 import "../stdlib/system.ln"
 
 /** できた実行ファイルに許すこと */
-record Leave(files: Bool, programs: Bool)
+/** 許すこと。tracing は 0 がふつうの実行、1 が --profile、2 が --debug です */
+record Leave(files: Bool, programs: Bool, tracing: Int = 0)
 
 /** 命令列のファイルを、この lunet で動かす指定。許すことは、ファイルではなくここで伝えます */
 fn instructionCommand(path: String, leave: Leave): Array<String> =
-    [programPath(), "--instructions", (leave.files ? "1" : "0") + (leave.programs ? "1" : "0"), path]
+    [programPath(), "--instructions", (leave.files ? "1" : "0") + (leave.programs ? "1" : "0") + leave.tracing.toString(), path]
 
 /** 命令列。誤りがあればその説明。text があれば、source のファイルの代わりに使います */
-fn programOf(source: String, text: String? = null): Result<Program, String> {
+fn programOf(source: String, text: String? = null, tracing: Int = 0): Result<Program, String> {
     val files = checkedProgram(source, text)?
-    return compileProgram(files).mapError((refusal) => match refusal {
+    return compileProgram(files, tracing).mapError((refusal) => match refusal {
         Wrong(message) => message
         Uncovered(message) => "Cannot translate to C: instructions do not cover " + message
     })

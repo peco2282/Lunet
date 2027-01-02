@@ -1,0 +1,45 @@
+Lunet debugger. The program stops before its first statement; h lists the commands.
+
+debug.ln:13 in main
+>   13  val names = ["a", "b"]
+(lunet)   Breakpoint 1 at 8
+(lunet) 
+debug.ln:8 in total
+>    8          sum += doubled + i
+(lunet)   doubled = 0
+  x = 0
+  i = 0
+  sum = 0
+  xs = [0, 1]
+(lunet)   #0 debug.ln:8 in total
+  #1 debug.ln:16 in main
+(lunet) 
+debug.ln:7 in total
+>    7          val doubled = x * 2
+(lunet) 
+debug.ln:8 in total
+>    8          sum += doubled + i
+(lunet)   doubled = 2
+(lunet) (lunet)   Breakpoint 2 at debug.ln:18
+(lunet) 
+debug.ln:18 in main
+>   18  print(count)
+(lunet)   count = 21
+(lunet)   names = [a, b]
+(lunet) 
+debug.ln:19 in main
+>   19  print(fib(15))
+(lunet) 
+debug.ln:2 in fib
+>    2  fn fib(n: Int): Int = if n < 2 then n else fib(n - 1) + fib(n - 2)
+(lunet)   #0 debug.ln:2 in fib
+  #1 debug.ln:19 in main
+(lunet) 
+debug.ln:20 in main
+>   20  print(names.map(s => s + "!"))
+(lunet)     16      count += total([k, k + 1])
+    17  }
+    18  print(count)
+    19  print(fib(15))
+>   20  print(names.map(s => s + "!"))
+(lunet) Stopped

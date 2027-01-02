@@ -285,7 +285,8 @@ fn held(kind: Int, register: Int): Operand = Operand(kind, register, true, false
 enum Refusal { Wrong(message: String), Uncovered(message: String) }
 
 /** 命令列。変換できなければその理由 */
-fn compileProgram(files: Array<Node>): Result<Program, Refusal> {
+/** tracing が 1（--profile）か 2（--debug）なら、文ごとに MARK を置きます */
+fn compileProgram(files: Array<Node>, tracing: Int = 0): Result<Program, Refusal> {
     var nodes: Array<Node> = []
     for file in files { nodes = collected(file, null, nodes) }
     for file in files {
@@ -295,11 +296,73 @@ fn compileProgram(files: Array<Node>): Result<Program, Refusal> {
         }
     }
     val constants = importedConstants(files, nodes)?
-    val first = compiled(files[0], nodes, constants, false)
+    val first = compiled(files[0], nodes, constants, false, tracing)
     if !first.needsTypes { return first.outcome() }
     // 型引数を実行中に調べるところがあれば、型引数ごとに別の関数と型を作ります
     for node in nodes { node.note = 0 }
-    return (compiled(files[0], nodes, constants, true)).outcome()
+    return (compiled(files[0], nodes, constants, true, tracing)).outcome()
+}
+
+/** 文として書いても、実行時には何もしないもの */
+val declaring = [Kind.ImportDeclaration, Kind.FunctionDeclaration, Kind.NativeFunctionDeclaration, Kind.RecordDeclaration,
+    Kind.EnumDeclaration, Kind.ClassDeclaration, Kind.AbstractClassDeclaration, Kind.InterfaceDeclaration,
+    Kind.FunctionalInterfaceDeclaration]
+
+/**
+ * 印を置く文か。ブロックに書いた文だけで、型検査が `for i, x in xs` を書き直して作るもの（`?` で始まる変数、同じ場所の
+ * 内側のループ、ループの行に置いた変数、文としてのブロック）は除きます
+ */
+fn marked(node: Node): Bool {
+    val holder = node.parent
+    if holder == null || holder.kind != Kind.Block && holder.kind != Kind.File || declaring.contains(node.kind) { return false }
+    if (node.name ?: "").startsWith("?") { return false }
+    // 文としてのブロックは、書き直した `for` のものだけに印を置きます
+    if node.kind == Kind.Block {
+        return node.children(Role.Statements).any((each) => each.kind == Kind.ForStatement && each.line == node.line && each.column == node.column)
+    }
+    if node.kind == Kind.ForStatement && holder.kind == Kind.Block && holder.line == node.line && holder.column == node.column { return false }
+    val loop = holder.parent
+    val variable = node.kind == Kind.VariableDeclaration || node.kind == Kind.MutableVariableDeclaration
+    return !(variable && loop != null && loop.kind == Kind.ForStatement && node.line == loop.line)
+}
+
+/** 文の始まりで見える、まわりの変数と引数。外側のブロックで前に宣言したもの、ループの変数、ラムダと関数の引数、match の束縛です */
+fn visible(statement: Node): Array<Node> {
+    var result: Array<Node> = []
+    var child = statement
+    var parent = statement.parent
+    while parent != null {
+        if parent.kind == Kind.Block || parent.kind == Kind.File {
+            for each in parent.children(Role.Statements) {
+                if each == child { break }
+                result = declaredIn(each, result)
+            }
+        } else if parent.kind == Kind.ForStatement {
+            if child != parent.child(Role.Iterable) {
+                for role in [Role.Variable, Role.Index] { for each in parent.children(role) { result = declaredIn(each, result) } }
+            }
+        } else if parent.kind == Kind.LambdaBody || parent.kind == Kind.FunctionDeclaration || parent.kind == Kind.MethodDeclaration {
+            for each in parent.children(Role.Params) { result = declaredIn(each, result) }
+        } else if parent.kind == Kind.EnumCase {
+            for each in parent.children(Role.Bindings) { result = declaredIn(each, result) }
+        }
+        child = parent
+        parent = parent.parent
+    }
+    return result
+}
+
+/** 宣言と、分解した中の宣言 */
+fn declaredIn(node: Node, before: Array<Node>): Array<Node> {
+    var result = before
+    if node.kind == Kind.VariableDeclaration || node.kind == Kind.MutableVariableDeclaration || node.kind == Kind.Parameter {
+        if node.name != null { result = result.append(node) }
+        for group in node.groups {
+            if group.role == Role.Value || group.role == Role.TypeAnnotation || group.role == Role.DefaultValue { continue }
+            for each in group.nodes { result = declaredIn(each, result) }
+        }
+    }
+    return result
 }
 
 fn collected(node: Node, parent: Node?, before: Array<Node>): Array<Node> {
@@ -371,9 +434,9 @@ fn topVariables(node: Node, before: Array<Node>): Array<Node> {
     return found
 }
 
-fn compiled(root: Node, nodes: Array<Node>, constants: Array<Node>, typed: Bool): Compiler {
+fn compiled(root: Node, nodes: Array<Node>, constants: Array<Node>, typed: Bool, tracing: Int): Compiler {
     val compiler = Compiler(newProgram(), typed, nodes, [newInfo()], emptyMap<String, Int>(), emptyMap<Double, Int>(),
-        emptyMap<String, Int>(), [], 0, 0, false, null, false, [], [], emptyMap<String, Node>())
+        emptyMap<String, Int>(), [], 0, 0, false, null, false, [], [], emptyMap<String, Node>(), tracing)
     compiler.analyze(constants.concat(root.children(Role.Statements)))
     compiler.main(root, constants)
     do {
@@ -399,7 +462,9 @@ class Compiler(val program: Program, val typed: Bool, val nodes: Array<Node>, va
         val strings: Map<String, Int>, val numbers: Map<Double, Int>, val bridges: Map<String, Int>,
         var pending: Array<() -> Unit>, var started: Int, var declared: Int, var polls: Bool,
         var failure: String?, var needsTypes: Bool,
-        var receivers: Array<Receiver>, var messages: Array<Message>, val wanted: Map<String, Node>) {
+        var receivers: Array<Receiver>, var messages: Array<Message>, val wanted: Map<String, Node>,
+        // 0 ならふつうの実行。1 なら --profile、2 なら --debug のために、文ごとに MARK を置きます
+        val tracing: Int = 0) {
 
     fn outcome(): Result<Program, Refusal> {
         val failure = this.failure
@@ -919,7 +984,10 @@ class Compiler(val program: Program, val typed: Bool, val nodes: Array<Node>, va
             if at.kind == Kind.FunctionDeclaration && declaresFunction(at) {
                 code.around = (at.name ?: "") + (code.around == "" ? "" : " > ") + code.around
             }
-            if at.kind == Kind.File { code.file = at.value ?: "" }
+            if at.kind == Kind.File {
+                code.file = at.value ?: ""
+                code.path = at.path ?: code.file
+            }
             at = at.parent
         }
         val expected = noBindings()
@@ -943,7 +1011,9 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
         var owners: Array<Node>, var entering: Array<Node>,
         var lastEnd: Int, var lastAt: Int, var lastRegister: Int, var lastBank: Int,
         // 関数の型引数と、中の関数値に求められている型
-        val scope: Scope, val expected: Bindings) {
+        val scope: Scope, val expected: Bindings,
+        // --debug のための、文の印と、そこで見える変数（Code.marks の形）
+        var marks: Array<Int> = [], var markNames: Array<String> = []) {
 
     fn finish(): Int {
         // ここには来ませんが、来ない命令の飛び先になることがあります
@@ -953,6 +1023,8 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
         this.function.code = code
         this.function.positions = this.positions
         this.function.handlers = this.handlers
+        this.function.marks = this.marks
+        this.function.markNames = this.markNames
         return this.number
     }
 
@@ -960,7 +1032,35 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
     fn run(declaration: Node) {
         if this.compiler.polls { this.rt("poll", []) }
         val value = declaration.child(declaration.kind == Kind.AsyncExpression ? Role.Operand : Role.ExpressionBody)
-        if value != null { this.leave(this.expression(value)) } else { this.block(the(declaration, Role.Body)) }
+        if value != null {
+            this.markLine(value)
+            this.leave(this.expression(value))
+        } else { this.block(the(declaration, Role.Body)) }
+    }
+
+    /** --profile と --debug のために、文の始まりに MARK を置きます。--debug では、そこで見える変数も記録します */
+    fn markLine(node: Node) {
+        if this.compiler.tracing == 0 || node.line == 0 { return }
+        val pc = this.code.length
+        this.emit(Op.MARK, [node.line])
+        if this.compiler.tracing != 2 { return }
+        var entry = [pc, node.line, 0]
+        var count = 0
+        for declaration in visible(node) {
+            val slot = this.local(declaration)
+            val name = declaration.name
+            // `?items` のような、コンパイラが作った変数は見せません
+            if slot == null || name == null || name == "this" || name.startsWith("?") { continue }
+            var index = this.markNames.indexOf(name)
+            if index < 0 {
+                index = this.markNames.length
+                this.markNames = this.markNames.append(name)
+            }
+            entry = entry.concat([index, slot.kind, slot.at, slot.cell ? 1 : 0])
+            count += 1
+        }
+        entry[2] = count
+        this.marks = this.marks.concat(entry)
     }
 
     fn unsupported(message: String): Operand {
@@ -1294,6 +1394,7 @@ class Body(val compiler: Compiler, val function: Code, val number: Int, var para
     fn statement(node: Node) {
         val outer = this.current
         this.current = node
+        if marked(node) { this.markLine(node) }
         val top = this.top()
         val keeps = node.kind == Kind.VariableDeclaration || node.kind == Kind.MutableVariableDeclaration
         if keeps {

@@ -14,7 +14,8 @@ enum Op {
     JT, JF, JNULL, JNN,
     CALL, CALLV, CALLC, NEW, SINGLE, GETF, PUTF, TAG,
     GGET, GPUT, GCHK, RT, NATIVE, EVAL, PRINT, IS,
-    RET, FAIL, THROW
+    RET, FAIL, THROW,
+    MARK
 }
 
 val operations = [
@@ -27,7 +28,7 @@ val operations = [
     Op.JT, Op.JF, Op.JNULL, Op.JNN,
     Op.CALL, Op.CALLV, Op.CALLC, Op.NEW, Op.SINGLE, Op.GETF, Op.PUTF, Op.TAG,
     Op.GGET, Op.GPUT, Op.GCHK, Op.RT, Op.NATIVE, Op.EVAL, Op.PRINT, Op.IS,
-    Op.RET, Op.FAIL, Op.THROW]
+    Op.RET, Op.FAIL, Op.THROW, Op.MARK]
 
 /** オペランドの並び。大文字の I D R は書き込むレジスタ、小文字は読むレジスタ、t は飛び先、n は個数とその数のレジスタ、* は対象しだい */
 val formats = [
@@ -40,7 +41,7 @@ val formats = [
     "it", "it", "rt", "rt",
     "f*", "v*", "Rrn", "y*", "Ry", "yk*", "yk*", "Ir",
     "g*", "g*", "g", "h*", "Rxn", "Rqn", "r", "Irp",
-    "*", "s", "r"].map((format) => codes(format))
+    "*", "s", "r", "k"].map((format) => codes(format))
 
 /** 実行時の関数の、名前、引数、結果。番号は並び順です */
 val helperTable = ("absDouble D D, absInt I I, absent R B, addBool RI V, addDouble RD V, addInt RI V, addText RR V, " +
@@ -80,10 +81,17 @@ fn resultKind(helper: Int): Int = helperResults[helper]
 
 fn signNumber(sign: String): Int = signs.indexOf(sign)
 
-/** 1つの関数。positions は（命令の位置, 行, 列）、handlers は（始め, 終わり, 飛び先, 誤りを入れるレジスタ）の並びです */
+/**
+ * 1つの関数。positions は（命令の位置, 行, 列）、handlers は（始め, 終わり, 飛び先, 誤りを入れるレジスタ）の並びです。
+ * marks は --debug のときの、文の印ごとの（命令の位置, 行, 変数の数, 変数ごとに 名前の番号, 種類, レジスタ, セルか）で、
+ * 名前は markNames にあります
+ */
 class Code(var name: String, var file: String, var around: String, var params: Array<Int>, var result: Int,
         var ints: Int, var doubles: Int, var refs: Int,
-        var code: Array<Int>, var positions: Array<Int>, var handlers: Array<Int>) {
+        var code: Array<Int>, var positions: Array<Int>, var handlers: Array<Int>,
+        var marks: Array<Int> = [], var markNames: Array<String> = [],
+        // ソースを読んだ場所。file は表示に使う名前で、path はデバッガがソースを開くのに使います
+        var path: String = "") {
 }
 
 enum Sort { Record, Class, Enum, Lambda, Function }

@@ -170,7 +170,8 @@ public final class CompilerRuntimeTest {
         String source = Files.readString(Path.of("compiler/program.ln"));
         List<String> missing = new ArrayList<>();
         String operations = source.substring(source.indexOf("enum Op {") + 9);
-        for (String name : operations.substring(0, operations.indexOf('}')).trim().split("[\\s,]+")) if (!used.contains(name)) missing.add(name);
+        // MARK is only written by lunet --profile and --debug, which the Java version does not have
+        for (String name : operations.substring(0, operations.indexOf('}')).trim().split("[\\s,]+")) if (!used.contains(name) && !name.equals("MARK")) missing.add(name);
         Matcher helper = Pattern.compile("[\" ]([a-zA-Z]+) (?:-|[IDRB]+) [IDRBV](?=[,\"])").matcher(source);
         while (helper.find()) if (used.contains("RT " + helper.group(1)) == UNUSED.contains(helper.group(1))) missing.add("RT " + helper.group(1));
         if (!missing.isEmpty()) throw new AssertionError("Not compared: " + String.join(", ", missing));

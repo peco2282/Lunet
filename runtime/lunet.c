@@ -117,6 +117,8 @@ INLINE int is_array(V v) { uint64_t t = tag_of(v); return t >= T_INTS && t <= T_
 typedef struct Frame {
     struct Frame *outer;
     jmp_buf state;
+    /* how deep the debugger's record of calls was, for machine.c */
+    int trace;
 } Frame;
 #ifdef _WIN32
 /* without a frame, longjmp only restores the registers instead of unwinding, which would need tables and time */
@@ -131,6 +133,9 @@ typedef struct Frame {
 static const char *const HOST_PLACES[];
 static const char *const *places_now = HOST_PLACES;
 #define PLACES places_now
+/* machine.c: the profile of --profile, and a last look under --debug, when an error ends the program */
+static void trace_report(void);
+static void trace_failed(void);
 #else
 static const char *const PLACES[];
 #endif
@@ -155,6 +160,10 @@ COLD __attribute__((noreturn)) static void raise_error(V caught) {
     fprintf(stderr, "Lunet: %.*s\n", (int) error->message->length, error->message->p);
     if (*where) fprintf(stderr, "  at %s\n", where);
     fflush(stderr);
+#ifdef LUNET_MACHINE
+    trace_report();
+    trace_failed();
+#endif
     _Exit(1);
 }
 COLD __attribute__((noreturn)) static void fail_text(String *message) {

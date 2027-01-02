@@ -110,6 +110,11 @@ fn instructionsOf(program: Program): Result<Array<String>, String> {
             $" ${function.ints} ${function.doubles} ${function.refs} ${function.code.length}")
         lines = lines.concat(rows(function.code)).append((changes.length / 2).toString()).concat(rows(changes))
         lines = lines.append((function.handlers.length / 4).toString()).concat(rows(function.handlers))
+        // 名前と場所は、--profile と --debug が使います
+        lines = lines.append(word(function.name) + " " + word(function.path))
+        lines = lines.append(function.marks.length.toString()).concat(rows(function.marks))
+        lines = lines.append(function.markNames.length.toString())
+        for name in function.markNames { lines = lines.append(word(name)) }
         starts = starts.append((reader.steps.length + 1).toString()).concat(rows(reader.steps.map((step) => step.pc).append(-1)))
     }
     lines = lines.concat(starts).append(writer.places.size().toString())

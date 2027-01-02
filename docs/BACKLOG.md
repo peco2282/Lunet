@@ -123,7 +123,8 @@
 - [x] 言語サーバーの続き: 名前の変更、`$"…"`の中の式の説明と移動、importの補完、書き忘れたimportを足す修正
 - [-] VS Codeの色分けと拡張の表示確認（VS Codeは使わない方針。確認はJetBrains製品で行う。`editors/vscode`は色分けの定義（TextMate）としてCLionでも使うので残す）
 - [ ] CLion（LSP4IJ）で言語サーバーの表示確認
-- [ ] デバッガ、プロファイラ（対象はJetBrains製品）
+- [x] デバッガ、プロファイラ（コマンドラインの`--debug`と`--profile`。[説明](DEBUG.md)）
+- [ ] JetBrains製品から使うデバッガのプラグイン（Debug Adapter Protocolなど）
 
 ## 品質と文書
 

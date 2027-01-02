@@ -102,6 +102,7 @@ Cコンパイラ（clangなど）で、一度だけ`bin/lunet`を作ります（
 | [エディタで使う](docs/EDITOR.md) | 補完、誤りの表示、名前の変更。VS CodeとCLion |
 | [Cへの変換](docs/NATIVE.md) | 実行ファイルの作り方と仕組み、コンパイラの構成 |
 | [命令列](docs/BYTECODE.md) | 命令列と`.lnc` |
+| [デバッガとプロファイラ](docs/DEBUG.md) | `--debug`と`--profile` |
 | [一覧（残り）](docs/BACKLOG.md)、[開発進捗](docs/DEVELOPMENT_PROGRESS.md) | できていないことと、変更の記録 |
 
 ### テスト

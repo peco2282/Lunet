@@ -1,0 +1,20 @@
+// デバッガとプロファイラのテストに使うプログラム（tests/run.ln が動かします）
+fn fib(n: Int): Int = if n < 2 then n else fib(n - 1) + fib(n - 2)
+
+fn total(xs: Array<Int>): Int {
+    var sum = 0
+    for i, x in xs {
+        val doubled = x * 2
+        sum += doubled + i
+    }
+    return sum
+}
+
+val names = ["a", "b"]
+var count = 0
+for k in 0 ..< 3 {
+    count += total([k, k + 1])
+}
+print(count)
+print(fib(15))
+print(names.map(s => s + "!"))
