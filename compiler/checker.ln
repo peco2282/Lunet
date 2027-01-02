@@ -340,7 +340,8 @@ fn either(first: Node?, second: Node?): Node? {
 
 fn assignable(expected: Node?, actual: Node?): Bool {
     if expected == null || actual == null { return true }
-    if mentionsTypeParameter(expected) || mentionsTypeParameter(actual) { return true }
+    // generic な宣言の中では、型引数 T は T そのものと境界にだけ合います
+    if mentionsTypeParameter(expected) || mentionsTypeParameter(actual) { return fits(actual, expected, 0).unwrapOr(true) }
     return subtype(actual, expected).unwrapOr(true)
 }
 
@@ -2104,14 +2105,15 @@ class Checker(var returnType: Node?, var yieldType: Node?, var generic: Bool, va
         return if settled(type, 0) then type else null
     }
 
-    /** 値の型引数で置き換えた、メンバーの宣言の型 */
+    /** 値の型引数で置き換えた、メンバーの宣言の型。継承したメンバーは、親の型引数を通して置き換えます */
     fn memberType(owner: Node, declared: Node?): Node? {
         val declaration = owner.target
-        val parameters = if declaration == null then [] as Array<Node> else declaration.children(Role.TypeParameters)
-        if parameters.length == 0 { return declared }
+        if declaration == null || declared == null || !mentionsTypeParameter(declared) { return declared }
+        val parameters = declaration.children(Role.TypeParameters)
         val arguments = owner.children(Role.TypeArguments)
         if parameters.length != arguments.length { return null }
-        return substitute(Bindings(parameters, arguments), declared, this.root)
+        if !declaration.has(Role.SuperType) { return substitute(Bindings(parameters, arguments), declared, this.root) }
+        return substitute(receiverBindings(owner, this.root).map((found) => found as Bindings?).unwrapOr(null), declared, this.root)
     }
 
     fn requireKind(node: Node, kind: Kind, label: String, subject: String, scope: Scope): Result<Bool, SourceError> {

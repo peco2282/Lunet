@@ -1,5 +1,8 @@
 package lunet.runtime;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Relations between declared types, independent of the values in a call. */
 final class TypeRelations {
     private TypeRelations() {}
@@ -9,6 +12,25 @@ final class TypeRelations {
         TypeArguments.requireClosed(expected, 0);
         return subtype(actual, expected, 0);
     }
+
+    /** What a type parameter is bounded by, through the bounds that are type parameters themselves. */
+    static List<Node> bounds(Node type) {
+        List<Node> result = new ArrayList<>(), open = new ArrayList<>(List.of(type));
+        for (int i = 0; i < open.size(); i++) {
+            if (!"TypeParameterType".equals(open.get(i).kind())) continue;
+            Node bound = open.get(i).target().child("upperBound");
+            if (bound == null) continue;
+            for (Node each : TypeArguments.boundParts(bound, 0)) {
+                Node part = SourceBinder.strip(each);
+                if (!"TypeParameterType".equals(part.kind())) result.add(part);
+                else if (open.stream().noneMatch(seen -> seen.target() == part.target())) open.add(part);
+            }
+        }
+        return result;
+    }
+
+    /** Like subtype, for types that may still hold type parameters. */
+    static boolean openSubtype(Node actual, Node expected) { return subtype(actual, expected, 0); }
 
     private static boolean subtype(Node actual, Node expected, int depth) {
         if (depth >= 128) throw new RuntimeError("Type relation nesting limit exceeded");
@@ -21,6 +43,11 @@ final class TypeRelations {
         if ("AnyType".equals(expected.kind())) return true;
         if (ObjectSupport.sameType(actual, expected)) return true;
         if ("NothingType".equals(actual.kind())) return true;
+        if ("TypeParameterType".equals(actual.kind())) {
+            // a type parameter can be used as its bounds
+            for (Node bound : bounds(actual)) if (subtype(bound, expected, depth + 1)) return true;
+            return false;
+        }
         if ("ResultType".equals(actual.kind()) && "ResultType".equals(expected.kind())) {
             var written = expected.children("typeArguments");
             var found = actual.children("typeArguments");

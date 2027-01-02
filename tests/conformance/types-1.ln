@@ -652,3 +652,143 @@ print($"${$"in ${a + ""}"}")
 //---
 fn |<A>.zip<A>(o: Int): Int = 1
 //! types-1.ln:1:4: Expected a name
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn bad1() { this.add("x") }
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:6:26: Argument 1 of 'add' must be K, not String
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn bad2() { this.all = ["x"] }
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:6:29: Array element must be K, not String
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn bad3() { this.one = "x" }
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:6:28: Value of field 'one' must be K?, not String
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn bad4(): K = "x"
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:6:20: Body of 'bad4' must be K, not String
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn bad5() { this.all[0] = "x" }
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:6:31: Element of updated must be K, not String
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn bad6() { val k: K = "x" }
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:6:28: Value of 'k' must be K, not String
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn bad7() { this.all = this.all.append("x") }
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:6:44: Element of append must be K, not String
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn bad8(f: (K) -> Int): Int = f("x")
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:6:37: Argument 1 must be K, not String
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn bad9<T>(x: T): T = "x"
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:10:23: Body of 'bad9' must be T, not String
+//---
+// generic な宣言の中で、型引数 T に T 以外を入れる
+class M<K>() {
+    var all: Array<K> = []
+    var one: K? = null
+    fn add(k: K) { this.all = this.all.append(k) }
+    fn ok1(k: K) { this.all = this.all.append(k); this.one = k }
+    fn ok2(): K? = if this.all.length > 0 then this.all[0] else null
+    fn ok3(other: M<K>) { this.all = this.all.concat(other.all) }
+}
+fn bad10<T>(xs: Array<T>) { val ys: Array<T> = xs.append(1) }
+fn ok4<T>(xs: Array<T>, x: T): Array<T> = xs.append(x)
+//! types-1.ln:10:58: Element of append must be T, not Int
+//---
+// 継承したフィールドの型は、親に渡した型引数で決まる
+abstract class Base<A>(var xs: Array<A>) { fn all(): Array<A> = this.xs }
+class One<T>() extends Base<T>
+class Two<K, V>() extends Base<Pair<K, V>> { fn again(): Two<K, V> = Two<K, V>(this.xs) }
+val a = One<Int>([1, 2])
+val b = Two<Int, String>([Pair(1, "a")])
+print(a.all()); print(b.again().all())
+val c = One<Int>(["x"])
+//! types-1.ln:8:19: Array element must be Int, not String

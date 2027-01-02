@@ -459,6 +459,8 @@ val g = function<(Int) -> Int> { (n) => n * 10 }
 ::add      ::object.method      ::object?.method      ::Type.method
 ```
 
+genericな宣言の中では、型引数`T`の値には`T`そのものと`null`（`T?`のとき）だけを入れられます。`T`の値は、`T?`、`Any`と、境界に書いた型（`T: Named`なら`Named`）として使えます。
+
 最後の引数がラムダなら、括弧の外に`{ … }`で書けます。引数が1つなら`it`と書けます。
 
 ```

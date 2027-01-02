@@ -2500,23 +2500,7 @@ final class SourceBinder {
     /** The nominal types whose members a value of this type has. */
     private static List<Node> owners(Node type) {
         if (NOMINAL.contains(type.kind())) return List.of(type);
-        return bounds(type).stream().filter(bound -> NOMINAL.contains(bound.kind())).toList();
-    }
-
-    /** What a type parameter is bounded by, through the bounds that are type parameters themselves. */
-    private static List<Node> bounds(Node type) {
-        List<Node> result = new ArrayList<>(), open = new ArrayList<>(List.of(type));
-        for (int i = 0; i < open.size(); i++) {
-            if (!"TypeParameterType".equals(open.get(i).kind())) continue;
-            Node bound = open.get(i).target().child("upperBound");
-            if (bound == null) continue;
-            for (Node each : TypeArguments.boundParts(bound, 0)) {
-                Node part = strip(each);
-                if (!"TypeParameterType".equals(part.kind())) result.add(part);
-                else if (open.stream().noneMatch(seen -> seen.target() == part.target())) open.add(part);
-            }
-        }
-        return result;
+        return TypeRelations.bounds(type).stream().filter(bound -> NOMINAL.contains(bound.kind())).toList();
     }
 
     private static Node field(Node declaration, String name) {
@@ -3033,9 +3017,17 @@ final class SourceBinder {
 
     /** A member's declared type, seen through the type arguments of the value it belongs to. */
     private Node memberType(Node owner, Node declared) {
-        if (owner.target() == null || owner.target().children("typeParameters").isEmpty()) return declared;
+        if (owner.target() == null || declared == null || !TypeArguments.mentionsTypeParameter(declared, 0)) return declared;
         List<Node> parameters = owner.target().children("typeParameters"), arguments = owner.children("typeArguments");
         if (parameters.size() != arguments.size()) return null;
+        // an inherited member is typed through the arguments the class gives its parent
+        if (owner.target().child("superType") != null) {
+            try {
+                return substitute(TypeInference.bindings(owner.target(), arguments), declared, root);
+            } catch (RuntimeException open) {
+                return null;
+            }
+        }
         Map<Node, Node> bindings = new IdentityHashMap<>();
         for (int i = 0; i < parameters.size(); i++) bindings.put(parameters.get(i), arguments.get(i));
         return substitute(bindings, declared, root);
@@ -3043,8 +3035,11 @@ final class SourceBinder {
 
     private boolean assignable(Node expected, Node actual) {
         if (expected == null || actual == null) return true;
-        if (TypeArguments.mentionsTypeParameter(expected, 0) || TypeArguments.mentionsTypeParameter(actual, 0)) return true;
         try {
+            // inside generic code a type parameter T fits only T itself and its bounds
+            if (TypeArguments.mentionsTypeParameter(expected, 0) || TypeArguments.mentionsTypeParameter(actual, 0)) {
+                return TypeRelations.openSubtype(actual, expected);
+            }
             return TypeRelations.subtype(actual, expected);
         } catch (RuntimeError undecided) {
             return true;
@@ -3080,7 +3075,7 @@ final class SourceBinder {
     /** A type parameter is used through its bound; without one nothing is known about it. */
     private static Node widen(Node type) {
         if (type == null || !"TypeParameterType".equals(type.kind())) return type;
-        List<Node> parts = bounds(type);
+        List<Node> parts = TypeRelations.bounds(type);
         return parts.isEmpty() ? null : parts.get(0);
     }
 
@@ -3088,7 +3083,7 @@ final class SourceBinder {
         return type != null && "DoubleType".equals(type.kind());
     }
 
-    private static Node strip(Node type) {
+    static Node strip(Node type) {
         return type != null && "NullableType".equals(type.kind()) ? type.child("baseType") : type;
     }
 
